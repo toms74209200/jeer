@@ -70,7 +70,20 @@ pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
                     },
                 )?;
                 match reflow_long_strings {
-                    true => settle(text, reflow_strings(&ordered)),
+                    true => match reflow_strings(&ordered) {
+                        Err(Unformatted::Rejected { offset, message }) => {
+                            let Located {
+                                line,
+                                column,
+                                message,
+                            } = located(&ordered, offset, message);
+                            Err(Rejection {
+                                position: Position::LineColumn { line, column },
+                                message,
+                            })
+                        }
+                        reflowed => settle(text, reflowed),
+                    },
                     false => Ok(ordered),
                 }
             }
@@ -122,14 +135,14 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
         true => format_cleaned(source, unit),
         false => {
             let in_cleaned = |offset: usize, message: String| {
-                let before = &cleaned[..offset.min(cleaned.len())];
+                let Located {
+                    line,
+                    column,
+                    message,
+                } = located(&cleaned, offset, message);
                 Unformatted::RejectedAt {
-                    line: before.matches('\n').count() + 1,
-                    column: before
-                        .rsplit('\n')
-                        .next()
-                        .map_or(0, |line| line.chars().count())
-                        + 1,
+                    line,
+                    column,
                     message,
                 }
             };
@@ -142,6 +155,19 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
                     })
                 })
         }
+    }
+}
+
+fn located(text: &str, offset: usize, message: String) -> Located {
+    let before = &text[..offset.min(text.len())];
+    Located {
+        line: before.matches('\n').count() + 1,
+        column: before
+            .rsplit('\n')
+            .next()
+            .map_or(0, |line| line.chars().count())
+            + 1,
+        message,
     }
 }
 
@@ -1111,6 +1137,7 @@ mod tests {
     fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line() {
         let cases = [
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!(
                     "../tests/fixtures/gjf/reject-identifier-expected-after-newline/input.java"
                 ),
@@ -1119,6 +1146,7 @@ mod tests {
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!(
                     "../tests/fixtures/gjf/reject-identifier-expected-after-comment/input.java"
                 ),
@@ -1127,6 +1155,7 @@ mod tests {
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!(
                     "../tests/fixtures/gjf/reject-identifier-expected-after-block-comment/input.java"
                 ),
@@ -1135,6 +1164,7 @@ mod tests {
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!(
                     "../tests/fixtures/gjf/reject-identifier-expected-in-parameters/input.java"
                 ),
@@ -1143,12 +1173,14 @@ mod tests {
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-reparse-fence-info-newline/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-reparse-fence-info-newline/expected.error"
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!(
                     "../tests/fixtures/gjf/reject-reparse-fence-info-line-feed/input.java"
                 ),
@@ -1157,6 +1189,7 @@ mod tests {
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!(
                     "../tests/fixtures/gjf/reject-reparse-fence-info-carriage-return/input.java"
                 ),
@@ -1165,44 +1198,54 @@ mod tests {
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-missing-semicolon/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-missing-semicolon/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-unbalanced-brace/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-unbalanced-brace/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/ident-illegal-arrow/input.java"),
                 include_str!("../tests/fixtures/gjf/ident-illegal-arrow/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/ident-illegal-bullet/input.java"),
                 include_str!("../tests/fixtures/gjf/ident-illegal-bullet/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/ident-illegal-ideographic-space/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/ident-illegal-ideographic-space/expected.error"
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/ident-supplementary/input.java"),
                 include_str!("../tests/fixtures/gjf/ident-supplementary/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-bad-annotation/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-bad-annotation/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-broken-lambda/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-broken-lambda/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-case-without-switch/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-case-without-switch/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!(
                     "../tests/fixtures/gjf/reject-cleanup-supplementary-separator/input.java"
                 ),
@@ -1211,75 +1254,99 @@ mod tests {
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-else-without-if/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-else-without-if/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-escaped-char-literal/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-escaped-char-literal/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-escaped-comment/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-escaped-comment/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-escaped-identifier-part/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-escaped-identifier-part/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-escaped-identifier-start/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-escaped-identifier-start/expected.error"
                 ),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-escaped-keyword/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-escaped-keyword/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-escaped-operator/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-escaped-operator/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-escaped-whitespace/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-escaped-whitespace/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-extra-brace/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-extra-brace/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-illegal-escape/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-illegal-escape/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-malformed-generic/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-malformed-generic/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-missing-paren/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-missing-paren/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-position-after-cleanup/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-position-after-cleanup/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-position-later-line/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-position-later-line/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-unclosed-comment/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-unclosed-comment/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/reject-unterminated-text-block/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-unterminated-text-block/expected.error"),
             ),
+            (
+                crate::pipeline::Profile::GjfReflow,
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-fence-info-escape/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-fence-info-escape/expected.error"
+                ),
+            ),
         ];
-        for (input, error) in cases {
-            let line =
-                crate::pipeline::Profile::Gjf.pipeline()(input).map_err(|rejection| rejection.line);
+        for (profile, input, error) in cases {
+            let line = profile.pipeline()(input).map_err(|rejection| rejection.line);
             let expected = error
                 .strip_prefix('L')
                 .and_then(|rest| rest.split(' ').next())
