@@ -564,6 +564,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (Literal))) (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (ClassType))) (VariableDeclarator (NewClass (ClassType (TypeArguments)) (Arguments)))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal))))) (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Dimension) (NewArray (ArrayType (PrimitiveType) (Dimension)) (ArrayInitializer (Literal))))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal)) (Dimension)))) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (NewArray (ClassType) (Dimension (Annotation (QualifiedName)) (Literal)) (Dimension (Annotation (QualifiedName)))))))))))"#,
             ),
             (
+                r#"class A { void f() { x = (void) y; b = x instanceof void; List<void> l; List<? extends void> m; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Cast (VoidType) (Name)))) (ExpressionStmt (Assignment (Name) (InstanceOf (Name) (Modifiers) (VoidType)))) (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (VoidType))) (VariableDeclarator)) (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (Wildcard (VoidType)))) (VariableDeclarator)))))))"#,
+            ),
+            (
                 r#"class A { void f() { var @A [] x = null; } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (ArrayType (ClassType) (Dimension (Annotation (QualifiedName)))) (VariableDeclarator (Literal))))))))"#,
             ),
@@ -868,6 +872,13 @@ import a.B;"#,
             ("class A { void f() { a.b @A x; } }", 25),
             ("class A { void f() { var[] @A [] x = null; } }", 21),
             ("class A { void f() { x = void; } }", 25),
+            ("class A { void f() { x = void.x; } }", 30),
+            ("class A { void f() { r = B<void>::m; } }", 27),
+            ("class A { void f() { r = B<C<void>>::m; } }", 29),
+            ("class A { void f() { x = B<void>.class; } }", 27),
+            ("class A { void f() { r = B<void>[]::new; } }", 27),
+            ("class A { void f() { r = B<A, void>::m; } }", 28),
+            ("class A { void f() { r = B<? extends C<void>>::m; } }", 27),
             ("class A { a @1 x; }", 13),
             ("class A { a @interface B {} }", 11),
             ("class A { void f(int @A [] @1 x) {} }", 28),
@@ -1532,6 +1543,154 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-generic-array-type-resource-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-array-class-literal-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-array-class-literal-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-array-class-literal-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-array-class-literal-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-conditional-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-conditional-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-conditional-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-conditional-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-for-variable-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-for-variable-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-for-variable-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-for-variable-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-local-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-local-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-local-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-local-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-method-reference-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-method-reference-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-method-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-parenthesized-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-parenthesized-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-parenthesized-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-parenthesized-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-return-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-return-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-return-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-return-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-select-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-select-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-select-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-select-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-statement-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-statement-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-statement-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-statement-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-unterminated-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-unterminated-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-unterminated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-unterminated-after-newline/expected.error"
                 ),
             ),
             (
