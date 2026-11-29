@@ -17,10 +17,14 @@ output_root=$(cd "$3" && pwd)
 root=$(git rev-parse --show-toplevel) || workflow_failure "not in a git repository"
 oracle="$root/oracle"
 
-java_major=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.specification.version = //p')
-[ "$java_major" = "25" ] || workflow_failure "the oracle runs on JDK 25 (latest LTS), found: ${java_major:-none}"
+jdk_expected=$(cat "$root/oracle/jdk-version" 2>/dev/null) || workflow_failure "no oracle/jdk-version"
+jdk_found=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.runtime.version = //p')
+case "$jdk_found" in
+"$jdk_expected" | "$jdk_expected"-*) ;;
+*) workflow_failure "the oracle runs on JDK $jdk_expected (oracle/jdk-version), found: ${jdk_found:-none}" ;;
+esac
 
-config_hash=$(cat "$oracle/build.gradle.kts" "$oracle/settings.gradle.kts" "$oracle/gradle/wrapper/gradle-wrapper.properties" | sha256sum | cut -c1-16)
+config_hash=$(cat "$oracle/build.gradle.kts" "$oracle/settings.gradle.kts" "$oracle/gradle/wrapper/gradle-wrapper.properties" "$oracle/jdk-version" | sha256sum | cut -c1-16)
 cache="$root/out/oracle-cache/$profile-$config_hash"
 mkdir -p "$cache" || workflow_failure "cannot create cache: $cache"
 
