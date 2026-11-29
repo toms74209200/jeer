@@ -4,6 +4,19 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parsed {
+        let ty = self.unchecked_type()?;
+        let end = self.probe(|p| {
+            p.type_annotations()?;
+            Ok(p.kind(0))
+        })?;
+        match (self.kind(0), end) {
+            (TokenKind::Punct(Punct::At), TokenKind::Punct(Punct::LBracket | Punct::At)) => Ok(ty),
+            (TokenKind::Punct(Punct::At), _) => self.fail("illegal start of type"),
+            _ => Ok(ty),
+        }
+    }
+
+    pub(super) fn unchecked_type(&mut self) -> Parsed {
         let base = self.type_base()?;
         self.array_type(base)
     }

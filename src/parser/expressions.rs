@@ -441,7 +441,7 @@ impl Parser<'_> {
                 })
             }
             TokenKind::Keyword(Keyword::New) => self.creator(Vec::new())?,
-            TokenKind::Punct(Punct::At) => self.ty()?,
+            TokenKind::Punct(Punct::At) => self.expression_type()?,
             TokenKind::Keyword(Keyword::Switch) => {
                 self.bump(&mut children);
                 self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
@@ -469,7 +469,7 @@ impl Parser<'_> {
                 | Keyword::Char
                 | Keyword::Float
                 | Keyword::Double,
-            ) => self.ty()?,
+            ) => self.expression_type()?,
             TokenKind::Punct(Punct::Lt) => {
                 children.push(self.type_arguments()?);
                 match self.kind(0) {
@@ -487,17 +487,16 @@ impl Parser<'_> {
             }
             TokenKind::Identifier => {
                 let typed = self.probe(|p| {
-                    p.ty()?;
+                    p.unchecked_type()?;
                     Ok((p.kind(0), p.kind(1)))
                 });
                 match typed {
-                    Ok((TokenKind::Punct(Punct::ColonColon), _))
+                    Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
                     | Ok((TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class))) => {
-                        self.ty()?
+                        self.expression_type()?
                     }
                     _ => {
                         self.bump(&mut children);
-                        self.name_annotations()?;
                         Element::Node(Node {
                             kind: NodeKind::Name,
                             children,
@@ -510,7 +509,8 @@ impl Parser<'_> {
         self.selectors(base)
     }
 
-    fn name_annotations(&mut self) -> Result<(), super::ParseError> {
+    fn expression_type(&mut self) -> Parsed {
+        let ty = self.unchecked_type()?;
         self.probe(|p| {
             while p.kind(0) == TokenKind::Punct(Punct::At) {
                 p.annotation()?;
@@ -519,7 +519,7 @@ impl Parser<'_> {
         })?;
         match self.kind(0) {
             TokenKind::Punct(Punct::At) => self.fail("illegal start of expression"),
-            _ => Ok(()),
+            _ => Ok(ty),
         }
     }
 
