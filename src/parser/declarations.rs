@@ -532,10 +532,8 @@ impl Parser<'_> {
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut component = Vec::new();
             self.modifiers(&mut component)?;
-            component.push(self.ty()?);
-            if self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
-                self.bump(&mut component);
-            }
+            component.push(self.unchecked_type()?);
+            self.variable_arity(&mut component)?;
             self.expect_identifier(&mut component, Self::missing)?;
             children.push(Element::Node(Node {
                 kind: NodeKind::RecordComponent,
@@ -589,13 +587,36 @@ impl Parser<'_> {
         }))
     }
 
+    fn variable_arity(&mut self, out: &mut Vec<Element>) -> Result<(), super::ParseError> {
+        match self.kind(0) {
+            TokenKind::Punct(Punct::At) => {
+                let illegal = self.fail("illegal start of type");
+                while self.kind(0) == TokenKind::Punct(Punct::At) {
+                    out.push(self.annotation()?);
+                }
+                match self.kind(0) {
+                    TokenKind::Punct(Punct::Ellipsis) => {
+                        self.bump(out);
+                        Ok(())
+                    }
+                    _ => illegal,
+                }
+            }
+            TokenKind::Punct(Punct::Ellipsis) => {
+                self.bump(out);
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn formal_parameters(&mut self) -> Parsed {
         let mut children = Vec::new();
         self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut parameter = Vec::new();
             self.modifiers(&mut parameter)?;
-            parameter.push(self.ty()?);
+            parameter.push(self.unchecked_type()?);
             let kind = match (self.kind(0), self.kind(1), self.kind(2)) {
                 (TokenKind::Keyword(Keyword::This), _, _) => {
                     self.bump(&mut parameter);
@@ -612,12 +633,7 @@ impl Parser<'_> {
                     NodeKind::ReceiverParameter
                 }
                 _ => {
-                    while self.kind(0) == TokenKind::Punct(Punct::At) {
-                        parameter.push(self.annotation()?);
-                    }
-                    if self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
-                        self.bump(&mut parameter);
-                    }
+                    self.variable_arity(&mut parameter)?;
                     self.expect_identifier(&mut parameter, Self::missing)?;
                     self.dimensions(&mut parameter)?;
                     NodeKind::FormalParameter

@@ -193,14 +193,13 @@ impl Parser<'_> {
                 match self.kind(0) {
                     TokenKind::Punct(Punct::ColonColon) => Ok(TypeEnd::Other),
                     TokenKind::Punct(Punct::LBracket | Punct::At) => {
-                        let illegal = self.fail("illegal start of type");
                         self.type_annotations()?;
                         match self.kind(0) {
                             TokenKind::Punct(Punct::LBracket) => {
                                 self.bump(&mut ignored);
                                 self.missing("']' expected")
                             }
-                            _ => illegal,
+                            _ => Ok(TypeEnd::Other),
                         }
                     }
                     _ => Ok(TypeEnd::Array(at)),
@@ -301,10 +300,7 @@ impl Parser<'_> {
         let ty = self.ty()?;
         let restricted = self.restricted_type(&ty);
         children.push(ty);
-        match self.kind(0) {
-            TokenKind::Punct(Punct::At) => self.fail("illegal start of type"),
-            _ => Ok((children, restricted)),
-        }
+        Ok((children, restricted))
     }
 
     fn restricted_type(&self, ty: &Element) -> Result<(), ParseError> {
