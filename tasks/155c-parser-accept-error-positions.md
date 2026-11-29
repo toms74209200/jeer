@@ -6,7 +6,6 @@ javac reports an expected token through JavacParser.accept or ident() at the end
 - A case label without `:` or `->` (`case 1` then `x();` on the next line, the same for `default` and in switch expressions): `L4 ... : or -> expected` against `5:7: ':' or '->' expected`
 - A module body holding something other than a directive (`module m {` then `1`): `L1 ... '}' expected` against `2:3: module directive expected`
 - A missing type after `throws` or `new` (`void f() throws` then `{}`, `a = new` then `;`): `L2 ... <identifier> expected` against `3:3: <type> expected`
-- An enum body that ends after a constant (`enum E {` then `A` and the end of the file): `L2 ... reached end of file while parsing` against `3:1: <identifier> expected`
 - A try resource with modifiers and no name (`try (final R` then `)`): `L1 ... <identifier> expected` against `1:27: illegal start of expression`
 
 ## Done when
