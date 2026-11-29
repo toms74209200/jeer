@@ -1,0 +1,5 @@
+rule = "The merge-commit check passes a branch of ordinary commits and fails one holding a merge commit, naming it (scripts/test-check-merge-commits.sh)."
+check = "merge-commits-check"
+transitions = ["edit", "task", "pr"]
+paths = ["scripts/brief.sh", "scripts/check-merge-commits.sh", "scripts/test-check-merge-commits.sh"]
+judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }

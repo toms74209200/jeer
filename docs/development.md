@@ -177,6 +177,7 @@ Every check is a script under `scripts/`; shampoo calls it through `scripts/brie
 | `scripts/judge-side-effects.sh out/traces` | Small | Small tests run under strace (`scripts/trace-exec.sh` as the cargo runner); no network, files outside a temp dir and `target/`, or other processes. `scripts/test-judge-side-effects.sh` checks the judge on labelled traces |
 | `scripts/check-commit.sh --rev <commit>` | Small | §8.2 |
 | `scripts/check-fixture-commit.sh --rev <commit>` | Small | §8.4 |
+| `scripts/check-merge-commits.sh [<base> <head>]` | Small | The branch's commits after its merge-base with master (or after `<base>`) hold no merge commit (§8.2, §8.5); `scripts/test-check-merge-commits.sh`, a small check, checks it on a scratch repository |
 | `scripts/test-fixtures.sh` | Medium | Every fixture without a skip marker passes, idempotently |
 | `scripts/test-io.sh` | Medium | The binary on real pipes: stdin to stdout, a rejection to stderr, and a failing stdout write (exit 3) |
 | `scripts/check-fixtures-oracle.sh` | Medium | Every expected output is the oracle's |
@@ -233,7 +234,7 @@ Verbs, in the imperative: Add, Change, Update, Bump, Fix, Remove, Rename, Move, 
 - **Corpora** are pinned in `corpus/sources.tsv` and fetched locally into `out/` by `scripts/fetch-corpus.sh`; they are never committed and CI does not use them. `dev` corpora are worked against; `holdout` corpora are only measured at the milestone (§4.2)
 
 ### 8.5 Branches, merging and CI
-- One task per branch and PR, branched from `master` with `git switch -c`. Nothing is pushed to `master`
+- One task per branch and PR, branched from `master` with `git switch -c`, made of ordinary commits: a merge commit in the branch fails `scripts/check-merge-commits.sh`, at the task transition and in CI. Nothing is pushed to `master`
 - Review findings are fixed whole: a fix covers every case of the class a finding names, found in the diff and the reference by the fixer, not only the listed ones, before the next review. The reviewer's procedure is `reviewer` in `.shampoo/settings.toml`
 - The `master` ruleset requires a PR and merge commits, and forbids force pushes and deletion. No check is required: shampoo merges a PR once the workflows its changed paths call for have passed
 - Workflows follow shampoo's layout: `on-pullrequest-*.yml` decide when to run from the changed paths, `job-*.yml` hold the steps. A run may apply the formatter and push the result; it then checks what it pushed in the same run. Nothing skips CI
