@@ -4,12 +4,14 @@ Reads the body of the issue labelled token-usage-records, whose JSONL block
 holds one record per branch (scripts/token-usage.sh), and a JSON list of
 pull requests (`gh pr list --json number,title,headRefName`), which names
 each branch's PR. Writes one self-contained HTML page: the tokens of each
-PR stacked by kind, the same without cache reads (which are most of every
-total and hide the rest), and a table.
+PR stacked by kind on a log scale, the same without cache reads (which are
+most of every total and hide the rest), and a table. The charts scroll
+sideways and open on the highlighted PR, or on the latest one.
 Usage: token-usage-chart.py <issue body> <prs.json> [highlight PR]
 """
 
 import html
+import math
 import json
 import sys
 
@@ -27,7 +29,7 @@ KINDS = [
     ("output_tokens", "output", "--series-3"),
     ("input_tokens", "input", "--series-4"),
 ]
-WIDTH, HEIGHT, LEFT, RIGHT, TOP, BOTTOM = 960, 260, 64, 16, 16, 64
+HEIGHT, AXIS, SLOT, BAR, RIGHT, TOP, BOTTOM = 260, 64, 18, 12, 16, 16, 64
 
 _, fence, rest = open(sys.argv[1]).read().replace("\r\n", "\n").partition("```jsonl\n")
 block, close, _ = rest.partition("```")
@@ -45,32 +47,35 @@ if highlight in skipped:
     sys.stderr.write("#%d is not charted: no token-usage record\n" % highlight)
 
 
-def nice(value):
-    steps = [m * 10**e for e in range(0, 12) for m in (1, 2, 5)]
-    return next(step for step in steps if step * 4 >= value)
+def ticks(low, high):
+    return [m * 10**e for e in range(round(math.log10(low)), round(math.log10(high)) + 1) for m in (1, 2, 5)
+            if low <= m * 10**e <= high]
 
 
 def amount(value):
     return next(
         "%.3g%s" % (value / scale, suffix)
-        for scale, suffix in ((1e6, "M"), (1e3, "k"), (1, ""))
+        for scale, suffix in ((1e9, "G"), (1e6, "M"), (1e3, "k"), (1, ""))
         if value >= scale or scale == 1
     )
 
 
 def panel(title, kinds):
     totals = [sum(record["tokens"][key] for key, _, _ in kinds) for _, _, record in rows]
-    step = nice(max(totals + [1]))
-    top = step * 4
-    plot_w, plot_h = WIDTH - LEFT - RIGHT, HEIGHT - TOP - BOTTOM
-    slot = plot_w / max(len(rows), 1)
-    bar = max(min(slot * 0.7, 40), 2)
-    y = lambda v: TOP + plot_h - v / top * plot_h
+    low = 10 ** math.floor(math.log10(min((t for t in totals if t), default=1)))
+    high = 10 ** math.ceil(math.log10(max(totals + [1])))
+    high = high * 10 if high == low else high
+    plot_h = HEIGHT - TOP - BOTTOM
+    width = len(rows) * SLOT + RIGHT
+    y = lambda v: TOP + plot_h - math.log10(max(v, low) / low) / math.log10(high / low) * plot_h
+    axis = "".join(
+        '<text class="tick" x="%d" y="%.1f" text-anchor="end">%s</text>' % (AXIS - 6, y(v) + 4, amount(v))
+        for v in ticks(low, high)
+    )
     grid = "".join(
-        '<line class="grid" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/>'
-        '<text class="tick" x="%d" y="%.1f" text-anchor="end">%s</text>'
-        % (LEFT, WIDTH - RIGHT, y(i * step), y(i * step), LEFT - 6, y(i * step) + 4, amount(i * step))
-        for i in range(5)
+        '<line class="grid%s" x1="0" x2="%d" y1="%.1f" y2="%.1f"/>'
+        % ("" if math.log10(v).is_integer() else " minor", width, y(v), y(v))
+        for v in ticks(low, high)
     )
     columns = "".join(
         '<g class="col%s"><title>%s</title>%s%s'
@@ -82,27 +87,30 @@ def panel(title, kinds):
                 + "\n".join("%s: %s" % (label, format(record["tokens"][key], ",")) for key, label, _ in KINDS)
                 + "\ntotal: %s" % format(record["total_tokens"], ",")
             ),
-            '<rect class="hit" x="%.1f" y="%d" width="%.1f" height="%d"/>'
-            % (LEFT + i * slot, TOP, slot, plot_h),
+            '<rect class="hit" x="%d" y="%d" width="%d" height="%d"/>' % (i * SLOT, TOP, SLOT, plot_h),
             "".join(
-                '<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" style="fill:var(%s)"/>'
-                % (LEFT + i * slot + (slot - bar) / 2, y(base + value), bar, max(y(base) - y(base + value) - 2, 0), color)
+                '<rect x="%.1f" y="%.1f" width="%d" height="%.1f" style="fill:var(%s)"/>'
+                % (i * SLOT + (SLOT - BAR) / 2, y(base + value), BAR, y(base) - y(base + value), color)
                 for (key, _, color), base, value in (
                     (kind, sum(record["tokens"][k] for k, _, _ in kinds[:j]), record["tokens"][kind[0]])
                     for j, kind in enumerate(kinds)
                 )
                 if value
             ),
-            LEFT + i * slot + slot / 2, HEIGHT - BOTTOM + 14, LEFT + i * slot + slot / 2, HEIGHT - BOTTOM + 14,
+            i * SLOT + SLOT / 2, HEIGHT - BOTTOM + 14, i * SLOT + SLOT / 2, HEIGHT - BOTTOM + 14,
             number,
         )
         for i, (number, title, record) in enumerate(rows)
     )
+    focus = next((i for i, (number, _, _) in enumerate(rows) if number == highlight), len(rows) - 1)
     legend = "".join(
         '<span><i style="background:var(%s)"></i>%s</span>' % (color, label) for _, label, color in kinds
     )
-    return '<h2>%s</h2><div class="legend">%s</div><svg viewBox="0 0 %d %d" role="img" aria-label="%s">%s%s</svg>' % (
-        title, legend, WIDTH, HEIGHT, title, grid, columns,
+    return (
+        '<h2>%s</h2><div class="legend">%s</div><div class="panel">'
+        '<svg class="axis" width="%d" height="%d" aria-hidden="true">%s</svg>'
+        '<div class="scroll" data-focus="%d"><svg width="%d" height="%d" role="img" aria-label="%s">%s%s</svg></div></div>'
+        % (title, legend, AXIS, HEIGHT, axis, focus * SLOT + SLOT / 2, width, HEIGHT, title + ", log scale", grid, columns)
     )
 
 
@@ -136,8 +144,10 @@ h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 28px 0 4p
 .lede { color: var(--text-secondary); margin: 0; }
 .legend { display: flex; gap: 16px; color: var(--text-secondary); font-size: 12px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
-svg { width: 100%%; height: auto; display: block; }
-.grid { stroke: var(--grid); stroke-width: 1; }
+svg { display: block; flex: none; }
+.panel { display: flex; }
+.scroll { overflow-x: auto; flex: 1; }
+.grid { stroke: var(--grid); stroke-width: 1; } .grid.minor { stroke-dasharray: 2 3; }
 .tick { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .hit { fill: transparent; } .col:hover .hit, .col.highlight .hit { fill: var(--grid); opacity: .5; }
 .col.highlight .tick { fill: var(--text-primary); font-weight: 600; }
@@ -147,12 +157,19 @@ th:nth-child(2), td:nth-child(2) { text-align: left; }
 tr.highlight td { font-weight: 600; }
 </style></head><body>
 <h1>Token usage per task</h1>
-<p class="lede">%d PRs, %s tokens in all; cache reads are %.1f%% of them. Hover a column for its numbers.</p>
+<p class="lede">%d PRs, %s tokens in all; cache reads are %.1f%% of them. Heights are on a log scale. Scroll sideways for earlier PRs; hover a column for its numbers.</p>
 %s
 %s
 %s
 <h2>Table</h2>
 <table><tr><th>PR</th><th>Title</th>%s<th>total</th><th>per src line</th></tr>%s</table>
+<script>
+const panes = [...document.querySelectorAll(".scroll")];
+for (const pane of panes) {
+  pane.scrollLeft = Number(pane.dataset.focus) - pane.clientWidth / 2;
+  pane.addEventListener("scroll", () => panes.forEach((other) => { other.scrollLeft = pane.scrollLeft; }));
+}
+</script>
 </body></html>"""
     % (
         len(rows),
