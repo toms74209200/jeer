@@ -441,8 +441,9 @@ impl Parser<'_> {
                 ),
                 false,
             ) => self.primitive_type(annotations)?,
-            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _) => {
-                self.class_type(annotations)?
+            (TokenKind::Identifier, _) => self.class_type(annotations)?,
+            (TokenKind::Keyword(Keyword::Underscore), _) => {
+                return self.fail("underscore not allowed here");
             }
             _ => return self.missing("<identifier> expected"),
         };
