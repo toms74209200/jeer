@@ -161,6 +161,13 @@ impl Parser<'_> {
         }
     }
 
+    fn name(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
+        match self.kind(0) {
+            TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
+            _ => self.expect_identifier(out, Self::missing),
+        }
+    }
+
     fn close_angle(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
         let rest = match self.kind(0) {
             TokenKind::Punct(Punct::Gt) => None,
@@ -692,6 +699,20 @@ import a.B;"#,
             ("class A { void f() { abstract final R\n; } }", 36),
             ("class A { void f() { final @\n1 x; } }", 28),
             ("class A { void f() { abstract @\n1 class B {} } }", 31),
+            ("class A { void f() { a.b<? super _> x; } }", 33),
+            ("class A { void f() { a < 1; } }", 25),
+            ("class A { void f() { a<b>::_; } }", 21),
+            ("class A { void f() { a<b>.c::_; } }", 21),
+            ("class A { void f() { a.@B b<? extends _> x; } }", 38),
+            ("class A { void f() { for (a<b>::_;;) {} } }", 26),
+            ("class A { void f() { x: a<b>::_; } }", 24),
+            ("class A { void f() { if (x) a<b>::_; } }", 28),
+            (
+                "class A { void f() { switch (x) { case 1 -> a<b>::_; } } }",
+                44,
+            ),
+            ("class A { void f() { for (;; a<b>::_) {} } }", 35),
+            ("class A { void f() { a<b>[]::_; } }", 29),
             ("class A { void f() throws\nB, _ {} }", 29),
             ("class A { void f() { final\n; } }", 27),
             ("class A extends _ {}", 16),
@@ -1025,6 +1046,70 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-local-modifier-annotation-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-select-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-select-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-select-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-select-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-method-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-method-reference-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-method-reference-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-qualified-cast-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-qualified-cast-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-qualified-cast-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-qualified-cast-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-wildcard-bound-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-wildcard-bound-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-wildcard-bound-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-wildcard-bound-after-comment/expected.error"
                 ),
             ),
             (

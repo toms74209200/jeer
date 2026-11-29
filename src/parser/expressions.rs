@@ -361,7 +361,7 @@ impl Parser<'_> {
                 self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
                 children.push(self.expression()?);
                 self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
-                children.push(self.switch_block()?);
+                children.push(self.switch_block(Self::expression_rule)?);
                 Element::Node(Node {
                     kind: NodeKind::SwitchExpr,
                     children,
@@ -549,7 +549,7 @@ impl Parser<'_> {
                     if self.kind(0) == TokenKind::Punct(Punct::Lt) {
                         children.push(self.type_arguments()?);
                     }
-                    self.expect_identifier(&mut children, Self::missing)?;
+                    self.name(&mut children)?;
                     match self.kind(0) {
                         TokenKind::Punct(Punct::LParen) => {
                             children.push(self.arguments()?);
@@ -582,7 +582,7 @@ impl Parser<'_> {
                     }
                     match self.kind(0) {
                         TokenKind::Keyword(Keyword::New) => self.bump(&mut children),
-                        _ => self.expect_identifier(&mut children, Self::missing)?,
+                        _ => self.name(&mut children)?,
                     }
                     Element::Node(Node {
                         kind: NodeKind::MethodReference,
