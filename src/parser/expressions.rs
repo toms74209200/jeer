@@ -453,13 +453,16 @@ impl Parser<'_> {
                     children,
                 })
             }
-            TokenKind::Keyword(Keyword::Void) => {
-                self.bump(&mut children);
-                Element::Node(Node {
-                    kind: NodeKind::VoidType,
-                    children,
-                })
-            }
+            TokenKind::Keyword(Keyword::Void) => match self.kind(1) {
+                TokenKind::Punct(Punct::Dot) => {
+                    self.bump(&mut children);
+                    Element::Node(Node {
+                        kind: NodeKind::VoidType,
+                        children,
+                    })
+                }
+                _ => return self.fail("illegal start of expression"),
+            },
             TokenKind::Keyword(
                 Keyword::Boolean
                 | Keyword::Byte
