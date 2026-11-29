@@ -1,10 +1,8 @@
 review = true
 text = '''
-jeer reproduces the pinned oracle (Spotless 8.12.0 with google-java-format
-2.0.0 on JDK 25) byte for byte, bugs included, and rejects what it rejects.
+jeer is written as a port of the pinned oracle (docs/development.md §8.4),
+not as a formatter of its own that is tuned to its output.
 - Port GJF's logic with its semantics (its break levels and line-break priorities), not a lookalike tuned to the corpus
 - No branch for a specific input, file or identifier: a fix is a rule that GJF also has. A mismatch that is a GJF bug is reproduced, not fixed
 - Expected outputs come only from the oracle (`scripts/generate-fixture.sh`). A mismatch is fixed in jeer, never by editing an expected output
-- Fixtures are our own minimal Java written for the construct under test, never copied from the corpus
-- The spec is Spotless and the options of its steps, an option the pinned oracle profile leaves off among them
-- Every branch of reference code jeer reproduces (every case of a switch, each arm of an if, each loop exit, each callee whose tokens, result, messages or positions it reproduces) behaves as the reference's: for every input reaching it, jeer takes the same tokens and gives the same result or message at the same position, or never reaches it'''
+- Fixtures are our own minimal Java written for the construct under test, never copied from the corpus'''
