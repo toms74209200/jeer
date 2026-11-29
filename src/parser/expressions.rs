@@ -388,7 +388,7 @@ impl Parser<'_> {
                 children.push(self.type_arguments()?);
                 match self.kind(0) {
                     TokenKind::Keyword(Keyword::This | Keyword::Super) => self.bump(&mut children),
-                    _ => return self.fail("<identifier> expected"),
+                    _ => return self.fail("illegal start of expression"),
                 }
                 children.push(self.arguments()?);
                 Element::Node(Node {

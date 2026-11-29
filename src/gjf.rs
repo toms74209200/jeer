@@ -1335,6 +1335,22 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/reject-unterminated-text-block/expected.error"),
             ),
             (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-arguments-before-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-arguments-before-semicolon/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-type-arguments-before-call/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-arguments-before-call/expected.error"
+                ),
+            ),
+            (
                 crate::pipeline::Profile::GjfReflow,
                 include_str!(
                     "../tests/fixtures/gjf-reflow/reject-reflow-fence-info-escape/input.java"

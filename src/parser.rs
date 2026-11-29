@@ -681,4 +681,32 @@ import a.B;"#,
             assert_eq!(error.map(|_| ()), Err(offset), "{source}");
         }
     }
+
+    #[test]
+    fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
+        let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-arguments-before-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-arguments-before-semicolon/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-type-arguments-before-call/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-arguments-before-call/expected.error"
+                ),
+            ),
+        ];
+        for (source, error) in cases {
+            let message = parse(source).map_err(|e| e.message);
+
+            let expected = error
+                .split_once(" error: ")
+                .map(|(_, message)| message.trim_end());
+            assert_eq!(message.err().as_deref(), expected, "{source}");
+        }
+    }
 }
