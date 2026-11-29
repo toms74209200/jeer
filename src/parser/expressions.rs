@@ -422,10 +422,30 @@ impl Parser<'_> {
 
     fn creator(&mut self, mut children: Vec<Element>) -> Parsed {
         self.bump(&mut children);
-        if self.kind(0) == TokenKind::Punct(Punct::Lt) {
+        let typed = self.kind(0) == TokenKind::Punct(Punct::Lt);
+        if typed {
             children.push(self.type_arguments()?);
         }
-        let created = self.ty()?;
+        let annotations = self.type_annotations()?;
+        let created = match (self.kind(0), typed) {
+            (
+                TokenKind::Keyword(
+                    Keyword::Boolean
+                    | Keyword::Byte
+                    | Keyword::Short
+                    | Keyword::Int
+                    | Keyword::Long
+                    | Keyword::Char
+                    | Keyword::Float
+                    | Keyword::Double,
+                ),
+                false,
+            ) => self.primitive_type(annotations)?,
+            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _) => {
+                self.class_type(annotations)?
+            }
+            _ => return self.missing("<identifier> expected"),
+        };
         let array = matches!(&created, Element::Node(node) if node.kind == NodeKind::ArrayType);
         children.push(created);
         match (self.kind(0), array) {

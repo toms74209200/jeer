@@ -230,16 +230,26 @@ impl Parser<'_> {
         }
     }
 
+    fn thrown_type(&mut self) -> Parsed {
+        let annotations = self.type_annotations()?;
+        match self.kind(0) {
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
+                self.class_type(annotations)
+            }
+            _ => self.missing("<identifier> expected"),
+        }
+    }
+
     fn method_rest(&mut self, mut children: Vec<Element>, kind: NodeKind) -> Parsed {
         children.push(self.formal_parameters()?);
         self.dimensions(&mut children)?;
         if self.kind(0) == TokenKind::Keyword(Keyword::Throws) {
             let mut throws = Vec::new();
             self.bump(&mut throws);
-            throws.push(self.ty()?);
+            throws.push(self.thrown_type()?);
             while self.kind(0) == TokenKind::Punct(Punct::Comma) {
                 self.bump(&mut throws);
-                throws.push(self.ty()?);
+                throws.push(self.thrown_type()?);
             }
             children.push(Element::Node(Node {
                 kind: NodeKind::ThrowsClause,

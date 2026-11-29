@@ -4,14 +4,8 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parsed {
-        let mut annotations = Vec::new();
-        while let (TokenKind::Punct(Punct::At), false) = (
-            self.kind(0),
-            self.kind(1) == TokenKind::Keyword(Keyword::Interface),
-        ) {
-            annotations.push(self.annotation()?);
-        }
-        let base = match self.kind(0) {
+        let annotations = self.type_annotations()?;
+        match self.kind(0) {
             TokenKind::Keyword(
                 Keyword::Boolean
                 | Keyword::Byte
@@ -21,48 +15,64 @@ impl Parser<'_> {
                 | Keyword::Char
                 | Keyword::Float
                 | Keyword::Double,
-            ) => {
-                let mut children = annotations;
-                self.bump(&mut children);
-                Element::Node(Node {
-                    kind: NodeKind::PrimitiveType,
-                    children,
-                })
-            }
+            ) => self.primitive_type(annotations),
             TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
-                let mut children = annotations;
-                self.bump(&mut children);
-                loop {
-                    if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                        children.push(self.type_arguments()?);
-                    }
-                    let annotated = self.probe(|p| {
-                        let mut ignored = Vec::new();
-                        p.bump(&mut ignored);
-                        while p.kind(0) == TokenKind::Punct(Punct::At) {
-                            p.annotation()?;
-                        }
-                        Ok(p.kind(0))
-                    });
-                    match (self.kind(0), annotated) {
-                        (TokenKind::Punct(Punct::Dot), Ok(TokenKind::Identifier)) => {
-                            self.bump(&mut children);
-                            while self.kind(0) == TokenKind::Punct(Punct::At) {
-                                children.push(self.annotation()?);
-                            }
-                            self.bump(&mut children);
-                        }
-                        _ => break,
-                    }
-                }
-                Element::Node(Node {
-                    kind: NodeKind::ClassType,
-                    children,
-                })
+                self.class_type(annotations)
             }
-            _ => return self.fail("<type> expected"),
-        };
-        self.array_type(base)
+            _ => self.fail("<type> expected"),
+        }
+    }
+
+    pub(super) fn type_annotations(&mut self) -> Result<Vec<Element>, ParseError> {
+        let mut annotations = Vec::new();
+        while let (TokenKind::Punct(Punct::At), false) = (
+            self.kind(0),
+            self.kind(1) == TokenKind::Keyword(Keyword::Interface),
+        ) {
+            annotations.push(self.annotation()?);
+        }
+        Ok(annotations)
+    }
+
+    pub(super) fn primitive_type(&mut self, annotations: Vec<Element>) -> Parsed {
+        let mut children = annotations;
+        self.bump(&mut children);
+        self.array_type(Element::Node(Node {
+            kind: NodeKind::PrimitiveType,
+            children,
+        }))
+    }
+
+    pub(super) fn class_type(&mut self, annotations: Vec<Element>) -> Parsed {
+        let mut children = annotations;
+        self.bump(&mut children);
+        loop {
+            if self.kind(0) == TokenKind::Punct(Punct::Lt) {
+                children.push(self.type_arguments()?);
+            }
+            let annotated = self.probe(|p| {
+                let mut ignored = Vec::new();
+                p.bump(&mut ignored);
+                while p.kind(0) == TokenKind::Punct(Punct::At) {
+                    p.annotation()?;
+                }
+                Ok(p.kind(0))
+            });
+            match (self.kind(0), annotated) {
+                (TokenKind::Punct(Punct::Dot), Ok(TokenKind::Identifier)) => {
+                    self.bump(&mut children);
+                    while self.kind(0) == TokenKind::Punct(Punct::At) {
+                        children.push(self.annotation()?);
+                    }
+                    self.bump(&mut children);
+                }
+                _ => break,
+            }
+        }
+        self.array_type(Element::Node(Node {
+            kind: NodeKind::ClassType,
+            children,
+        }))
     }
 
     pub(super) fn array_type(&mut self, base: Element) -> Parsed {
