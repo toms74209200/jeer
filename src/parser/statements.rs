@@ -30,6 +30,7 @@ impl Parser<'_> {
     fn statement_kind(&mut self) -> Statement {
         let declaration = self.probe(|p| {
             let mut ignored = Vec::new();
+            let first = p.kind(0);
             let modified = p.modifiers(&mut ignored)?;
             match (p.kind(0), p.text(0), p.kind(1)) {
                 (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _) => {
@@ -44,7 +45,7 @@ impl Parser<'_> {
                 _ => {}
             }
             p.ty()?;
-            match (p.kind(0), p.kind(1), modified) {
+            match (p.kind(0), p.kind(1), modified, first) {
                 (
                     TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
                     TokenKind::Punct(
@@ -55,12 +56,17 @@ impl Parser<'_> {
                         | Punct::LBracket,
                     ),
                     _,
+                    _,
                 ) => Ok(Statement::LocalVariable),
                 (
                     TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
                     _,
                     Modified::Yes,
+                    _,
                 ) => Ok(Statement::LocalVariable),
+                (_, _, _, TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
+                    Ok(Statement::LocalVariable)
+                }
                 _ => Ok(Statement::Other),
             }
         });
@@ -490,7 +496,7 @@ impl Parser<'_> {
                         children: entry,
                     }));
                 }
-                _ => return self.fail("':' or '->' expected"),
+                _ => return self.missing(": or -> expected"),
             }
         }
         self.bump(&mut children);

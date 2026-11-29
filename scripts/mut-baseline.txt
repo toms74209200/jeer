@@ -23,7 +23,6 @@ src/parser/expressions.rs	selectors	8
 src/parser/statements.rs	for_statement	6
 src/parser/statements.rs	switch_block	3
 src/parser/statements.rs	try_statement	6
-src/parser/types.rs	ty	4
 src/parser/types.rs	type_arguments	3
 src/steps/import_order.rs	apply	9
 src/steps/unused_imports.rs	apply	10

@@ -364,7 +364,10 @@ impl Parser<'_> {
                         directive.push(self.qualified_name()?);
                     }
                 }
-                _ => return self.fail("module directive expected"),
+                (TokenKind::Identifier, _) => {
+                    return self.fail("module directive keyword or '}' expected");
+                }
+                _ => return self.missing("'}' expected"),
             }
             self.expect(TokenKind::Punct(Punct::Semicolon), &mut directive)?;
             children.push(Element::Node(Node {
@@ -635,7 +638,7 @@ import a.B;"#,
             (r#"class A { void f() { case 1: } }"#, 21),
             (r#"class A { void f() { else {} } }"#, 21),
             (r#"class A { void f() { x = ; } }"#, 25),
-            (r#"class A { void f() { switch (x) { case 1 x(); } } }"#, 41),
+            (r#"class A { void f() { switch (x) { case 1 x(); } } }"#, 40),
             (r#"class A { void f() { switch (x) { foo; } } }"#, 34),
             (r#"class A { void f() { switch (x) { case 1: f(); "#, 46),
             (r#"class 1 {}"#, 5),
@@ -674,6 +677,17 @@ import a.B;"#,
             (r#"class A { void f() { g(1, ; } }"#, 26),
             (r#"class A { sealed x; non-sealed y; }"#, 23),
             (r#"class A { void f() { default: ; } }"#, 21),
+            ("class A {\n  void f() throws @B\n  {}\n}", 30),
+            ("module m {\n  foo\n}", 13),
+            ("module m {\n  1\n}", 10),
+            ("class A { void f() { a = new\n; } }", 28),
+            ("class A { void f() { try (final R\n) {} } }", 33),
+            ("class A { void f() throws\nint {} }", 25),
+            ("class A { void f() { a = new <T>\nint[1]; } }", 32),
+            ("class A { void f() { final R\n; } }", 28),
+            ("class A { void f() { @B R\n; } }", 25),
+            ("class A { void f() { static R\n; } }", 21),
+            ("class A { void f() { try (static R\n) {} } }", 26),
         ];
         for (source, offset) in cases {
             let error = parse(source).map_err(|e| e.offset);
@@ -697,6 +711,106 @@ import a.B;"#,
                 include_str!("../tests/fixtures/gjf/reject-type-arguments-before-call/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-type-arguments-before-call/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-colon-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-colon-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-colon-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-colon-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-label-colon-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-label-colon-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-label-colon-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-label-colon-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-expression-label-arrow-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-expression-label-arrow-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-expression-label-arrow-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-expression-label-arrow-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-directive-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-directive-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-directive-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-directive-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-throws-type-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-throws-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-throws-type-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-throws-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-new-type-after-newline/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-new-type-after-newline/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-new-type-after-comment/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-new-type-after-comment/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-try-resource-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-try-resource-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-try-resource-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-try-resource-name-after-comment/expected.error"
                 ),
             ),
         ];
