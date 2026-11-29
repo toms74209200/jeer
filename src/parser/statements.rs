@@ -827,7 +827,7 @@ impl Parser<'_> {
         let start = self.token(0).map_or(self.source.len(), |t| t.start);
         let mut children = Vec::new();
         let modifiers = self.pattern_modifiers(&mut children)?;
-        children.push(self.ty()?);
+        children.push(self.type_or_void()?);
         match self.kind(0) {
             TokenKind::Punct(Punct::LParen) => {
                 self.bump(&mut children);

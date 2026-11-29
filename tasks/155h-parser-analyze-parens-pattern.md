@@ -10,6 +10,7 @@ Task 155cl ports analyzeParens's CAST result as `Parser::analyze_parens` (`src/p
 
 
 The lambda fixtures `reject-lambda-parameter-annotation-before-name-after-{newline,comment}` (task 155cnc) are this task's too: `g((a` then `@A` then `x) -> 1);` gives `L4 ... illegal start of expression` from the oracle, as analyzeParens takes `(a @A x)` for a parenthesized expression whose name is followed by an annotation, while jeer parses a lambda parameter and reports `illegal start of type` on that line. Found in task 155cnc's review, also through analyzeParens: `(int @A x) -> 1` and `(a @A ...) y`.
+Found in task 155cneb and its review: `switch (o) { case void v -> {} default -> {} }` and `case void(int x) -> {}` format in the oracle, as analyzePattern (3402-3414) takes `void` as it does a primitive and the label for a pattern, against jeer's `3:23: illegal start of expression` (an instanceof pattern reads `void` as a type since 155cneb).
 
 ## Done when
 - Oracle fixtures, added in a fixtures task first, cover each form above, and pass with javac's message and line
