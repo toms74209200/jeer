@@ -43,9 +43,20 @@ impl Parser<'_> {
         }))
     }
 
+    fn type_name(&mut self) -> Result<Vec<Element>, ParseError> {
+        match self.kind(0) {
+            TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
+            _ => {
+                let mut name = Vec::new();
+                self.bump(&mut name);
+                Ok(name)
+            }
+        }
+    }
+
     pub(super) fn class_type(&mut self, annotations: Vec<Element>) -> Parsed {
         let mut children = annotations;
-        self.bump(&mut children);
+        children.extend(self.type_name()?);
         loop {
             if self.kind(0) == TokenKind::Punct(Punct::Lt) {
                 children.push(self.type_arguments()?);
@@ -59,12 +70,15 @@ impl Parser<'_> {
                 Ok(p.kind(0))
             });
             match (self.kind(0), annotated) {
-                (TokenKind::Punct(Punct::Dot), Ok(TokenKind::Identifier)) => {
+                (
+                    TokenKind::Punct(Punct::Dot),
+                    Ok(TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore)),
+                ) => {
                     self.bump(&mut children);
                     while self.kind(0) == TokenKind::Punct(Punct::At) {
                         children.push(self.annotation()?);
                     }
-                    self.bump(&mut children);
+                    children.extend(self.type_name()?);
                 }
                 _ => break,
             }

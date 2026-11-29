@@ -396,7 +396,10 @@ impl Parser<'_> {
                     children,
                 })
             }
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
+            TokenKind::Keyword(Keyword::Underscore) => {
+                return self.fail("underscore not allowed here");
+            }
+            TokenKind::Identifier => {
                 let typed = self.probe(|p| {
                     p.ty()?;
                     Ok((p.kind(0), p.kind(1)))
@@ -441,9 +444,8 @@ impl Parser<'_> {
                 ),
                 false,
             ) => self.primitive_type(annotations)?,
-            (TokenKind::Identifier, _) => self.class_type(annotations)?,
-            (TokenKind::Keyword(Keyword::Underscore), _) => {
-                return self.fail("underscore not allowed here");
+            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _) => {
+                self.class_type(annotations)?
             }
             _ => return self.missing("<identifier> expected"),
         };

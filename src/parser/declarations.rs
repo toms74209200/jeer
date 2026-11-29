@@ -233,8 +233,9 @@ impl Parser<'_> {
     fn thrown_type(&mut self) -> Parsed {
         let annotations = self.type_annotations()?;
         match self.kind(0) {
-            TokenKind::Identifier => self.class_type(annotations),
-            TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
+                self.class_type(annotations)
+            }
             _ => self.missing("<identifier> expected"),
         }
     }
