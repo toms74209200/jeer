@@ -168,7 +168,7 @@ impl Parser<'_> {
         }
     }
 
-    fn close_angle(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
+    fn close_angle(&mut self, out: &mut Vec<Element>, expected: &str) -> Result<(), ParseError> {
         let rest = match self.kind(0) {
             TokenKind::Punct(Punct::Gt) => None,
             TokenKind::Punct(Punct::GtGt) => Some(TokenKind::Punct(Punct::Gt)),
@@ -176,7 +176,7 @@ impl Parser<'_> {
             TokenKind::Punct(Punct::GtEq) => Some(TokenKind::Punct(Punct::Assign)),
             TokenKind::Punct(Punct::GtGtEq) => Some(TokenKind::Punct(Punct::GtEq)),
             TokenKind::Punct(Punct::GtGtGtEq) => Some(TokenKind::Punct(Punct::GtGtEq)),
-            _ => return self.fail("'>' expected"),
+            _ => return self.fail(expected),
         };
         match (rest, self.token(0)) {
             (Some(kind), Some(token)) => {
@@ -477,6 +477,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (Literal))) (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (ClassType))) (VariableDeclarator (NewClass (ClassType (TypeArguments)) (Arguments)))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal))))) (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Dimension) (NewArray (ArrayType (PrimitiveType) (Dimension)) (ArrayInitializer (Literal))))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal)) (Dimension)))) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (NewArray (ClassType) (Dimension (Annotation (QualifiedName)) (Literal)) (Dimension (Annotation (QualifiedName)))))))))))"#,
             ),
             (
+                r#"class A { void f() { try (a<b>.c) {} } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (ClassType (TypeArguments (ClassType))))) (Block)))))))"#,
+            ),
+            (
                 r#"class A { void f() { sealed = 1; sealed.f(); } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Literal))) (ExpressionStmt (MethodCall (Name) (Arguments))))))))"#,
             ),
@@ -719,6 +723,14 @@ import a.B;"#,
             ("class A { void f() { a<b>[]::_; } }", 29),
             ("class A { public static public void f() {} }", 24),
             ("sealed sealed class B {}", 7),
+            ("class A { void f() { a<? b> x; } }", 23),
+            ("class A { void f() { try (a\n<b>) {} } }", 28),
+            ("class A { void f() { try (a<b>.c()) {} } }", 32),
+            ("class A { void f() { try (a<b>.c<d>) {} } }", 32),
+            ("class A { void f() { a<b>.super.f(); } }", 26),
+            ("class A { void f() { a<b>.@A 1; } }", 28),
+            ("class A { void f() { for (a<b>[0];;) {} } }", 31),
+            ("class A { void f() { a < b > c > d; } }", 30),
             (
                 "class A { void f() { switch (o) { case static static String s -> {} default -> {} } } }",
                 46,
@@ -1173,6 +1185,154 @@ import a.B;"#,
                 include_str!(
                     "../tests/fixtures/gjf/reject-local-sealed-class-after-comment/expected.error"
                 ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-unclosed-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-unclosed-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-unclosed-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-unclosed-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-qualified-unclosed-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-qualified-unclosed-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-qualified-unclosed-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-qualified-unclosed-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-wildcard-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-wildcard-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-wildcard-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-wildcard-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-array-index-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-array-index-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-array-index-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-array-index-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-class-literal-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-class-literal-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-class-literal-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-class-literal-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-this-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-this-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-this-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-this-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-generic-call-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-generic-call-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-generic-call-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-generic-call-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-new-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-new-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-new-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-new-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-resource-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-resource-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-resource-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-statement-resource-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-malformed-generic/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-malformed-generic/expected.error"),
             ),
             (
                 include_str!(

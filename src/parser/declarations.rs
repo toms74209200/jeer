@@ -531,7 +531,7 @@ impl Parser<'_> {
                 _ => break,
             }
         }
-        self.close_angle(&mut children)?;
+        self.close_angle(&mut children, "'>' expected")?;
         Ok(Element::Node(Node {
             kind: NodeKind::TypeParameters,
             children,
