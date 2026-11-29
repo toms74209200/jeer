@@ -867,6 +867,7 @@ import a.B;"#,
             ("class A { void f() { int @A x; } }", 25),
             ("class A { void f() { a.b @A x; } }", 25),
             ("class A { void f() { var[] @A [] x = null; } }", 21),
+            ("class A { void f() { x = void; } }", 25),
             ("class A { a @1 x; }", 13),
             ("class A { a @interface B {} }", 11),
             ("class A { void f(int @A [] @1 x) {} }", 28),
@@ -1531,6 +1532,94 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-generic-array-type-resource-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-primitive-annotation-class-literal-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-primitive-annotation-class-literal-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-primitive-annotation-class-literal-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-primitive-annotation-class-literal-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotation-class-literal-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotation-class-literal-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotation-class-literal-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotation-class-literal-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-argument-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-argument-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-argument-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-argument-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-array-class-literal-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-array-class-literal-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-array-class-literal-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-array-class-literal-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-expression-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-expression-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-expression-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-expression-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-operand-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-operand-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-operand-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-operand-after-newline/expected.error"
                 ),
             ),
             (
