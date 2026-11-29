@@ -30,8 +30,19 @@ impl Parser<'_> {
     fn statement_kind(&mut self) -> Statement {
         let declaration = self.probe(|p| {
             let mut ignored = Vec::new();
-            let first = p.kind(0);
-            let modified = p.modifiers(&mut ignored)?;
+            let by_first = match p.kind(0) {
+                TokenKind::Keyword(Keyword::Abstract | Keyword::Strictfp) => {
+                    Some(Statement::LocalClass)
+                }
+                TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At) => {
+                    Some(Statement::LocalVariable)
+                }
+                _ => None,
+            };
+            let modified = match p.modifiers(&mut ignored) {
+                Ok(modified) => modified,
+                Err(error) => return by_first.ok_or(error),
+            };
             match (p.kind(0), p.text(0), p.kind(1)) {
                 (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _) => {
                     return Ok(Statement::LocalClass);
@@ -44,14 +55,8 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
-            match first {
-                TokenKind::Keyword(Keyword::Abstract | Keyword::Strictfp) => {
-                    return Ok(Statement::LocalClass);
-                }
-                TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At) => {
-                    return Ok(Statement::LocalVariable);
-                }
-                _ => {}
+            if let Some(statement) = by_first {
+                return Ok(statement);
             }
             p.ty()?;
             match (p.kind(0), p.kind(1), modified) {

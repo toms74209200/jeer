@@ -690,6 +690,8 @@ import a.B;"#,
             ("class A { void f() { try (static R\n) {} } }", 26),
             ("class A { void f() { abstract\n; } }", 30),
             ("class A { void f() { abstract final R\n; } }", 36),
+            ("class A { void f() { final @\n1 x; } }", 28),
+            ("class A { void f() { abstract @\n1 class B {} } }", 31),
             ("class A { void f() throws\nB, _ {} }", 29),
             ("class A { void f() { final\n; } }", 27),
             ("class A extends _ {}", 16),
@@ -1007,6 +1009,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-local-annotation-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-modifier-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-modifier-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-modifier-annotation-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-modifier-annotation-after-comment/expected.error"
                 ),
             ),
             (
