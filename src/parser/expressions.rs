@@ -99,7 +99,7 @@ impl Parser<'_> {
                         _ => {
                             let mut parameter = Vec::new();
                             self.modifiers(&mut parameter)?;
-                            parameter.push(self.ty()?);
+                            parameter.push(self.type_or_void()?);
                             if self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
                                 self.bump(&mut parameter);
                             }
@@ -356,7 +356,7 @@ impl Parser<'_> {
         children.push(self.type_or_void()?);
         while self.kind(0) == TokenKind::Punct(Punct::Amp) {
             self.bump(&mut children);
-            children.push(self.ty()?);
+            children.push(self.type_or_void()?);
         }
         self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
         let operand = match self.lambda_start() {
