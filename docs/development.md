@@ -199,7 +199,7 @@ A task (a PR) is made of minimal commits: one commit, one subject, and everythin
 - The subject is at most 72 characters and does not end with a period
 - The subject describes one change: outside `code spans` it contains no `and`, `,` or `&`
 - The message has no directive that skips CI (`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]`, `skip-checks: true`)
-- A body, if any, is separated from the subject by a blank line, and explains why; the evidence a review needs belongs there too, such as the GJF bug a change reproduces or the mapping of a ported list (compatibility policy)
+- A body, if any, is separated from the subject by a blank line, and explains why; the evidence a review needs belongs there too, such as the GJF bug a change reproduces or the mapping of a ported list (§8.7)
 - Emoji are written as `:code:`. Merge commits are written by GitHub from the PR title and are not checked
 
 ### 8.3 Emoji and verbs
@@ -243,3 +243,38 @@ Verbs, in the imperative: Add, Change, Update, Bump, Fix, Remove, Rename, Move, 
 
 ### 8.6 Records of the HOOTL run
 For the experiment of §1, the evidence is kept where it survives the container: shampoo's ledger and statistics under `.git/`, GitHub's PRs, issues and workflow runs, and the agents' session transcripts copied to `.hootl/` (untracked). Match rates are recomputed from git history, since the oracle and the corpora are pinned.
+
+### 8.7 Tasks, pull requests and ports
+
+These are the workflow: how a task is cut, carried through a pull request and its review, and how a port records what it ported. The policies in `.shampoo/policies/` say how the code must be; a review checks the diff against them and the commits and task files against this section, and reports a breach of this section as a finding that cites it.
+
+**Tasks.** Tasks are the files in tasks/, taken in the order of their names. A task
+that turns out too large for one reviewable PR is split: do the first part,
+and in the same PR add task files for the rest, named so they sort right
+after it, or after a later task their Done-when needs (below), each
+with its own "Done when". A finding outside the task, such
+as a mismatch class for later, becomes a task file in the PR, not a change.
+- A task changes one bounded context (one module root, `src/<context>.rs` and `src/<context>/`) plus the fixtures and tests that judge it; a change that needs another context's internals is a task of its own. The context is the one jeer changes to match the oracle, not the stage that prints the message (a javac message the lexer gives is the lexer's; GJF's reparse of its own output, and the position GJF reports an error of its own at, are `gjf`'s; a javac error's position is the parser's; only placing an offset at a line and column, and `LINE_UNDEFINED`, are `pipeline`'s; a formatting mismatch is the context of the Spotless step that formats it, `gjf` for google-java-format and `steps` for the others), and it is decided before any code: whoever writes a task file names, on its `Bounded context:` line, the context every case and every Done-when item needs, and cuts a file whose cases need two into one file per context; a review's `task` finding names the context of its cases, one finding per context
+- The cut is checked again with the oracle's messages in hand: the fixtures task in its first `:memo:` commit, and an implementation whose fixtures already exist before its first code commit, each move a case or Done-when item of another context into a task file of that context (named by the next rule) in a `:memo:` commit; the moved cases' fixtures stay, skipped, and the new file's Done-when names them; the review of that PR judges every case and Done-when item against the `Bounded context:` line
+- A task file added in a PR is named so it sorts after every task that provides what its Done-when needs: another context's API, a construct of its own context, or a rejection position, such as `pipeline`'s `LINE_UNDEFINED`, which comes with the task that adds it. Check the tasks sorted before the name against the Done-when before choosing it
+- A task's PR stays small enough to review in one pass, a few hundred changed lines of src; when it grows past that, the rest becomes task files
+- A review judges the task's Done-when and the policies on the diff; mismatches outside the Done-when become task files instead of rounds of review
+- A fixtures task uses only constructs of tasks sorted at or before the implementation it specifies. When an implementation task finds a fixture that needs a later task's construct, it stops and does a fixtures task first, from master on a branch named after its file (`<number>-fixtures-<subject>`, sorted right before the implementation): its first commit adds the task file with its Done-when (`:memo:`), which the review judges; the PR names the blocked fixture, still skipped, in the later task's Done-when and adds a replacement of the implementation's own constructs; its last commit deletes the task file as done. The implementation resumes on its branch, rebased, once that PR is merged
+
+- Adding fixtures is a task of its own (a spec change), merged before the implementation that passes them: new fixtures carry a `skip` marker, and the implementation deletes the markers it makes pass
+
+- An option the pinned oracle profile leaves off is a task (an oracle profile, its fixtures, the port), never a question for the human
+- Adding a crate goes through `shampoo ask` with the reason, and into scripts/allowed-crates.txt; porting the part of a library the reference uses is part of the task, not a choice to ask about, and a crate is asked for only when that port would be unreasonable (the dependencies policy)
+
+**Pull requests.** A pull request is one task, on its own branch, made of minimal commits
+(§8.2).
+- Branch from the current master with `git switch -c <task file name>`
+- Every commit passes the checks on its own; one subject per commit, with the format of §8.2
+- A commit that fixes a review's must finding, amended or new, quotes the finding at the head of a list in its body, then lists every case of the class the finding is one case of (§8.5), or the finding's own cases when it names no class, each found in the diff and the reference and each with what now covers it; when the cases are paths into code the commit changes, the list walks them both ways: the callers of each changed function, found by its name and by its use as a value (`Self::name`), and the calls the changed function itself makes that reach the changed behaviour, so the review checks the list once. The next review reports a case the code still leaves uncovered under the finding's own policy, and a case the code covers but the list leaves out as a finding that cites this section
+- Each commit that adds code paths (a branch, a match arm, a visit method) lists them in its body, each with the committed test or un-skipped fixture that guards it, so the review checks the lists against the diff once (the tests policy asks for the guard itself)
+- A commit that reproduces a GJF bug says so in its message
+- The PR title follows the commit format; its body says what the task was, what was decided, the corpus match rate before and after (`scripts/corpus-diff.sh dev`) and the tokens the task spent (`scripts/token-usage.sh`: total, output, and tokens per changed line of src)
+- The pull request is done when its checks pass; shampoo merges it with a merge commit. Nothing skips CI and nothing pushes to master
+
+**Ports.**
+- A port of a list in the reference (GJF's `sync` calls, its visit methods, its cleanup passes) maps every entry in the message of the commit that adds the port: the reference site, and the jeer site or why jeer never reaches it, so the review checks the mapping once. An op the port adds to the builder is mapped on both sides: where the visitor emits it and where LayoutBuilder.buildTree places it in the Doc tree. A port of a routine in the reference is such a list too: its branches (every case of a switch the commit reproduces, with an arm in jeer or not, each arm of an if, each loop exit, and each callee whose tokens, result, messages or positions it reproduces), for every routine the commit reproduces, not only those its task names; each branch is named by its routine and its condition as the reference writes it, and maps to one of: jeer code that, for every input reaching the branch, takes the same tokens and gives the same result or message at the same position; why jeer never reaches it; or the task file that ports it, with jeer's behaviour until then; any other branch is ported; a fix of a branch a review reports restates the whole map in its commit, and such a finding's class is every branch of the mapped routines
