@@ -33,40 +33,47 @@ pub struct Unit {
 }
 
 pub fn parse(source: &str) -> Result<Unit, ParseError> {
-    let lexer::Lexed { tokens, text } = lexer::scan(source).map_err(|e| ParseError {
-        offset: e.offset,
-        message: e.kind.to_string(),
-    })?;
-    let significant = tokens
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| matches!(t.kind.class(), TokenClass::Significant))
-        .map(|(i, _)| i)
-        .collect::<Vec<usize>>();
-    let mut closing = vec![None; significant.len()];
-    let mut open = Vec::new();
-    for (position, &index) in significant.iter().enumerate() {
-        match tokens[index].kind {
-            TokenKind::Punct(Punct::LParen) => open.push(position),
-            TokenKind::Punct(Punct::RParen) => {
-                if let Some(start) = open.pop() {
-                    closing[start] = Some(position);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut parser = Parser {
-        source,
-        tokens,
-        significant,
-        closing,
-        pos: 0,
-        raw: 0,
-        split: None,
-    };
+    let (mut parser, text) = Parser::new(source)?;
     let tree = parser.compilation_unit()?;
     Ok(Unit { tree, text })
+}
+
+impl<'a> Parser<'a> {
+    fn new(source: &'a str) -> Result<(Self, Translated), ParseError> {
+        let lexer::Lexed { tokens, text } = lexer::scan(source).map_err(|e| ParseError {
+            offset: e.offset,
+            message: e.kind.to_string(),
+        })?;
+        let significant = tokens
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| matches!(t.kind.class(), TokenClass::Significant))
+            .map(|(i, _)| i)
+            .collect::<Vec<usize>>();
+        let mut closing = vec![None; significant.len()];
+        let mut open = Vec::new();
+        for (position, &index) in significant.iter().enumerate() {
+            match tokens[index].kind {
+                TokenKind::Punct(Punct::LParen) => open.push(position),
+                TokenKind::Punct(Punct::RParen) => {
+                    if let Some(start) = open.pop() {
+                        closing[start] = Some(position);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let parser = Parser {
+            source,
+            tokens,
+            significant,
+            closing,
+            pos: 0,
+            raw: 0,
+            split: None,
+        };
+        Ok((parser, text))
+    }
 }
 
 impl Parser<'_> {
@@ -861,6 +868,8 @@ import a.B;"#,
                 "class A { void f(Object o) { switch (o) { case final R(int x) -> {} } } }",
                 47,
             ),
+            ("class A { void f() { x = (List<?\n_>) y; } }", 33),
+            ("class A ) {}", 7),
         ];
         for (source, offset) in cases {
             let error = parse(source).map_err(|e| e.offset);
@@ -2754,6 +2763,22 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-final-case-record-pattern-after-comment/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-in-cast-type-argument-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-in-cast-type-argument-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-in-cast-type-argument-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-underscore-in-cast-type-argument-after-comment/expected.error"
+                ),
+            ),
         ];
         for (source, error) in cases {
             let message = parse(source).map_err(|e| e.message);
@@ -2835,6 +2860,39 @@ import a.B;"#,
                 message.err(),
                 Some(format!("modifier {reported} not allowed here")),
                 "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_parenthesis_then_returns_a_cast_where_javac_analyze_parens_finds_one() {
+        let cases = [
+            ("(int[]) y", "(Cast"),
+            ("(@a.B(1) C) y", "(Cast"),
+            ("(@A B) y", "(Cast"),
+            ("(a[][]) y", "(Cast"),
+            ("(a[0]) + b", "(Binary (Parenthesized"),
+            ("(List<List<A>>) y", "(Cast"),
+            ("(A<B<C<D>>>) y", "(Cast"),
+            ("(A<B>.C) y", "(Cast"),
+            ("(a > b) + c", "(Binary (Parenthesized"),
+            ("(A<B<C>, D>) y", "(Cast"),
+            ("(a(b)) + c", "(Binary (Parenthesized"),
+            ("(Map<K, V>) y", "(Cast"),
+            ("(List<? extends A>) y", "(Cast"),
+            ("(List<?>) y", "(Cast"),
+            ("(a.B & C) y", "(Cast"),
+            ("(a + b) * c", "(Binary (Parenthesized"),
+        ];
+        for (expression, shape) in cases {
+            let source = format!("class A {{ void f() {{ x = {expression}; }} }}");
+
+            let tree = parse(&source).map(|unit| unit.tree.to_string());
+
+            assert!(
+                tree.as_ref()
+                    .is_ok_and(|t| t.contains(&format!("(Assignment (Name) {shape}"))),
+                "{source}: {tree:?}"
             );
         }
     }
