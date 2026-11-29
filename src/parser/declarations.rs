@@ -561,10 +561,10 @@ impl Parser<'_> {
             if self.kind(0) == TokenKind::Keyword(Keyword::Extends) {
                 let mut bound = Vec::new();
                 self.bump(&mut bound);
-                bound.push(self.ty()?);
+                bound.push(self.type_or_void()?);
                 while self.kind(0) == TokenKind::Punct(Punct::Amp) {
                     self.bump(&mut bound);
-                    bound.push(self.ty()?);
+                    bound.push(self.type_or_void()?);
                 }
                 parameter.push(Element::Node(Node {
                     kind: NodeKind::TypeBound,

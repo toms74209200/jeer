@@ -26,9 +26,13 @@ impl Parser<'_> {
     }
 
     pub(super) fn type_or_void(&mut self) -> Parsed {
-        match self.kind(0) {
+        let start = self.probe(|p| {
+            p.type_annotations()?;
+            Ok(p.kind(0))
+        })?;
+        match start {
             TokenKind::Keyword(Keyword::Void) => {
-                let mut children = Vec::new();
+                let mut children = self.type_annotations()?;
                 self.bump(&mut children);
                 Ok(Element::Node(Node {
                     kind: NodeKind::VoidType,
