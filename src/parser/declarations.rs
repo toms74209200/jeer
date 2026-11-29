@@ -532,7 +532,7 @@ impl Parser<'_> {
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut component = Vec::new();
             self.modifiers(&mut component)?;
-            component.push(self.unchecked_type()?);
+            component.push(self.unchecked_type(Self::type_or_void)?);
             self.variable_arity(&mut component)?;
             self.expect_identifier(&mut component, Self::missing)?;
             children.push(Element::Node(Node {
@@ -616,7 +616,7 @@ impl Parser<'_> {
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut parameter = Vec::new();
             self.modifiers(&mut parameter)?;
-            parameter.push(self.unchecked_type()?);
+            parameter.push(self.unchecked_type(Self::type_or_void)?);
             let kind = match (self.kind(0), self.kind(1), self.kind(2)) {
                 (TokenKind::Keyword(Keyword::This), _, _) => {
                     self.bump(&mut parameter);

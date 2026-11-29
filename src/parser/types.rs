@@ -4,7 +4,16 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parsed {
-        let ty = self.unchecked_type()?;
+        let ty = self.unchecked_type(Self::type_or_void)?;
+        self.annotations_end(ty)
+    }
+
+    pub(super) fn expression_argument(&mut self) -> Parsed {
+        let ty = self.unchecked_type(Self::expression_argument)?;
+        self.annotations_end(ty)
+    }
+
+    fn annotations_end(&mut self, ty: Element) -> Parsed {
         let end = self.probe(|p| {
             p.type_annotations()?;
             Ok(p.kind(0))
@@ -16,12 +25,26 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn unchecked_type(&mut self) -> Parsed {
-        let base = self.type_base()?;
+    pub(super) fn type_or_void(&mut self) -> Parsed {
+        match self.kind(0) {
+            TokenKind::Keyword(Keyword::Void) => {
+                let mut children = Vec::new();
+                self.bump(&mut children);
+                Ok(Element::Node(Node {
+                    kind: NodeKind::VoidType,
+                    children,
+                }))
+            }
+            _ => self.ty(),
+        }
+    }
+
+    pub(super) fn unchecked_type(&mut self, argument: fn(&mut Self) -> Parsed) -> Parsed {
+        let base = self.type_base(argument)?;
         self.array_type(base)
     }
 
-    pub(super) fn type_base(&mut self) -> Parsed {
+    pub(super) fn type_base(&mut self, argument: fn(&mut Self) -> Parsed) -> Parsed {
         let annotations = self.type_annotations()?;
         match self.kind(0) {
             TokenKind::Keyword(
@@ -35,7 +58,7 @@ impl Parser<'_> {
                 | Keyword::Double,
             ) => Ok(self.primitive(annotations)),
             TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
-                self.class_type_name(annotations)
+                self.class_type_name(annotations, argument)
             }
             _ => self.fail("illegal start of type"),
         }
@@ -73,16 +96,20 @@ impl Parser<'_> {
     }
 
     pub(super) fn class_type(&mut self, annotations: Vec<Element>) -> Parsed {
-        let base = self.class_type_name(annotations)?;
+        let base = self.class_type_name(annotations, Self::type_or_void)?;
         self.array_type(base)
     }
 
-    pub(super) fn class_type_name(&mut self, annotations: Vec<Element>) -> Parsed {
+    pub(super) fn class_type_name(
+        &mut self,
+        annotations: Vec<Element>,
+        argument: fn(&mut Self) -> Parsed,
+    ) -> Parsed {
         let mut children = annotations;
         children.extend(self.type_name()?);
         loop {
             if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                children.push(self.type_arguments()?);
+                children.push(self.type_arguments(argument)?);
             }
             let annotated = self.probe(|p| {
                 let mut ignored = Vec::new();
@@ -158,7 +185,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn type_arguments(&mut self) -> Parsed {
+    pub(super) fn type_arguments(&mut self, reader: fn(&mut Self) -> Parsed) -> Parsed {
         let mut children = Vec::new();
         self.bump(&mut children);
         if !matches!(
@@ -196,7 +223,7 @@ impl Parser<'_> {
                         match self.kind(0) {
                             TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
                                 self.bump(&mut argument);
-                                argument.push(self.ty()?);
+                                argument.push(reader(self)?);
                             }
                             TokenKind::Keyword(
                                 Keyword::Underscore | Keyword::Assert | Keyword::Enum,
@@ -208,7 +235,7 @@ impl Parser<'_> {
                             children: argument,
                         }));
                     }
-                    _ => children.push(self.ty()?),
+                    _ => children.push(reader(self)?),
                 }
                 match self.kind(0) {
                     TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
