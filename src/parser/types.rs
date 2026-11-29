@@ -4,6 +4,11 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parsed {
+        let base = self.type_base()?;
+        self.array_type(base)
+    }
+
+    pub(super) fn type_base(&mut self) -> Parsed {
         let annotations = self.type_annotations()?;
         match self.kind(0) {
             TokenKind::Keyword(
@@ -15,9 +20,9 @@ impl Parser<'_> {
                 | Keyword::Char
                 | Keyword::Float
                 | Keyword::Double,
-            ) => self.primitive_type(annotations),
+            ) => Ok(self.primitive(annotations)),
             TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
-                self.class_type(annotations)
+                self.class_type_name(annotations)
             }
             _ => self.fail("illegal start of type"),
         }
@@ -35,12 +40,17 @@ impl Parser<'_> {
     }
 
     pub(super) fn primitive_type(&mut self, annotations: Vec<Element>) -> Parsed {
+        let base = self.primitive(annotations);
+        self.array_type(base)
+    }
+
+    fn primitive(&mut self, annotations: Vec<Element>) -> Element {
         let mut children = annotations;
         self.bump(&mut children);
-        self.array_type(Element::Node(Node {
+        Element::Node(Node {
             kind: NodeKind::PrimitiveType,
             children,
-        }))
+        })
     }
 
     fn type_name(&mut self) -> Result<Vec<Element>, ParseError> {
