@@ -5,8 +5,11 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 
 enum TypeEnd {
     Bare,
+    Array(usize),
     Other,
 }
+
+const NOT_A_STATEMENT: &str = "not a statement";
 
 const RESOURCE_NEEDS_VARIABLE: &str = "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable";
 
@@ -130,9 +133,37 @@ impl Parser<'_> {
         Ok(Some(ty))
     }
 
+    fn array_resource(&mut self) -> Result<(), ParseError> {
+        let array = self.probe(|p| {
+            let base = p.type_base()?;
+            if let Element::Node(Node {
+                kind: NodeKind::PrimitiveType,
+                ..
+            }) = base
+            {
+                p.type_annotations()?;
+            }
+            let at = p.token(0).map_or(p.source.len(), |t| t.start);
+            let mut dimensions = Vec::new();
+            p.dimensions(&mut dimensions)?;
+            Ok((at, dimensions, p.kind(0)))
+        });
+        match array {
+            Ok((offset, dimensions, end)) => match (dimensions.as_slice(), end) {
+                ([_, ..], TokenKind::Punct(Punct::RParen | Punct::Semicolon)) => Err(ParseError {
+                    offset,
+                    message: RESOURCE_NEEDS_VARIABLE.to_owned(),
+                }),
+                _ => Ok(()),
+            },
+            Err(_) => Ok(()),
+        }
+    }
+
     fn bare_type(
         &mut self,
         bare: fn(&mut Self) -> Result<Option<Element>, ParseError>,
+        array: &str,
     ) -> Result<Option<Element>, ParseError> {
         let start = self.probe(Self::generic_start);
         let end = self.probe(|p| match p.class_type_name(Vec::new()) {
@@ -142,6 +173,10 @@ impl Parser<'_> {
         match (start, end) {
             (Err(_), _) | (Ok(()), Ok(TypeEnd::Other)) => Ok(None),
             (Ok(()), Ok(TypeEnd::Bare)) => bare(self),
+            (Ok(()), Ok(TypeEnd::Array(offset))) => Err(ParseError {
+                offset,
+                message: array.to_owned(),
+            }),
             (Ok(()), Err(error)) => Err(error),
         }
     }
@@ -149,13 +184,26 @@ impl Parser<'_> {
     fn type_end(&mut self) -> Result<TypeEnd, ParseError> {
         let mut ignored = Vec::new();
         match (self.kind(0), self.kind(1)) {
-            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _)
-            | (TokenKind::Punct(Punct::LBracket), TokenKind::Punct(Punct::RBracket)) => {
+            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _) => {
                 Ok(TypeEnd::Other)
             }
-            (TokenKind::Punct(Punct::LBracket), _) => {
-                self.bump(&mut ignored);
-                self.missing("']' expected")
+            (TokenKind::Punct(Punct::LBracket | Punct::At), _) => {
+                let at = self.token(0).map_or(self.source.len(), |t| t.start);
+                self.dimensions(&mut ignored)?;
+                match self.kind(0) {
+                    TokenKind::Punct(Punct::ColonColon) => Ok(TypeEnd::Other),
+                    TokenKind::Punct(Punct::LBracket | Punct::At) => {
+                        self.type_annotations()?;
+                        match self.kind(0) {
+                            TokenKind::Punct(Punct::LBracket) => {
+                                self.bump(&mut ignored);
+                                self.missing("']' expected")
+                            }
+                            _ => Ok(TypeEnd::Bare),
+                        }
+                    }
+                    _ => Ok(TypeEnd::Array(at)),
+                }
             }
             (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::Lt)) => {
                 self.bump(&mut ignored);
@@ -326,7 +374,7 @@ impl Parser<'_> {
             ) => Ok(()),
             _ => Err(ParseError {
                 offset: first.map_or(0, |t| t.start),
-                message: "not a statement".to_owned(),
+                message: NOT_A_STATEMENT.to_owned(),
             }),
         }
     }
@@ -499,7 +547,7 @@ impl Parser<'_> {
                 }));
             }
             _ => {
-                self.bare_type(|p| p.fail("not a statement"))?;
+                self.bare_type(|p| p.fail(NOT_A_STATEMENT), NOT_A_STATEMENT)?;
                 self.expression_list(&mut init)?;
             }
         }
@@ -557,7 +605,8 @@ impl Parser<'_> {
                         resource
                     }
                     Statement::LocalClass | Statement::SealedClass | Statement::Other => {
-                        match self.bare_type(Self::bare_resource)? {
+                        self.array_resource()?;
+                        match self.bare_type(Self::bare_resource, RESOURCE_NEEDS_VARIABLE)? {
                             Some(ty) => vec![ty],
                             None => vec![self.expression()?],
                         }
@@ -617,7 +666,7 @@ impl Parser<'_> {
     }
 
     fn expression_statement(&mut self) -> Parsed {
-        self.bare_type(|p| p.fail("not a statement"))?;
+        self.bare_type(|p| p.fail(NOT_A_STATEMENT), NOT_A_STATEMENT)?;
         let expression = self.expression()?;
         Self::statement_expression(&expression)?;
         let mut children = vec![expression];
