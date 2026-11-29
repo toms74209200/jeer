@@ -477,6 +477,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (Literal))) (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (ClassType))) (VariableDeclarator (NewClass (ClassType (TypeArguments)) (Arguments)))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal))))) (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Dimension) (NewArray (ArrayType (PrimitiveType) (Dimension)) (ArrayInitializer (Literal))))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal)) (Dimension)))) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (NewArray (ClassType) (Dimension (Annotation (QualifiedName)) (Literal)) (Dimension (Annotation (QualifiedName)))))))))))"#,
             ),
             (
+                r#"class A { void f() { sealed = 1; sealed.f(); } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Literal))) (ExpressionStmt (MethodCall (Name) (Arguments))))))))"#,
+            ),
+            (
                 r#"class A { void f() { class L {} record M(int x) {} enum N { X } interface O {} @interface P {} abstract static class Q {} } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalClassDecl (ClassDecl (Modifiers) (ClassBody))) (LocalClassDecl (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (PrimitiveType))) (ClassBody))) (LocalClassDecl (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers))))) (LocalClassDecl (InterfaceDecl (Modifiers) (ClassBody))) (LocalClassDecl (AnnotationTypeDecl (Modifiers) (ClassBody))) (LocalClassDecl (ClassDecl (Modifiers) (ClassBody))))))))"#,
             ),
@@ -713,6 +717,32 @@ import a.B;"#,
             ),
             ("class A { void f() { for (;; a<b>::_) {} } }", 35),
             ("class A { void f() { a<b>[]::_; } }", 29),
+            ("class A { public static public void f() {} }", 24),
+            ("sealed sealed class B {}", 7),
+            (
+                "class A { void f() { switch (o) { case static static String s -> {} default -> {} } } }",
+                46,
+            ),
+            (
+                "class A { void f() { try (sealed final B b = null) {} } }",
+                32,
+            ),
+            ("class A { non-/* c */sealed class B {} }", 13),
+            ("class A { void f() { non - sealed class B {} } }", 21),
+            ("class A { void f() { non-/* c */sealed class B {} } }", 21),
+            (
+                "class A { void f() { switch (o) { case final final String s -> {} default -> {} } } }",
+                45,
+            ),
+            (
+                "class A { void f() { for (sealed final int x = 0;;) {} } }",
+                26,
+            ),
+            ("non-sealed sealed sealed class B {}", 18),
+            ("class A { void f() { final @X final int x; } }", 30),
+            ("class A { void f() { sealed final class B {} } }", 21),
+            ("class A { void f() { non-sealed class B {} } }", 21),
+            ("class A { void f() { non-sealed @interface B {} } }", 21),
             ("class A { void f() throws\nB, _ {} }", 29),
             ("class A { void f() { final\n; } }", 27),
             ("class A extends _ {}", 16),
@@ -1110,6 +1140,38 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-underscore-wildcard-bound-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-repeated-modifier-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-repeated-modifier-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-repeated-modifier-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-repeated-modifier-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-sealed-class-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-sealed-class-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-sealed-class-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-sealed-class-after-comment/expected.error"
                 ),
             ),
             (

@@ -1,4 +1,4 @@
-use super::declarations::Modified;
+use super::declarations::{Flag, Modified};
 use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -6,6 +6,7 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 enum Statement {
     LocalVariable,
     LocalClass,
+    SealedClass,
     Other,
 }
 
@@ -28,6 +29,29 @@ impl Parser<'_> {
     }
 
     fn statement_kind(&mut self) -> Statement {
+        let sealed = self
+            .sealed_modifier()
+            .map(|(next, flag)| (self.kind(next), self.kind(next + 1), flag));
+        match sealed {
+            Some((TokenKind::Punct(Punct::At), after, flag))
+                if flag == Flag::NonSealed || after != TokenKind::Keyword(Keyword::Interface) =>
+            {
+                return Statement::SealedClass;
+            }
+            Some((
+                TokenKind::Keyword(
+                    Keyword::Abstract
+                    | Keyword::Final
+                    | Keyword::Strictfp
+                    | Keyword::Class
+                    | Keyword::Interface
+                    | Keyword::Enum,
+                ),
+                _,
+                _,
+            )) => return Statement::SealedClass,
+            _ => {}
+        }
         let declaration = self.probe(|p| {
             let mut ignored = Vec::new();
             let by_first = match p.kind(0) {
@@ -139,6 +163,9 @@ impl Parser<'_> {
                     kind: NodeKind::LocalVariableDecl,
                     children,
                 }))
+            }
+            Statement::SealedClass => {
+                self.fail("sealed or non-sealed local classes are not allowed")
             }
             Statement::Other => self.statement(),
         }
@@ -416,7 +443,9 @@ impl Parser<'_> {
                         resource.push(self.expression()?);
                         resource
                     }
-                    Statement::LocalClass | Statement::Other => vec![self.expression()?],
+                    Statement::LocalClass | Statement::SealedClass | Statement::Other => {
+                        vec![self.expression()?]
+                    }
                 };
                 resources.push(Element::Node(Node {
                     kind: NodeKind::Resource,
@@ -579,18 +608,22 @@ impl Parser<'_> {
     }
 
     fn case_element(&mut self) -> Parsed {
-        let pattern = self.probe(|p| {
+        let start = self.probe(|p| {
             let mut ignored = Vec::new();
-            p.modifiers(&mut ignored)?;
-            p.ty()?;
-            Ok(p.kind(0))
+            let modified = p.modifiers(&mut ignored)?;
+            Ok((modified, p.ty().map(|_| p.kind(0))))
         });
-        match pattern {
-            Ok(
-                TokenKind::Identifier
-                | TokenKind::Keyword(Keyword::Underscore)
-                | TokenKind::Punct(Punct::LParen),
-            ) => self.pattern(Self::fail),
+        match start {
+            Err(_)
+            | Ok((Modified::Yes, _))
+            | Ok((
+                Modified::No,
+                Ok(
+                    TokenKind::Identifier
+                    | TokenKind::Keyword(Keyword::Underscore)
+                    | TokenKind::Punct(Punct::LParen),
+                ),
+            )) => self.pattern(Self::fail),
             _ => self.conditional_expression(),
         }
     }
