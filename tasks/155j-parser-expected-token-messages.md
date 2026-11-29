@@ -5,9 +5,11 @@ Bounded context: `parser` (`src/parser.rs`, `src/parser/`).
 javac reports a missing token as `'<token>' expected`, with the token as javac's Tokens.TokenKind names it, and Spotless prints that message. jeer's `Parser::expect` (`src/parser.rs`) formats it as `{kind:?} expected`, the Debug name of jeer's TokenKind, at every one of its call sites in `src/parser.rs` and `src/parser/`. Found in task 155b's review, oracle against jeer:
 - `int x = 1` then `}` in a method: `L3 ... ';' expected` against `3:14: Punct(Semicolon) expected`
 - `<T> this` then `.x();` in a constructor: `L4 ... '(' expected` against `3:13: Punct(LParen) expected` (its line is task 155k)
+- `tests/fixtures/gjf/reject-missing-paren` (`if (x {`): `L3 ... ')' expected` against `3:10: Punct(RParen) expected`
+- `tests/fixtures/gjf/reject-malformed-generic` (`List<String x;`): `L2 ... > or ',' expected` against `2:15: '>' expected`, from `Parser::fail` in `src/parser.rs` rather than `expect`: javac reports two expected tokens (compiler.err.expected2) without quotes around `>`, as it does for `: or -> expected` in task 155c
 
-`scripts/test-fixtures.sh` checks only that the input is rejected, so `tests/fixtures/gjf/reject-missing-semicolon` (oracle `';' expected`) passes today.
+`scripts/test-fixtures.sh` checks only that the input is rejected, so these fixtures pass it today (task 155p makes it judge the message).
 
 ## Done when
-- Oracle-rejected fixtures, `reject-missing-semicolon` among them, are cases of gjf's `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message`, and pass
-- `Parser::expect` reports javac's spelling for every TokenKind it is called with
+- jeer rejects `reject-missing-semicolon`, `reject-missing-paren` and `reject-malformed-generic` with their `expected.error` message at their line
+- `Parser::expect` reports javac's spelling for every TokenKind it is called with, and every site that reports two expected tokens reports javac's spelling of the pair
