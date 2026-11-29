@@ -4,6 +4,13 @@ pub(super) enum Modified {
     No,
     Yes,
 }
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Flag {
+    Keyword(Keyword),
+    Sealed,
+    NonSealed,
+}
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
@@ -12,6 +19,45 @@ impl Parser<'_> {
         &mut self,
         out: &mut Vec<Element>,
     ) -> Result<Modified, super::ParseError> {
+        let mut children = Vec::new();
+        self.modifier_run(Vec::new(), &mut children)?;
+        let modified = match children.is_empty() {
+            true => Modified::No,
+            false => Modified::Yes,
+        };
+        out.push(Element::Node(Node {
+            kind: NodeKind::Modifiers,
+            children,
+        }));
+        Ok(modified)
+    }
+
+    pub(super) fn sealed_modifier(&self) -> Option<(usize, Flag)> {
+        match (
+            self.kind(0),
+            self.text(0),
+            self.token(0),
+            self.token(1),
+            self.token(2),
+        ) {
+            (TokenKind::Identifier, "sealed", _, _, _) => Some((1, Flag::Sealed)),
+            (TokenKind::Identifier, "non", Some(non), Some(minus), Some(sealed))
+                if non.end == minus.start
+                    && minus.end == sealed.start
+                    && self.text(1) == "-"
+                    && self.text(2) == "sealed" =>
+            {
+                Some((3, Flag::NonSealed))
+            }
+            _ => None,
+        }
+    }
+
+    fn modifier_run(
+        &mut self,
+        seen: Vec<Flag>,
+        children: &mut Vec<Element>,
+    ) -> Result<(), super::ParseError> {
         let continues_declaration = |next: TokenKind, text: &str| {
             matches!(
                 next,
@@ -28,63 +74,52 @@ impl Parser<'_> {
                 ) | TokenKind::Punct(Punct::At)
             ) || (next == TokenKind::Identifier && matches!(text, "sealed" | "non" | "record"))
         };
-        let mut children = Vec::new();
-        loop {
-            match (self.kind(0), self.text(0), self.kind(1), self.text(1)) {
-                (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface), _) => {
-                    break;
-                }
-                (TokenKind::Punct(Punct::At), _, _, _) => children.push(self.annotation()?),
-                (
-                    TokenKind::Keyword(
-                        Keyword::Public
-                        | Keyword::Protected
-                        | Keyword::Private
-                        | Keyword::Static
-                        | Keyword::Abstract
-                        | Keyword::Final
-                        | Keyword::Native
-                        | Keyword::Synchronized
-                        | Keyword::Transient
-                        | Keyword::Volatile
-                        | Keyword::Strictfp,
-                    ),
-                    _,
-                    _,
-                    _,
-                ) => self.bump(&mut children),
-                (TokenKind::Keyword(Keyword::Default), _, next, _)
-                    if !matches!(next, TokenKind::Punct(Punct::Colon | Punct::Arrow)) =>
+        let (flag, length) = match (self.kind(0), self.kind(1)) {
+            (TokenKind::Punct(Punct::At), TokenKind::Keyword(Keyword::Interface)) => return Ok(()),
+            (TokenKind::Punct(Punct::At), _) => {
+                children.push(self.annotation()?);
+                return self.modifier_run(seen, children);
+            }
+            (
+                TokenKind::Keyword(
+                    keyword @ (Keyword::Public
+                    | Keyword::Protected
+                    | Keyword::Private
+                    | Keyword::Static
+                    | Keyword::Abstract
+                    | Keyword::Final
+                    | Keyword::Native
+                    | Keyword::Synchronized
+                    | Keyword::Transient
+                    | Keyword::Volatile
+                    | Keyword::Strictfp),
+                ),
+                _,
+            ) => (Flag::Keyword(keyword), 1),
+            (TokenKind::Keyword(Keyword::Default), next)
+                if !matches!(next, TokenKind::Punct(Punct::Colon | Punct::Arrow)) =>
+            {
+                (Flag::Keyword(Keyword::Default), 1)
+            }
+            (TokenKind::Identifier, _) => match self.sealed_modifier() {
+                Some((length, flag))
+                    if continues_declaration(self.kind(length), self.text(length)) =>
                 {
-                    self.bump(&mut children);
+                    (flag, length)
                 }
-                (TokenKind::Identifier, "sealed", next, next_text)
-                    if continues_declaration(next, next_text) =>
-                {
-                    self.bump(&mut children);
+                _ => return Ok(()),
+            },
+            _ => return Ok(()),
+        };
+        match seen.contains(&flag) {
+            true => self.fail("repeated modifier"),
+            false => {
+                for _ in 0..length {
+                    self.bump(children);
                 }
-                (TokenKind::Identifier, "non", TokenKind::Punct(Punct::Minus), "-") => {
-                    match (self.text(2), self.kind(3), self.text(3)) {
-                        ("sealed", next, next_text) if continues_declaration(next, next_text) => {
-                            self.bump(&mut children);
-                            self.bump(&mut children);
-                            self.bump(&mut children);
-                        }
-                        _ => break,
-                    }
-                }
-                _ => break,
+                self.modifier_run([seen, vec![flag]].concat(), children)
             }
         }
-        let modified = match children.is_empty() {
-            true => Modified::No,
-            false => Modified::Yes,
-        };
-        out.push(Element::Node(Node {
-            kind: NodeKind::Modifiers,
-            children,
-        }));
-        Ok(modified)
     }
 
     pub(super) fn annotation(&mut self) -> Parsed {
