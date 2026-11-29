@@ -2,8 +2,12 @@
 set -u
 set -o pipefail
 
-[ $# -eq 1 ] || { echo "usage: check-roundtrip.sh <dev|holdout>" >&2; exit 2; }
-role=$1
+usage="usage: check-roundtrip.sh <dev|holdout>"
+[ $# -eq 1 ] || { echo "$usage" >&2; exit 2; }
+case "$1" in
+dev | holdout) role=$1 ;;
+*) echo "$usage" >&2; exit 2 ;;
+esac
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 scripts/fetch-corpus.sh >/dev/null || exit 2
