@@ -3,6 +3,13 @@ use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
+enum TypeEnd {
+    Bare,
+    Other,
+}
+
+const RESOURCE_NEEDS_VARIABLE: &str = "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable";
+
 enum Statement {
     LocalVariable,
     LocalClass,
@@ -84,6 +91,14 @@ impl Parser<'_> {
             }
             match (p.probe(Self::generic_start), p.ty()) {
                 (Ok(()), Err(_)) => return Ok(Statement::LocalVariable),
+                (Ok(()), Ok(_))
+                    if matches!(
+                        p.kind(0),
+                        TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore)
+                    ) =>
+                {
+                    return Ok(Statement::LocalVariable);
+                }
                 (Err(_), Err(error)) => return Err(error),
                 (_, Ok(_)) => {}
             }
@@ -110,24 +125,73 @@ impl Parser<'_> {
         declaration.unwrap_or(Statement::Other)
     }
 
-    fn bare_type(&mut self) -> Result<(), ParseError> {
-        let next = self.probe(Self::generic_start);
-        let after = self.probe(|p| {
-            p.class_type_name(Vec::new())?;
-            Ok(p.kind(0))
+    fn bare_resource(&mut self) -> Result<Option<Element>, ParseError> {
+        let ty = self.class_type_name(Vec::new())?;
+        if let Element::Node(Node { children, .. }) = &ty
+            && let Some(Element::Node(
+                arguments @ Node {
+                    kind: NodeKind::TypeArguments,
+                    ..
+                },
+            )) = children.last()
+            && let Some(open) = arguments
+                .tokens()
+                .into_iter()
+                .find(|t| matches!(t.kind.class(), TokenClass::Significant))
+        {
+            return Err(ParseError {
+                offset: open.start,
+                message: RESOURCE_NEEDS_VARIABLE.to_owned(),
+            });
+        }
+        Ok(Some(ty))
+    }
+
+    fn bare_type(
+        &mut self,
+        bare: fn(&mut Self) -> Result<Option<Element>, ParseError>,
+    ) -> Result<Option<Element>, ParseError> {
+        let start = self.probe(Self::generic_start);
+        let end = self.probe(|p| match p.class_type_name(Vec::new()) {
+            Ok(_) => p.type_end(),
+            Err(_) => Ok(TypeEnd::Other),
         });
-        match (next, after) {
-            (
-                Ok(()),
-                Ok(
-                    TokenKind::Identifier
-                    | TokenKind::Keyword(Keyword::Underscore)
-                    | TokenKind::Punct(Punct::LBracket),
-                ),
-            )
-            | (Ok(()), Err(_))
-            | (Err(_), _) => Ok(()),
-            (Ok(()), Ok(_)) => self.fail("not a statement"),
+        match (start, end) {
+            (Err(_), _) | (Ok(()), Ok(TypeEnd::Other)) => Ok(None),
+            (Ok(()), Ok(TypeEnd::Bare)) => bare(self),
+            (Ok(()), Err(error)) => Err(error),
+        }
+    }
+
+    fn type_end(&mut self) -> Result<TypeEnd, ParseError> {
+        let mut ignored = Vec::new();
+        match (self.kind(0), self.kind(1)) {
+            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _)
+            | (TokenKind::Punct(Punct::LBracket), TokenKind::Punct(Punct::RBracket)) => {
+                Ok(TypeEnd::Other)
+            }
+            (TokenKind::Punct(Punct::LBracket), _) => {
+                self.bump(&mut ignored);
+                self.missing("']' expected")
+            }
+            (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::Lt)) => {
+                self.bump(&mut ignored);
+                self.fail("illegal start of type")
+            }
+            (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::This)) => {
+                self.bump(&mut ignored);
+                self.fail(
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )
+            }
+            (TokenKind::Punct(Punct::Dot), _) => {
+                self.bump(&mut ignored);
+                while self.kind(0) == TokenKind::Punct(Punct::At) {
+                    self.annotation()?;
+                }
+                self.missing("<identifier> expected")
+            }
+            _ => Ok(TypeEnd::Bare),
         }
     }
 
@@ -387,7 +451,7 @@ impl Parser<'_> {
                 }));
             }
             _ => {
-                self.bare_type()?;
+                self.bare_type(|p| p.fail("not a statement"))?;
                 self.expression_list(&mut init)?;
             }
         }
@@ -444,7 +508,10 @@ impl Parser<'_> {
                         resource
                     }
                     Statement::LocalClass | Statement::SealedClass | Statement::Other => {
-                        vec![self.expression()?]
+                        match self.bare_type(Self::bare_resource)? {
+                            Some(ty) => vec![ty],
+                            None => vec![self.expression()?],
+                        }
                     }
                 };
                 resources.push(Element::Node(Node {
@@ -501,7 +568,7 @@ impl Parser<'_> {
     }
 
     fn expression_statement(&mut self) -> Parsed {
-        self.bare_type()?;
+        self.bare_type(|p| p.fail("not a statement"))?;
         let expression = self.expression()?;
         Self::statement_expression(&expression)?;
         let mut children = vec![expression];

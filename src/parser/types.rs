@@ -166,11 +166,17 @@ impl Parser<'_> {
                         while self.kind(0) == TokenKind::Punct(Punct::At) {
                             argument.push(self.annotation()?);
                         }
+                        if self.kind(1) == TokenKind::Identifier {
+                            return self.fail(">, extends, or super expected");
+                        }
                         self.bump(&mut argument);
-                        if let TokenKind::Keyword(Keyword::Extends | Keyword::Super) = self.kind(0)
-                        {
-                            self.bump(&mut argument);
-                            argument.push(self.ty()?);
+                        match self.kind(0) {
+                            TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
+                                self.bump(&mut argument);
+                                argument.push(self.ty()?);
+                            }
+                            TokenKind::Keyword(Keyword::Underscore) => self.name(&mut argument)?,
+                            _ => {}
                         }
                         children.push(Element::Node(Node {
                             kind: NodeKind::Wildcard,
@@ -185,7 +191,7 @@ impl Parser<'_> {
                 }
             }
         }
-        self.close_angle(&mut children)?;
+        self.close_angle(&mut children, "> or ',' expected")?;
         Ok(Element::Node(Node {
             kind: NodeKind::TypeArguments,
             children,
