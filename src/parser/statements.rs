@@ -1,4 +1,4 @@
-use super::declarations::{Flag, Modified};
+use super::declarations::{Flag, Modified, PatternModifiers};
 use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -731,7 +731,7 @@ impl Parser<'_> {
         });
         match start {
             Err(_)
-            | Ok((Modified::Yes, _))
+            | Ok((Modified::Yes(_), _))
             | Ok((
                 Modified::No,
                 Ok(
@@ -757,8 +757,9 @@ impl Parser<'_> {
                 children,
             }));
         }
+        let start = self.token(0).map_or(self.source.len(), |t| t.start);
         let mut children = Vec::new();
-        self.modifiers(&mut children)?;
+        let modifiers = self.pattern_modifiers(&mut children)?;
         children.push(self.ty()?);
         match self.kind(0) {
             TokenKind::Punct(Punct::LParen) => {
@@ -771,10 +772,16 @@ impl Parser<'_> {
                     }
                 }
                 self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
-                Ok(Element::Node(Node {
-                    kind: NodeKind::RecordPattern,
-                    children,
-                }))
+                match modifiers {
+                    PatternModifiers::Final => Err(ParseError {
+                        offset: start,
+                        message: "modifier final not allowed here".to_owned(),
+                    }),
+                    PatternModifiers::None => Ok(Element::Node(Node {
+                        kind: NodeKind::RecordPattern,
+                        children,
+                    })),
+                }
             }
             _ => {
                 self.expect_identifier(&mut children, absent)?;

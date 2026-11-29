@@ -1,8 +1,15 @@
 use super::{Parsed, Parser, TypeContext};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
+use crate::parser::syntax::{Element, Node, NodeKind};
 
 pub(super) enum Modified {
     No,
-    Yes,
+    Yes(Vec<Flag>),
+}
+
+pub(super) enum PatternModifiers {
+    None,
+    Final,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -11,8 +18,23 @@ pub(super) enum Flag {
     Sealed,
     NonSealed,
 }
-use crate::lexer::token::{Keyword, Punct, TokenKind};
-use crate::parser::syntax::{Element, Node, NodeKind};
+
+const JAVAC_FLAG_ORDER: [(Flag, &str); 14] = [
+    (Flag::Keyword(Keyword::Public), "public"),
+    (Flag::Keyword(Keyword::Private), "private"),
+    (Flag::Keyword(Keyword::Protected), "protected"),
+    (Flag::Keyword(Keyword::Static), "static"),
+    (Flag::Keyword(Keyword::Final), "final"),
+    (Flag::Keyword(Keyword::Synchronized), "synchronized"),
+    (Flag::Keyword(Keyword::Volatile), "volatile"),
+    (Flag::Keyword(Keyword::Transient), "transient"),
+    (Flag::Keyword(Keyword::Native), "native"),
+    (Flag::Keyword(Keyword::Abstract), "abstract"),
+    (Flag::Keyword(Keyword::Strictfp), "strictfp"),
+    (Flag::Keyword(Keyword::Default), "default"),
+    (Flag::Sealed, "sealed"),
+    (Flag::NonSealed, "non-sealed"),
+];
 
 impl Parser<'_> {
     pub(super) fn modifiers(
@@ -20,16 +42,37 @@ impl Parser<'_> {
         out: &mut Vec<Element>,
     ) -> Result<Modified, super::ParseError> {
         let mut children = Vec::new();
-        self.modifier_run(Vec::new(), &mut children)?;
+        let flags = self.modifier_run(Vec::new(), &mut children)?;
         let modified = match children.is_empty() {
             true => Modified::No,
-            false => Modified::Yes,
+            false => Modified::Yes(flags),
         };
         out.push(Element::Node(Node {
             kind: NodeKind::Modifiers,
             children,
         }));
         Ok(modified)
+    }
+
+    pub(super) fn pattern_modifiers(
+        &mut self,
+        out: &mut Vec<Element>,
+    ) -> Result<PatternModifiers, super::ParseError> {
+        let flags = match self.modifiers(out)? {
+            Modified::No => Vec::new(),
+            Modified::Yes(flags) => flags,
+        };
+        let final_flag = Flag::Keyword(Keyword::Final);
+        match JAVAC_FLAG_ORDER
+            .iter()
+            .find(|(flag, _)| *flag != final_flag && flags.contains(flag))
+        {
+            Some((_, name)) => self.fail(&format!("modifier {name} not allowed here")),
+            None => match flags.contains(&final_flag) {
+                true => Ok(PatternModifiers::Final),
+                false => Ok(PatternModifiers::None),
+            },
+        }
     }
 
     pub(super) fn sealed_modifier(&self) -> Option<(usize, Flag)> {
@@ -57,7 +100,7 @@ impl Parser<'_> {
         &mut self,
         seen: Vec<Flag>,
         children: &mut Vec<Element>,
-    ) -> Result<(), super::ParseError> {
+    ) -> Result<Vec<Flag>, super::ParseError> {
         let continues_declaration = |next: TokenKind, text: &str| {
             matches!(
                 next,
@@ -75,7 +118,9 @@ impl Parser<'_> {
             ) || (next == TokenKind::Identifier && matches!(text, "sealed" | "non" | "record"))
         };
         let (flag, length) = match (self.kind(0), self.kind(1)) {
-            (TokenKind::Punct(Punct::At), TokenKind::Keyword(Keyword::Interface)) => return Ok(()),
+            (TokenKind::Punct(Punct::At), TokenKind::Keyword(Keyword::Interface)) => {
+                return Ok(seen);
+            }
             (TokenKind::Punct(Punct::At), _) => {
                 children.push(self.annotation()?);
                 return self.modifier_run(seen, children);
@@ -107,9 +152,9 @@ impl Parser<'_> {
                 {
                     (flag, length)
                 }
-                _ => return Ok(()),
+                _ => return Ok(seen),
             },
-            _ => return Ok(()),
+            _ => return Ok(seen),
         };
         match seen.contains(&flag) {
             true => self.fail("repeated modifier"),

@@ -853,6 +853,14 @@ import a.B;"#,
             ("class A { void f() throws a._ {} }", 28),
             ("class A { void f() { b = (_) a; } }", 26),
             ("class A { void f() { _ x = null; } }", 21),
+            (
+                "class A { void f(Object o) { switch (o) { case static String s -> {} } } }",
+                54,
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case final R(int x) -> {} } } }",
+                47,
+            ),
         ];
         for (source, offset) in cases {
             let error = parse(source).map_err(|e| e.offset);
@@ -2714,6 +2722,38 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-spaced-non-sealed-top-level-after-space/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-label-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-label-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-label-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-label-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-record-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-record-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-record-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-record-pattern-after-comment/expected.error"
+                ),
+            ),
         ];
         for (source, error) in cases {
             let message = parse(source).map_err(|e| e.message);
@@ -2722,6 +2762,80 @@ import a.B;"#,
                 .split_once(" error: ")
                 .map(|(_, message)| message.trim_end());
             assert_eq!(message.err().as_deref(), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_several_modifiers_on_a_pattern_then_returns_the_first_in_javac_flag_order() {
+        let cases = [
+            (
+                "switch (o) { case private public String s -> {} }",
+                "public",
+            ),
+            (
+                "switch (o) { case protected private String s -> {} }",
+                "private",
+            ),
+            (
+                "switch (o) { case static protected String s -> {} }",
+                "protected",
+            ),
+            (
+                "switch (o) { case synchronized static String s -> {} }",
+                "static",
+            ),
+            (
+                "switch (o) { case volatile synchronized String s -> {} }",
+                "synchronized",
+            ),
+            (
+                "switch (o) { case transient volatile String s -> {} }",
+                "volatile",
+            ),
+            (
+                "switch (o) { case native transient String s -> {} }",
+                "transient",
+            ),
+            (
+                "switch (o) { case abstract native String s -> {} }",
+                "native",
+            ),
+            (
+                "switch (o) { case strictfp abstract String s -> {} }",
+                "abstract",
+            ),
+            (
+                "switch (o) { case sealed strictfp String s -> {} }",
+                "strictfp",
+            ),
+            (
+                "switch (o) { case sealed non-sealed String s -> {} }",
+                "sealed",
+            ),
+            (
+                "switch (o) { case non-sealed final String s -> {} }",
+                "non-sealed",
+            ),
+            (
+                "switch (o) { case final transient String s -> {} }",
+                "transient",
+            ),
+            ("if (o instanceof default strictfp String s) {}", "strictfp"),
+            (
+                "if (o instanceof default sealed final String s) {}",
+                "default",
+            ),
+        ];
+        for (statement, reported) in cases {
+            let source = format!("class A {{ void f(Object o) {{ {statement} }} }}");
+
+            let message = parse(&source).map_err(|e| e.message);
+
+            assert_eq!(
+                message.err(),
+                Some(format!("modifier {reported} not allowed here")),
+                "{source}"
+            );
         }
     }
 }
