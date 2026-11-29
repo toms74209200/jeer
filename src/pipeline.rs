@@ -27,7 +27,7 @@ pub struct Located {
 }
 
 impl Located {
-    fn at(text: &str, rejection: Rejection) -> Located {
+    pub fn at(text: &str, rejection: Rejection) -> Located {
         match rejection.position {
             Position::LineColumn { line, column } => Located {
                 line,
@@ -35,7 +35,7 @@ impl Located {
                 message: rejection.message,
             },
             Position::Offset(offset) => {
-                let before = &text[..offset];
+                let before = &text[..offset.min(text.len())];
                 let line = before.matches('\n').count() + 1;
                 let column = before
                     .rfind('\n')
@@ -206,6 +206,36 @@ impl Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn when_located_at_with_an_offset_then_returns_its_line_and_column_clamped_to_the_text() {
+        let cases = [
+            ("ab\ncd", 0, (1, 1)),
+            ("ab\ncd", 4, (2, 2)),
+            ("ab\ncd", 5, (2, 3)),
+            ("ab\ncd", 9, (2, 3)),
+        ];
+        for (text, offset, expected) in cases {
+            let message = format!("{text:?} {offset}");
+
+            let located = Located::at(
+                text,
+                Rejection {
+                    position: Position::Offset(offset),
+                    message: message.clone(),
+                },
+            );
+
+            assert_eq!(
+                located,
+                Located {
+                    line: expected.0,
+                    column: expected.1,
+                    message,
+                },
+            );
+        }
+    }
 
     #[test]
     fn when_format_with_whitespace_then_returns_unix_text_trimmed_with_one_final_newline() {
