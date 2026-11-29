@@ -224,41 +224,43 @@ impl Parser<'_> {
                     children,
                 }))
             }
+            _ => self.method_or_field(children),
+        }
+    }
+
+    pub(super) fn method_or_field(&mut self, mut children: Vec<Element>) -> Parsed {
+        if self.kind(0) == TokenKind::Punct(Punct::Lt) {
+            children.push(self.type_parameters()?);
+        }
+        match (self.kind(0), self.kind(1)) {
+            (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
+                self.bump(&mut children);
+                self.method_rest(children, NodeKind::ConstructorDecl)
+            }
+            (TokenKind::Keyword(Keyword::Void), _) => {
+                let mut void = Vec::new();
+                self.bump(&mut void);
+                children.push(Element::Node(Node {
+                    kind: NodeKind::VoidType,
+                    children: void,
+                }));
+                self.expect_identifier(&mut children, Self::missing)?;
+                self.method_rest(children, NodeKind::MethodDecl)
+            }
             _ => {
-                if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                    children.push(self.type_parameters()?);
-                }
+                children.push(self.ty()?);
                 match (self.kind(0), self.kind(1)) {
                     (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
                         self.bump(&mut children);
-                        self.method_rest(children, NodeKind::ConstructorDecl)
-                    }
-                    (TokenKind::Keyword(Keyword::Void), _) => {
-                        let mut void = Vec::new();
-                        self.bump(&mut void);
-                        children.push(Element::Node(Node {
-                            kind: NodeKind::VoidType,
-                            children: void,
-                        }));
-                        self.expect_identifier(&mut children, Self::missing)?;
                         self.method_rest(children, NodeKind::MethodDecl)
                     }
                     _ => {
-                        children.push(self.ty()?);
-                        match (self.kind(0), self.kind(1)) {
-                            (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
-                                self.bump(&mut children);
-                                self.method_rest(children, NodeKind::MethodDecl)
-                            }
-                            _ => {
-                                self.variable_declarators(&mut children, Ok(()))?;
-                                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
-                                Ok(Element::Node(Node {
-                                    kind: NodeKind::FieldDecl,
-                                    children,
-                                }))
-                            }
-                        }
+                        self.variable_declarators(&mut children, Ok(()))?;
+                        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                        Ok(Element::Node(Node {
+                            kind: NodeKind::FieldDecl,
+                            children,
+                        }))
                     }
                 }
             }
@@ -374,9 +376,7 @@ impl Parser<'_> {
             }
             (TokenKind::Identifier, "record") => (NodeKind::RecordDecl, TypeContext::Record),
             _ => {
-                return self.fail(
-                    "class, interface, annotation type, enum, record, method or field expected",
-                );
+                return self.fail(super::DECLARATION_EXPECTED);
             }
         };
         self.bump(&mut children);
