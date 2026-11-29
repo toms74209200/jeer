@@ -564,6 +564,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (Literal))) (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (ClassType))) (VariableDeclarator (NewClass (ClassType (TypeArguments)) (Arguments)))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal))))) (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Dimension) (NewArray (ArrayType (PrimitiveType) (Dimension)) (ArrayInitializer (Literal))))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal)) (Dimension)))) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (NewArray (ClassType) (Dimension (Annotation (QualifiedName)) (Literal)) (Dimension (Annotation (QualifiedName)))))))))))"#,
             ),
             (
+                r#"class A { void f() { r = B<A>.C<void>::m; r = B<A>[]::new; r = a.B<A>::m; r = B<A>.C.D::m; r = B<C<D>>::m; r = B<C<D<E>>>::m; r = B<C<D> >::m; b = a < ((c)) > d; r = B<? extends A>::m; b = a < (c) > d; b = a < c; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)) (TypeArguments (VoidType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Parenthesized (Name)))) (Name)))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (Wildcard (ClassType))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Name))) (Name)))) (ExpressionStmt (Assignment (Name) (Binary (Name) (Name)))))))))"#,
+            ),
+            (
                 r#"class B<T extends void> { void f() { List<@A void> l; x = (A & void) y; r = (void x) -> {}; } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers) (TypeBound (VoidType)))) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (VoidType (Annotation (QualifiedName))))) (VariableDeclarator)) (ExpressionStmt (Assignment (Name) (Cast (ClassType) (VoidType) (Name)))) (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters (FormalParameter (Modifiers) (VoidType))) (Block)))))))))"#,
             ),
@@ -887,6 +891,18 @@ import a.B;"#,
             ("class A { void f() { r = B<void>[]::new; } }", 27),
             ("class A { void f() { r = B<A, void>::m; } }", 28),
             ("class A { void f() { r = B<? extends C<void>>::m; } }", 27),
+            ("class A { void f() { x = B<A>.class; } }", 30),
+            ("class A { void f() { x = B<A>[].class; } }", 31),
+            ("class A { void f() { x = B<A>.C; } }", 31),
+            ("class A { void f() { x = B<A>.this; } }", 30),
+            ("class A { void f() { x = @A void; } }", 28),
+            ("class A { void f() { r = B<C>.@A D::m; } }", 30),
+            ("class A { void f() { r = B<C>.enum::m; } }", 30),
+            ("class A { void f() { x = a < b > [0]; } }", 34),
+            ("class A { void f() { x = a < (b; } }", 31),
+            ("class A { void f() { x = a.@A B<void>::m; } }", 27),
+            ("class A { void f() { r = B<C>[] @A [0]::m; } }", 36),
+            ("class A { void f() { r = B<@A void>::m; } }", 30),
             ("class A { a @1 x; }", 13),
             ("class A { a @interface B {} }", 11),
             ("class A { void f(int @A [] @1 x) {} }", 28),
@@ -1551,6 +1567,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-generic-array-type-resource-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-generic-method-reference-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-generic-method-reference-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-generic-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-generic-method-reference-after-newline/expected.error"
                 ),
             ),
             (

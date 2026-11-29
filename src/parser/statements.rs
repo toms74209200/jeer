@@ -11,6 +11,9 @@ enum TypeEnd {
 
 const NOT_A_STATEMENT: &str = "not a statement";
 
+pub(super) const RECEIVER_THIS: &str =
+    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)";
+
 const RESOURCE_NEEDS_VARIABLE: &str = "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable";
 
 enum Statement {
@@ -213,9 +216,7 @@ impl Parser<'_> {
             }
             (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::This)) => {
                 self.bump(&mut ignored);
-                self.fail(
-                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
-                )
+                self.fail(RECEIVER_THIS)
             }
             (TokenKind::Punct(Punct::Dot), _) => {
                 self.bump(&mut ignored);

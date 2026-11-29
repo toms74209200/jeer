@@ -1,3 +1,4 @@
+use super::statements::RECEIVER_THIS;
 use super::{Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -441,7 +442,25 @@ impl Parser<'_> {
                 })
             }
             TokenKind::Keyword(Keyword::New) => self.creator(Vec::new())?,
-            TokenKind::Punct(Punct::At) => self.expression_type()?,
+            TokenKind::Punct(Punct::At) => {
+                let annotated = self.probe(|p| {
+                    while p.kind(0) == TokenKind::Punct(Punct::At) {
+                        p.annotation()?;
+                    }
+                    Ok((p.kind(0), p.kind(1)))
+                })?;
+                match annotated {
+                    (TokenKind::Keyword(Keyword::Void), next)
+                        if next != TokenKind::Punct(Punct::Dot) =>
+                    {
+                        while self.kind(0) == TokenKind::Punct(Punct::At) {
+                            self.annotation()?;
+                        }
+                        return self.fail("illegal start of expression");
+                    }
+                    _ => self.expression_type()?,
+                }
+            }
             TokenKind::Keyword(Keyword::Switch) => {
                 self.bump(&mut children);
                 self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
@@ -494,16 +513,27 @@ impl Parser<'_> {
                 return self.fail("underscore not allowed here");
             }
             TokenKind::Identifier => {
-                let typed = self.probe(|p| {
-                    p.unchecked_type(Self::expression_argument)?;
-                    Ok((p.kind(0), p.kind(1)))
-                });
-                match typed {
-                    Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
-                    | Ok((TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class))) => {
-                        self.expression_type()?
-                    }
-                    _ => {
+                let end = self.name_end(0);
+                let read = match self.kind(end) {
+                    TokenKind::Punct(Punct::Lt) => match self.member_ref(end, 0) {
+                        MemberRef::Type(illegal) => NameRead::MemberRef(illegal),
+                        MemberRef::Expression => NameRead::Name,
+                    },
+                    _ => match self.probe(|p| {
+                        p.unchecked_type(Self::expression_argument)?;
+                        Ok((p.kind(0), p.kind(1)))
+                    }) {
+                        Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
+                        | Ok((TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class))) => {
+                            NameRead::ExpressionType
+                        }
+                        _ => NameRead::Name,
+                    },
+                };
+                match read {
+                    NameRead::MemberRef(illegal) => self.member_ref_type(illegal)?,
+                    NameRead::ExpressionType => self.expression_type()?,
+                    NameRead::Name => {
                         self.bump(&mut children);
                         Element::Node(Node {
                             kind: NodeKind::Name,
@@ -515,6 +545,112 @@ impl Parser<'_> {
             _ => return self.fail("illegal start of expression"),
         };
         self.selectors(base)
+    }
+
+    fn name_end(&self, at: usize) -> usize {
+        match (self.kind(at + 1), self.kind(at + 2)) {
+            (
+                TokenKind::Punct(Punct::Dot),
+                TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
+            ) => self.name_end(at + 2),
+            _ => at + 1,
+        }
+    }
+
+    fn member_ref(&self, at: usize, depth: isize) -> MemberRef {
+        match self.kind(at) {
+            TokenKind::Identifier
+            | TokenKind::Keyword(
+                Keyword::Underscore
+                | Keyword::Extends
+                | Keyword::Super
+                | Keyword::Byte
+                | Keyword::Short
+                | Keyword::Int
+                | Keyword::Long
+                | Keyword::Float
+                | Keyword::Double
+                | Keyword::Boolean
+                | Keyword::Char,
+            )
+            | TokenKind::Punct(
+                Punct::Question
+                | Punct::Dot
+                | Punct::RBracket
+                | Punct::LBracket
+                | Punct::Comma
+                | Punct::At,
+            ) => self.member_ref(at + 1, depth),
+            TokenKind::Punct(Punct::LParen) => match self.annotation_values_end(at, 0) {
+                Some(close) => self.member_ref(close + 1, depth),
+                None => MemberRef::Expression,
+            },
+            TokenKind::Punct(Punct::Lt) => self.member_ref(at + 1, depth + 1),
+            TokenKind::Punct(Punct::Gt) => self.member_ref_close(at, depth - 1),
+            TokenKind::Punct(Punct::GtGt) => self.member_ref_close(at, depth - 2),
+            TokenKind::Punct(Punct::GtGtGt) => self.member_ref_close(at, depth - 3),
+            _ => MemberRef::Expression,
+        }
+    }
+
+    fn member_ref_close(&self, at: usize, depth: isize) -> MemberRef {
+        match (depth, self.kind(at + 1)) {
+            (0, TokenKind::Punct(Punct::Dot)) => MemberRef::Type("illegal start of type"),
+            (0, TokenKind::Punct(Punct::LBracket | Punct::ColonColon)) => {
+                MemberRef::Type("illegal start of expression")
+            }
+            (0, _) => MemberRef::Expression,
+            _ => self.member_ref(at + 1, depth),
+        }
+    }
+
+    fn annotation_values_end(&self, at: usize, nesting: usize) -> Option<usize> {
+        match (self.kind(at), nesting) {
+            (TokenKind::Eof, _) => None,
+            (TokenKind::Punct(Punct::LParen), _) => self.annotation_values_end(at + 1, nesting + 1),
+            (TokenKind::Punct(Punct::RParen), 1) => Some(at),
+            (TokenKind::Punct(Punct::RParen), _) => {
+                self.annotation_values_end(at + 1, nesting.saturating_sub(1))
+            }
+            _ => self.annotation_values_end(at + 1, nesting),
+        }
+    }
+
+    fn member_ref_type(&mut self, illegal: &str) -> Parsed {
+        let mut children = Vec::new();
+        self.name(&mut children)?;
+        while self.kind(0) == TokenKind::Punct(Punct::Dot) {
+            self.bump(&mut children);
+            self.name(&mut children)?;
+        }
+        children.push(self.type_arguments(Self::type_or_void)?);
+        while self.kind(0) == TokenKind::Punct(Punct::Dot) {
+            self.bump(&mut children);
+            match self.kind(0) {
+                TokenKind::Keyword(Keyword::This) => return self.fail(RECEIVER_THIS),
+                _ => self.name(&mut children)?,
+            }
+            if self.kind(0) == TokenKind::Punct(Punct::Lt) {
+                children.push(self.type_arguments(Self::type_or_void)?);
+            }
+        }
+        let ty = self.array_type(Element::Node(Node {
+            kind: NodeKind::ClassType,
+            children,
+        }))?;
+        let bracket = self.probe(|p| {
+            p.type_annotations()?;
+            Ok(p.kind(0))
+        })?;
+        match (self.kind(0), bracket) {
+            (TokenKind::Punct(Punct::ColonColon), _) => Ok(ty),
+            (_, TokenKind::Punct(Punct::LBracket)) => {
+                let mut ignored = self.type_annotations()?;
+                self.bump(&mut ignored);
+                self.missing("']' expected")
+            }
+            _ => self.fail(illegal),
+        }
     }
 
     fn expression_type(&mut self) -> Parsed {
@@ -701,6 +837,17 @@ impl Parser<'_> {
             };
         }
     }
+}
+
+enum NameRead {
+    MemberRef(&'static str),
+    ExpressionType,
+    Name,
+}
+
+enum MemberRef {
+    Type(&'static str),
+    Expression,
 }
 
 enum LambdaStart {
