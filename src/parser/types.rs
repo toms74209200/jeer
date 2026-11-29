@@ -44,17 +44,17 @@ impl Parser<'_> {
     }
 
     fn type_name(&mut self) -> Result<Vec<Element>, ParseError> {
-        match self.kind(0) {
-            TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
-            _ => {
-                let mut name = Vec::new();
-                self.bump(&mut name);
-                Ok(name)
-            }
-        }
+        let mut name = Vec::new();
+        self.name(&mut name)?;
+        Ok(name)
     }
 
     pub(super) fn class_type(&mut self, annotations: Vec<Element>) -> Parsed {
+        let base = self.class_type_name(annotations)?;
+        self.array_type(base)
+    }
+
+    pub(super) fn class_type_name(&mut self, annotations: Vec<Element>) -> Parsed {
         let mut children = annotations;
         children.extend(self.type_name()?);
         loop {
@@ -83,7 +83,7 @@ impl Parser<'_> {
                 _ => break,
             }
         }
-        self.array_type(Element::Node(Node {
+        Ok(Element::Node(Node {
             kind: NodeKind::ClassType,
             children,
         }))

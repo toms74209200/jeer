@@ -58,7 +58,11 @@ impl Parser<'_> {
             if let Some(statement) = by_first {
                 return Ok(statement);
             }
-            p.ty()?;
+            match (p.probe(Self::generic_start), p.ty()) {
+                (Ok(()), Err(_)) => return Ok(Statement::LocalVariable),
+                (Err(_), Err(error)) => return Err(error),
+                (_, Ok(_)) => {}
+            }
             match (p.kind(0), p.kind(1), modified) {
                 (
                     TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
@@ -80,6 +84,40 @@ impl Parser<'_> {
             }
         });
         declaration.unwrap_or(Statement::Other)
+    }
+
+    fn bare_type(&mut self) -> Result<(), ParseError> {
+        let next = self.probe(Self::generic_start);
+        let after = self.probe(|p| {
+            p.class_type_name(Vec::new())?;
+            Ok(p.kind(0))
+        });
+        match (next, after) {
+            (
+                Ok(()),
+                Ok(
+                    TokenKind::Identifier
+                    | TokenKind::Keyword(Keyword::Underscore)
+                    | TokenKind::Punct(Punct::LBracket),
+                ),
+            )
+            | (Ok(()), Err(_))
+            | (Err(_), _) => Ok(()),
+            (Ok(()), Ok(_)) => self.fail("not a statement"),
+        }
+    }
+
+    fn generic_start(&mut self) -> Result<(), ParseError> {
+        let mut ignored = Vec::new();
+        self.expect(TokenKind::Identifier, &mut ignored)?;
+        while self.kind(0) == TokenKind::Punct(Punct::Dot) {
+            self.bump(&mut ignored);
+            while self.kind(0) == TokenKind::Punct(Punct::At) {
+                self.annotation()?;
+            }
+            self.expect(TokenKind::Identifier, &mut ignored)?;
+        }
+        self.expect(TokenKind::Punct(Punct::Lt), &mut ignored)
     }
 
     pub(super) fn block_statement(&mut self) -> Parsed {
@@ -192,27 +230,7 @@ impl Parser<'_> {
             (TokenKind::Keyword(Keyword::Switch), _, _) => {
                 self.bump(&mut children);
                 self.parenthesized(&mut children)?;
-                let block = self.switch_block()?;
-                if let Element::Node(switch_block) = &block {
-                    for entry in &switch_block.children {
-                        if let Element::Node(Node {
-                            kind: NodeKind::SwitchRule,
-                            children: rule,
-                        }) = entry
-                        {
-                            for body in rule {
-                                if let Element::Node(Node {
-                                    kind: NodeKind::ExpressionStmt,
-                                    children: expression,
-                                }) = body
-                                {
-                                    Self::statement_expression(&expression[0])?;
-                                }
-                            }
-                        }
-                    }
-                }
-                children.push(block);
+                children.push(self.switch_block(Self::expression_statement)?);
                 NodeKind::SwitchStmt
             }
             (TokenKind::Keyword(Keyword::Return), _, _) => {
@@ -298,13 +316,7 @@ impl Parser<'_> {
                 self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
                 NodeKind::YieldStmt
             }
-            _ => {
-                let expression = self.expression()?;
-                Self::statement_expression(&expression)?;
-                children.push(expression);
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
-                NodeKind::ExpressionStmt
-            }
+            _ => return self.expression_statement(),
         };
         Ok(Element::Node(Node { kind, children }))
     }
@@ -347,7 +359,10 @@ impl Parser<'_> {
                     children: variable,
                 }));
             }
-            _ => self.expression_list(&mut init)?,
+            _ => {
+                self.bare_type()?;
+                self.expression_list(&mut init)?;
+            }
         }
         children.push(Element::Node(Node {
             kind: NodeKind::ForInit,
@@ -456,7 +471,28 @@ impl Parser<'_> {
         }))
     }
 
-    pub(super) fn switch_block(&mut self) -> Parsed {
+    fn expression_statement(&mut self) -> Parsed {
+        self.bare_type()?;
+        let expression = self.expression()?;
+        Self::statement_expression(&expression)?;
+        let mut children = vec![expression];
+        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+        Ok(Element::Node(Node {
+            kind: NodeKind::ExpressionStmt,
+            children,
+        }))
+    }
+
+    pub(super) fn expression_rule(&mut self) -> Parsed {
+        let mut children = vec![self.expression()?];
+        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+        Ok(Element::Node(Node {
+            kind: NodeKind::ExpressionStmt,
+            children,
+        }))
+    }
+
+    pub(super) fn switch_block(&mut self, rule: fn(&mut Self) -> Parsed) -> Parsed {
         let mut children = Vec::new();
         self.expect(TokenKind::Punct(Punct::LBrace), &mut children)?;
         while self.kind(0) != TokenKind::Punct(Punct::RBrace) {
@@ -467,14 +503,7 @@ impl Parser<'_> {
                     match self.kind(0) {
                         TokenKind::Punct(Punct::LBrace) => entry.push(self.block()?),
                         TokenKind::Keyword(Keyword::Throw) => entry.push(self.statement()?),
-                        _ => {
-                            let mut expression = vec![self.expression()?];
-                            self.expect(TokenKind::Punct(Punct::Semicolon), &mut expression)?;
-                            entry.push(Element::Node(Node {
-                                kind: NodeKind::ExpressionStmt,
-                                children: expression,
-                            }));
-                        }
+                        _ => entry.push(rule(self)?),
                     }
                     children.push(Element::Node(Node {
                         kind: NodeKind::SwitchRule,
