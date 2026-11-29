@@ -304,12 +304,12 @@ impl Parser<'_> {
     }
 
     fn restricted_type(&self, ty: &Element) -> Result<(), ParseError> {
-        let element = match ty {
+        let (element, dimension) = match ty {
             Element::Node(Node {
                 kind: NodeKind::ArrayType,
                 children,
-            }) => children.first(),
-            other => Some(other),
+            }) => (children.first(), children.get(1)),
+            other => (Some(other), None),
         };
         let Some(Element::Node(
             class @ Node {
@@ -328,11 +328,27 @@ impl Parser<'_> {
         let [name] = significant.as_slice() else {
             return Ok(());
         };
-        match &self.source[name.start..name.end] {
-            "sealed" => Err(ParseError {
+        match (&self.source[name.start..name.end], dimension) {
+            ("sealed", _) => Err(ParseError {
                 offset: name.start,
                 message: "'sealed' is not allowed here".to_owned(),
             }),
+            ("var", Some(Element::Node(Node { children, .. })))
+                if !children.iter().any(|element| {
+                    matches!(
+                        element,
+                        Element::Node(Node {
+                            kind: NodeKind::Annotation,
+                            ..
+                        })
+                    )
+                }) =>
+            {
+                Err(ParseError {
+                    offset: name.start,
+                    message: "'var' is not allowed as an element type of an array".to_owned(),
+                })
+            }
             _ => Ok(()),
         }
     }

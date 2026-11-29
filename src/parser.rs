@@ -564,6 +564,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (Literal))) (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (ClassType))) (VariableDeclarator (NewClass (ClassType (TypeArguments)) (Arguments)))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal))))) (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Dimension) (NewArray (ArrayType (PrimitiveType) (Dimension)) (ArrayInitializer (Literal))))) (LocalVariableDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension) (Dimension)) (VariableDeclarator (NewArray (PrimitiveType) (Dimension (Literal)) (Dimension)))) (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (NewArray (ClassType) (Dimension (Annotation (QualifiedName)) (Literal)) (Dimension (Annotation (QualifiedName)))))))))))"#,
             ),
             (
+                r#"class A { void f() { var @A [] x = null; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (ArrayType (ClassType) (Dimension (Annotation (QualifiedName)))) (VariableDeclarator (Literal))))))))"#,
+            ),
+            (
                 r#"record R(a @A ... x) {}"#,
                 r#"(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType) (Annotation (QualifiedName)))) (ClassBody)))"#,
             ),
@@ -862,6 +866,7 @@ import a.B;"#,
             ("record R(a @A x) {}", 11),
             ("class A { void f() { int @A x; } }", 25),
             ("class A { void f() { a.b @A x; } }", 25),
+            ("class A { void f() { var[] @A [] x = null; } }", 21),
             ("class A { a @1 x; }", 13),
             ("class A { a @interface B {} }", 11),
             ("class A { void f(int @A [] @1 x) {} }", 28),
@@ -1526,6 +1531,70 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-generic-array-type-resource-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-var-array-local-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-var-array-local-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-var-array-local-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-var-array-local-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-var-array-for-variable-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-var-array-for-variable-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-var-array-for-variable-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-var-array-for-variable-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-var-array-local-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-var-array-local-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-var-array-local-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-var-array-local-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-local-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-local-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-local-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-local-after-newline/expected.error"
                 ),
             ),
             (
