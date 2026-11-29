@@ -235,6 +235,19 @@ impl Parser<'_> {
         }
     }
 
+    fn embedded(&mut self, other: fn(&mut Self) -> Parsed) -> Parsed {
+        match self.statement_kind() {
+            Statement::LocalVariable => {
+                let mut ignored = self.local_variable_head()?;
+                let declaration = self.fail("variable declaration not allowed here");
+                self.variable_declarators(&mut ignored)?;
+                self.expect(TokenKind::Punct(Punct::Semicolon), &mut ignored)?;
+                declaration
+            }
+            Statement::LocalClass | Statement::SealedClass | Statement::Other => other(self),
+        }
+    }
+
     fn local_variable_head(&mut self) -> Result<Vec<Element>, ParseError> {
         let mut children = Vec::new();
         self.modifiers(&mut children)?;
@@ -295,22 +308,22 @@ impl Parser<'_> {
             (TokenKind::Keyword(Keyword::If), _, _) => {
                 self.bump(&mut children);
                 self.parenthesized(&mut children)?;
-                children.push(self.statement()?);
+                children.push(self.embedded(Self::statement)?);
                 if self.kind(0) == TokenKind::Keyword(Keyword::Else) {
                     self.bump(&mut children);
-                    children.push(self.statement()?);
+                    children.push(self.embedded(Self::statement)?);
                 }
                 NodeKind::IfStmt
             }
             (TokenKind::Keyword(Keyword::While), _, _) => {
                 self.bump(&mut children);
                 self.parenthesized(&mut children)?;
-                children.push(self.statement()?);
+                children.push(self.embedded(Self::statement)?);
                 NodeKind::WhileStmt
             }
             (TokenKind::Keyword(Keyword::Do), _, _) => {
                 self.bump(&mut children);
-                children.push(self.statement()?);
+                children.push(self.embedded(Self::statement)?);
                 self.expect(TokenKind::Keyword(Keyword::While), &mut children)?;
                 self.parenthesized(&mut children)?;
                 self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
@@ -321,7 +334,7 @@ impl Parser<'_> {
             (TokenKind::Keyword(Keyword::Switch), _, _) => {
                 self.bump(&mut children);
                 self.parenthesized(&mut children)?;
-                children.push(self.switch_block(Self::expression_statement)?);
+                children.push(self.switch_block(|p| p.embedded(Self::expression_statement))?);
                 NodeKind::SwitchStmt
             }
             (TokenKind::Keyword(Keyword::Return), _, _) => {
@@ -373,7 +386,7 @@ impl Parser<'_> {
             (TokenKind::Identifier, _, TokenKind::Punct(Punct::Colon)) => {
                 self.bump(&mut children);
                 self.bump(&mut children);
-                children.push(self.statement()?);
+                children.push(self.embedded(Self::statement)?);
                 NodeKind::LabeledStmt
             }
             (TokenKind::Identifier, "yield", next)
@@ -433,7 +446,7 @@ impl Parser<'_> {
             self.bump(&mut children);
             children.push(self.expression()?);
             self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
-            children.push(self.statement()?);
+            children.push(self.embedded(Self::statement)?);
             return Ok(Element::Node(Node {
                 kind: NodeKind::ForEachStmt,
                 children,
@@ -473,7 +486,7 @@ impl Parser<'_> {
             children: update,
         }));
         self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
-        children.push(self.statement()?);
+        children.push(self.embedded(Self::statement)?);
         Ok(Element::Node(Node {
             kind: NodeKind::ForStmt,
             children,
