@@ -1,0 +1,4 @@
+import
+    _;
+
+class A {}
