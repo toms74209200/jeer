@@ -1,9 +1,0 @@
-review = true
-text = '''
-A pull request is one task, on its own branch, made of minimal commits
-(docs/development.md §8.2).
-- Branch from the current master with `git switch -c <task file name>`
-- Every commit passes the checks on its own; one subject per commit, with the format of docs/development.md §8.2
-- A commit that fixes a review's must finding, amended or new, quotes the finding at the head of a list in its body, then lists every case of the class the finding is one case of (docs/development.md §8.5), or the finding's own cases when it names no class, each found in the diff and the reference and each with what now covers it; when the cases are paths into code the commit changes, the list walks them both ways: the callers of each changed function, found by its name and by its use as a value (`Self::name`), and the calls the changed function itself makes that reach the changed behaviour, so the review checks the list once. The next review reports a case the code still leaves uncovered under the finding's own policy, and a case the code covers but the list leaves out under this one
-- The PR title follows the commit format; its body says what the task was, what was decided, the corpus match rate before and after (`scripts/corpus-diff.sh dev`) and the tokens the task spent (`scripts/token-usage.sh`: total, output, and tokens per changed line of src)
-- The pull request is done when its checks pass; shampoo merges it with a merge commit. Nothing skips CI and nothing pushes to master'''
