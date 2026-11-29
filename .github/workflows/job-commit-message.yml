@@ -23,6 +23,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+      - name: Check the branch has no merge commit
+        env:
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        run: scripts/check-merge-commits.sh "$BASE" "$HEAD"
       - name: Check each commit
         env:
           BASE: ${{ inputs.base }}

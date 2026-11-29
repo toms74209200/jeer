@@ -25,6 +25,8 @@ jobs:
         run: scripts/judge-side-effects.sh out/traces
       - name: Test the side-effect judge
         run: scripts/test-judge-side-effects.sh
+      - name: Test the merge-commit check
+        run: scripts/test-check-merge-commits.sh
       - uses: actions/upload-artifact@v7
         with:
           name: small-cover
