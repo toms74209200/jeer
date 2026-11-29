@@ -171,6 +171,11 @@ impl Parser<'_> {
     fn name(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
         match self.kind(0) {
             TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
+            TokenKind::Keyword(Keyword::Assert) => self.fail(
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            TokenKind::Keyword(Keyword::Enum) => self
+                .fail("as of release 5, 'enum' is a keyword, and may not be used as an identifier"),
             _ => self.expect_identifier(out, Self::missing),
         }
     }
@@ -2777,6 +2782,86 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-underscore-in-cast-type-argument-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-wildcard-then-enum-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-wildcard-then-enum-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-wildcard-then-enum-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-wildcard-then-enum-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-field-wildcard-then-assert-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-field-wildcard-then-assert-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-field-wildcard-then-assert-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-field-wildcard-then-assert-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-wildcard-then-enum-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-wildcard-then-enum-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-wildcard-then-enum-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-wildcard-then-enum-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-then-assert-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-then-assert-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-then-assert-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-then-assert-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-then-enum-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-then-enum-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-then-enum-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-then-enum-after-newline/expected.error"
                 ),
             ),
         ];
