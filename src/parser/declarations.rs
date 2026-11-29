@@ -233,9 +233,8 @@ impl Parser<'_> {
     fn thrown_type(&mut self) -> Parsed {
         let annotations = self.type_annotations()?;
         match self.kind(0) {
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
-                self.class_type(annotations)
-            }
+            TokenKind::Identifier => self.class_type(annotations),
+            TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
             _ => self.missing("<identifier> expected"),
         }
     }
@@ -332,7 +331,11 @@ impl Parser<'_> {
                 (NodeKind::AnnotationTypeDecl, TypeContext::Other)
             }
             (TokenKind::Identifier, "record") => (NodeKind::RecordDecl, TypeContext::Record),
-            _ => return self.fail("class, interface, enum, or record expected"),
+            _ => {
+                return self.fail(
+                    "class, interface, annotation type, enum, record, method or field expected",
+                );
+            }
         };
         self.bump(&mut children);
         self.expect_identifier(&mut children, Self::missing)?;

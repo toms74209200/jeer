@@ -19,7 +19,7 @@ impl Parser<'_> {
             TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
                 self.class_type(annotations)
             }
-            _ => self.fail("<type> expected"),
+            _ => self.fail("illegal start of type"),
         }
     }
 

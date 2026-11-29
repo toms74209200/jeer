@@ -44,8 +44,17 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
+            match first {
+                TokenKind::Keyword(Keyword::Abstract | Keyword::Strictfp) => {
+                    return Ok(Statement::LocalClass);
+                }
+                TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At) => {
+                    return Ok(Statement::LocalVariable);
+                }
+                _ => {}
+            }
             p.ty()?;
-            match (p.kind(0), p.kind(1), modified, first) {
+            match (p.kind(0), p.kind(1), modified) {
                 (
                     TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
                     TokenKind::Punct(
@@ -56,17 +65,12 @@ impl Parser<'_> {
                         | Punct::LBracket,
                     ),
                     _,
-                    _,
                 ) => Ok(Statement::LocalVariable),
                 (
                     TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
                     _,
                     Modified::Yes,
-                    _,
                 ) => Ok(Statement::LocalVariable),
-                (_, _, _, TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
-                    Ok(Statement::LocalVariable)
-                }
                 _ => Ok(Statement::Other),
             }
         });
