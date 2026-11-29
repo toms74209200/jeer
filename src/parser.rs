@@ -274,7 +274,7 @@ impl Parser<'_> {
                         {
                             children.push(self.module()?);
                         }
-                        _ => children.push(self.member(TypeContext::Other)?),
+                        _ => children.push(self.top_level_definition()?),
                     }
                 }
             }
@@ -285,6 +285,62 @@ impl Parser<'_> {
             kind: NodeKind::CompilationUnit,
             children,
         })
+    }
+
+    fn top_level_definition(&mut self) -> Parsed {
+        let start = self.probe(Self::top_level_start);
+        let mut children = Vec::new();
+        self.modifiers(&mut children)?;
+        match start? {
+            TopLevel::Type => self.type_declaration(children),
+            TopLevel::MethodOrField => self.method_or_field(children),
+        }
+    }
+
+    fn top_level_start(&mut self) -> Result<TopLevel, ParseError> {
+        let mut modifiers = Vec::new();
+        self.modifiers(&mut modifiers)?;
+        if let (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _)
+        | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface))
+        | (TokenKind::Identifier, "record", TokenKind::Identifier) =
+            (self.kind(0), self.text(0), self.kind(1))
+        {
+            return Ok(TopLevel::Type);
+        }
+        let declarator = self.probe(|p| {
+            let mut ignored = Vec::new();
+            let declares = match p.kind(0) {
+                TokenKind::Punct(Punct::Lt) => {
+                    p.type_parameters()?;
+                    Declares::Method
+                }
+                _ => Declares::MethodOrField,
+            };
+            let declares = match (p.kind(0), p.kind(1)) {
+                (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => declares,
+                (TokenKind::Keyword(Keyword::Void), _) => {
+                    p.bump(&mut ignored);
+                    Declares::Method
+                }
+                _ => {
+                    ignored.push(p.ty()?);
+                    declares
+                }
+            };
+            match (declares, p.kind(0), p.kind(1)) {
+                (_, TokenKind::Identifier, TokenKind::Punct(Punct::LParen))
+                | (
+                    Declares::MethodOrField,
+                    TokenKind::Identifier,
+                    TokenKind::Punct(Punct::Assign | Punct::Semicolon),
+                ) => Ok(()),
+                (Declares::Method | Declares::MethodOrField, _, _) => p.fail(DECLARATION_EXPECTED),
+            }
+        });
+        match declarator {
+            Ok(()) => Ok(TopLevel::MethodOrField),
+            Err(_) => self.fail(DECLARATION_EXPECTED),
+        }
     }
 
     fn import(&mut self) -> Parsed {
@@ -393,6 +449,19 @@ enum Section {
     Declarations,
 }
 
+const DECLARATION_EXPECTED: &str =
+    "class, interface, annotation type, enum, record, method or field expected";
+
+enum TopLevel {
+    Type,
+    MethodOrField,
+}
+
+enum Declares {
+    Method,
+    MethodOrField,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TypeContext {
     Record,
@@ -421,6 +490,14 @@ mod tests {
             (
                 r#"open module m {}"#,
                 r#"(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))"#,
+            ),
+            (
+                r#"<T> void f() {}"#,
+                r#"(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (VoidType) (FormalParameters) (Block)))"#,
+            ),
+            (
+                r#"A() {}"#,
+                r#"(CompilationUnit (ConstructorDecl (Modifiers) (FormalParameters) (Block)))"#,
             ),
             (
                 r#"public final class A<T extends B & C, U> extends D<T> implements E, F permits G, H { }"#,
@@ -768,6 +845,8 @@ import a.B;"#,
             ("class A { void f() { try (sealed x = null) {} } }", 26),
             ("class A { void f() { for (sealed x = 1;;) {} } }", 26),
             ("class A { void f() { if (true) sealed x; } }", 31),
+            ("<T> int x;", 0),
+            ("void x;", 0),
             ("class A { void f() throws\nB, _ {} }", 29),
             ("class A { void f() { final\n; } }", 27),
             ("class A extends _ {}", 16),
@@ -2609,6 +2688,30 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-local-sealed-type-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-spaced-non-sealed-top-level-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-spaced-non-sealed-top-level-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-spaced-non-sealed-top-level-after-minus/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-spaced-non-sealed-top-level-after-minus/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-spaced-non-sealed-top-level-after-space/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-spaced-non-sealed-top-level-after-space/expected.error"
                 ),
             ),
         ];
