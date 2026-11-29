@@ -76,7 +76,13 @@ pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
                                 line,
                                 column,
                                 message,
-                            } = located(&ordered, offset, message);
+                            } = Located::at(
+                                &ordered,
+                                Rejection {
+                                    position: Position::Offset(offset),
+                                    message,
+                                },
+                            );
                             Err(Rejection {
                                 position: Position::LineColumn { line, column },
                                 message,
@@ -139,7 +145,13 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
                     line,
                     column,
                     message,
-                } = located(&cleaned, offset, message);
+                } = Located::at(
+                    &cleaned,
+                    Rejection {
+                        position: Position::Offset(offset),
+                        message,
+                    },
+                );
                 Unformatted::RejectedAt {
                     line,
                     column,
@@ -155,19 +167,6 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
                     })
                 })
         }
-    }
-}
-
-fn located(text: &str, offset: usize, message: String) -> Located {
-    let before = &text[..offset.min(text.len())];
-    Located {
-        line: before.matches('\n').count() + 1,
-        column: before
-            .rsplit('\n')
-            .next()
-            .map_or(0, |line| line.chars().count())
-            + 1,
-        message,
     }
 }
 
