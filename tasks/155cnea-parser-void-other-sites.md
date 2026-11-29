@@ -2,10 +2,12 @@
 
 Bounded context: `parser` (`src/parser.rs`, `src/parser/`).
 
-javac reads `void` in EXPR mode only before a `.`, and then only as `void.class` (bracketsSuffix's `accept(CLASS)`); in TYPE mode it passes `void` on as a type for Attr to reject. Task 155cne covers `void` as a value, an argument, an operand and before a class literal. Found in its fixtures review, oracle against jeer, each on line 3 in a method body:
-- jeer formats: `x = void.x;` (`L3 ... class expected`), `x = void::m;`, `return void;` and `x = a ? void : b;` (`L3 ... illegal start of expression`)
-- jeer reports another message, where the oracle gives `L3 ... illegal start of expression`: `void;` and `void x;` (`3:5: not a statement`), `for (void : xs) {}` (`3:10: not a statement`), `x = (void);` (`3:10: illegal start of type`), `x = void` with no `;` and `x = void @A [].class;` (`3:13: Punct(Semicolon) expected`)
-- in TYPE mode the oracle formats and jeer reports `illegal start of type`: `b = x instanceof void;`, `List<void> l;` and `this.<void>g();`
+javac reads `void` in EXPR mode only before a `.`, and then only as `void.class` (bracketsSuffix's `accept(CLASS)`); in TYPE mode it passes `void` on as a type for Attr to reject. Since task 155cne jeer reports `void` before anything but `.` as javac does, so of the sites found in its fixtures review these still differ, oracle against jeer, each in a method body with the `void` on its own line:
+- `x =` then `void` then `.x;`: `L5 ... class expected`, at the token after the dot, against jeer formatting it
+- `x = (` then `void` then `)` then `;`: analyzeParens takes `(void)` for a cast (JavacParser 1987), so the error is at the token after the `)`: `L6 ... illegal start of expression` against `4:9: illegal start of type`
+- in TYPE mode the oracle formats and jeer reports `illegal start of type`: `b = x instanceof` then `void` then `;`, `List<` then `void` then `> l;` and `this.<` then `void` then `>g();`
+
+The fixtures of the other sites (`void::m`, `return void`, `a ? void : b`, `void;`, `void x;`, `for (void : xs)`, `x = void` with no `;`, `void @A [].class`) guard what jeer already matches.
 
 ## Done when
 - Oracle fixtures, added in a fixtures task first, cover each case above across a newline and a comment, and pass
