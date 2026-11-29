@@ -193,13 +193,14 @@ impl Parser<'_> {
                 match self.kind(0) {
                     TokenKind::Punct(Punct::ColonColon) => Ok(TypeEnd::Other),
                     TokenKind::Punct(Punct::LBracket | Punct::At) => {
+                        let illegal = self.fail("illegal start of type");
                         self.type_annotations()?;
                         match self.kind(0) {
                             TokenKind::Punct(Punct::LBracket) => {
                                 self.bump(&mut ignored);
                                 self.missing("']' expected")
                             }
-                            _ => Ok(TypeEnd::Bare),
+                            _ => illegal,
                         }
                     }
                     _ => Ok(TypeEnd::Array(at)),
