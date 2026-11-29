@@ -301,7 +301,10 @@ impl Parser<'_> {
         let ty = self.ty()?;
         let restricted = self.restricted_type(&ty);
         children.push(ty);
-        Ok((children, restricted))
+        match self.kind(0) {
+            TokenKind::Punct(Punct::At) => self.fail("illegal start of type"),
+            _ => Ok((children, restricted)),
+        }
     }
 
     fn restricted_type(&self, ty: &Element) -> Result<(), ParseError> {
