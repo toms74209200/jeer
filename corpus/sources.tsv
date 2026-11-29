@@ -5,3 +5,4 @@ google-java-format	dev	https://github.com/google/google-java-format	246202f548df
 jdk-java-base	dev	https://github.com/openjdk/jdk	78bf06f425a99c26dbbc39b81aecf0912a50190b	/src/java.base/share/classes/java/
 junit-framework	holdout	https://github.com/junit-team/junit-framework	d5bb51782c9c66addfdecb22b9cd7cdd1609f57b	*.java
 commons-collections	holdout	https://github.com/apache/commons-collections	2bcf69296bbde598b1e8bac1b3cd90a11ef3e563	*.java
+javac-parser	reference	https://github.com/openjdk/jdk25u	d748fac9683a445a8d76c40f132a83604df82efb	/src/jdk.compiler/share/classes/com/sun/tools/javac/parser/
