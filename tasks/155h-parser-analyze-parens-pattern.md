@@ -8,6 +8,9 @@ javac decides what a parenthesis or a case label holds before it parses it: Java
 
 Task 155cl ports analyzeParens's CAST result as `Parser::analyze_parens` (`src/parser/expressions.rs`), which tells only a cast from anything else: it leaves out the cases that return EXPLICIT_LAMBDA or IMPLICIT_LAMBDA (a primitive or a name followed by a name, `(` `)`, `final`, `...`, `[` `]` followed by a name, and a closing `>` followed by a name and `,` or `)` `->`, or by `...`), and the IMPLICIT_LAMBDA default result that a name followed by `,` at depth 0 sets, which this task adds when jeer decides a lambda from it. Found in task 155cl's review, oracle against jeer: `(a, b) + c` and `(a, b);`: `L3 ... -> expected` against `')' expected`; `(a.b, c) + 1`: `L3 ... <identifier> expected` against `')' expected`.
 
+
+The lambda fixtures `reject-lambda-parameter-annotation-before-name-after-{newline,comment}` (task 155cnc) are this task's too: `g((a` then `@A` then `x) -> 1);` gives `L4 ... illegal start of expression` from the oracle, as analyzeParens takes `(a @A x)` for a parenthesized expression whose name is followed by an annotation, while jeer parses a lambda parameter and reports `illegal start of type` on that line. Found in task 155cnc's review, also through analyzeParens: `(int @A x) -> 1` and `(a @A ...) y`.
+
 ## Done when
 - Oracle fixtures, added in a fixtures task first, cover each form above, and pass with javac's message and line
 - The parser decides a lambda's parameters and a case label as analyzeParens and analyzePattern do, and reports a missing name at javac's position with javac's message
