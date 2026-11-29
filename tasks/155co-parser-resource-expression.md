@@ -6,7 +6,9 @@ javac's resource() reports a term that is neither an IDENT nor a SELECT (`this` 
 - `try (f()) {}`: `L3 ...` that message, against jeer formatting it
 - `try (f` then `()) {}`, `try (a.b` then `()) {}`, `try (a` then `[0]) {}`, `try (x` then `= y) {}`: `L4 ...` that message
 - `try (this) {}` and `try (A.this) {}` format
+- `try (a<b>[].class) {}`: `L3 ...` that message at the `[`, against jeer formatting it; after type arguments the term stays in TYPE mode, so `.class` is left unread and the tree is the array type (found in task 155cn; `try (a[].class) {}` and `try (int[].class) {}` format)
+- `try (a` then `[]` then `+ 1) {}`: `L4 ...` that message, against `4:2: illegal start of expression`; `try (a` then `[]` then `::f) {}` and `try (a<b>[]::new) {}`: `L3 ...` that message, against jeer formatting them; `try (int` then `[]` then `= x) {}`: `L4 ...` that message, against jeer formatting it (found in task 155cn's review)
 
 ## Done when
 - Oracle fixtures, added in a fixtures task first, cover each case above across a newline and a comment, and pass
-- The parser reports each with javac's message at javac's line, and formats the two that javac accepts
+- The parser reports each with javac's message at javac's line, and formats the ones that javac accepts
