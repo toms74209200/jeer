@@ -175,7 +175,9 @@ impl Parser<'_> {
                                 self.bump(&mut argument);
                                 argument.push(self.ty()?);
                             }
-                            TokenKind::Keyword(Keyword::Underscore) => self.name(&mut argument)?,
+                            TokenKind::Keyword(
+                                Keyword::Underscore | Keyword::Assert | Keyword::Enum,
+                            ) => self.name(&mut argument)?,
                             _ => {}
                         }
                         children.push(Element::Node(Node {
