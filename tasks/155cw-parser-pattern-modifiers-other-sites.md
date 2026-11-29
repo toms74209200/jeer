@@ -8,6 +8,7 @@ javac reads the modifiers of every pattern through optFinal, which reports a mod
 - `case R(final Q(int y)) -> {}`: `L4 ... modifier final not allowed here` against `4:20: expected token: 'final'; generated Q instead`
 - `case R(static int x) -> {}`: `L4 ... illegal start of expression` against `modifier static not allowed here`
 - `case @A R(int x) -> {}`: `L4 ... annotations not allowed on record patterns` against `4:15: expected token: '@'; generated R instead`
+- after `instanceof` too, found in task 155cneb's review: `b = o instanceof @A void(int x);` and `@A R(int x)`: `annotations not allowed on record patterns` (parsePattern 1011) against `expected token: '@'; generated void instead` and `... generated R instead`
 - `case public String s -> {}`: `L4 ... modifier public not allowed here` against jeer formatting it
 
 ## Done when
