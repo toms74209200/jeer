@@ -411,6 +411,7 @@ impl Parser<'_> {
                     }
                     _ => {
                         self.bump(&mut children);
+                        self.name_annotations()?;
                         Element::Node(Node {
                             kind: NodeKind::Name,
                             children,
@@ -421,6 +422,19 @@ impl Parser<'_> {
             _ => return self.fail("illegal start of expression"),
         };
         self.selectors(base)
+    }
+
+    fn name_annotations(&mut self) -> Result<(), super::ParseError> {
+        self.probe(|p| {
+            while p.kind(0) == TokenKind::Punct(Punct::At) {
+                p.annotation()?;
+            }
+            Ok(())
+        })?;
+        match self.kind(0) {
+            TokenKind::Punct(Punct::At) => self.fail("illegal start of expression"),
+            _ => Ok(()),
+        }
     }
 
     fn creator(&mut self, mut children: Vec<Element>) -> Parsed {

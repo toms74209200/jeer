@@ -251,7 +251,7 @@ impl Parser<'_> {
                                 self.method_rest(children, NodeKind::MethodDecl)
                             }
                             _ => {
-                                self.variable_declarators(&mut children)?;
+                                self.variable_declarators(&mut children, Ok(()))?;
                                 self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
                                 Ok(Element::Node(Node {
                                     kind: NodeKind::FieldDecl,
@@ -311,24 +311,30 @@ impl Parser<'_> {
     pub(super) fn variable_declarators(
         &mut self,
         out: &mut Vec<Element>,
+        restricted: Result<(), super::ParseError>,
     ) -> Result<(), super::ParseError> {
-        loop {
-            let mut declarator = Vec::new();
-            self.expect_identifier(&mut declarator, Self::missing)?;
-            self.dimensions(&mut declarator)?;
-            if self.kind(0) == TokenKind::Punct(Punct::Assign) {
-                self.bump(&mut declarator);
-                declarator.push(self.variable_initializer()?);
-            }
-            out.push(Element::Node(Node {
-                kind: NodeKind::VariableDeclarator,
-                children: declarator,
-            }));
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Comma) => self.bump(out),
-                _ => return Ok(()),
-            }
+        self.variable_declarator(out)?;
+        restricted?;
+        while self.kind(0) == TokenKind::Punct(Punct::Comma) {
+            self.bump(out);
+            self.variable_declarator(out)?;
         }
+        Ok(())
+    }
+
+    fn variable_declarator(&mut self, out: &mut Vec<Element>) -> Result<(), super::ParseError> {
+        let mut declarator = Vec::new();
+        self.expect_identifier(&mut declarator, Self::missing)?;
+        self.dimensions(&mut declarator)?;
+        if self.kind(0) == TokenKind::Punct(Punct::Assign) {
+            self.bump(&mut declarator);
+            declarator.push(self.variable_initializer()?);
+        }
+        out.push(Element::Node(Node {
+            kind: NodeKind::VariableDeclarator,
+            children: declarator,
+        }));
+        Ok(())
     }
 
     pub(super) fn variable_initializer(&mut self) -> Parsed {
