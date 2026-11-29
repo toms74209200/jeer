@@ -229,38 +229,124 @@ impl Parser<'_> {
                     children,
                 }))
             }
-            TokenKind::Punct(Punct::LParen) => {
-                let cast = self.probe(|p| {
-                    let mut ignored = Vec::new();
-                    p.bump(&mut ignored);
-                    let primitive = matches!(
-                        p.kind(0),
-                        TokenKind::Keyword(
-                            Keyword::Boolean
-                                | Keyword::Byte
-                                | Keyword::Short
-                                | Keyword::Int
-                                | Keyword::Long
-                                | Keyword::Char
-                                | Keyword::Float
-                                | Keyword::Double
-                        )
-                    );
-                    p.ty()?;
-                    while p.kind(0) == TokenKind::Punct(Punct::Amp) {
-                        p.bump(&mut ignored);
-                        p.ty()?;
-                    }
-                    p.expect(TokenKind::Punct(Punct::RParen), &mut ignored)?;
-                    Ok((primitive, operand_start(p.kind(0))))
-                });
-                match cast {
-                    Ok((true, OperandStart::Signed | OperandStart::Unsigned))
-                    | Ok((false, OperandStart::Unsigned)) => self.cast(),
-                    _ => self.postfix(),
+            TokenKind::Punct(Punct::LParen) => match self.analyze_parens(0, 0, false) {
+                Parens::Cast => self.cast(),
+                Parens::Other => self.postfix(),
+            },
+            _ => self.postfix(),
+        }
+    }
+
+    fn analyze_parens(&self, at: usize, depth: isize, typed: bool) -> Parens {
+        match self.kind(at) {
+            TokenKind::Punct(Punct::Comma) => self.analyze_parens(at + 1, depth, true),
+            TokenKind::Keyword(Keyword::Extends | Keyword::Super)
+            | TokenKind::Punct(Punct::Dot | Punct::Amp) => {
+                self.analyze_parens(at + 1, depth, typed)
+            }
+            TokenKind::Punct(Punct::Question) => match self.kind(at + 1) {
+                TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
+                    self.analyze_parens(at + 1, depth, true)
+                }
+                _ => self.analyze_parens(at + 1, depth, typed),
+            },
+            TokenKind::Keyword(
+                Keyword::Byte
+                | Keyword::Short
+                | Keyword::Int
+                | Keyword::Long
+                | Keyword::Float
+                | Keyword::Double
+                | Keyword::Boolean
+                | Keyword::Char
+                | Keyword::Void,
+            ) => match self.kind(at + 1) {
+                TokenKind::Punct(Punct::RParen) => Parens::Cast,
+                _ => self.analyze_parens(at + 1, depth, typed),
+            },
+            TokenKind::Punct(Punct::LParen) => match at {
+                0 => self.analyze_parens(at + 1, depth, typed),
+                _ => Parens::Other,
+            },
+            TokenKind::Punct(Punct::RParen) => match (typed, self.kind(at + 1)) {
+                (true, _)
+                | (
+                    false,
+                    TokenKind::Punct(Punct::Bang | Punct::Tilde | Punct::LParen)
+                    | TokenKind::IntegerLiteral
+                    | TokenKind::FloatingLiteral
+                    | TokenKind::CharLiteral
+                    | TokenKind::StringLiteral
+                    | TokenKind::TextBlock
+                    | TokenKind::True
+                    | TokenKind::False
+                    | TokenKind::Null
+                    | TokenKind::Identifier
+                    | TokenKind::Keyword(
+                        Keyword::This
+                        | Keyword::Super
+                        | Keyword::New
+                        | Keyword::Assert
+                        | Keyword::Enum
+                        | Keyword::Underscore
+                        | Keyword::Switch
+                        | Keyword::Byte
+                        | Keyword::Short
+                        | Keyword::Char
+                        | Keyword::Int
+                        | Keyword::Long
+                        | Keyword::Float
+                        | Keyword::Double
+                        | Keyword::Boolean
+                        | Keyword::Void,
+                    ),
+                ) => Parens::Cast,
+                _ => Parens::Other,
+            },
+            TokenKind::Identifier
+            | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
+                self.analyze_parens(at + 1, depth, false)
+            }
+            TokenKind::Punct(Punct::At) => {
+                self.analyze_parens(self.annotation_end(at + 1) + 1, depth, true)
+            }
+            TokenKind::Punct(Punct::LBracket) => match (self.kind(at + 1), self.kind(at + 2)) {
+                (
+                    TokenKind::Punct(Punct::RBracket),
+                    TokenKind::Punct(Punct::RParen | Punct::Amp),
+                ) => Parens::Cast,
+                (TokenKind::Punct(Punct::RBracket), _) => self.analyze_parens(at + 2, depth, true),
+                _ => Parens::Other,
+            },
+            TokenKind::Punct(Punct::Lt) => self.analyze_parens(at + 1, depth + 1, typed),
+            TokenKind::Punct(closer @ (Punct::Gt | Punct::GtGt | Punct::GtGtGt)) => {
+                let closed = depth
+                    - match closer {
+                        Punct::GtGtGt => 3,
+                        Punct::GtGt => 2,
+                        _ => 1,
+                    };
+                match (closed, self.kind(at + 1)) {
+                    (0, TokenKind::Punct(Punct::RParen | Punct::Amp)) => Parens::Cast,
+                    (0, _) => self.analyze_parens(at + 1, closed, true),
+                    (..0, _) => Parens::Other,
+                    _ => self.analyze_parens(at + 1, closed, typed),
                 }
             }
-            _ => self.postfix(),
+            _ => Parens::Other,
+        }
+    }
+
+    fn annotation_end(&self, at: usize) -> usize {
+        match self.kind(at + 1) {
+            TokenKind::Punct(Punct::Dot) => self.annotation_end(at + 2),
+            TokenKind::Punct(Punct::LParen) => self
+                .closing
+                .get(self.pos + at + 1)
+                .copied()
+                .flatten()
+                .map_or(self.significant.len() - self.pos, |close| close - self.pos),
+            _ => at,
         }
     }
 
@@ -614,43 +700,94 @@ enum LambdaStart {
     Other,
 }
 
-enum OperandStart {
-    Signed,
-    Unsigned,
+#[derive(Debug, PartialEq)]
+enum Parens {
+    Cast,
     Other,
 }
 
-fn operand_start(kind: TokenKind) -> OperandStart {
-    match kind {
-        TokenKind::Punct(Punct::Plus | Punct::Minus | Punct::PlusPlus | Punct::MinusMinus) => {
-            OperandStart::Signed
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn when_analyze_parens_with_each_token_it_decides_on_then_returns_javac_s_cast_or_other() {
+        let cases = [
+            ("(a,) - 1", Parens::Cast),
+            ("(a.B) c", Parens::Cast),
+            ("(a & b) c", Parens::Cast),
+            ("(A<? extends B>) - 1", Parens::Cast),
+            ("(A<? super B>) - 1", Parens::Cast),
+            ("(? extends) + 1", Parens::Cast),
+            ("(? super) - 1", Parens::Cast),
+            ("(a ? extends) + 1", Parens::Cast),
+            ("(?) + 1", Parens::Other),
+            ("(A<?>) - 1", Parens::Cast),
+            ("(byte) - 1", Parens::Cast),
+            ("(short) - 1", Parens::Cast),
+            ("(int) - 1", Parens::Cast),
+            ("(long) - 1", Parens::Cast),
+            ("(float) - 1", Parens::Cast),
+            ("(double) - 1", Parens::Cast),
+            ("(boolean) - 1", Parens::Cast),
+            ("(char) - 1", Parens::Cast),
+            ("(void) - 1", Parens::Cast),
+            ("(int[]) - 1", Parens::Cast),
+            ("(f(a) b) c", Parens::Other),
+            ("(@A) - 1", Parens::Cast),
+            ("(a) !b", Parens::Cast),
+            ("(a) ~b", Parens::Cast),
+            ("(a) (b)", Parens::Cast),
+            ("(a) 1", Parens::Cast),
+            ("(a) 1.0", Parens::Cast),
+            ("(a) 'b'", Parens::Cast),
+            ("(a) \"b\"", Parens::Cast),
+            ("(a) \"\"\"\nb\"\"\"", Parens::Cast),
+            ("(a) true", Parens::Cast),
+            ("(a) false", Parens::Cast),
+            ("(a) null", Parens::Cast),
+            ("(a) b", Parens::Cast),
+            ("(a) this", Parens::Cast),
+            ("(a) super", Parens::Cast),
+            ("(a) new B()", Parens::Cast),
+            ("(a) assert", Parens::Cast),
+            ("(a) enum", Parens::Cast),
+            ("(a) _", Parens::Cast),
+            ("(a) switch", Parens::Cast),
+            ("(a) byte", Parens::Cast),
+            ("(a) short", Parens::Cast),
+            ("(a) char", Parens::Cast),
+            ("(a) int", Parens::Cast),
+            ("(a) long", Parens::Cast),
+            ("(a) float", Parens::Cast),
+            ("(a) double", Parens::Cast),
+            ("(a) boolean", Parens::Cast),
+            ("(a) void", Parens::Cast),
+            ("(a) + b", Parens::Other),
+            ("(a) - b", Parens::Other),
+            ("(a<b> c) - 1", Parens::Other),
+            ("(@A B) - y", Parens::Other),
+            ("(@a.B(1)) - 1", Parens::Cast),
+            ("(@A(", Parens::Other),
+            ("(a[]) - 1", Parens::Cast),
+            ("(a[] & B) - 1", Parens::Cast),
+            ("(a[]?) - 1", Parens::Cast),
+            ("(a[) c", Parens::Other),
+            ("(A<B>) - 1", Parens::Cast),
+            ("(A<B> & C) - 1", Parens::Cast),
+            ("(A<B>?) - 1", Parens::Cast),
+            ("(A<B<C>>) - 1", Parens::Cast),
+            ("(A<B<C<D>>>) - 1", Parens::Cast),
+            ("(a > b) c", Parens::Other),
+            ("(A<B<C>, D>) - 1", Parens::Cast),
+            ("(a + b) c", Parens::Other),
+        ];
+        for (source, expected) in cases {
+            let (parser, _) = Parser::new(source).expect(source);
+
+            let result = parser.analyze_parens(0, 0, false);
+
+            assert_eq!(result, expected, "{source}");
         }
-        TokenKind::Identifier
-        | TokenKind::IntegerLiteral
-        | TokenKind::FloatingLiteral
-        | TokenKind::CharLiteral
-        | TokenKind::StringLiteral
-        | TokenKind::TextBlock
-        | TokenKind::True
-        | TokenKind::False
-        | TokenKind::Null
-        | TokenKind::Punct(Punct::LParen | Punct::Bang | Punct::Tilde)
-        | TokenKind::Keyword(
-            Keyword::This
-            | Keyword::Super
-            | Keyword::New
-            | Keyword::Switch
-            | Keyword::Void
-            | Keyword::Underscore
-            | Keyword::Boolean
-            | Keyword::Byte
-            | Keyword::Short
-            | Keyword::Int
-            | Keyword::Long
-            | Keyword::Char
-            | Keyword::Float
-            | Keyword::Double,
-        ) => OperandStart::Unsigned,
-        _ => OperandStart::Other,
     }
 }
