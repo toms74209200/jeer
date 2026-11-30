@@ -1038,6 +1038,38 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-dimension-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-dimension-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-dimension-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-dimension-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-second-dimension-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-second-dimension-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-second-dimension-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-second-dimension-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-escaped-char-literal/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-escaped-char-literal/expected.error"),
             ),
@@ -1303,6 +1335,42 @@ mod tests {
     #[test]
     fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line() {
         let cases = [
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-dimension-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-dimension-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-dimension-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-dimension-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-second-dimension-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-second-dimension-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-second-dimension-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-annotated-second-dimension-parameter-after-newline/expected.error"
+                ),
+            ),
             (
                 crate::pipeline::Profile::Gjf,
                 include_str!(
