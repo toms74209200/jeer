@@ -872,6 +872,28 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { try (f()) {} } }"#, 27),
+            (r#"class A { void f() { try (a.b()) {} } }"#, 29),
+            (r#"class A { void f() { try (a[0]) {} } }"#, 27),
+            (r#"class A { void f() { try (x = y) {} } }"#, 28),
+            (r#"class A { void f() { try (a ? b : c) {} } }"#, 28),
+            (r#"class A { void f() { try (a++) {} } }"#, 27),
+            (r#"class A { void f() { try ((a)) {} } }"#, 26),
+            (r#"class A { void f() { try (new A()) {} } }"#, 26),
+            (r#"class A { void f() { try (a + b) {} } }"#, 28),
+            (r#"class A { void f() { try ("s") {} } }"#, 26),
+            (r#"class A { void f() { try (x -> y) {} } }"#, 26),
+            (r#"class A { void f() { try (-a) {} } }"#, 26),
+            (r#"class A { void f() { try ((A) a) {} } }"#, 26),
+            (r#"class A { void f() { try (a instanceof B) {} } }"#, 28),
+            (r#"class A { void f() { try (a += 1) {} } }"#, 28),
+            (r#"class A { void f() { try (a<b>[].class) {} } }"#, 30),
+            (r#"class A { void f() { try (a[] + 1) {} } }"#, 27),
+            (r#"class A { void f() { try (a[]::f) {} } }"#, 26),
+            (r#"class A { void f() { try (a<b>[]::new) {} } }"#, 26),
+            (r#"class A { void f() { try (int[] = x) {} } }"#, 29),
+            (r#"class A { void f() { try (a::f) {} } }"#, 26),
+            (r#"class A { void f() { try (f(x)) {} } }"#, 27),
             (r#"class A { void f() { var x, y = null; } }"#, 21),
             (r#"class A { void f() { var x = null, y; } }"#, 21),
             (
@@ -1092,6 +1114,146 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/reject-resource-call-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-call-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-resource-call-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-call-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-qualified-call-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-qualified-call-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-qualified-call-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-qualified-call-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-access-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-access-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-access-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-access-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-assignment-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-assignment-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-assignment-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-assignment-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-generic-array-class-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-generic-array-class-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-generic-array-class-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-generic-array-class-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-type-operand-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-type-operand-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-type-operand-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-type-operand-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-method-reference-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-method-reference-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-method-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-generic-array-method-reference-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-generic-array-method-reference-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-generic-array-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-generic-array-method-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-primitive-array-assignment-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-primitive-array-assignment-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-primitive-array-assignment-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-primitive-array-assignment-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-var-compound-declarator-dimensions-after-comment/input.java"
