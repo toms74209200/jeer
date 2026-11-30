@@ -550,6 +550,7 @@ enum TypeContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use statements::CaseLabel;
 
     #[test]
     fn when_parse_with_each_construct_then_returns_its_tree_reproducing_the_source() {
@@ -861,6 +862,42 @@ mod tests {
                 (t.to_string(), text == source)
             });
             assert_eq!(shown, Ok((expected.to_owned(), true)), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_analyze_pattern_with_each_case_label_then_returns_javac_s_decision() {
+        let cases = [
+            ("R(_ x) ->", CaseLabel::Pattern),
+            ("R(_) ->", CaseLabel::Pattern),
+            ("_ x ->", CaseLabel::Pattern),
+            ("_ + 1 ->", CaseLabel::Expression),
+            ("List<String> l ->", CaseLabel::Pattern),
+            ("Map<K, List<V>> m ->", CaseLabel::Pattern),
+            ("A<B<C<D>>> x ->", CaseLabel::Pattern),
+            ("Outer<T>.Inner i ->", CaseLabel::Pattern),
+            ("A<B> ->", CaseLabel::Expression),
+            ("x > 0 ->", CaseLabel::Expression),
+            ("Map<List<A>, B> m ->", CaseLabel::Pattern),
+            ("R(@A String s) ->", CaseLabel::Pattern),
+            ("String[] a ->", CaseLabel::Pattern),
+            ("String[][] a ->", CaseLabel::Pattern),
+            ("a[0] ->", CaseLabel::Expression),
+            ("g(() -> 1) ->", CaseLabel::Expression),
+            ("R() ->", CaseLabel::Pattern),
+            ("R(int x) when x > 0 ->", CaseLabel::Pattern),
+            ("f(x -> 1) ->", CaseLabel::Expression),
+            ("final x ->", CaseLabel::Expression),
+            ("R(final Q(int y)) ->", CaseLabel::Pattern),
+            ("R(static int x) ->", CaseLabel::Expression),
+            ("A ->", CaseLabel::Expression),
+        ];
+
+        for (label, expected) in cases {
+            let (parser, _) = Parser::new(label).expect("the label lexes");
+            let decision = parser.analyze_pattern(0, 0, 0, CaseLabel::Expression);
+
+            assert_eq!(decision, expected, "{label}");
         }
     }
 
@@ -1286,6 +1323,134 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-static-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-static-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-static-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-static-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-record-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-record-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-record-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-record-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-record-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-record-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-record-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-record-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-void-record-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-void-record-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-void-record-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-void-record-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-public-case-label-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-public-case-label-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-public-case-label-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-public-case-label-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-nested-record-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-nested-record-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-nested-record-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-nested-record-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-nested-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-nested-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-nested-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-nested-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-case-record-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-case-record-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-case-record-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-case-record-pattern-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-package-then-non-sealed-class-after-comment/input.java"

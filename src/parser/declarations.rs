@@ -67,6 +67,7 @@ pub(super) enum Modified {
 pub(super) enum PatternModifiers {
     None,
     Final,
+    Annotated(usize),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -74,6 +75,7 @@ pub(super) enum Flag {
     Keyword(Keyword),
     Sealed,
     NonSealed,
+    Annotation(usize),
 }
 
 const JAVAC_FLAG_ORDER: [(Flag, &str); 14] = [
@@ -120,15 +122,21 @@ impl Parser<'_> {
             Modified::Yes(flags) => flags,
         };
         let final_flag = Flag::Keyword(Keyword::Final);
-        match JAVAC_FLAG_ORDER
-            .iter()
-            .find(|(flag, _)| *flag != final_flag && flags.contains(flag))
-        {
-            Some((_, name)) => self.fail(&format!("modifier {name} not allowed here")),
-            None => match flags.contains(&final_flag) {
-                true => Ok(PatternModifiers::Final),
-                false => Ok(PatternModifiers::None),
-            },
+        let annotation = flags.iter().find_map(|flag| match flag {
+            Flag::Annotation(offset) => Some(*offset),
+            Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed => None,
+        });
+        match (
+            JAVAC_FLAG_ORDER
+                .iter()
+                .find(|(flag, _)| *flag != final_flag && flags.contains(flag)),
+            annotation,
+            flags.contains(&final_flag),
+        ) {
+            (Some((_, name)), _, _) => self.fail(&format!("modifier {name} not allowed here")),
+            (None, Some(offset), _) => Ok(PatternModifiers::Annotated(offset)),
+            (None, None, true) => Ok(PatternModifiers::Final),
+            (None, None, false) => Ok(PatternModifiers::None),
         }
     }
 
@@ -179,8 +187,9 @@ impl Parser<'_> {
                 return Ok(seen);
             }
             (TokenKind::Punct(Punct::At), _) => {
+                let at = Flag::Annotation(self.token(0).map_or(self.source.len(), |t| t.start));
                 children.push(self.annotation()?);
-                return self.modifier_run(seen, children);
+                return self.modifier_run([seen, vec![at]].concat(), children);
             }
             (
                 TokenKind::Keyword(
