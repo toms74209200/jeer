@@ -173,6 +173,7 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
             TokenKind::Keyword(Keyword::Assert) => self.fail(ASSERT_KEYWORD),
             TokenKind::Keyword(Keyword::Enum) => self.fail(ENUM_KEYWORD),
+            TokenKind::Keyword(Keyword::This) => self.fail(statements::RECEIVER_THIS),
             _ => self.expect_identifier(out, Self::missing),
         }
     }
@@ -988,6 +989,8 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { a.this x; }"#, 12),
+            (r#"class A { void f() throws this {} }"#, 26),
             (r#"class A extends enum {}"#, 16),
             (r#"class A implements assert {}"#, 19),
             (r#"class A { void f() throws enum {} }"#, 26),
@@ -1392,6 +1395,38 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-field-type-this-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-field-type-this-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-field-type-this-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-field-type-this-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-throws-type-this-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-throws-type-this-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-throws-type-this-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-throws-type-this-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-package-name-assert-after-comment/input.java"
