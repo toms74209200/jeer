@@ -595,7 +595,7 @@ impl Parser<'_> {
                     let mut children = Vec::new();
                     self.name(&mut children)?;
                     let head = self.annotated_head(children)?;
-                    let operand = self.selectors(head)?;
+                    let operand = self.selectors(head, Chain::Qualident)?;
                     let operand = self.increments(operand)?;
                     let left = self.binary(1, operand)?;
                     let condition = self.conditional_rest(left)?;
@@ -922,16 +922,19 @@ impl Parser<'_> {
                     NameRead::ExpressionType => self.expression_type()?,
                     NameRead::Name => {
                         self.bump(&mut children);
-                        Element::Node(Node {
-                            kind: NodeKind::Name,
-                            children,
-                        })
+                        return self.selectors(
+                            Element::Node(Node {
+                                kind: NodeKind::Name,
+                                children,
+                            }),
+                            Chain::Qualident,
+                        );
                     }
                 }
             }
             _ => return self.fail("illegal start of expression"),
         };
-        self.selectors(base)
+        self.selectors(base, Chain::Rest)
     }
 
     fn annotated_reference(reference: &[Element], annotations: &[Element]) -> Vec<Element> {
@@ -1295,96 +1298,115 @@ impl Parser<'_> {
         }
     }
 
-    fn selectors(&mut self, mut base: Element) -> Parsed {
-        loop {
-            let callable = matches!(&base, Element::Node(node) if matches!(node.kind, NodeKind::Name | NodeKind::This | NodeKind::Super));
-            base = match (self.kind(0), self.kind(1), callable) {
-                (TokenKind::Punct(Punct::LParen), _, true) => {
-                    let mut children = vec![base];
-                    children.push(self.arguments()?);
-                    Element::Node(Node {
-                        kind: NodeKind::MethodCall,
-                        children,
-                    })
-                }
-                (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::New), _) => {
-                    let mut children = vec![base];
-                    self.bump(&mut children);
-                    self.creator(children)?
-                }
-                (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class), _) => {
-                    let mut children = vec![base];
-                    self.bump(&mut children);
-                    self.bump(&mut children);
-                    Element::Node(Node {
-                        kind: NodeKind::ClassLiteral,
-                        children,
-                    })
-                }
-                (
-                    TokenKind::Punct(Punct::Dot),
-                    TokenKind::Keyword(Keyword::This | Keyword::Super),
-                    _,
-                ) => {
-                    let mut children = vec![base];
-                    self.bump(&mut children);
-                    let kind = match self.kind(0) {
-                        TokenKind::Keyword(Keyword::This) => NodeKind::This,
-                        _ => NodeKind::Super,
-                    };
-                    self.bump(&mut children);
-                    Element::Node(Node { kind, children })
-                }
-                (TokenKind::Punct(Punct::Dot), _, _) => {
-                    let mut children = vec![base];
-                    self.bump(&mut children);
-                    if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                        children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
+    fn selectors(&mut self, base: Element, chain: Chain) -> Parsed {
+        let callable = matches!(&base, Element::Node(node) if matches!(node.kind, NodeKind::Name | NodeKind::This | NodeKind::Super));
+        let next = match (self.kind(0), self.kind(1), callable) {
+            (TokenKind::Punct(Punct::LParen), _, true) => {
+                let mut children = vec![base];
+                children.push(self.arguments()?);
+                Element::Node(Node {
+                    kind: NodeKind::MethodCall,
+                    children,
+                })
+            }
+            (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::New), _) => {
+                let mut children = vec![base];
+                self.bump(&mut children);
+                self.creator(children)?
+            }
+            (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class), _) => {
+                let mut children = vec![base];
+                self.bump(&mut children);
+                self.bump(&mut children);
+                Element::Node(Node {
+                    kind: NodeKind::ClassLiteral,
+                    children,
+                })
+            }
+            (
+                TokenKind::Punct(Punct::Dot),
+                TokenKind::Keyword(Keyword::This | Keyword::Super),
+                _,
+            ) => {
+                let mut children = vec![base];
+                self.bump(&mut children);
+                let kind = match self.kind(0) {
+                    TokenKind::Keyword(Keyword::This) => NodeKind::This,
+                    _ => NodeKind::Super,
+                };
+                self.bump(&mut children);
+                Element::Node(Node { kind, children })
+            }
+            (TokenKind::Punct(Punct::Dot), _, _) => {
+                let mut children = vec![base];
+                self.bump(&mut children);
+                let arguments = match self.kind(0) {
+                    TokenKind::Punct(Punct::Lt) => {
+                        Some(self.type_arguments(|p| p.type_or_void(Self::ty))?)
                     }
-                    self.name(&mut children)?;
-                    match self.kind(0) {
-                        TokenKind::Punct(Punct::LParen) => {
-                            children.push(self.arguments()?);
-                            Element::Node(Node {
-                                kind: NodeKind::MethodCall,
-                                children,
-                            })
-                        }
-                        _ => Element::Node(Node {
-                            kind: NodeKind::FieldAccess,
+                    _ => None,
+                };
+                if let (Some(_), Chain::Qualident, TokenKind::Keyword(Keyword::This)) =
+                    (&arguments, chain, self.kind(0))
+                {
+                    return self.fail("illegal start of expression");
+                }
+                children.extend(arguments);
+                self.name(&mut children)?;
+                match self.kind(0) {
+                    TokenKind::Punct(Punct::LParen) => {
+                        children.push(self.arguments()?);
+                        Element::Node(Node {
+                            kind: NodeKind::MethodCall,
                             children,
-                        }),
+                        })
+                    }
+                    _ => {
+                        return self.selectors(
+                            Element::Node(Node {
+                                kind: NodeKind::FieldAccess,
+                                children,
+                            }),
+                            chain,
+                        );
                     }
                 }
-                (TokenKind::Punct(Punct::LBracket), _, _) => {
-                    let mut children = vec![base];
-                    self.bump(&mut children);
-                    children.push(self.expression()?);
-                    self.expect(TokenKind::Punct(Punct::RBracket), &mut children)?;
-                    Element::Node(Node {
-                        kind: NodeKind::ArrayAccess,
-                        children,
-                    })
+            }
+            (TokenKind::Punct(Punct::LBracket), _, _) => {
+                let mut children = vec![base];
+                self.bump(&mut children);
+                children.push(self.expression()?);
+                self.expect(TokenKind::Punct(Punct::RBracket), &mut children)?;
+                Element::Node(Node {
+                    kind: NodeKind::ArrayAccess,
+                    children,
+                })
+            }
+            (TokenKind::Punct(Punct::ColonColon), _, _) => {
+                let mut children = vec![base];
+                self.bump(&mut children);
+                if self.kind(0) == TokenKind::Punct(Punct::Lt) {
+                    children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
                 }
-                (TokenKind::Punct(Punct::ColonColon), _, _) => {
-                    let mut children = vec![base];
-                    self.bump(&mut children);
-                    if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                        children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
-                    }
-                    match self.kind(0) {
-                        TokenKind::Keyword(Keyword::New) => self.bump(&mut children),
-                        _ => self.name(&mut children)?,
-                    }
-                    Element::Node(Node {
-                        kind: NodeKind::MethodReference,
-                        children,
-                    })
+                match self.kind(0) {
+                    TokenKind::Keyword(Keyword::New) => self.bump(&mut children),
+                    _ => self.name(&mut children)?,
                 }
-                _ => return Ok(base),
-            };
-        }
+                Element::Node(Node {
+                    kind: NodeKind::MethodReference,
+                    children,
+                })
+            }
+            _ => return Ok(base),
+        };
+        self.selectors(next, Chain::Rest)
     }
+}
+
+#[derive(Clone, Copy)]
+enum Chain {
+    Qualident,
+    Rest,
 }
 
 enum NameRead {
