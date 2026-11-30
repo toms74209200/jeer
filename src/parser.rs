@@ -236,19 +236,27 @@ impl Parser<'_> {
         let package = self.probe(|p| {
             let mut ignored = Vec::new();
             p.modifiers(&mut ignored)?;
-            Ok(p.kind(0))
+            Ok(p.token(0))
         });
-        if let Ok(TokenKind::Keyword(Keyword::Package)) = package {
-            let mut package = Vec::new();
-            self.modifiers(&mut package)?;
-            self.bump(&mut package);
-            package.push(self.qualified_name(NodeKind::QualifiedName)?);
-            self.expect(TokenKind::Punct(Punct::Semicolon), &mut package)?;
-            children.push(Element::Node(Node {
-                kind: NodeKind::PackageDecl,
-                children: package,
-            }));
-        }
+        let declared = match package {
+            Ok(Some(Token {
+                kind: TokenKind::Keyword(Keyword::Package),
+                start,
+                ..
+            })) => {
+                let mut package = Vec::new();
+                self.modifiers(&mut package)?;
+                self.bump(&mut package);
+                package.push(self.qualified_name(NodeKind::QualifiedName)?);
+                self.expect(TokenKind::Punct(Punct::Semicolon), &mut package)?;
+                children.push(Element::Node(Node {
+                    kind: NodeKind::PackageDecl,
+                    children: package,
+                }));
+                Package::Declared(start)
+            }
+            _ => Package::Absent,
+        };
         let mut section = Section::Imports;
         loop {
             match (self.kind(0), &section) {
@@ -257,6 +265,9 @@ impl Parser<'_> {
                 }
                 (TokenKind::Keyword(Keyword::Import), Section::Declarations) => {
                     return self.fail("class, interface, enum, or record expected");
+                }
+                (TokenKind::Keyword(Keyword::Import), Section::Members) => {
+                    return self.fail(DECLARATION_EXPECTED);
                 }
                 (TokenKind::Punct(Punct::Semicolon), _) => {
                     let mut empty = Vec::new();
@@ -268,25 +279,42 @@ impl Parser<'_> {
                 }
                 (TokenKind::Eof, _) => break,
                 _ => {
-                    section = Section::Declarations;
                     let module = self.probe(|p| {
                         let mut ignored = Vec::new();
                         p.modifiers(&mut ignored)?;
                         Ok((p.text(0).to_owned(), p.kind(1), p.text(1).to_owned()))
                     });
-                    match module {
+                    let defined = match module {
                         Ok((first, TokenKind::Identifier, _)) if first == "module" => {
-                            children.push(self.module()?)
+                            children.push(self.module()?);
+                            Defined::Declaration
                         }
                         Ok((first, TokenKind::Identifier, second))
                             if first == "open" && second == "module" =>
                         {
                             children.push(self.module()?);
+                            Defined::Declaration
                         }
-                        _ => children.push(self.top_level_definition()?),
-                    }
+                        _ => {
+                            let (definition, defined) = self.top_level_definition(declared)?;
+                            children.push(definition);
+                            defined
+                        }
+                    };
+                    section = match (section, defined) {
+                        (Section::Members, _) | (_, Defined::Member) => Section::Members,
+                        (Section::Imports | Section::Declarations, Defined::Declaration) => {
+                            Section::Declarations
+                        }
+                    };
                 }
             }
+        }
+        if let (Package::Declared(offset), Section::Members) = (declared, &section) {
+            return Err(ParseError {
+                offset,
+                message: "compact source file should not have package declaration".to_owned(),
+            });
         }
         let rest = self.tokens.get(self.raw..).unwrap_or_default();
         children.extend(rest.iter().map(|t| Element::Token(*t)));
@@ -296,13 +324,16 @@ impl Parser<'_> {
         })
     }
 
-    fn top_level_definition(&mut self) -> Parsed {
-        let start = self.probe(Self::top_level_start);
+    fn top_level_definition(&mut self, package: Package) -> Result<(Element, Defined), ParseError> {
+        let start = self.probe(|p| p.top_level_start(package))?;
         let mut children = Vec::new();
         self.modifiers(&mut children)?;
-        match start? {
-            TopLevel::Type => self.type_declaration(children),
-            TopLevel::MethodOrField => self.method_or_field(children, TypeContext::Other),
+        match start {
+            TopLevel::Type => Ok((self.type_declaration(children)?, Defined::Declaration)),
+            TopLevel::MethodOrField => Ok((
+                self.method_or_field(children, TypeContext::Other)?,
+                Defined::Member,
+            )),
             TopLevel::Statement => {
                 let misplaced =
                     self.fail("statements not expected outside of methods and initializers");
@@ -312,7 +343,11 @@ impl Parser<'_> {
         }
     }
 
-    fn top_level_start(&mut self) -> Result<TopLevel, ParseError> {
+    fn top_level_start(&mut self, package: Package) -> Result<TopLevel, ParseError> {
+        let unexpected = match package {
+            Package::Declared(_) => "class, interface, enum, or record expected",
+            Package::Absent => DECLARATION_EXPECTED,
+        };
         let mut modifiers = Vec::new();
         self.modifiers(&mut modifiers)?;
         if let (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _)
@@ -365,12 +400,12 @@ impl Parser<'_> {
                     TokenKind::Identifier,
                     TokenKind::Punct(Punct::Assign | Punct::Semicolon),
                 ) => Ok(()),
-                (Declares::Method | Declares::MethodOrField, _, _) => p.fail(DECLARATION_EXPECTED),
+                (Declares::Method | Declares::MethodOrField, _, _) => p.fail(unexpected),
             }
         });
         match declarator {
             Ok(()) => Ok(TopLevel::MethodOrField),
-            Err(_) => self.fail(DECLARATION_EXPECTED),
+            Err(_) => self.fail(unexpected),
         }
     }
 
@@ -478,10 +513,22 @@ impl Parser<'_> {
 enum Section {
     Imports,
     Declarations,
+    Members,
+}
+
+#[derive(Clone, Copy)]
+enum Package {
+    Declared(usize),
+    Absent,
 }
 
 const DECLARATION_EXPECTED: &str =
     "class, interface, annotation type, enum, record, method or field expected";
+
+enum Defined {
+    Declaration,
+    Member,
+}
 
 enum TopLevel {
     Type,
@@ -903,6 +950,16 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"package a; x = 1;"#, 11),
+            (r#"int x; import a.B;"#, 7),
+            (r#"void f() {} import a.B;"#, 12),
+            (r#"package a; class B {} }"#, 22),
+            (r#"package a; int x;"#, 0),
+            (r#"@A package a; int x;"#, 3),
+            (r#"package a; class B {} int x;"#, 0),
+            (r#"package a; int x; void f( {}"#, 26),
+            (r#"package a; void f() {}"#, 0),
+            (r#"package a; <T> void f() {}"#, 0),
             (r#"class A {} if (true) {}"#, 11),
             (r#"class A {} while (x) {}"#, 11),
             (r#"@A return 1;"#, 3),
@@ -1229,6 +1286,86 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-non-sealed-class-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-non-sealed-class-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-non-sealed-class-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-non-sealed-class-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-closing-brace-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-closing-brace-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-closing-brace-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-closing-brace-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-field-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-field-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-field-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-field-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-method-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-method-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-method-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-package-then-method-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-var-field-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-var-field-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-var-field-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-var-field-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-top-level-statement-after-comment/input.java"
