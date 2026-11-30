@@ -1,5 +1,5 @@
 use super::declarations::{Flag, Modified, PatternModifiers, Scope, VariableType};
-use super::types::Dimensions;
+use super::types::{Dimensions, RESTRICTED_TYPE_NAMES};
 use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -73,6 +73,18 @@ impl Parser<'_> {
                 _,
             )) => return Statement::SealedClass,
             _ => {}
+        }
+        if let TokenKind::Keyword(
+            Keyword::Public
+            | Keyword::Protected
+            | Keyword::Private
+            | Keyword::Static
+            | Keyword::Native
+            | Keyword::Transient
+            | Keyword::Volatile,
+        ) = self.kind(0)
+        {
+            return Statement::Other;
         }
         if let (
             TokenKind::Identifier,
@@ -501,12 +513,15 @@ impl Parser<'_> {
             message: "'var' is not allowed as an element type of an array".to_owned(),
         };
         match (&self.source[name.start..name.end], dimensions.first()) {
-            ("sealed", _) => VariableType::Restricted(ParseError {
-                offset: name.start,
-                message: "'sealed' is not allowed here".to_owned(),
-            }),
             ("var", Some((_, Dimensions::Plain))) => VariableType::Restricted(array),
             ("var", None) => VariableType::Var(array),
+            ("var", Some(_)) => VariableType::Explicit,
+            (restricted, _) if RESTRICTED_TYPE_NAMES.contains(&restricted) => {
+                VariableType::Restricted(ParseError {
+                    offset: name.start,
+                    message: format!("'{restricted}' is not allowed here"),
+                })
+            }
             _ => VariableType::Explicit,
         }
     }
