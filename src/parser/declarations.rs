@@ -2,6 +2,14 @@ use super::{Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
+#[derive(Clone, Copy)]
+pub(super) enum Arity {
+    Fixed,
+    Variable(usize),
+}
+
+pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
+
 pub(super) enum Modified {
     No,
     Yes(Vec<Flag>),
@@ -540,15 +548,21 @@ impl Parser<'_> {
             let mut component = Vec::new();
             self.modifiers(&mut component)?;
             component.push(self.type_or_void(|p| p.unchecked_type(|q| q.type_or_void(Self::ty)))?);
-            self.variable_arity(&mut component)?;
+            let arity = self.variable_arity(&mut component)?;
             self.expect_identifier(&mut component, Self::missing)?;
             children.push(Element::Node(Node {
                 kind: NodeKind::RecordComponent,
                 children: component,
             }));
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                _ => break,
+            match (self.kind(0), arity) {
+                (TokenKind::Punct(Punct::Comma), Arity::Variable(name)) => {
+                    return Err(super::ParseError {
+                        offset: name,
+                        message: VARARGS_NOT_LAST.to_owned(),
+                    });
+                }
+                (TokenKind::Punct(Punct::Comma), Arity::Fixed) => self.bump(&mut children),
+                (_, Arity::Fixed | Arity::Variable(_)) => break,
             }
         }
         self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
@@ -594,26 +608,22 @@ impl Parser<'_> {
         }))
     }
 
-    fn variable_arity(&mut self, out: &mut Vec<Element>) -> Result<(), super::ParseError> {
+    fn variable_arity(&mut self, out: &mut Vec<Element>) -> Result<Arity, super::ParseError> {
+        let without_ellipsis = match self.kind(0) == TokenKind::Punct(Punct::At) {
+            true => self.fail("illegal start of type"),
+            false => Ok(Arity::Fixed),
+        };
+        while self.kind(0) == TokenKind::Punct(Punct::At) {
+            out.push(self.annotation()?);
+        }
         match self.kind(0) {
-            TokenKind::Punct(Punct::At) => {
-                let illegal = self.fail("illegal start of type");
-                while self.kind(0) == TokenKind::Punct(Punct::At) {
-                    out.push(self.annotation()?);
-                }
-                match self.kind(0) {
-                    TokenKind::Punct(Punct::Ellipsis) => {
-                        self.bump(out);
-                        Ok(())
-                    }
-                    _ => illegal,
-                }
-            }
             TokenKind::Punct(Punct::Ellipsis) => {
                 self.bump(out);
-                Ok(())
+                Ok(Arity::Variable(
+                    self.token(0).map_or(self.source.len(), |t| t.start),
+                ))
             }
-            _ => Ok(()),
+            _ => without_ellipsis,
         }
     }
 
@@ -624,10 +634,10 @@ impl Parser<'_> {
             let mut parameter = Vec::new();
             self.modifiers(&mut parameter)?;
             parameter.push(self.type_or_void(|p| p.unchecked_type(|q| q.type_or_void(Self::ty)))?);
-            let kind = match (self.kind(0), self.kind(1), self.kind(2)) {
+            let (kind, arity) = match (self.kind(0), self.kind(1), self.kind(2)) {
                 (TokenKind::Keyword(Keyword::This), _, _) => {
                     self.bump(&mut parameter);
-                    NodeKind::ReceiverParameter
+                    (NodeKind::ReceiverParameter, Arity::Fixed)
                 }
                 (
                     TokenKind::Identifier,
@@ -637,22 +647,28 @@ impl Parser<'_> {
                     self.bump(&mut parameter);
                     self.bump(&mut parameter);
                     self.bump(&mut parameter);
-                    NodeKind::ReceiverParameter
+                    (NodeKind::ReceiverParameter, Arity::Fixed)
                 }
                 _ => {
-                    self.variable_arity(&mut parameter)?;
+                    let arity = self.variable_arity(&mut parameter)?;
                     self.expect_identifier(&mut parameter, Self::missing)?;
                     self.dimensions(&mut parameter)?;
-                    NodeKind::FormalParameter
+                    (NodeKind::FormalParameter, arity)
                 }
             };
             children.push(Element::Node(Node {
                 kind,
                 children: parameter,
             }));
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                _ => break,
+            match (self.kind(0), arity) {
+                (TokenKind::Punct(Punct::Comma), Arity::Variable(name)) => {
+                    return Err(super::ParseError {
+                        offset: name,
+                        message: VARARGS_NOT_LAST.to_owned(),
+                    });
+                }
+                (TokenKind::Punct(Punct::Comma), Arity::Fixed) => self.bump(&mut children),
+                (_, Arity::Fixed | Arity::Variable(_)) => break,
             }
         }
         self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;

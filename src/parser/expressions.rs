@@ -1,4 +1,4 @@
-use super::declarations::Modified;
+use super::declarations::{Arity, Modified, VARARGS_NOT_LAST};
 use super::statements::RECEIVER_THIS;
 use super::types::Dimensions;
 use super::{ParseError, Parsed, Parser, TypeContext};
@@ -119,8 +119,12 @@ impl Parser<'_> {
         let classified = match self.kind(0) == TokenKind::Punct(Punct::RParen) {
             true => Parameters::Empty,
             false => {
-                let first = self.explicit_parameter(&mut parameters)?;
-                self.explicit_rest(&mut parameters, Self::classify(Parameters::Empty, first))?
+                let (first, arity) = self.explicit_parameter(&mut parameters)?;
+                self.explicit_rest(
+                    &mut parameters,
+                    Self::classify(Parameters::Empty, first),
+                    arity,
+                )?
             }
         };
         match self.kind(0) == TokenKind::Punct(Punct::RParen) {
@@ -144,14 +148,19 @@ impl Parser<'_> {
         &mut self,
         parameters: &mut Vec<Element>,
         classified: Parameters,
+        arity: Arity,
     ) -> Result<Parameters, ParseError> {
-        match self.kind(0) == TokenKind::Punct(Punct::Comma) {
-            false => Ok(classified),
-            true => {
+        match (self.kind(0), arity) {
+            (TokenKind::Punct(Punct::Comma), Arity::Variable(name)) => Err(ParseError {
+                offset: name,
+                message: VARARGS_NOT_LAST.to_owned(),
+            }),
+            (TokenKind::Punct(Punct::Comma), Arity::Fixed) => {
                 self.bump(parameters);
-                let next = self.explicit_parameter(parameters)?;
-                self.explicit_rest(parameters, Self::classify(classified, next))
+                let (next, arity) = self.explicit_parameter(parameters)?;
+                self.explicit_rest(parameters, Self::classify(classified, next), arity)
             }
+            (_, Arity::Fixed | Arity::Variable(_)) => Ok(classified),
         }
     }
 
@@ -172,20 +181,21 @@ impl Parser<'_> {
     fn explicit_parameter(
         &mut self,
         parameters: &mut Vec<Element>,
-    ) -> Result<Parameter, ParseError> {
+    ) -> Result<(Parameter, Arity), ParseError> {
         let mut parameter = Vec::new();
         let modified = self.modifiers(&mut parameter)?;
         let ty = self.type_or_void(Self::ty)?;
         let declared = self.declared_kind(&ty)?;
         parameter.push(ty);
-        let varargs = match self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
+        let arity: fn(usize) -> Arity = match self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
             true => {
                 self.bump(&mut parameter);
-                Arrayed::Yes
+                Arity::Variable
             }
-            false => Arrayed::No,
+            false => |_| Arity::Fixed,
         };
         let at = self.token(0).map_or(self.source.len(), |t| t.start);
+        let varargs = arity(at);
         let named = match (self.kind(0), modified) {
             (TokenKind::Keyword(Keyword::Underscore), _) => {
                 self.bump(&mut parameter);
@@ -210,15 +220,15 @@ impl Parser<'_> {
             (Declared::Var(Arrayed::Yes), _, Dimensions::Absent | Dimensions::Plain, _)
             | (
                 Declared::Var(Arrayed::No),
-                Arrayed::Yes,
+                Arity::Variable(_),
                 Dimensions::Absent | Dimensions::Plain,
                 _,
             )
-            | (Declared::Var(Arrayed::No), Arrayed::No, Dimensions::Plain, _) => {
+            | (Declared::Var(Arrayed::No), Arity::Fixed, Dimensions::Plain, _) => {
                 Parameter::VarArray(at)
             }
             (_, _, _, Named::No) => Parameter::Kind(LambdaParameter::Implicit),
-            (Declared::Var(Arrayed::No), Arrayed::No, Dimensions::Absent, Named::Yes) => {
+            (Declared::Var(Arrayed::No), Arity::Fixed, Dimensions::Absent, Named::Yes) => {
                 Parameter::Kind(LambdaParameter::Var)
             }
             (Declared::Explicit, _, _, Named::Yes) => Parameter::Kind(LambdaParameter::Explicit),
@@ -227,7 +237,7 @@ impl Parser<'_> {
             kind: NodeKind::FormalParameter,
             children: parameter,
         }));
-        Ok(kind)
+        Ok((kind, varargs))
     }
 
     fn declared_kind(&self, ty: &Element) -> Result<Declared, ParseError> {

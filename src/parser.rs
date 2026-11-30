@@ -967,6 +967,12 @@ import a.B;"#,
             ),
             ("class A { void f() { r = (var a, record b) -> {}; } }", 33),
             ("class A { void f() { r = (var a, var) -> {}; } }", 25),
+            ("class A { void f(int... a, int b) {} }", 24),
+            ("class A { void f(int... a, int b c) {} }", 24),
+            ("class A { void f(int a, int... b, int... c) {} }", 31),
+            ("class A { A(int... a, int b) {} }", 19),
+            ("record R(int... a, int b) {}", 16),
+            ("class A { void f() { r = (int... a, int b) -> {}; } }", 33),
             (
                 "class A { void f() { r = (var a, var @A [] b) -> {}; } }",
                 25,
@@ -1051,6 +1057,70 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-varargs-not-last-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-varargs-not-last-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-varargs-not-last-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-varargs-not-last-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-record-component-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-record-component-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-record-component-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-record-component-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-lambda-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-lambda-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-lambda-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-not-last-lambda-parameter-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-type-arguments-before-semicolon/input.java"
