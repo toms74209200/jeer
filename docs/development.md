@@ -272,3 +272,4 @@ These are the workflow: how a task is cut, carried through a pull request and it
 
 **Ports.**
 - A port of a list in the reference (GJF's `sync` calls, its visit methods, its cleanup passes) maps every entry in the message of the commit that adds the port: the reference site, and the jeer site or why jeer never reaches it, so the review checks the mapping once. An op the port adds to the builder is mapped on both sides: where the visitor emits it and where LayoutBuilder.buildTree places it in the Doc tree.
+- A port of a function of the reference (javac's analyzeParens, analyzePattern), one entry of a list above included, keeps each of its conditions with the set of values the reference gives it (`parenDepth != 0` is not `parenDepth > 0`: a negative depth takes the first), and the message of the commit that adds the port maps each case or condition of the reference to the jeer arm or guard that takes it, so the review checks the mapping once.
