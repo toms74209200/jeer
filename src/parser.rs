@@ -905,6 +905,9 @@ import a.B;"#,
             ("class A { void f() { x = a < b > [0]; } }", 34),
             ("class A { void f() { x = a < (b; } }", 31),
             ("class A { void f() { x = a.@A B<void>::m; } }", 27),
+            ("class A { void f() { x = a.@A B<C>::m; } }", 27),
+            ("class A { void f() { x = a.@A B::m; } }", 27),
+            ("class A { void f() { x = a.b.@A C<D>::m; } }", 29),
             ("class A { void f() { r = B<C>[] @A [0]::m; } }", 36),
             ("class A { void f() { r = B<@A void>::m; } }", 30),
             ("class A { a @1 x; }", 13),
@@ -1827,6 +1830,38 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-void-generic-method-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-generic-method-reference-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-generic-method-reference-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-generic-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-generic-method-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-void-generic-method-reference-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-void-generic-method-reference-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-void-generic-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-void-generic-method-reference-after-newline/expected.error"
                 ),
             ),
             (
