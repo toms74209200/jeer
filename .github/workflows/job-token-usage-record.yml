@@ -38,7 +38,7 @@ jobs:
           gh issue view "$issue" --json body --jq .body | tr -d '\r' > out/records.md
       - name: Record the PR's token usage
         run: |
-          record=$(sed -n 's/.*<!-- token-usage \({.*}\) -->.*/\1/p' out/pr-body.md | head -n 1)
+          record=$(tr -d '\r' < out/pr-body.md | sed -n 's/^<!-- token-usage \({.*}\) -->$/\1/p' | head -n 1)
           if [ -z "$record" ]; then
             echo "#$PR: no token-usage line in its body; nothing recorded" >> "$GITHUB_STEP_SUMMARY"
             exit 0
