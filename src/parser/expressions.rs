@@ -1,7 +1,7 @@
 use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_NOT_LAST};
 use super::statements::PatternPosition;
 use super::types::{Arrayed, Dimensions, Restriction, Shape};
-use super::{ParseError, Parsed, Parser, TypeContext};
+use super::{Expected, ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
@@ -103,7 +103,7 @@ impl Parser<'_> {
             kind: NodeKind::LambdaParameters,
             children: parameters,
         }));
-        self.expect(TokenKind::Punct(Punct::Arrow), &mut children)?;
+        self.expect(Expected::Arrow, &mut children)?;
         match self.kind(0) {
             TokenKind::Punct(Punct::LBrace) => children.push(self.block()?),
             _ => children.push(self.expression()?),
@@ -300,7 +300,7 @@ impl Parser<'_> {
                 let mut children = vec![condition];
                 self.bump(&mut children);
                 children.push(self.expression()?);
-                self.expect(TokenKind::Punct(Punct::Colon), &mut children)?;
+                self.expect(Expected::Colon, &mut children)?;
                 match self.lambda_start() {
                     LambdaStart::Lambda(lambda) => children.push(self.lambda(lambda)?),
                     LambdaStart::Other => children.push(self.conditional_expression()?),
@@ -576,7 +576,7 @@ impl Parser<'_> {
             self.bump(&mut children);
             children.push(self.type_or_void(Self::ty)?);
         }
-        self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+        self.expect(Expected::RParen, &mut children)?;
         let operand = match self.lambda_start() {
             LambdaStart::Lambda(lambda) => self.lambda(lambda)?,
             LambdaStart::Other => self.unary()?,
@@ -653,7 +653,7 @@ impl Parser<'_> {
 
     pub(super) fn arguments(&mut self) -> Parsed {
         let mut children = Vec::new();
-        self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
+        self.expect(Expected::LParen, &mut children)?;
         match self.kind(0) {
             TokenKind::Punct(Punct::RParen) => {}
             _ => loop {
@@ -664,7 +664,7 @@ impl Parser<'_> {
                 }
             },
         }
-        self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+        self.expect(Expected::RParen, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::Arguments,
             children,
@@ -691,7 +691,7 @@ impl Parser<'_> {
             TokenKind::Punct(Punct::LParen) => {
                 self.bump(&mut children);
                 children.push(self.expression()?);
-                self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+                self.expect(Expected::RParen, &mut children)?;
                 Element::Node(Node {
                     kind: NodeKind::Parenthesized,
                     children,
@@ -847,9 +847,9 @@ impl Parser<'_> {
             }
             TokenKind::Keyword(Keyword::Switch) => {
                 self.bump(&mut children);
-                self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
+                self.expect(Expected::LParen, &mut children)?;
                 children.push(self.expression()?);
-                self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+                self.expect(Expected::RParen, &mut children)?;
                 children.push(self.switch_block(Self::expression_rule)?);
                 Element::Node(Node {
                     kind: NodeKind::SwitchExpr,
@@ -1266,7 +1266,7 @@ impl Parser<'_> {
                     }
                     self.bump(&mut dimension);
                     dimension.push(self.expression()?);
-                    self.expect(TokenKind::Punct(Punct::RBracket), &mut dimension)?;
+                    self.expect(Expected::RBracket, &mut dimension)?;
                     children.push(Element::Node(Node {
                         kind: NodeKind::Dimension,
                         children: dimension,
@@ -1376,7 +1376,7 @@ impl Parser<'_> {
                 let mut children = vec![base];
                 self.bump(&mut children);
                 children.push(self.expression()?);
-                self.expect(TokenKind::Punct(Punct::RBracket), &mut children)?;
+                self.expect(Expected::RBracket, &mut children)?;
                 Element::Node(Node {
                     kind: NodeKind::ArrayAccess,
                     children,

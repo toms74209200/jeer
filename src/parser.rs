@@ -17,6 +17,21 @@ pub struct ParseError {
 
 type Parsed = Result<Element, ParseError>;
 
+#[derive(Debug, Clone, Copy)]
+enum Expected {
+    LParen,
+    RParen,
+    LBrace,
+    RBracket,
+    Semicolon,
+    Colon,
+    Assign,
+    Arrow,
+    Lt,
+    While,
+    Identifier,
+}
+
 struct Parser<'a> {
     source: &'a str,
     tokens: Vec<Token>,
@@ -144,38 +159,26 @@ impl Parser<'_> {
         }
     }
 
-    fn expect(&mut self, kind: TokenKind, out: &mut Vec<Element>) -> Result<(), ParseError> {
+    fn expect(&mut self, expected: Expected, out: &mut Vec<Element>) -> Result<(), ParseError> {
+        let (kind, message) = match expected {
+            Expected::LParen => (TokenKind::Punct(Punct::LParen), "'(' expected"),
+            Expected::RParen => (TokenKind::Punct(Punct::RParen), "')' expected"),
+            Expected::LBrace => (TokenKind::Punct(Punct::LBrace), "'{' expected"),
+            Expected::RBracket => (TokenKind::Punct(Punct::RBracket), "']' expected"),
+            Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
+            Expected::Colon => (TokenKind::Punct(Punct::Colon), ": expected"),
+            Expected::Assign => (TokenKind::Punct(Punct::Assign), "= expected"),
+            Expected::Arrow => (TokenKind::Punct(Punct::Arrow), "-> expected"),
+            Expected::Lt => (TokenKind::Punct(Punct::Lt), "< expected"),
+            Expected::While => (TokenKind::Keyword(Keyword::While), "while expected"),
+            Expected::Identifier => (TokenKind::Identifier, "<identifier> expected"),
+        };
         match self.kind(0) == kind {
             true => {
                 self.bump(out);
                 Ok(())
             }
-            false => {
-                let name = lexer::token::PUNCTS
-                    .iter()
-                    .map(|(text, punct)| (*text, TokenKind::Punct(*punct)))
-                    .chain(lexer::token::WORDS)
-                    .find(|(_, word)| *word == kind);
-                let expected = match name {
-                    Some((
-                        text,
-                        TokenKind::Punct(
-                            Punct::Dot
-                            | Punct::Comma
-                            | Punct::Semicolon
-                            | Punct::LParen
-                            | Punct::RParen
-                            | Punct::LBracket
-                            | Punct::RBracket
-                            | Punct::LBrace
-                            | Punct::RBrace,
-                        ),
-                    )) => format!("'{text}'"),
-                    Some((text, _)) => text.to_string(),
-                    None => "<identifier>".to_string(),
-                };
-                self.missing(&format!("{expected} expected"))
-            }
+            false => self.missing(message),
         }
     }
 
@@ -271,7 +274,7 @@ impl Parser<'_> {
                 self.modifiers(&mut package)?;
                 self.bump(&mut package);
                 package.push(self.qualified_name(NodeKind::QualifiedName)?);
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut package)?;
+                self.expect(Expected::Semicolon, &mut package)?;
                 children.push(Element::Node(Node {
                     kind: NodeKind::PackageDecl,
                     children: package,
@@ -455,7 +458,7 @@ impl Parser<'_> {
                 _ => break,
             }
         }
-        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+        self.expect(Expected::Semicolon, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::ImportDecl,
             children,
@@ -470,7 +473,7 @@ impl Parser<'_> {
         }
         self.bump(&mut children);
         children.push(self.qualified_name(NodeKind::QualifiedName)?);
-        self.expect(TokenKind::Punct(Punct::LBrace), &mut children)?;
+        self.expect(Expected::LBrace, &mut children)?;
         while self.kind(0) != TokenKind::Punct(Punct::RBrace) {
             let mut directive = Vec::new();
             match (self.kind(0), self.text(0)) {
@@ -519,7 +522,7 @@ impl Parser<'_> {
                 }
                 _ => return self.missing("'}' expected"),
             }
-            self.expect(TokenKind::Punct(Punct::Semicolon), &mut directive)?;
+            self.expect(Expected::Semicolon, &mut directive)?;
             children.push(Element::Node(Node {
                 kind: NodeKind::ModuleDirective,
                 children: directive,
@@ -931,19 +934,27 @@ mod tests {
     #[test]
     fn when_expect_with_each_kind_of_token_then_returns_javac_s_accept_message() {
         let cases = [
-            (TokenKind::Punct(Punct::RParen), "')' expected"),
-            (TokenKind::Punct(Punct::Colon), ": expected"),
-            (TokenKind::Keyword(Keyword::While), "while expected"),
-            (TokenKind::Identifier, "<identifier> expected"),
+            (Expected::LParen, "'(' expected"),
+            (Expected::RParen, "')' expected"),
+            (Expected::LBrace, "'{' expected"),
+            (Expected::RBracket, "']' expected"),
+            (Expected::Semicolon, "';' expected"),
+            (Expected::Colon, ": expected"),
+            (Expected::Assign, "= expected"),
+            (Expected::Arrow, "-> expected"),
+            (Expected::Lt, "< expected"),
+            (Expected::While, "while expected"),
+            (Expected::Identifier, "<identifier> expected"),
         ];
+        let literal_no_case_expects = "1";
 
-        for (kind, expected) in cases {
-            let (mut parser, _) = Parser::new("1").expect("the source lexes");
+        for (expected, message) in cases {
+            let (mut parser, _) = Parser::new(literal_no_case_expects).expect("the source lexes");
             let error = parser
-                .expect(kind, &mut Vec::new())
-                .expect_err("1 is not the expected token");
+                .expect(expected, &mut Vec::new())
+                .expect_err("a literal is none of the expected tokens");
 
-            assert_eq!(error.message, expected, "{kind:?}");
+            assert_eq!(error.message, message, "{expected:?}");
         }
     }
 
