@@ -565,6 +565,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)) (TypeArguments (VoidType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Parenthesized (Name)))) (Name)))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (Wildcard (ClassType))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Name))) (Name)))) (ExpressionStmt (Assignment (Name) (Binary (Name) (Name)))))))))"#,
             ),
             (
+                r#"class A { <T> @Q void m() {} }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (VoidType (Annotation (QualifiedName))) (FormalParameters) (Block)))))"#,
+            ),
+            (
                 r#"class A { void f() { r = (_, _) -> {}; } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters) (Block)))))))))"#,
             ),

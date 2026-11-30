@@ -12,6 +12,7 @@ pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last pa
 
 enum AfterAnnotations {
     Constructor,
+    Void,
     Other,
 }
 
@@ -308,6 +309,9 @@ impl Parser<'_> {
             | ((TokenKind::Identifier, TokenKind::Punct(Punct::LBrace)), TypeContext::Record) => {
                 AfterAnnotations::Constructor
             }
+            ((TokenKind::Keyword(Keyword::Void), _), TypeContext::Record | TypeContext::Other) => {
+                AfterAnnotations::Void
+            }
             (_, TypeContext::Record | TypeContext::Other) => AfterAnnotations::Other,
         };
         match (self.kind(0), self.kind(1), after_annotations) {
@@ -322,12 +326,8 @@ impl Parser<'_> {
             (TokenKind::Punct(Punct::At), _, AfterAnnotations::Constructor) => {
                 self.fail("illegal start of type")
             }
-            (
-                TokenKind::Keyword(Keyword::Void),
-                _,
-                AfterAnnotations::Constructor | AfterAnnotations::Other,
-            ) => {
-                let mut void = Vec::new();
+            (_, _, AfterAnnotations::Void) => {
+                let mut void = self.type_annotations()?;
                 self.bump(&mut void);
                 children.push(Element::Node(Node {
                     kind: NodeKind::VoidType,
