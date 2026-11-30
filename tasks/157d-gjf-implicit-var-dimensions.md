@@ -9,4 +9,4 @@ When a local's `var` type has annotated dimensions, javac's type is an ANNOTATED
 
 ## Done when
 - The twenty-one fixtures lose their skip markers and pass, in the gjf message and line tests, and oracle fixtures for the declarator case, added in a fixtures task first, pass
-- jeer's declare_one emits no type or declarator dimensions for an implicit var, and its variable paths sync where GJF's do
+- jeer's declare_one emits no declarator dimensions for an implicit var (its type is already written as `var` alone, as GJF's isVar does, since this task's first PR), and its variable paths sync where GJF's do
