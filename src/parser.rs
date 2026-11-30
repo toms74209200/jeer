@@ -565,6 +565,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)) (TypeArguments (VoidType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Parenthesized (Name)))) (Name)))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (Wildcard (ClassType))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Name))) (Name)))) (ExpressionStmt (Assignment (Name) (Binary (Name) (Name)))))))))"#,
             ),
             (
+                r#"class A { void f() { r = (_, _) -> {}; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters) (Block)))))))))"#,
+            ),
+            (
                 r#"class A { void f() { r = (int _) -> {}; } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType))) (Block)))))))))"#,
             ),
@@ -931,6 +935,19 @@ import a.B;"#,
             ("class A { void f() { r = (final int) -> {}; } }", 35),
             ("class A { void f() { r = (int assert) -> {}; } }", 30),
             ("class A { void f() { r = (int enum) -> {}; } }", 30),
+            ("class A { void f() { r = (var a, int b) -> {}; } }", 25),
+            ("class A { void f() { r = (int a, var b) -> {}; } }", 25),
+            ("class A { void f() { r = (var a, b) -> {}; } }", 25),
+            ("class A { void f() { r = (a, var b) -> {}; } }", 25),
+            ("class A { void f() { r = (a, int b) -> {}; } }", 25),
+            ("class A { void f() { r = (a.b) -> {}; } }", 26),
+            ("class A { void f() { r = (a b, c) -> {}; } }", 25),
+            ("class A { void f() { r = (List<A> a, b) -> {}; } }", 25),
+            ("class A { void f() { r = (var[] a, int b) -> {}; } }", 25),
+            ("class A { void f() { r = (a, 1) -> {}; } }", 28),
+            ("class A { void f() { r = (a.) -> {}; } }", 28),
+            ("class A { void f() { r = (a, b -> {}; } }", 30),
+            ("class A { void f() { r = (int a,) -> {}; } }", 32),
             ("class A { void f(int @A [] @1 x) {} }", 28),
             ("class A { void f(a @A [] @B x) {} }", 25),
             ("class A { void f() { x = @A a @B y; } }", 30),
@@ -1893,6 +1910,70 @@ import a.B;"#,
                 include_str!("../tests/fixtures/gjf/reject-void-permits-after-newline/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-void-permits-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-mixed-parameters-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-mixed-parameters-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-mixed-parameters-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-mixed-parameters-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-primitive-parameter-annotation-before-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-primitive-parameter-annotation-before-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-primitive-parameter-annotation-before-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-primitive-parameter-annotation-before-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-array-parameter-annotation-before-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-array-parameter-annotation-before-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-array-parameter-annotation-before-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-array-parameter-annotation-before-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-annotated-unnamed-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-annotated-unnamed-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-annotated-unnamed-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-annotated-unnamed-parameter-after-newline/expected.error"
                 ),
             ),
             (

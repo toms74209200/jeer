@@ -1,5 +1,5 @@
 use super::{ParseError, Parsed, Parser};
-use crate::lexer::token::{Keyword, Punct, TokenKind};
+use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
@@ -60,6 +60,34 @@ impl Parser<'_> {
                 self.class_type_name(annotations, argument)
             }
             _ => self.fail("illegal start of type"),
+        }
+    }
+
+    pub(super) fn single_name(ty: &Element) -> Option<(Token, Option<&Element>)> {
+        let (element, dimension) = match ty {
+            Element::Node(Node {
+                kind: NodeKind::ArrayType,
+                children,
+            }) => (children.first(), children.get(1)),
+            other => (Some(other), None),
+        };
+        let Some(Element::Node(
+            class @ Node {
+                kind: NodeKind::ClassType,
+                ..
+            },
+        )) = element
+        else {
+            return None;
+        };
+        let tokens = class.tokens();
+        let significant: Vec<_> = tokens
+            .iter()
+            .filter(|t| matches!(t.kind.class(), TokenClass::Significant))
+            .collect();
+        match significant.as_slice() {
+            [name] => Some((**name, dimension)),
+            _ => None,
         }
     }
 

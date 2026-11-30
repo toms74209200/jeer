@@ -308,28 +308,7 @@ impl Parser<'_> {
     }
 
     fn restricted_type(&self, ty: &Element) -> Result<(), ParseError> {
-        let (element, dimension) = match ty {
-            Element::Node(Node {
-                kind: NodeKind::ArrayType,
-                children,
-            }) => (children.first(), children.get(1)),
-            other => (Some(other), None),
-        };
-        let Some(Element::Node(
-            class @ Node {
-                kind: NodeKind::ClassType,
-                ..
-            },
-        )) = element
-        else {
-            return Ok(());
-        };
-        let tokens = class.tokens();
-        let significant: Vec<_> = tokens
-            .iter()
-            .filter(|t| matches!(t.kind.class(), TokenClass::Significant))
-            .collect();
-        let [name] = significant.as_slice() else {
+        let Some((name, dimension)) = Self::single_name(ty) else {
             return Ok(());
         };
         match (&self.source[name.start..name.end], dimension) {

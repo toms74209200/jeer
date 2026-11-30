@@ -1,6 +1,6 @@
 use super::declarations::Modified;
 use super::statements::RECEIVER_THIS;
-use super::{Parsed, Parser, TypeContext};
+use super::{ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
@@ -30,23 +30,18 @@ const INSTANCEOF_PRECEDENCE: u8 = 7;
 
 impl Parser<'_> {
     fn lambda_start(&self) -> LambdaStart {
-        let close = match (self.kind(0), self.split) {
-            (TokenKind::Punct(Punct::LParen), None) => self
-                .closing
-                .get(self.pos)
-                .copied()
-                .flatten()
-                .map(|position| position - self.pos),
-            _ => None,
-        };
-        match (self.kind(0), self.kind(1), close.map(|n| self.kind(n + 1))) {
+        match (self.kind(0), self.kind(1), self.split) {
             (
                 TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
                 TokenKind::Punct(Punct::Arrow),
                 _,
-            )
-            | (TokenKind::Punct(Punct::LParen), _, Some(TokenKind::Punct(Punct::Arrow))) => {
-                LambdaStart::Lambda
+            ) => LambdaStart::Lambda(Lambda::Single),
+            (TokenKind::Punct(Punct::LParen), _, None) => {
+                match self.analyze_parens(0, 0, false, Parens::Other) {
+                    Parens::ExplicitLambda => LambdaStart::Lambda(Lambda::Explicit),
+                    Parens::ImplicitLambda => LambdaStart::Lambda(Lambda::Implicit),
+                    Parens::Cast | Parens::Other => LambdaStart::Other,
+                }
             }
             _ => LambdaStart::Other,
         }
@@ -54,7 +49,7 @@ impl Parser<'_> {
 
     pub(super) fn expression(&mut self) -> Parsed {
         match self.lambda_start() {
-            LambdaStart::Lambda => self.lambda(),
+            LambdaStart::Lambda(lambda) => self.lambda(lambda),
             LambdaStart::Other => {
                 let target = self.conditional_expression()?;
                 self.assignment_rest(target)
@@ -90,60 +85,17 @@ impl Parser<'_> {
         }
     }
 
-    fn lambda(&mut self) -> Parsed {
+    fn lambda(&mut self, lambda: Lambda) -> Parsed {
         let mut children = Vec::new();
-        let mut parameters = Vec::new();
-        match self.kind(0) {
-            TokenKind::Punct(Punct::LParen) => {
-                self.bump(&mut parameters);
-                while self.kind(0) != TokenKind::Punct(Punct::RParen) {
-                    match (self.kind(0), self.kind(1)) {
-                        (
-                            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
-                            TokenKind::Punct(Punct::Comma | Punct::RParen),
-                        ) => self.bump(&mut parameters),
-                        _ => {
-                            let mut parameter = Vec::new();
-                            let modified = self.modifiers(&mut parameter)?;
-                            parameter.push(self.type_or_void(Self::ty)?);
-                            if self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
-                                self.bump(&mut parameter);
-                            }
-                            match (self.kind(0), modified) {
-                                (TokenKind::Keyword(Keyword::Underscore), _) => {
-                                    self.bump(&mut parameter);
-                                }
-                                (
-                                    TokenKind::Identifier
-                                    | TokenKind::Keyword(Keyword::Assert | Keyword::Enum),
-                                    _,
-                                )
-                                | (_, Modified::Yes(_)) => self.name(&mut parameter)?,
-                                (_, Modified::No) => {}
-                            }
-                            self.dimensions(&mut parameter)?;
-                            if self.kind(0) == TokenKind::Punct(Punct::At) {
-                                self.probe(Self::type_annotations)?;
-                                return self.fail("illegal start of expression");
-                            }
-                            parameters.push(Element::Node(Node {
-                                kind: NodeKind::FormalParameter,
-                                children: parameter,
-                            }));
-                        }
-                    }
-                    match self.kind(0) {
-                        TokenKind::Punct(Punct::Comma) => self.bump(&mut parameters),
-                        _ => break,
-                    }
-                }
-                match self.kind(0) == TokenKind::Punct(Punct::RParen) {
-                    true => self.bump(&mut parameters),
-                    false => self.missing("',', ')', or '[' expected")?,
-                }
+        let parameters = match lambda {
+            Lambda::Explicit => self.explicit_parameters()?,
+            Lambda::Implicit => self.implicit_parameters()?,
+            Lambda::Single => {
+                let mut parameter = Vec::new();
+                self.bump(&mut parameter);
+                parameter
             }
-            _ => self.bump(&mut parameters),
-        }
+        };
         children.push(Element::Node(Node {
             kind: NodeKind::LambdaParameters,
             children: parameters,
@@ -157,6 +109,132 @@ impl Parser<'_> {
             kind: NodeKind::Lambda,
             children,
         }))
+    }
+
+    fn explicit_parameters(&mut self) -> Result<Vec<Element>, ParseError> {
+        let open = self.token(0).map_or(self.source.len(), |t| t.start);
+        let mut parameters = Vec::new();
+        self.bump(&mut parameters);
+        let mixed = match self.kind(0) == TokenKind::Punct(Punct::RParen) {
+            true => false,
+            false => {
+                let (parameter, first) = self.explicit_parameter()?;
+                parameters.push(parameter);
+                self.explicit_rest(&mut parameters, &first)?
+            }
+        };
+        match self.kind(0) == TokenKind::Punct(Punct::RParen) {
+            true => self.bump(&mut parameters),
+            false => self.missing("',', ')', or '[' expected")?,
+        }
+        match mixed {
+            false => Ok(parameters),
+            true => Err(ParseError {
+                offset: open,
+                message: "invalid lambda parameter declaration (...)".to_owned(),
+            }),
+        }
+    }
+
+    fn explicit_rest(
+        &mut self,
+        parameters: &mut Vec<Element>,
+        first: &LambdaParameter,
+    ) -> Result<bool, ParseError> {
+        match self.kind(0) == TokenKind::Punct(Punct::Comma) {
+            false => Ok(false),
+            true => {
+                self.bump(parameters);
+                let (parameter, kind) = self.explicit_parameter()?;
+                parameters.push(parameter);
+                let mixed = self.explicit_rest(parameters, first)?;
+                Ok(mixed || kind != *first)
+            }
+        }
+    }
+
+    fn explicit_parameter(&mut self) -> Result<(Element, LambdaParameter), ParseError> {
+        let mut parameter = Vec::new();
+        let modified = self.modifiers(&mut parameter)?;
+        let ty = self.type_or_void(Self::ty)?;
+        let declared = self.declared_kind(&ty);
+        parameter.push(ty);
+        if self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
+            self.bump(&mut parameter);
+        }
+        let kind = match (self.kind(0), modified) {
+            (TokenKind::Keyword(Keyword::Underscore), _) => {
+                self.bump(&mut parameter);
+                declared
+            }
+            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Assert | Keyword::Enum), _)
+            | (_, Modified::Yes(_)) => {
+                self.name(&mut parameter)?;
+                declared
+            }
+            (_, Modified::No) => LambdaParameter::Implicit,
+        };
+        self.dimensions(&mut parameter)?;
+        if self.kind(0) == TokenKind::Punct(Punct::At) {
+            self.probe(Self::type_annotations)?;
+            return self.fail("illegal start of expression");
+        }
+        Ok((
+            Element::Node(Node {
+                kind: NodeKind::FormalParameter,
+                children: parameter,
+            }),
+            kind,
+        ))
+    }
+
+    fn declared_kind(&self, ty: &Element) -> LambdaParameter {
+        match Self::single_name(ty) {
+            Some((name, _))
+                if RESTRICTED_TYPE_NAMES.contains(&&self.source[name.start..name.end]) =>
+            {
+                LambdaParameter::Var
+            }
+            _ => LambdaParameter::Explicit,
+        }
+    }
+
+    fn implicit_parameters(&mut self) -> Result<Vec<Element>, ParseError> {
+        let mut parameters = Vec::new();
+        self.bump(&mut parameters);
+        self.implicit_parameter(&mut parameters)?;
+        while self.kind(0) == TokenKind::Punct(Punct::Comma) {
+            self.bump(&mut parameters);
+            self.implicit_parameter(&mut parameters)?;
+        }
+        match self.kind(0) == TokenKind::Punct(Punct::RParen) {
+            true => self.bump(&mut parameters),
+            false => self.missing("')' expected")?,
+        }
+        Ok(parameters)
+    }
+
+    fn implicit_parameter(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
+        let start = self.token(0).map_or(self.source.len(), |t| t.start);
+        match self.kind(0) {
+            TokenKind::Keyword(Keyword::Underscore) => self.bump(out),
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Assert | Keyword::Enum) => {
+                self.name(out)?;
+                if self.kind(0) == TokenKind::Punct(Punct::Dot) {
+                    let mut ignored = Vec::new();
+                    while self.kind(0) == TokenKind::Punct(Punct::Dot) {
+                        self.bump(&mut ignored);
+                        self.name(&mut ignored)?;
+                    }
+                    return Err(ParseError {
+                        offset: start,
+                        message: "<identifier> expected".to_owned(),
+                    });
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     pub(super) fn conditional_expression(&mut self) -> Parsed {
@@ -173,7 +251,7 @@ impl Parser<'_> {
                 children.push(self.expression()?);
                 self.expect(TokenKind::Punct(Punct::Colon), &mut children)?;
                 match self.lambda_start() {
-                    LambdaStart::Lambda => children.push(self.lambda()?),
+                    LambdaStart::Lambda(lambda) => children.push(self.lambda(lambda)?),
                     LambdaStart::Other => children.push(self.conditional_expression()?),
                 }
                 Ok(Element::Node(Node {
@@ -258,26 +336,30 @@ impl Parser<'_> {
                     children,
                 }))
             }
-            TokenKind::Punct(Punct::LParen) => match self.analyze_parens(0, 0, false) {
-                Parens::Cast => self.cast(),
-                Parens::Other => self.postfix(),
-            },
+            TokenKind::Punct(Punct::LParen) => {
+                match self.analyze_parens(0, 0, false, Parens::Other) {
+                    Parens::Cast => self.cast(),
+                    Parens::ExplicitLambda | Parens::ImplicitLambda | Parens::Other => {
+                        self.postfix()
+                    }
+                }
+            }
             _ => self.postfix(),
         }
     }
 
-    fn analyze_parens(&self, at: usize, depth: isize, typed: bool) -> Parens {
+    fn analyze_parens(&self, at: usize, depth: isize, typed: bool, default: Parens) -> Parens {
         match self.kind(at) {
-            TokenKind::Punct(Punct::Comma) => self.analyze_parens(at + 1, depth, true),
+            TokenKind::Punct(Punct::Comma) => self.analyze_parens(at + 1, depth, true, default),
             TokenKind::Keyword(Keyword::Extends | Keyword::Super)
             | TokenKind::Punct(Punct::Dot | Punct::Amp) => {
-                self.analyze_parens(at + 1, depth, typed)
+                self.analyze_parens(at + 1, depth, typed, default)
             }
             TokenKind::Punct(Punct::Question) => match self.kind(at + 1) {
                 TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
-                    self.analyze_parens(at + 1, depth, true)
+                    self.analyze_parens(at + 1, depth, true, default)
                 }
-                _ => self.analyze_parens(at + 1, depth, typed),
+                _ => self.analyze_parens(at + 1, depth, typed, default),
             },
             TokenKind::Keyword(
                 Keyword::Byte
@@ -291,10 +373,15 @@ impl Parser<'_> {
                 | Keyword::Void,
             ) => match self.kind(at + 1) {
                 TokenKind::Punct(Punct::RParen) => Parens::Cast,
-                _ => self.analyze_parens(at + 1, depth, typed),
+                TokenKind::Identifier
+                | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
+                    Parens::ExplicitLambda
+                }
+                _ => self.analyze_parens(at + 1, depth, typed, default),
             },
-            TokenKind::Punct(Punct::LParen) => match at {
-                0 => self.analyze_parens(at + 1, depth, typed),
+            TokenKind::Punct(Punct::LParen) => match (at, self.kind(at + 1)) {
+                (0, TokenKind::Punct(Punct::RParen)) => Parens::ExplicitLambda,
+                (0, _) => self.analyze_parens(at + 1, depth, typed, default),
                 _ => Parens::Other,
             },
             TokenKind::Punct(Punct::RParen) => match (typed, self.kind(at + 1)) {
@@ -330,24 +417,48 @@ impl Parser<'_> {
                         | Keyword::Void,
                     ),
                 ) => Parens::Cast,
-                _ => Parens::Other,
+                _ => default,
             },
             TokenKind::Identifier
             | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
-                self.analyze_parens(at + 1, depth, false)
+                match (self.kind(at + 1), self.kind(at + 2), depth) {
+                    (
+                        TokenKind::Identifier
+                        | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                        _,
+                        _,
+                    ) => Parens::ExplicitLambda,
+                    (TokenKind::Punct(Punct::RParen), TokenKind::Punct(Punct::Arrow), _) => {
+                        Parens::ImplicitLambda
+                    }
+                    (TokenKind::Punct(Punct::Comma), _, 0) => {
+                        self.analyze_parens(at + 1, depth, false, Parens::ImplicitLambda)
+                    }
+                    _ => self.analyze_parens(at + 1, depth, false, default),
+                }
+            }
+            TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::Ellipsis) => {
+                Parens::ExplicitLambda
             }
             TokenKind::Punct(Punct::At) => {
-                self.analyze_parens(self.annotation_end(at + 1) + 1, depth, true)
+                self.analyze_parens(self.annotation_end(at + 1) + 1, depth, true, default)
             }
             TokenKind::Punct(Punct::LBracket) => match (self.kind(at + 1), self.kind(at + 2)) {
                 (
                     TokenKind::Punct(Punct::RBracket),
+                    TokenKind::Identifier
+                    | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                ) => Parens::ExplicitLambda,
+                (
+                    TokenKind::Punct(Punct::RBracket),
                     TokenKind::Punct(Punct::RParen | Punct::Amp),
                 ) => Parens::Cast,
-                (TokenKind::Punct(Punct::RBracket), _) => self.analyze_parens(at + 2, depth, true),
+                (TokenKind::Punct(Punct::RBracket), _) => {
+                    self.analyze_parens(at + 2, depth, true, default)
+                }
                 _ => Parens::Other,
             },
-            TokenKind::Punct(Punct::Lt) => self.analyze_parens(at + 1, depth + 1, typed),
+            TokenKind::Punct(Punct::Lt) => self.analyze_parens(at + 1, depth + 1, typed, default),
             TokenKind::Punct(closer @ (Punct::Gt | Punct::GtGt | Punct::GtGtGt)) => {
                 let closed = depth
                     - match closer {
@@ -355,14 +466,34 @@ impl Parser<'_> {
                         Punct::GtGt => 2,
                         _ => 1,
                     };
-                match (closed, self.kind(at + 1)) {
-                    (0, TokenKind::Punct(Punct::RParen | Punct::Amp)) => Parens::Cast,
-                    (0, _) => self.analyze_parens(at + 1, closed, true),
-                    (..0, _) => Parens::Other,
-                    _ => self.analyze_parens(at + 1, closed, typed),
+                match (
+                    closed,
+                    self.kind(at + 1),
+                    self.kind(at + 2),
+                    self.kind(at + 3),
+                ) {
+                    (0, TokenKind::Punct(Punct::RParen | Punct::Amp), _, _) => Parens::Cast,
+                    (
+                        0,
+                        TokenKind::Identifier
+                        | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                        TokenKind::Punct(Punct::Comma),
+                        _,
+                    )
+                    | (
+                        0,
+                        TokenKind::Identifier
+                        | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                        TokenKind::Punct(Punct::RParen),
+                        TokenKind::Punct(Punct::Arrow),
+                    )
+                    | (0, TokenKind::Punct(Punct::Ellipsis), _, _) => Parens::ExplicitLambda,
+                    (0, _, _, _) => self.analyze_parens(at + 1, closed, true, default),
+                    (..0, _, _, _) => Parens::Other,
+                    _ => self.analyze_parens(at + 1, closed, typed, default),
                 }
             }
-            _ => Parens::Other,
+            _ => default,
         }
     }
 
@@ -389,7 +520,7 @@ impl Parser<'_> {
         }
         self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
         let operand = match self.lambda_start() {
-            LambdaStart::Lambda => self.lambda()?,
+            LambdaStart::Lambda(lambda) => self.lambda(lambda)?,
             LambdaStart::Other => self.unary()?,
         };
         children.push(operand);
@@ -1200,13 +1331,30 @@ enum MemberRef {
 }
 
 enum LambdaStart {
-    Lambda,
+    Lambda(Lambda),
     Other,
 }
 
-#[derive(Debug, PartialEq)]
+enum Lambda {
+    Explicit,
+    Implicit,
+    Single,
+}
+
+#[derive(PartialEq)]
+enum LambdaParameter {
+    Var,
+    Explicit,
+    Implicit,
+}
+
+const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Parens {
     Cast,
+    ExplicitLambda,
+    ImplicitLambda,
     Other,
 }
 
@@ -1215,7 +1363,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn when_analyze_parens_with_each_token_it_decides_on_then_returns_javac_s_cast_or_other() {
+    fn when_analyze_parens_with_each_token_it_decides_on_then_returns_javac_s_result() {
         let cases = [
             ("(a,) - 1", Parens::Cast),
             ("(a.B) c", Parens::Cast),
@@ -1285,11 +1433,24 @@ mod tests {
             ("(a > b) c", Parens::Other),
             ("(A<B<C>, D>) - 1", Parens::Cast),
             ("(a + b) c", Parens::Other),
+            ("(int a) -> b", Parens::ExplicitLambda),
+            ("() -> b", Parens::ExplicitLambda),
+            ("(a b) -> c", Parens::ExplicitLambda),
+            ("(a) -> b", Parens::ImplicitLambda),
+            ("(a, 1) -> b", Parens::ImplicitLambda),
+            ("(a, b) -> c", Parens::ImplicitLambda),
+            ("(final a) -> b", Parens::ExplicitLambda),
+            ("(a... b) -> c", Parens::ExplicitLambda),
+            ("(a[] b) -> c", Parens::ExplicitLambda),
+            ("(A<B> c, d) -> e", Parens::ExplicitLambda),
+            ("(A<B> c) -> d", Parens::ExplicitLambda),
+            ("(A<B>... c) -> d", Parens::ExplicitLambda),
+            ("(a, 1", Parens::ImplicitLambda),
         ];
         for (source, expected) in cases {
             let (parser, _) = Parser::new(source).expect(source);
 
-            let result = parser.analyze_parens(0, 0, false);
+            let result = parser.analyze_parens(0, 0, false, Parens::Other);
 
             assert_eq!(result, expected, "{source}");
         }
