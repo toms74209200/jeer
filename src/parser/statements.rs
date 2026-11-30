@@ -1,8 +1,15 @@
 use super::declarations::{Flag, Modified, PatternModifiers, VariableType};
 use super::types::Dimensions;
 use super::{ParseError, Parsed, Parser};
-use crate::lexer::token::{Keyword, Punct, TokenClass, TokenKind};
+use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
+
+enum ArrayResource {
+    Other,
+    Rejected(usize),
+}
+
+struct ResourceTerm(Element);
 
 enum TypeEnd {
     Bare,
@@ -137,9 +144,20 @@ impl Parser<'_> {
         Ok(Some(ty))
     }
 
-    fn array_resource(&mut self) -> Result<(), ParseError> {
-        let array = self.probe(|p| {
+    fn array_resource(&mut self) -> ArrayResource {
+        let start = self.token(0).map_or(self.source.len(), |t| t.start);
+        self.probe(|p| {
             let base = p.type_base(|p| p.type_or_void(Self::ty))?;
+            let generic = matches!(
+                &base,
+                Element::Node(Node { children, .. }) if children.iter().any(|child| matches!(
+                    child,
+                    Element::Node(Node {
+                        kind: NodeKind::TypeArguments,
+                        ..
+                    })
+                ))
+            );
             if let Element::Node(Node {
                 kind: NodeKind::PrimitiveType,
                 ..
@@ -148,20 +166,180 @@ impl Parser<'_> {
                 p.type_annotations()?;
             }
             let at = p.token(0).map_or(p.source.len(), |t| t.start);
-            let mut dimensions = Vec::new();
-            p.dimensions(&mut dimensions)?;
-            Ok((at, dimensions, p.kind(0)))
-        });
-        match array {
-            Ok((offset, dimensions, end)) => match (dimensions.as_slice(), end) {
-                ([_, ..], TokenKind::Punct(Punct::RParen | Punct::Semicolon)) => Err(ParseError {
-                    offset,
-                    message: RESOURCE_NEEDS_VARIABLE.to_owned(),
-                }),
-                _ => Ok(()),
-            },
-            Err(_) => Ok(()),
+            let mut ignored = Vec::new();
+            Ok(
+                match (p.dimensions(&mut ignored)?, p.kind(0), p.kind(1), generic) {
+                    (Dimensions::Absent, _, _, _)
+                    | (
+                        Dimensions::Plain | Dimensions::Annotated,
+                        TokenKind::Punct(Punct::Dot),
+                        TokenKind::Keyword(Keyword::Class),
+                        false,
+                    ) => ArrayResource::Other,
+                    (
+                        Dimensions::Plain | Dimensions::Annotated,
+                        TokenKind::Punct(Punct::ColonColon),
+                        _,
+                        _,
+                    ) => ArrayResource::Rejected(start),
+                    (Dimensions::Plain | Dimensions::Annotated, _, _, _) => {
+                        ArrayResource::Rejected(at)
+                    }
+                },
+            )
+        })
+        .unwrap_or(ArrayResource::Other)
+    }
+
+    fn resource_term(&mut self) -> Result<ResourceTerm, ParseError> {
+        let rejected = |offset| ParseError {
+            offset,
+            message: RESOURCE_NEEDS_VARIABLE.to_owned(),
+        };
+        match self.array_resource() {
+            ArrayResource::Rejected(offset) => return Err(rejected(offset)),
+            ArrayResource::Other => {}
         }
+        if let Some(ty) = self.bare_type(Self::bare_resource, RESOURCE_NEEDS_VARIABLE)? {
+            return Ok(ResourceTerm(ty));
+        }
+        let start = self.token(0).map_or(self.source.len(), |t| t.start);
+        let expression = self.expression()?;
+        let significant = |tokens: Vec<Token>| {
+            tokens
+                .into_iter()
+                .find(|t| matches!(t.kind.class(), TokenClass::Significant))
+                .map_or(start, |t| t.start)
+        };
+        let offset = match &expression {
+            Element::Token(_)
+            | Element::Node(Node {
+                kind:
+                    NodeKind::Name | NodeKind::FieldAccess | NodeKind::This | NodeKind::ClassLiteral,
+                ..
+            }) => return Ok(ResourceTerm(expression)),
+            Element::Node(Node {
+                kind: NodeKind::MethodCall,
+                children,
+            }) => significant(children.last().map(Element::tokens).unwrap_or_default()),
+            Element::Node(Node {
+                kind:
+                    NodeKind::ArrayAccess
+                    | NodeKind::Binary
+                    | NodeKind::Assignment
+                    | NodeKind::InstanceOf
+                    | NodeKind::Conditional
+                    | NodeKind::Postfix,
+                children,
+            }) => significant(
+                children
+                    .iter()
+                    .filter_map(|child| match child {
+                        Element::Token(token) => Some(*token),
+                        Element::Node(_) => None,
+                    })
+                    .collect(),
+            ),
+            Element::Node(Node {
+                kind:
+                    NodeKind::CompilationUnit
+                    | NodeKind::PackageDecl
+                    | NodeKind::ImportDecl
+                    | NodeKind::ModuleDecl
+                    | NodeKind::ModuleDirective
+                    | NodeKind::QualifiedName
+                    | NodeKind::Modifiers
+                    | NodeKind::Annotation
+                    | NodeKind::AnnotationArguments
+                    | NodeKind::ElementValuePair
+                    | NodeKind::ElementValueArray
+                    | NodeKind::ClassDecl
+                    | NodeKind::InterfaceDecl
+                    | NodeKind::EnumDecl
+                    | NodeKind::RecordDecl
+                    | NodeKind::AnnotationTypeDecl
+                    | NodeKind::TypeParameters
+                    | NodeKind::TypeParameter
+                    | NodeKind::TypeBound
+                    | NodeKind::ExtendsClause
+                    | NodeKind::ImplementsClause
+                    | NodeKind::PermitsClause
+                    | NodeKind::ClassBody
+                    | NodeKind::EnumBody
+                    | NodeKind::EnumConstant
+                    | NodeKind::RecordHeader
+                    | NodeKind::RecordComponent
+                    | NodeKind::FieldDecl
+                    | NodeKind::VariableDeclarator
+                    | NodeKind::MethodDecl
+                    | NodeKind::ConstructorDecl
+                    | NodeKind::CompactConstructorDecl
+                    | NodeKind::FormalParameters
+                    | NodeKind::FormalParameter
+                    | NodeKind::ReceiverParameter
+                    | NodeKind::ThrowsClause
+                    | NodeKind::DefaultValue
+                    | NodeKind::Initializer
+                    | NodeKind::EmptyDecl
+                    | NodeKind::PrimitiveType
+                    | NodeKind::ClassType
+                    | NodeKind::ArrayType
+                    | NodeKind::Dimension
+                    | NodeKind::TypeArguments
+                    | NodeKind::Wildcard
+                    | NodeKind::VoidType
+                    | NodeKind::Block
+                    | NodeKind::LocalVariableDecl
+                    | NodeKind::LocalClassDecl
+                    | NodeKind::ExpressionStmt
+                    | NodeKind::IfStmt
+                    | NodeKind::WhileStmt
+                    | NodeKind::DoStmt
+                    | NodeKind::ForStmt
+                    | NodeKind::ForInit
+                    | NodeKind::ForUpdate
+                    | NodeKind::ForEachStmt
+                    | NodeKind::TryStmt
+                    | NodeKind::ResourceSpecification
+                    | NodeKind::Resource
+                    | NodeKind::CatchClause
+                    | NodeKind::CatchType
+                    | NodeKind::FinallyClause
+                    | NodeKind::SwitchStmt
+                    | NodeKind::SwitchBlock
+                    | NodeKind::SwitchRule
+                    | NodeKind::SwitchGroup
+                    | NodeKind::SwitchLabel
+                    | NodeKind::Guard
+                    | NodeKind::ReturnStmt
+                    | NodeKind::BreakStmt
+                    | NodeKind::ContinueStmt
+                    | NodeKind::ThrowStmt
+                    | NodeKind::YieldStmt
+                    | NodeKind::SynchronizedStmt
+                    | NodeKind::LabeledStmt
+                    | NodeKind::AssertStmt
+                    | NodeKind::EmptyStmt
+                    | NodeKind::Literal
+                    | NodeKind::Arguments
+                    | NodeKind::NewClass
+                    | NodeKind::NewArray
+                    | NodeKind::ArrayInitializer
+                    | NodeKind::Unary
+                    | NodeKind::Lambda
+                    | NodeKind::LambdaParameters
+                    | NodeKind::MethodReference
+                    | NodeKind::Cast
+                    | NodeKind::Parenthesized
+                    | NodeKind::Super
+                    | NodeKind::SwitchExpr
+                    | NodeKind::TypePattern
+                    | NodeKind::RecordPattern
+                    | NodeKind::MatchAllPattern,
+                ..
+            }) => start,
+        };
+        Err(rejected(offset))
     }
 
     fn bare_type(
@@ -594,11 +772,7 @@ impl Parser<'_> {
                         resource
                     }
                     Statement::LocalClass | Statement::SealedClass | Statement::Other => {
-                        self.array_resource()?;
-                        match self.bare_type(Self::bare_resource, RESOURCE_NEEDS_VARIABLE)? {
-                            Some(ty) => vec![ty],
-                            None => vec![self.expression()?],
-                        }
+                        vec![self.resource_term()?.0]
                     }
                 };
                 resources.push(Element::Node(Node {

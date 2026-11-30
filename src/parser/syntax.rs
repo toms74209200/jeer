@@ -121,6 +121,15 @@ pub struct Node {
     pub children: Vec<Element>,
 }
 
+impl Element {
+    pub fn tokens(&self) -> Vec<Token> {
+        match self {
+            Element::Node(node) => node.tokens(),
+            Element::Token(token) => vec![*token],
+        }
+    }
+}
+
 impl Node {
     pub fn tokens(&self) -> Vec<Token> {
         let mut tokens = Vec::new();
@@ -150,7 +159,7 @@ impl std::fmt::Display for Node {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lexer::token::TokenKind;
+    use crate::lexer::token::{Keyword, Punct, TokenKind};
 
     #[test]
     fn when_display_with_nested_nodes_then_returns_their_kinds_without_tokens() {
@@ -173,5 +182,38 @@ mod tests {
         let shown = node.to_string();
 
         assert_eq!(shown, "(Block (EmptyStmt))");
+    }
+
+    #[test]
+    fn when_tokens_with_a_token_or_a_node_then_returns_the_tokens_it_holds_in_order() {
+        let kinds = [
+            TokenKind::Identifier,
+            TokenKind::Punct(Punct::Semicolon),
+            TokenKind::Keyword(Keyword::Class),
+        ];
+        let nodes = [NodeKind::Block, NodeKind::EmptyStmt, NodeKind::Name];
+        for count in 1..6 {
+            let expected: Vec<Token> = (0..count)
+                .map(|start| Token {
+                    kind: kinds[start % kinds.len()],
+                    start,
+                    end: start + 1,
+                })
+                .collect();
+            let (last, rest) = expected.split_last().expect("count is at least one");
+            let element = rest.iter().enumerate().rev().fold(
+                Element::Token(*last),
+                |inner, (depth, token)| {
+                    Element::Node(Node {
+                        kind: nodes[depth % nodes.len()],
+                        children: vec![Element::Token(*token), inner],
+                    })
+                },
+            );
+
+            let tokens = element.tokens();
+
+            assert_eq!(tokens, expected, "{element:?}");
+        }
     }
 }
