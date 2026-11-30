@@ -266,13 +266,10 @@ impl Parser<'_> {
                 _,
                 _,
                 _,
-            ) => self.type_declaration(children),
-            (
-                TokenKind::Identifier,
-                "record",
-                TokenKind::Identifier,
-                TokenKind::Punct(Punct::LParen | Punct::Lt),
-            ) => self.type_declaration(children),
+            )
+            | (TokenKind::Identifier, "record", TokenKind::Identifier, _) => {
+                self.type_declaration(children)
+            }
             (TokenKind::Identifier, _, TokenKind::Punct(Punct::LBrace), _)
                 if context == TypeContext::Record =>
             {
