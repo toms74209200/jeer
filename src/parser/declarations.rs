@@ -53,6 +53,12 @@ impl VariableType {
     }
 }
 
+enum Returns {
+    Constructor,
+    Void,
+    Value,
+}
+
 pub(super) enum Modified {
     No,
     Yes(Vec<Flag>),
@@ -355,7 +361,7 @@ impl Parser<'_> {
                 AfterAnnotations::Constructor | AfterAnnotations::Other,
             ) => {
                 self.bump(&mut children);
-                self.method_rest(children, NodeKind::ConstructorDecl)
+                self.method_rest(children, Returns::Constructor)
             }
             (TokenKind::Punct(Punct::At), _, AfterAnnotations::Constructor) => {
                 self.fail("illegal start of type")
@@ -368,14 +374,14 @@ impl Parser<'_> {
                     children: void,
                 }));
                 self.expect_identifier(&mut children, Self::missing)?;
-                self.method_rest(children, NodeKind::MethodDecl)
+                self.method_rest(children, Returns::Void)
             }
             (_, _, AfterAnnotations::Constructor | AfterAnnotations::Other) => {
                 children.push(self.unannotated_type(Self::ty)?);
                 match (self.kind(0), self.kind(1)) {
                     (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
                         self.bump(&mut children);
-                        self.method_rest(children, NodeKind::MethodDecl)
+                        self.method_rest(children, Returns::Value)
                     }
                     _ => {
                         self.variable_declarators(
@@ -404,9 +410,19 @@ impl Parser<'_> {
         }
     }
 
-    fn method_rest(&mut self, mut children: Vec<Element>, kind: NodeKind) -> Parsed {
+    fn method_rest(&mut self, mut children: Vec<Element>, returns: Returns) -> Parsed {
         children.push(self.formal_parameters()?);
-        self.dimensions(&mut children)?;
+        let kind = match (returns, self.kind(0)) {
+            (Returns::Constructor | Returns::Void, TokenKind::Punct(Punct::LBracket)) => {
+                return self.missing("'{' or ';' expected");
+            }
+            (Returns::Constructor, _) => NodeKind::ConstructorDecl,
+            (Returns::Void, _) => NodeKind::MethodDecl,
+            (Returns::Value, _) => {
+                self.dimensions(&mut children)?;
+                NodeKind::MethodDecl
+            }
+        };
         if self.kind(0) == TokenKind::Keyword(Keyword::Throws) {
             let mut throws = Vec::new();
             self.bump(&mut throws);
