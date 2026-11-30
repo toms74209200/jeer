@@ -433,9 +433,9 @@ impl Parser<'_> {
         let annotations = self.type_annotations()?;
         match self.kind(0) {
             TokenKind::Identifier
-            | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
-                self.class_type(annotations)
-            }
+            | TokenKind::Keyword(
+                Keyword::Underscore | Keyword::Assert | Keyword::Enum | Keyword::This,
+            ) => self.class_type(annotations),
             _ => self.missing("<identifier> expected"),
         }
     }

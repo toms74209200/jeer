@@ -239,7 +239,9 @@ impl Parser<'_> {
                     TokenKind::Punct(Punct::Dot),
                     Ok(
                         TokenKind::Identifier
-                        | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                        | TokenKind::Keyword(
+                            Keyword::Underscore | Keyword::Assert | Keyword::Enum | Keyword::This,
+                        ),
                     ),
                 ) => {
                     self.bump(&mut children);
