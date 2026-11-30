@@ -22,6 +22,7 @@ const NOT_A_STATEMENT: &str = "not a statement";
 pub(super) const RECEIVER_THIS: &str =
     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)";
 
+const SEALED_LOCAL_CLASS: &str = "sealed or non-sealed local classes are not allowed";
 const RESOURCE_NEEDS_VARIABLE: &str = "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable";
 
 enum Statement {
@@ -442,9 +443,7 @@ impl Parser<'_> {
                     children,
                 }))
             }
-            Statement::SealedClass => {
-                self.fail("sealed or non-sealed local classes are not allowed")
-            }
+            Statement::SealedClass => self.fail(SEALED_LOCAL_CLASS),
             Statement::Other => self.statement(),
         }
     }
@@ -458,7 +457,16 @@ impl Parser<'_> {
                 self.expect(TokenKind::Punct(Punct::Semicolon), &mut ignored)?;
                 declaration
             }
-            Statement::LocalClass | Statement::SealedClass | Statement::Other => other(self),
+            Statement::LocalClass => {
+                let mut ignored = Vec::new();
+                self.modifiers(&mut ignored)?;
+                let declaration =
+                    self.fail("class, interface or enum declaration not allowed here");
+                self.type_declaration(ignored)?;
+                declaration
+            }
+            Statement::SealedClass => self.fail(SEALED_LOCAL_CLASS),
+            Statement::Other => other(self),
         }
     }
 
