@@ -443,22 +443,137 @@ impl Parser<'_> {
             }
             TokenKind::Keyword(Keyword::New) => self.creator(Vec::new())?,
             TokenKind::Punct(Punct::At) => {
-                let annotated = self.probe(|p| {
-                    while p.kind(0) == TokenKind::Punct(Punct::At) {
-                        p.annotation()?;
+                let first = self.fail("illegal start of expression");
+                let annotations = std::iter::from_fn(|| {
+                    (self.kind(0) == TokenKind::Punct(Punct::At)).then(|| self.annotation())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+                match self.unary()? {
+                    Element::Node(Node {
+                        kind: NodeKind::MethodReference,
+                        children,
+                    }) => Element::Node(Node {
+                        kind: NodeKind::MethodReference,
+                        children: Self::annotated_reference(&children, &annotations),
+                    }),
+                    Element::Node(Node {
+                        kind: NodeKind::ClassLiteral,
+                        ..
+                    }) => {
+                        return self
+                            .fail("no annotations are allowed in the type of a class literal");
                     }
-                    Ok((p.kind(0), p.kind(1)))
-                })?;
-                match annotated {
-                    (TokenKind::Keyword(Keyword::Void), next)
-                        if next != TokenKind::Punct(Punct::Dot) =>
-                    {
-                        while self.kind(0) == TokenKind::Punct(Punct::At) {
-                            self.annotation()?;
-                        }
-                        return self.fail("illegal start of expression");
-                    }
-                    _ => self.expression_type()?,
+                    Element::Node(Node {
+                        kind: NodeKind::FieldAccess,
+                        ..
+                    }) => return self.fail("illegal start of expression"),
+                    Element::Token(_)
+                    | Element::Node(Node {
+                        kind:
+                            NodeKind::CompilationUnit
+                            | NodeKind::PackageDecl
+                            | NodeKind::ImportDecl
+                            | NodeKind::ModuleDecl
+                            | NodeKind::ModuleDirective
+                            | NodeKind::QualifiedName
+                            | NodeKind::Modifiers
+                            | NodeKind::Annotation
+                            | NodeKind::AnnotationArguments
+                            | NodeKind::ElementValuePair
+                            | NodeKind::ElementValueArray
+                            | NodeKind::ClassDecl
+                            | NodeKind::InterfaceDecl
+                            | NodeKind::EnumDecl
+                            | NodeKind::RecordDecl
+                            | NodeKind::AnnotationTypeDecl
+                            | NodeKind::TypeParameters
+                            | NodeKind::TypeParameter
+                            | NodeKind::TypeBound
+                            | NodeKind::ExtendsClause
+                            | NodeKind::ImplementsClause
+                            | NodeKind::PermitsClause
+                            | NodeKind::ClassBody
+                            | NodeKind::EnumBody
+                            | NodeKind::EnumConstant
+                            | NodeKind::RecordHeader
+                            | NodeKind::RecordComponent
+                            | NodeKind::FieldDecl
+                            | NodeKind::VariableDeclarator
+                            | NodeKind::MethodDecl
+                            | NodeKind::ConstructorDecl
+                            | NodeKind::CompactConstructorDecl
+                            | NodeKind::FormalParameters
+                            | NodeKind::FormalParameter
+                            | NodeKind::ReceiverParameter
+                            | NodeKind::ThrowsClause
+                            | NodeKind::DefaultValue
+                            | NodeKind::Initializer
+                            | NodeKind::EmptyDecl
+                            | NodeKind::PrimitiveType
+                            | NodeKind::ClassType
+                            | NodeKind::ArrayType
+                            | NodeKind::Dimension
+                            | NodeKind::TypeArguments
+                            | NodeKind::Wildcard
+                            | NodeKind::VoidType
+                            | NodeKind::Block
+                            | NodeKind::LocalVariableDecl
+                            | NodeKind::LocalClassDecl
+                            | NodeKind::ExpressionStmt
+                            | NodeKind::IfStmt
+                            | NodeKind::WhileStmt
+                            | NodeKind::DoStmt
+                            | NodeKind::ForStmt
+                            | NodeKind::ForInit
+                            | NodeKind::ForUpdate
+                            | NodeKind::ForEachStmt
+                            | NodeKind::TryStmt
+                            | NodeKind::ResourceSpecification
+                            | NodeKind::Resource
+                            | NodeKind::CatchClause
+                            | NodeKind::CatchType
+                            | NodeKind::FinallyClause
+                            | NodeKind::SwitchStmt
+                            | NodeKind::SwitchBlock
+                            | NodeKind::SwitchRule
+                            | NodeKind::SwitchGroup
+                            | NodeKind::SwitchLabel
+                            | NodeKind::Guard
+                            | NodeKind::ReturnStmt
+                            | NodeKind::BreakStmt
+                            | NodeKind::ContinueStmt
+                            | NodeKind::ThrowStmt
+                            | NodeKind::YieldStmt
+                            | NodeKind::SynchronizedStmt
+                            | NodeKind::LabeledStmt
+                            | NodeKind::AssertStmt
+                            | NodeKind::EmptyStmt
+                            | NodeKind::Literal
+                            | NodeKind::Name
+                            | NodeKind::MethodCall
+                            | NodeKind::Arguments
+                            | NodeKind::NewClass
+                            | NodeKind::NewArray
+                            | NodeKind::ArrayInitializer
+                            | NodeKind::ArrayAccess
+                            | NodeKind::Unary
+                            | NodeKind::Postfix
+                            | NodeKind::Binary
+                            | NodeKind::InstanceOf
+                            | NodeKind::Conditional
+                            | NodeKind::Assignment
+                            | NodeKind::Lambda
+                            | NodeKind::LambdaParameters
+                            | NodeKind::Cast
+                            | NodeKind::Parenthesized
+                            | NodeKind::This
+                            | NodeKind::Super
+                            | NodeKind::SwitchExpr
+                            | NodeKind::TypePattern
+                            | NodeKind::RecordPattern
+                            | NodeKind::MatchAllPattern,
+                        ..
+                    }) => return first,
                 }
             }
             TokenKind::Keyword(Keyword::Switch) => {
@@ -545,6 +660,156 @@ impl Parser<'_> {
             _ => return self.fail("illegal start of expression"),
         };
         self.selectors(base)
+    }
+
+    fn annotated_reference(reference: &[Element], annotations: &[Element]) -> Vec<Element> {
+        match reference {
+            [
+                Element::Node(
+                    ty @ Node {
+                        kind: NodeKind::ClassType | NodeKind::PrimitiveType,
+                        ..
+                    },
+                ),
+                rest @ ..,
+            ] => std::iter::once(Element::Node(Node {
+                kind: ty.kind,
+                children: annotations
+                    .iter()
+                    .chain(ty.children.iter())
+                    .cloned()
+                    .collect(),
+            }))
+            .chain(rest.iter().cloned())
+            .collect(),
+            [
+                Element::Node(Node {
+                    kind: NodeKind::ArrayType,
+                    children,
+                }),
+                rest @ ..,
+            ] => std::iter::once(Element::Node(Node {
+                kind: NodeKind::ArrayType,
+                children: Self::annotated_reference(children, annotations),
+            }))
+            .chain(rest.iter().cloned())
+            .collect(),
+            []
+            | [Element::Token(_), ..]
+            | [
+                Element::Node(Node {
+                    kind:
+                        NodeKind::CompilationUnit
+                        | NodeKind::PackageDecl
+                        | NodeKind::ImportDecl
+                        | NodeKind::ModuleDecl
+                        | NodeKind::ModuleDirective
+                        | NodeKind::QualifiedName
+                        | NodeKind::Modifiers
+                        | NodeKind::Annotation
+                        | NodeKind::AnnotationArguments
+                        | NodeKind::ElementValuePair
+                        | NodeKind::ElementValueArray
+                        | NodeKind::ClassDecl
+                        | NodeKind::InterfaceDecl
+                        | NodeKind::EnumDecl
+                        | NodeKind::RecordDecl
+                        | NodeKind::AnnotationTypeDecl
+                        | NodeKind::TypeParameters
+                        | NodeKind::TypeParameter
+                        | NodeKind::TypeBound
+                        | NodeKind::ExtendsClause
+                        | NodeKind::ImplementsClause
+                        | NodeKind::PermitsClause
+                        | NodeKind::ClassBody
+                        | NodeKind::EnumBody
+                        | NodeKind::EnumConstant
+                        | NodeKind::RecordHeader
+                        | NodeKind::RecordComponent
+                        | NodeKind::FieldDecl
+                        | NodeKind::VariableDeclarator
+                        | NodeKind::MethodDecl
+                        | NodeKind::ConstructorDecl
+                        | NodeKind::CompactConstructorDecl
+                        | NodeKind::FormalParameters
+                        | NodeKind::FormalParameter
+                        | NodeKind::ReceiverParameter
+                        | NodeKind::ThrowsClause
+                        | NodeKind::DefaultValue
+                        | NodeKind::Initializer
+                        | NodeKind::EmptyDecl
+                        | NodeKind::Dimension
+                        | NodeKind::TypeArguments
+                        | NodeKind::Wildcard
+                        | NodeKind::VoidType
+                        | NodeKind::Block
+                        | NodeKind::LocalVariableDecl
+                        | NodeKind::LocalClassDecl
+                        | NodeKind::ExpressionStmt
+                        | NodeKind::IfStmt
+                        | NodeKind::WhileStmt
+                        | NodeKind::DoStmt
+                        | NodeKind::ForStmt
+                        | NodeKind::ForInit
+                        | NodeKind::ForUpdate
+                        | NodeKind::ForEachStmt
+                        | NodeKind::TryStmt
+                        | NodeKind::ResourceSpecification
+                        | NodeKind::Resource
+                        | NodeKind::CatchClause
+                        | NodeKind::CatchType
+                        | NodeKind::FinallyClause
+                        | NodeKind::SwitchStmt
+                        | NodeKind::SwitchBlock
+                        | NodeKind::SwitchRule
+                        | NodeKind::SwitchGroup
+                        | NodeKind::SwitchLabel
+                        | NodeKind::Guard
+                        | NodeKind::ReturnStmt
+                        | NodeKind::BreakStmt
+                        | NodeKind::ContinueStmt
+                        | NodeKind::ThrowStmt
+                        | NodeKind::YieldStmt
+                        | NodeKind::SynchronizedStmt
+                        | NodeKind::LabeledStmt
+                        | NodeKind::AssertStmt
+                        | NodeKind::EmptyStmt
+                        | NodeKind::Literal
+                        | NodeKind::Name
+                        | NodeKind::FieldAccess
+                        | NodeKind::MethodCall
+                        | NodeKind::Arguments
+                        | NodeKind::NewClass
+                        | NodeKind::NewArray
+                        | NodeKind::ArrayInitializer
+                        | NodeKind::ArrayAccess
+                        | NodeKind::Unary
+                        | NodeKind::Postfix
+                        | NodeKind::Binary
+                        | NodeKind::InstanceOf
+                        | NodeKind::Conditional
+                        | NodeKind::Assignment
+                        | NodeKind::Lambda
+                        | NodeKind::LambdaParameters
+                        | NodeKind::MethodReference
+                        | NodeKind::Cast
+                        | NodeKind::Parenthesized
+                        | NodeKind::ClassLiteral
+                        | NodeKind::This
+                        | NodeKind::Super
+                        | NodeKind::SwitchExpr
+                        | NodeKind::TypePattern
+                        | NodeKind::RecordPattern
+                        | NodeKind::MatchAllPattern,
+                    ..
+                }),
+                ..,
+            ] => annotations
+                .iter()
+                .chain(reference.iter())
+                .cloned()
+                .collect(),
+        }
     }
 
     fn name_end(&self, at: usize) -> usize {

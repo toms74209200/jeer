@@ -9,3 +9,4 @@ In an expression javac's term3 reads a qualified name's parts as field accesses 
 ## Done when
 - Oracle fixtures, added in a fixtures task first, cover each case above across a newline and a comment, and pass
 - The parser reports each with javac's message at javac's line
+- `Parser::expression_argument` (`src/parser/types.rs`, called from `expression_type` in `src/parser/expressions.rs`) is deleted, every type site reading with `type_or_void`: handed over from task 155cnee, as its last caller, the name probe, is what keeps `x = a.@A B<void>::m;` rejected until this task reads the annotated part of a qualified name as javac does
