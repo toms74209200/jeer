@@ -645,6 +645,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (ClassType (TypeArguments (ClassType))))) (Block)))))))"#,
             ),
             (
+                r#"class A { void f() { if (o instanceof R(var s)) {} } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (IfStmt (Parenthesized (InstanceOf (Name) (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType))))) (Block)))))))"#,
+            ),
+            (
                 r#"class A { void f() { sealed = 1; sealed.f(); } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Literal))) (ExpressionStmt (MethodCall (Name) (Arguments))))))))"#,
             ),
@@ -872,6 +876,49 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { try {} catch (sealed e) {} } }"#, 35),
+            (r#"class A { void f() { try {} catch (var e) {} } }"#, 35),
+            (
+                r#"class A { void f() { try {} catch (sealed[] e) {} } }"#,
+                41,
+            ),
+            (
+                r#"class A { void f() { try {} catch (A | sealed e) {} } }"#,
+                39,
+            ),
+            (
+                r#"class A { void f() { try {} catch (sealed | A e) {} } }"#,
+                35,
+            ),
+            (
+                r#"class A { void f() { try {} catch (final permits e) {} } }"#,
+                41,
+            ),
+            (
+                r#"class A { void f() { if (o instanceof sealed s) {} } }"#,
+                38,
+            ),
+            (r#"class A { void f() { if (o instanceof var s) {} } }"#, 38),
+            (
+                r#"class A { void f() { if (o instanceof sealed[] s) {} } }"#,
+                44,
+            ),
+            (
+                r#"class A { void f() { if (o instanceof final yield s) {} } }"#,
+                44,
+            ),
+            (
+                r#"class A { void f() { if (o instanceof R(sealed s)) {} } }"#,
+                40,
+            ),
+            (
+                r#"class A { void f() { switch (o) { case sealed s -> {} default -> {} } } }"#,
+                39,
+            ),
+            (
+                r#"class A { void f() { if (o instanceof sealed) {} } }"#,
+                38,
+            ),
             (r#"class A { void f() { final yield x; } }"#, 27),
             (r#"class A { void f() { final permits x; } }"#, 27),
             (r#"class A { void f() { permits x; } }"#, 21),
@@ -1147,6 +1194,118 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-permits-type-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-permits-type-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-permits-type-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-permits-type-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-permits-array-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-permits-array-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-permits-array-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-permits-array-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-record-array-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-record-array-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-record-array-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-record-array-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-yield-array-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-yield-array-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-yield-array-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-yield-array-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-sealed-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-sealed-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-sealed-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-sealed-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-sealed-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-sealed-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-sealed-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-sealed-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-sealed-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-sealed-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-sealed-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-sealed-parameter-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-local-yield-final-after-comment/input.java"

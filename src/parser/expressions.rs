@@ -1,5 +1,5 @@
 use super::declarations::{Arity, Modified, VARARGS_NOT_LAST};
-use super::statements::RECEIVER_THIS;
+use super::statements::{PatternPosition, RECEIVER_THIS};
 use super::types::{Arrayed, Dimensions, Restriction, Shape};
 use super::{ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -342,11 +342,11 @@ impl Parser<'_> {
                             | TokenKind::Keyword(Keyword::Underscore)
                             | TokenKind::Punct(Punct::LParen),
                         ) => {
-                            children.push(self.pattern(Self::missing)?);
+                            children.push(self.pattern(Self::missing, PatternPosition::Top)?);
                         }
                         _ => {
                             self.modifiers(&mut children)?;
-                            children.push(self.type_or_void(Self::ty)?);
+                            children.push(self.unannotated_type(|p| p.type_or_void(Self::ty))?);
                         }
                     }
                     left = Element::Node(Node {

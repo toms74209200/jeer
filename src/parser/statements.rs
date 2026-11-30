@@ -1,5 +1,5 @@
 use super::declarations::{Flag, Modified, PatternModifiers, Scope, VariableType};
-use super::types::{Dimensions, RESTRICTED_TYPE_NAMES};
+use super::types::{Dimensions, RESTRICTED_TYPE_NAMES, Restriction};
 use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -18,6 +18,12 @@ enum TypeEnd {
 }
 
 const NOT_A_STATEMENT: &str = "not a statement";
+
+#[derive(Clone, Copy)]
+pub(super) enum PatternPosition {
+    Top,
+    Component,
+}
 
 pub(super) const RECEIVER_THIS: &str =
     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)";
@@ -819,10 +825,10 @@ impl Parser<'_> {
             self.bump(&mut catch);
             self.expect(TokenKind::Punct(Punct::LParen), &mut catch)?;
             self.modifiers(&mut catch)?;
-            let mut types = vec![self.type_or_void(Self::ty)?];
+            let mut types = vec![self.unannotated_type(|p| p.type_or_void(Self::ty))?];
             while self.kind(0) == TokenKind::Punct(Punct::Pipe) {
                 self.bump(&mut types);
-                types.push(self.type_or_void(Self::ty)?);
+                types.push(self.unannotated_type(|p| p.type_or_void(Self::ty))?);
             }
             catch.push(Element::Node(Node {
                 kind: NodeKind::CatchType,
@@ -974,12 +980,16 @@ impl Parser<'_> {
                     | TokenKind::Keyword(Keyword::Underscore)
                     | TokenKind::Punct(Punct::LParen),
                 ),
-            )) => self.pattern(Self::fail),
+            )) => self.pattern(Self::fail, PatternPosition::Top),
             _ => self.conditional_expression(),
         }
     }
 
-    pub(super) fn pattern(&mut self, absent: fn(&Self, &str) -> Result<(), ParseError>) -> Parsed {
+    pub(super) fn pattern(
+        &mut self,
+        absent: fn(&Self, &str) -> Result<(), ParseError>,
+        position: PatternPosition,
+    ) -> Parsed {
         if let (
             TokenKind::Keyword(Keyword::Underscore),
             TokenKind::Punct(Punct::Comma | Punct::RParen),
@@ -995,12 +1005,21 @@ impl Parser<'_> {
         let start = self.token(0).map_or(self.source.len(), |t| t.start);
         let mut children = Vec::new();
         let modifiers = self.pattern_modifiers(&mut children)?;
-        children.push(self.type_or_void(Self::ty)?);
+        let ty = self.type_or_void(Self::ty)?;
+        match (self.restriction(&ty), position) {
+            (Restriction::Unrestricted, _) | (Restriction::Var(..), PatternPosition::Component) => {
+            }
+            (Restriction::Var(_, error), PatternPosition::Top)
+            | (Restriction::Restricted(error), _) => {
+                return Err(error);
+            }
+        }
+        children.push(ty);
         match self.kind(0) {
             TokenKind::Punct(Punct::LParen) => {
                 self.bump(&mut children);
                 while self.kind(0) != TokenKind::Punct(Punct::RParen) {
-                    children.push(self.pattern(absent)?);
+                    children.push(self.pattern(absent, PatternPosition::Component)?);
                     match self.kind(0) {
                         TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
                         _ => break,
