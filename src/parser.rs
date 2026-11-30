@@ -303,6 +303,12 @@ impl Parser<'_> {
         match start? {
             TopLevel::Type => self.type_declaration(children),
             TopLevel::MethodOrField => self.method_or_field(children, TypeContext::Other),
+            TopLevel::Statement => {
+                let misplaced =
+                    self.fail("statements not expected outside of methods and initializers");
+                self.block_statement()?;
+                misplaced
+            }
         }
     }
 
@@ -315,6 +321,22 @@ impl Parser<'_> {
             (self.kind(0), self.text(0), self.kind(1))
         {
             return Ok(TopLevel::Type);
+        }
+        if let TokenKind::Keyword(
+            Keyword::If
+            | Keyword::While
+            | Keyword::Do
+            | Keyword::Switch
+            | Keyword::Return
+            | Keyword::Try
+            | Keyword::For
+            | Keyword::Assert
+            | Keyword::Break
+            | Keyword::Continue
+            | Keyword::Throw,
+        ) = self.kind(0)
+        {
+            return Ok(TopLevel::Statement);
         }
         let declarator = self.probe(|p| {
             let mut ignored = Vec::new();
@@ -464,6 +486,7 @@ const DECLARATION_EXPECTED: &str =
 enum TopLevel {
     Type,
     MethodOrField,
+    Statement,
 }
 
 enum Declares {
@@ -647,6 +670,10 @@ mod tests {
             (
                 r#"class A { void f() { if (o instanceof R(var s)) {} } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (IfStmt (Parenthesized (InstanceOf (Name) (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType))))) (Block)))))))"#,
+            ),
+            (
+                r#"class A { int f() [] [] { return null; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (PrimitiveType) (FormalParameters) (Dimension) (Dimension) (Block (ReturnStmt (Literal)))))))"#,
             ),
             (
                 r#"class A { void f() { sealed = 1; sealed.f(); } }"#,
@@ -876,6 +903,14 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A {} if (true) {}"#, 11),
+            (r#"class A {} while (x) {}"#, 11),
+            (r#"@A return 1;"#, 3),
+            (r#"class A {} if (x {}"#, 16),
+            (r#"void f() [] {}"#, 8),
+            (r#"class A { void f() [] {} }"#, 18),
+            (r#"class A { A() [] {} }"#, 13),
+            (r#"interface I { void f() []; }"#, 22),
             (r#"class A { void f() { try {} catch (sealed e) {} } }"#, 35),
             (r#"class A { void f() { try {} catch (var e) {} } }"#, 35),
             (
@@ -1194,6 +1229,38 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-statement-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-statement-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-statement-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-statement-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-method-dimensions-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-method-dimensions-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-method-dimensions-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-method-dimensions-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-local-permits-type-name-after-comment/input.java"
