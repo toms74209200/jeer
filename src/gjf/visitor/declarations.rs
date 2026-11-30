@@ -1532,15 +1532,17 @@ impl<'a> Visitor<'a> {
             {
                 self.token(var, ZERO, None)?;
             }
-            _ => self.scan(base)?,
+            _ => {
+                self.scan(base)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.dimensions(type_dims)?;
+                if let Some(varargs) = varargs {
+                    self.builder.add(FILL)?;
+                    self.token(varargs, ZERO, None)?;
+                }
+                self.builder.add(CLOSE)?;
+            }
         }
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.dimensions(type_dims)?;
-        if let Some(varargs) = varargs {
-            self.builder.add(FILL)?;
-            self.token(varargs, ZERO, None)?;
-        }
-        self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
         self.builder.add(Op::Break {
             mode: BreakMode::Fill,
