@@ -629,13 +629,14 @@ impl Parser<'_> {
             }
             TokenKind::Identifier => {
                 let end = self.name_end(0);
-                let read = match self.kind(end) {
-                    TokenKind::Punct(Punct::Lt) => match self.member_ref(end, 0) {
+                let read = match (self.kind(end), self.kind(end + 1)) {
+                    (TokenKind::Punct(Punct::Lt), _) => match self.member_ref(end, 0) {
                         MemberRef::Type(illegal) => NameRead::MemberRef(illegal),
                         MemberRef::Expression => NameRead::Name,
                     },
+                    (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::At)) => NameRead::Name,
                     _ => match self.probe(|p| {
-                        p.unchecked_type(Self::expression_argument)?;
+                        p.unchecked_type(Self::type_or_void)?;
                         Ok((p.kind(0), p.kind(1)))
                     }) {
                         Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
@@ -919,7 +920,7 @@ impl Parser<'_> {
     }
 
     fn expression_type(&mut self) -> Parsed {
-        let ty = self.unchecked_type(Self::expression_argument)?;
+        let ty = self.unchecked_type(Self::type_or_void)?;
         self.probe(|p| {
             while p.kind(0) == TokenKind::Punct(Punct::At) {
                 p.annotation()?;

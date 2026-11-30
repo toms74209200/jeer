@@ -8,11 +8,6 @@ impl Parser<'_> {
         self.annotations_end(ty)
     }
 
-    pub(super) fn expression_argument(&mut self) -> Parsed {
-        let ty = self.unchecked_type(Self::expression_argument)?;
-        self.annotations_end(ty)
-    }
-
     fn annotations_end(&mut self, ty: Element) -> Parsed {
         let end = self.probe(|p| {
             p.type_annotations()?;
