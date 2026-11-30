@@ -1,6 +1,6 @@
 use super::declarations::{Flag, Modified, PatternModifiers, Scope, VariableType};
 use super::types::{Dimensions, RESTRICTED_TYPE_NAMES, Restriction};
-use super::{ParseError, Parsed, Parser};
+use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
@@ -52,7 +52,7 @@ enum Statement {
 impl Parser<'_> {
     pub(super) fn block(&mut self) -> Parsed {
         let mut children = Vec::new();
-        self.expect(TokenKind::Punct(Punct::LBrace), &mut children)?;
+        self.expect(Expected::LBrace, &mut children)?;
         loop {
             match self.kind(0) {
                 TokenKind::Punct(Punct::RBrace) => break,
@@ -441,15 +441,15 @@ impl Parser<'_> {
 
     fn generic_start(&mut self) -> Result<(), ParseError> {
         let mut ignored = Vec::new();
-        self.expect(TokenKind::Identifier, &mut ignored)?;
+        self.expect(Expected::Identifier, &mut ignored)?;
         while self.kind(0) == TokenKind::Punct(Punct::Dot) {
             self.bump(&mut ignored);
             while self.kind(0) == TokenKind::Punct(Punct::At) {
                 self.annotation()?;
             }
-            self.expect(TokenKind::Identifier, &mut ignored)?;
+            self.expect(Expected::Identifier, &mut ignored)?;
         }
-        self.expect(TokenKind::Punct(Punct::Lt), &mut ignored)
+        self.expect(Expected::Lt, &mut ignored)
     }
 
     pub(super) fn block_statement(&mut self) -> Parsed {
@@ -466,7 +466,7 @@ impl Parser<'_> {
             Statement::LocalVariable => {
                 let (mut children, variable_type) = self.local_variable_head()?;
                 self.variable_declarators(&mut children, variable_type, Scope::Local)?;
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                self.expect(Expected::Semicolon, &mut children)?;
                 Ok(Element::Node(Node {
                     kind: NodeKind::LocalVariableDecl,
                     children,
@@ -483,7 +483,7 @@ impl Parser<'_> {
                 let (mut ignored, variable_type) = self.local_variable_head()?;
                 let declaration = self.fail("variable declaration not allowed here");
                 self.variable_declarators(&mut ignored, variable_type, Scope::Local)?;
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut ignored)?;
+                self.expect(Expected::Semicolon, &mut ignored)?;
                 declaration
             }
             Statement::LocalClass => {
@@ -545,9 +545,9 @@ impl Parser<'_> {
 
     fn parenthesized(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
         let mut children = Vec::new();
-        self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
+        self.expect(Expected::LParen, &mut children)?;
         children.push(self.expression()?);
-        self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+        self.expect(Expected::RParen, &mut children)?;
         out.push(Element::Node(Node {
             kind: NodeKind::Parenthesized,
             children,
@@ -612,9 +612,9 @@ impl Parser<'_> {
             (TokenKind::Keyword(Keyword::Do), _, _) => {
                 self.bump(&mut children);
                 children.push(self.embedded(Self::statement)?);
-                self.expect(TokenKind::Keyword(Keyword::While), &mut children)?;
+                self.expect(Expected::While, &mut children)?;
                 self.parenthesized(&mut children)?;
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                self.expect(Expected::Semicolon, &mut children)?;
                 NodeKind::DoStmt
             }
             (TokenKind::Keyword(Keyword::For), _, _) => return self.for_statement(),
@@ -630,7 +630,7 @@ impl Parser<'_> {
                 if self.kind(0) != TokenKind::Punct(Punct::Semicolon) {
                     children.push(self.expression()?);
                 }
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                self.expect(Expected::Semicolon, &mut children)?;
                 NodeKind::ReturnStmt
             }
             (TokenKind::Keyword(Keyword::Break | Keyword::Continue), _, _) => {
@@ -642,13 +642,13 @@ impl Parser<'_> {
                 if self.kind(0) == TokenKind::Identifier {
                     self.bump(&mut children);
                 }
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                self.expect(Expected::Semicolon, &mut children)?;
                 kind
             }
             (TokenKind::Keyword(Keyword::Throw), _, _) => {
                 self.bump(&mut children);
                 children.push(self.expression()?);
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                self.expect(Expected::Semicolon, &mut children)?;
                 NodeKind::ThrowStmt
             }
             (TokenKind::Keyword(Keyword::Synchronized), _, _) => {
@@ -664,7 +664,7 @@ impl Parser<'_> {
                     self.bump(&mut children);
                     children.push(self.expression()?);
                 }
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                self.expect(Expected::Semicolon, &mut children)?;
                 NodeKind::AssertStmt
             }
             (TokenKind::Keyword(Keyword::Case | Keyword::Default), _, _) => {
@@ -705,7 +705,7 @@ impl Parser<'_> {
             {
                 self.bump(&mut children);
                 children.push(self.expression()?);
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                self.expect(Expected::Semicolon, &mut children)?;
                 NodeKind::YieldStmt
             }
             _ => return self.expression_statement(),
@@ -716,7 +716,7 @@ impl Parser<'_> {
     fn for_statement(&mut self) -> Parsed {
         let mut children = Vec::new();
         self.bump(&mut children);
-        self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
+        self.expect(Expected::LParen, &mut children)?;
         let each = self.probe(|p| {
             let (mut ignored, _) = p.local_variable_head()?;
             p.expect_identifier(&mut ignored, Self::missing)?;
@@ -734,7 +734,7 @@ impl Parser<'_> {
             }));
             self.bump(&mut children);
             children.push(self.expression()?);
-            self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+            self.expect(Expected::RParen, &mut children)?;
             children.push(self.embedded(Self::statement)?);
             return Ok(Element::Node(Node {
                 kind: NodeKind::ForEachStmt,
@@ -761,11 +761,11 @@ impl Parser<'_> {
             kind: NodeKind::ForInit,
             children: init,
         }));
-        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+        self.expect(Expected::Semicolon, &mut children)?;
         if self.kind(0) != TokenKind::Punct(Punct::Semicolon) {
             children.push(self.expression()?);
         }
-        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+        self.expect(Expected::Semicolon, &mut children)?;
         let mut update = Vec::new();
         if self.kind(0) != TokenKind::Punct(Punct::RParen) {
             self.expression_list(&mut update)?;
@@ -774,7 +774,7 @@ impl Parser<'_> {
             kind: NodeKind::ForUpdate,
             children: update,
         }));
-        self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+        self.expect(Expected::RParen, &mut children)?;
         children.push(self.embedded(Self::statement)?);
         Ok(Element::Node(Node {
             kind: NodeKind::ForStmt,
@@ -806,7 +806,7 @@ impl Parser<'_> {
                         let (mut resource, variable_type) = self.local_variable_head()?;
                         self.expect_identifier(&mut resource, Self::missing)?;
                         let dimensions = self.dimensions(&mut resource)?;
-                        self.expect(TokenKind::Punct(Punct::Assign), &mut resource)?;
+                        self.expect(Expected::Assign, &mut resource)?;
                         resource.push(self.expression()?);
                         variable_type.declarator(dimensions)?;
                         resource
@@ -824,7 +824,7 @@ impl Parser<'_> {
                     _ => break,
                 }
             }
-            self.expect(TokenKind::Punct(Punct::RParen), &mut resources)?;
+            self.expect(Expected::RParen, &mut resources)?;
             children.push(Element::Node(Node {
                 kind: NodeKind::ResourceSpecification,
                 children: resources,
@@ -834,7 +834,7 @@ impl Parser<'_> {
         while self.kind(0) == TokenKind::Keyword(Keyword::Catch) {
             let mut catch = Vec::new();
             self.bump(&mut catch);
-            self.expect(TokenKind::Punct(Punct::LParen), &mut catch)?;
+            self.expect(Expected::LParen, &mut catch)?;
             self.modifiers(&mut catch)?;
             let mut types = vec![self.unannotated_type(|p| p.type_or_void(Self::ty))?];
             while self.kind(0) == TokenKind::Punct(Punct::Pipe) {
@@ -846,7 +846,7 @@ impl Parser<'_> {
                 children: types,
             }));
             self.expect_identifier(&mut catch, Self::missing)?;
-            self.expect(TokenKind::Punct(Punct::RParen), &mut catch)?;
+            self.expect(Expected::RParen, &mut catch)?;
             catch.push(self.block()?);
             children.push(Element::Node(Node {
                 kind: NodeKind::CatchClause,
@@ -873,7 +873,7 @@ impl Parser<'_> {
         let expression = self.expression_in_statement()?;
         Self::statement_expression(&expression)?;
         let mut children = vec![expression];
-        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+        self.expect(Expected::Semicolon, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::ExpressionStmt,
             children,
@@ -882,7 +882,7 @@ impl Parser<'_> {
 
     pub(super) fn expression_rule(&mut self) -> Parsed {
         let mut children = vec![self.expression()?];
-        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+        self.expect(Expected::Semicolon, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::ExpressionStmt,
             children,
@@ -891,7 +891,7 @@ impl Parser<'_> {
 
     pub(super) fn switch_block(&mut self, rule: fn(&mut Self) -> Parsed) -> Parsed {
         let mut children = Vec::new();
-        self.expect(TokenKind::Punct(Punct::LBrace), &mut children)?;
+        self.expect(Expected::LBrace, &mut children)?;
         while self.kind(0) != TokenKind::Punct(Punct::RBrace) {
             let mut entry = vec![self.switch_label()?];
             match self.kind(0) {
@@ -1152,7 +1152,7 @@ impl Parser<'_> {
                         _ => break,
                     }
                 }
-                self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+                self.expect(Expected::RParen, &mut children)?;
                 match modifiers {
                     PatternModifiers::Annotated(offset, _) => Err(ParseError {
                         offset,

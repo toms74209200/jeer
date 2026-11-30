@@ -1,5 +1,5 @@
 use super::types::Dimensions;
-use super::{Parsed, Parser, TypeContext};
+use super::{Expected, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
@@ -279,7 +279,7 @@ impl Parser<'_> {
                     _ => break,
                 }
             }
-            self.expect(TokenKind::Punct(Punct::RParen), &mut arguments)?;
+            self.expect(Expected::RParen, &mut arguments)?;
             children.push(Element::Node(Node {
                 kind: NodeKind::AnnotationArguments,
                 children: arguments,
@@ -418,7 +418,7 @@ impl Parser<'_> {
                             VariableType::Explicit,
                             Scope::Member,
                         )?;
-                        self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                        self.expect(Expected::Semicolon, &mut children)?;
                         Ok(Element::Node(Node {
                             kind: NodeKind::FieldDecl,
                             children,
@@ -476,9 +476,9 @@ impl Parser<'_> {
                     kind: NodeKind::DefaultValue,
                     children: default,
                 }));
-                self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
+                self.expect(Expected::Semicolon, &mut children)?;
             }
-            _ => self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?,
+            _ => self.expect(Expected::Semicolon, &mut children)?,
         }
         Ok(Element::Node(Node { kind, children }))
     }
@@ -617,7 +617,7 @@ impl Parser<'_> {
 
     pub(super) fn class_body(&mut self, context: TypeContext) -> Parsed {
         let mut children = Vec::new();
-        self.expect(TokenKind::Punct(Punct::LBrace), &mut children)?;
+        self.expect(Expected::LBrace, &mut children)?;
         loop {
             match self.kind(0) {
                 TokenKind::Punct(Punct::RBrace) => break,
@@ -634,7 +634,7 @@ impl Parser<'_> {
 
     fn enum_body(&mut self) -> Parsed {
         let mut children = Vec::new();
-        self.expect(TokenKind::Punct(Punct::LBrace), &mut children)?;
+        self.expect(Expected::LBrace, &mut children)?;
         loop {
             match self.kind(0) {
                 TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
@@ -685,7 +685,7 @@ impl Parser<'_> {
 
     fn record_header(&mut self) -> Parsed {
         let mut children = Vec::new();
-        self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
+        self.expect(Expected::LParen, &mut children)?;
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut component = Vec::new();
             self.modifiers(&mut component)?;
@@ -709,7 +709,7 @@ impl Parser<'_> {
                 (_, Arity::Fixed | Arity::Variable(_)) => break,
             }
         }
-        self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+        self.expect(Expected::RParen, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::RecordHeader,
             children,
@@ -773,7 +773,7 @@ impl Parser<'_> {
 
     fn formal_parameters(&mut self) -> Parsed {
         let mut children = Vec::new();
-        self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
+        self.expect(Expected::LParen, &mut children)?;
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut parameter = Vec::new();
             self.modifiers(&mut parameter)?;
@@ -817,7 +817,7 @@ impl Parser<'_> {
                 (_, Arity::Fixed | Arity::Variable(_)) => break,
             }
         }
-        self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
+        self.expect(Expected::RParen, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::FormalParameters,
             children,
