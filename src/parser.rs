@@ -987,6 +987,22 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (
+                r#"class A { void f(Object o) { switch (o) { case default -> {} } } }"#,
+                47,
+            ),
+            (
+                r#"class A { void f(Object o) { switch (o) { case 1, default -> {} } } }"#,
+                50,
+            ),
+            (
+                r#"class A { void f(Object o) { switch (o) { case default: break; } } }"#,
+                47,
+            ),
+            (
+                r#"class A { void f(Object o) { switch (o) { case default native String s -> {} } } }"#,
+                47,
+            ),
             (r#"package a; x = 1;"#, 11),
             (r#"int x; import a.B;"#, 7),
             (r#"void f() {} import a.B;"#, 12),
@@ -1323,6 +1339,38 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-label-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-label-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-label-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-label-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-native-pattern-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-native-pattern-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-native-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-native-pattern-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-instanceof-static-pattern-after-comment/input.java"
