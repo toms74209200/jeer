@@ -221,17 +221,14 @@ impl Parser<'_> {
         result
     }
 
-    fn qualified_name(&mut self) -> Parsed {
+    fn qualified_name(&mut self, kind: NodeKind) -> Parsed {
         let mut children = Vec::new();
         self.name(&mut children)?;
         while self.kind(0) == TokenKind::Punct(Punct::Dot) {
             self.bump(&mut children);
             self.name(&mut children)?;
         }
-        Ok(Element::Node(Node {
-            kind: NodeKind::QualifiedName,
-            children,
-        }))
+        Ok(Element::Node(Node { kind, children }))
     }
 
     fn compilation_unit(&mut self) -> Result<Node, ParseError> {
@@ -245,7 +242,7 @@ impl Parser<'_> {
             let mut package = Vec::new();
             self.modifiers(&mut package)?;
             self.bump(&mut package);
-            package.push(self.qualified_name()?);
+            package.push(self.qualified_name(NodeKind::QualifiedName)?);
             self.expect(TokenKind::Punct(Punct::Semicolon), &mut package)?;
             children.push(Element::Node(Node {
                 kind: NodeKind::PackageDecl,
@@ -392,7 +389,7 @@ impl Parser<'_> {
             self.bump(&mut children);
         }
         self.bump(&mut children);
-        children.push(self.qualified_name()?);
+        children.push(self.qualified_name(NodeKind::QualifiedName)?);
         self.expect(TokenKind::Punct(Punct::LBrace), &mut children)?;
         while self.kind(0) != TokenKind::Punct(Punct::RBrace) {
             let mut directive = Vec::new();
@@ -406,35 +403,35 @@ impl Parser<'_> {
                     {
                         self.bump(&mut directive);
                     }
-                    directive.push(self.qualified_name()?);
+                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
                 }
                 (TokenKind::Identifier, "exports" | "opens") => {
                     self.bump(&mut directive);
-                    directive.push(self.qualified_name()?);
+                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
                     if self.text(0) == "to" {
                         self.bump(&mut directive);
-                        directive.push(self.qualified_name()?);
+                        directive.push(self.qualified_name(NodeKind::QualifiedName)?);
                         while self.kind(0) == TokenKind::Punct(Punct::Comma) {
                             self.bump(&mut directive);
-                            directive.push(self.qualified_name()?);
+                            directive.push(self.qualified_name(NodeKind::QualifiedName)?);
                         }
                     }
                 }
                 (TokenKind::Identifier, "uses") => {
                     self.bump(&mut directive);
-                    directive.push(self.qualified_name()?);
+                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
                 }
                 (TokenKind::Identifier, "provides") => {
                     self.bump(&mut directive);
-                    directive.push(self.qualified_name()?);
+                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
                     match self.text(0) {
                         "with" => self.bump(&mut directive),
                         _ => return self.fail("'with' expected"),
                     }
-                    directive.push(self.qualified_name()?);
+                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
                     while self.kind(0) == TokenKind::Punct(Punct::Comma) {
                         self.bump(&mut directive);
-                        directive.push(self.qualified_name()?);
+                        directive.push(self.qualified_name(NodeKind::QualifiedName)?);
                     }
                 }
                 (TokenKind::Identifier, _) => {
@@ -919,6 +916,11 @@ import a.B;"#,
             ("class A { void f() { r = B<@A void>::m; } }", 30),
             ("class A { a @1 x; }", 13),
             ("class A { a @interface B {} }", 11),
+            ("sealed class A permits int {}", 22),
+            ("sealed class A permits @A B {}", 22),
+            ("sealed class A permits B, int {}", 25),
+            ("sealed class A permits B<C> {}", 24),
+            ("sealed interface I permits void {}", 26),
             ("class A { void f(int @A [] @1 x) {} }", 28),
             ("class A { void f(a @A [] @B x) {} }", 25),
             ("class A { void f() { x = @A a @B y; } }", 30),
@@ -1869,6 +1871,18 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-qualified-void-generic-method-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-permits-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-permits-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-void-permits-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-permits-after-newline/expected.error"
                 ),
             ),
             (
