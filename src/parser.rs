@@ -569,6 +569,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (Dimension (Annotation (QualifiedName))) (Literal))) (ForEachStmt (LocalVariableDecl (Modifiers) (ClassType) (Dimension (Annotation (QualifiedName)))) (Name) (Block)))))))"#,
             ),
             (
+                r#"class A { void f() { try (A x[] = null) {} } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (Dimension) (Literal))) (Block)))))))"#,
+            ),
+            (
                 r#"class A { <T> @Q void m() {} }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (VoidType (Annotation (QualifiedName))) (FormalParameters) (Block)))))"#,
             ),
@@ -868,6 +872,13 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { var x, y = null; } }"#, 21),
+            (r#"class A { void f() { var x = null, y; } }"#, 21),
+            (
+                r#"class A { void f() { for (var x = 1, y = 2;;) {} } }"#,
+                26,
+            ),
+            (r#"class A { void f() { try (var x[] = null) {} } }"#, 26),
             (r#"class A { void f() { var x[] = null; } }"#, 21),
             (r#"class A { void f() { var x[], y = null; } }"#, 21),
             (r#"class A { void f() { for (var x[] : xs) {} } }"#, 26),
@@ -1081,6 +1092,54 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-compound-declarator-dimensions-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-compound-declarator-dimensions-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-compound-declarator-dimensions-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-compound-declarator-dimensions-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-compound-declaration-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-compound-declaration-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-compound-declaration-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-compound-declaration-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-resource-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-resource-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-resource-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-resource-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-var-declarator-dimensions-local-after-comment/input.java"
