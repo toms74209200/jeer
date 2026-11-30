@@ -1,4 +1,4 @@
-use super::declarations::{Arity, Modified, VARARGS_NOT_LAST};
+use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_NOT_LAST};
 use super::statements::{PatternPosition, RECEIVER_THIS};
 use super::types::{Arrayed, Dimensions, Restriction, Shape};
 use super::{ParseError, Parsed, Parser, TypeContext};
@@ -345,7 +345,14 @@ impl Parser<'_> {
                             children.push(self.pattern(Self::missing, PatternPosition::Top)?);
                         }
                         _ => {
-                            self.modifiers(&mut children)?;
+                            match self.pattern_modifiers(&mut children)? {
+                                PatternModifiers::Final
+                                | PatternModifiers::Annotated(_, Finality::Final) => {
+                                    return self.fail("modifier final not allowed here");
+                                }
+                                PatternModifiers::None
+                                | PatternModifiers::Annotated(_, Finality::NotFinal) => {}
+                            }
                             children.push(self.unannotated_type(|p| p.type_or_void(Self::ty))?);
                         }
                     }
@@ -1230,9 +1237,11 @@ impl Parser<'_> {
                 ),
                 false,
             ) => self.primitive_type(annotations)?,
-            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _) => {
-                self.class_type(annotations)?
-            }
+            (
+                TokenKind::Identifier
+                | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                _,
+            ) => self.class_type(annotations)?,
             _ => return self.missing("<identifier> expected"),
         };
         let array = matches!(&created, Element::Node(node) if node.kind == NodeKind::ArrayType);
