@@ -686,7 +686,7 @@ impl Parser<'_> {
 
     fn expression_statement(&mut self) -> Parsed {
         self.bare_type(|p| p.fail(NOT_A_STATEMENT), NOT_A_STATEMENT)?;
-        let expression = self.expression()?;
+        let expression = self.expression_in_statement()?;
         Self::statement_expression(&expression)?;
         let mut children = vec![expression];
         self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
