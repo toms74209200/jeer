@@ -65,10 +65,7 @@ impl Parser<'_> {
 
     pub(super) fn type_annotations(&mut self) -> Result<Vec<Element>, ParseError> {
         let mut annotations = Vec::new();
-        while let (TokenKind::Punct(Punct::At), false) = (
-            self.kind(0),
-            self.kind(1) == TokenKind::Keyword(Keyword::Interface),
-        ) {
+        while self.kind(0) == TokenKind::Punct(Punct::At) {
             annotations.push(self.annotation()?);
         }
         Ok(annotations)

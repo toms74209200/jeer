@@ -915,7 +915,7 @@ import a.B;"#,
             ("class A { void f() { r = B<C>[] @A [0]::m; } }", 36),
             ("class A { void f() { r = B<@A void>::m; } }", 30),
             ("class A { a @1 x; }", 13),
-            ("class A { a @interface B {} }", 11),
+            ("class A { a @interface B {} }", 13),
             ("sealed class A permits int {}", 22),
             ("sealed class A permits @A B {}", 22),
             ("sealed class A permits B, int {}", 25),
@@ -1883,6 +1883,38 @@ import a.B;"#,
                 include_str!("../tests/fixtures/gjf/reject-void-permits-after-newline/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-void-permits-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-intersection-annotation-declaration-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-intersection-annotation-declaration-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-intersection-annotation-declaration-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-intersection-annotation-declaration-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-bound-intersection-annotation-declaration-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-bound-intersection-annotation-declaration-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-bound-intersection-annotation-declaration-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-bound-intersection-annotation-declaration-after-newline/expected.error"
                 ),
             ),
             (
