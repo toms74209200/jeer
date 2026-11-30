@@ -19,6 +19,11 @@ enum TypeEnd {
 
 const NOT_A_STATEMENT: &str = "not a statement";
 
+enum DefaultLabel {
+    Allowed,
+    NotAllowed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum CaseLabel {
     Pattern,
@@ -942,16 +947,7 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::Default) => self.bump(&mut children),
             TokenKind::Keyword(Keyword::Case) => {
                 self.bump(&mut children);
-                loop {
-                    match self.kind(0) {
-                        TokenKind::Keyword(Keyword::Default) => self.bump(&mut children),
-                        _ => children.push(self.case_element()?),
-                    }
-                    match self.kind(0) {
-                        TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                        _ => break,
-                    }
-                }
+                self.case_labels(&mut children, DefaultLabel::NotAllowed)?;
                 if self.text(0) == "when" && self.kind(0) == TokenKind::Identifier {
                     let mut guard = Vec::new();
                     self.bump(&mut guard);
@@ -968,6 +964,31 @@ impl Parser<'_> {
             kind: NodeKind::SwitchLabel,
             children,
         }))
+    }
+
+    fn case_labels(
+        &mut self,
+        children: &mut Vec<Element>,
+        default: DefaultLabel,
+    ) -> Result<(), ParseError> {
+        let next = match (self.kind(0), self.kind(1)) {
+            (TokenKind::Null, TokenKind::Punct(Punct::Comma)) => DefaultLabel::Allowed,
+            _ => DefaultLabel::NotAllowed,
+        };
+        match (self.kind(0), default) {
+            (TokenKind::Keyword(Keyword::Default), DefaultLabel::Allowed) => self.bump(children),
+            (TokenKind::Keyword(Keyword::Default), DefaultLabel::NotAllowed) => {
+                return self.fail("default label not allowed here");
+            }
+            _ => children.push(self.case_element()?),
+        }
+        match self.kind(0) {
+            TokenKind::Punct(Punct::Comma) => {
+                self.bump(children);
+                self.case_labels(children, next)
+            }
+            _ => Ok(()),
+        }
     }
 
     fn case_element(&mut self) -> Parsed {
