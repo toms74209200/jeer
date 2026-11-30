@@ -19,6 +19,12 @@ enum TypeEnd {
 
 const NOT_A_STATEMENT: &str = "not a statement";
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum CaseLabel {
+    Pattern,
+    Expression,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum PatternPosition {
     Top,
@@ -965,23 +971,123 @@ impl Parser<'_> {
     }
 
     fn case_element(&mut self) -> Parsed {
-        let start = self.probe(|p| {
+        let modified = self.probe(|p| {
             let mut ignored = Vec::new();
-            let modified = p.modifiers(&mut ignored)?;
-            Ok((modified, p.ty().map(|_| p.kind(0))))
+            p.modifiers(&mut ignored)
         });
-        match start {
-            Err(_)
-            | Ok((Modified::Yes(_), _))
-            | Ok((
-                Modified::No,
-                Ok(
-                    TokenKind::Identifier
-                    | TokenKind::Keyword(Keyword::Underscore)
-                    | TokenKind::Punct(Punct::LParen),
-                ),
-            )) => self.pattern(Self::fail, PatternPosition::Top),
-            _ => self.conditional_expression(),
+        let label = match modified {
+            Err(_) | Ok(Modified::Yes(_)) => CaseLabel::Pattern,
+            Ok(Modified::No) => self.analyze_pattern(0, 0, 0, CaseLabel::Expression),
+        };
+        match label {
+            CaseLabel::Pattern => self.pattern(Self::fail, PatternPosition::Top),
+            CaseLabel::Expression => self.conditional_expression(),
+        }
+    }
+
+    pub(super) fn analyze_pattern(
+        &self,
+        at: usize,
+        types: i32,
+        parens: i32,
+        pending: CaseLabel,
+    ) -> CaseLabel {
+        let lax = |n: usize| {
+            matches!(
+                self.kind(n),
+                TokenKind::Identifier
+                    | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum)
+            )
+        };
+        match self.kind(at) {
+            TokenKind::Keyword(
+                Keyword::Byte
+                | Keyword::Short
+                | Keyword::Int
+                | Keyword::Long
+                | Keyword::Float
+                | Keyword::Double
+                | Keyword::Boolean
+                | Keyword::Char
+                | Keyword::Void
+                | Keyword::Assert
+                | Keyword::Enum,
+            )
+            | TokenKind::Identifier => match (types, parens, lax(at + 1), self.kind(at + 1)) {
+                (0, 0, true, _) => CaseLabel::Pattern,
+                (0, _, true, _) => self.analyze_pattern(at + 1, types, parens, CaseLabel::Pattern),
+                (0, 0, false, TokenKind::Punct(Punct::Arrow | Punct::Comma)) => {
+                    CaseLabel::Expression
+                }
+                _ => self.analyze_pattern(at + 1, types, parens, pending),
+            },
+            TokenKind::Keyword(Keyword::Underscore) => {
+                match (types, parens, self.kind(at + 1), lax(at + 1)) {
+                    (0, _, TokenKind::Punct(Punct::RParen | Punct::Comma), _) | (0, 0, _, true) => {
+                        CaseLabel::Pattern
+                    }
+                    (0, _, _, true) => {
+                        self.analyze_pattern(at + 1, types, parens, CaseLabel::Pattern)
+                    }
+                    _ => self.analyze_pattern(at + 1, types, parens, pending),
+                }
+            }
+            TokenKind::Punct(Punct::Dot | Punct::Question | Punct::Comma)
+            | TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
+                self.analyze_pattern(at + 1, types, parens, pending)
+            }
+            TokenKind::Punct(Punct::Lt) => self.analyze_pattern(at + 1, types + 1, parens, pending),
+            TokenKind::Punct(closing @ (Punct::Gt | Punct::GtGt | Punct::GtGtGt)) => {
+                let closed = match closing {
+                    Punct::GtGtGt => 3,
+                    Punct::GtGt => 2,
+                    _ => 1,
+                };
+                match (types - closed, self.kind(at + 1)) {
+                    (0, TokenKind::Punct(Punct::Dot)) => {
+                        self.analyze_pattern(at + 1, 0, parens, pending)
+                    }
+                    (0, next) => match (lax(at + 1), next) {
+                        (true, _) | (false, TokenKind::Punct(Punct::LParen)) => CaseLabel::Pattern,
+                        (false, _) => CaseLabel::Expression,
+                    },
+                    (depth, _) if depth < 0 => CaseLabel::Expression,
+                    (depth, _) => self.analyze_pattern(at + 1, depth, parens, pending),
+                }
+            }
+            TokenKind::Punct(Punct::At) => {
+                self.analyze_pattern(self.annotation_end(at + 1) + 1, types, parens, pending)
+            }
+            TokenKind::Punct(Punct::LBracket) => match (self.kind(at + 1), lax(at + 2)) {
+                (TokenKind::Punct(Punct::RBracket), true) => CaseLabel::Pattern,
+                (TokenKind::Punct(Punct::RBracket), false) => {
+                    self.analyze_pattern(at + 2, types, parens, pending)
+                }
+                _ => pending,
+            },
+            TokenKind::Punct(Punct::LParen) => match (self.kind(at + 1), self.kind(at + 2), parens)
+            {
+                (TokenKind::Punct(Punct::RParen), TokenKind::Punct(Punct::Arrow), ..=-1 | 1..) => {
+                    CaseLabel::Expression
+                }
+                (TokenKind::Punct(Punct::RParen), _, _) => CaseLabel::Pattern,
+                _ => self.analyze_pattern(at + 1, types, parens + 1, pending),
+            },
+            TokenKind::Punct(Punct::RParen) => {
+                match (parens - 1, types, self.kind(at + 1), self.text(at + 1)) {
+                    (0, 0, TokenKind::Identifier, "when") => CaseLabel::Pattern,
+                    (depth, _, _, _) => self.analyze_pattern(at + 1, types, depth, pending),
+                }
+            }
+            TokenKind::Punct(Punct::Arrow) => match parens {
+                1.. => CaseLabel::Expression,
+                _ => pending,
+            },
+            TokenKind::Keyword(Keyword::Final) => match parens {
+                1.. => CaseLabel::Pattern,
+                _ => pending,
+            },
+            _ => pending,
         }
     }
 
@@ -1027,6 +1133,10 @@ impl Parser<'_> {
                 }
                 self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
                 match modifiers {
+                    PatternModifiers::Annotated(offset) => Err(ParseError {
+                        offset,
+                        message: "annotations not allowed on record patterns".to_owned(),
+                    }),
                     PatternModifiers::Final => Err(ParseError {
                         offset: start,
                         message: "modifier final not allowed here".to_owned(),

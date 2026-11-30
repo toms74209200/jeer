@@ -548,7 +548,7 @@ impl Parser<'_> {
         }
     }
 
-    fn annotation_end(&self, at: usize) -> usize {
+    pub(super) fn annotation_end(&self, at: usize) -> usize {
         match self.kind(at + 1) {
             TokenKind::Punct(Punct::Dot) => self.annotation_end(at + 2),
             TokenKind::Punct(Punct::LParen) => self
