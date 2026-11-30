@@ -647,12 +647,15 @@ impl Parser<'_> {
     pub(super) fn arguments(&mut self) -> Parsed {
         let mut children = Vec::new();
         self.expect(TokenKind::Punct(Punct::LParen), &mut children)?;
-        while self.kind(0) != TokenKind::Punct(Punct::RParen) {
-            children.push(self.expression()?);
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                _ => break,
-            }
+        match self.kind(0) {
+            TokenKind::Punct(Punct::RParen) => {}
+            _ => loop {
+                children.push(self.expression()?);
+                match self.kind(0) {
+                    TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
+                    _ => break,
+                }
+            },
         }
         self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
         Ok(Element::Node(Node {
@@ -886,6 +889,8 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::Underscore) => {
                 return self.fail("underscore not allowed here");
             }
+            TokenKind::Keyword(Keyword::Assert) => return self.fail(super::ASSERT_KEYWORD),
+            TokenKind::Keyword(Keyword::Enum) => return self.fail(super::ENUM_KEYWORD),
             TokenKind::Identifier => {
                 let end = self.name_end(0);
                 let read = match (self.kind(end), self.kind(end + 1)) {
