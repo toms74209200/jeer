@@ -302,7 +302,7 @@ impl Parser<'_> {
         self.modifiers(&mut children)?;
         match start? {
             TopLevel::Type => self.type_declaration(children),
-            TopLevel::MethodOrField => self.method_or_field(children),
+            TopLevel::MethodOrField => self.method_or_field(children, TypeContext::Other),
         }
     }
 
@@ -967,6 +967,9 @@ import a.B;"#,
             ),
             ("class A { void f() { r = (var a, record b) -> {}; } }", 33),
             ("class A { void f() { r = (var a, var) -> {}; } }", 25),
+            ("class Ma { <T> @Q Ma() {} }", 15),
+            ("class Ma { <T> @Q @R(1) Ma() {} }", 15),
+            ("record Ma() { <T> @Q Ma {} }", 18),
             ("class A { void f(int... a, int b) {} }", 24),
             ("class A { void f(int... a, int b c) {} }", 24),
             ("class A { void f(int a, int... b, int... c) {} }", 31),
@@ -1057,6 +1060,38 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-constructor-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-constructor-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-constructor-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-constructor-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-varargs-not-last-parameter-after-comment/input.java"

@@ -10,6 +10,11 @@ pub(super) enum Arity {
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
 
+enum AfterAnnotations {
+    Constructor,
+    Other,
+}
+
 pub(super) enum Modified {
     No,
     Yes(Vec<Flag>),
@@ -277,20 +282,51 @@ impl Parser<'_> {
                     children,
                 }))
             }
-            _ => self.method_or_field(children),
+            _ => self.method_or_field(children, context),
         }
     }
 
-    pub(super) fn method_or_field(&mut self, mut children: Vec<Element>) -> Parsed {
+    pub(super) fn method_or_field(
+        &mut self,
+        mut children: Vec<Element>,
+        context: TypeContext,
+    ) -> Parsed {
         if self.kind(0) == TokenKind::Punct(Punct::Lt) {
             children.push(self.type_parameters()?);
         }
-        match (self.kind(0), self.kind(1)) {
-            (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
+        let after_annotations = match (
+            self.probe(|p| {
+                p.type_annotations()?;
+                Ok((p.kind(0), p.kind(1)))
+            })?,
+            context,
+        ) {
+            (
+                (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)),
+                TypeContext::Record | TypeContext::Other,
+            )
+            | ((TokenKind::Identifier, TokenKind::Punct(Punct::LBrace)), TypeContext::Record) => {
+                AfterAnnotations::Constructor
+            }
+            (_, TypeContext::Record | TypeContext::Other) => AfterAnnotations::Other,
+        };
+        match (self.kind(0), self.kind(1), after_annotations) {
+            (
+                TokenKind::Identifier,
+                TokenKind::Punct(Punct::LParen),
+                AfterAnnotations::Constructor | AfterAnnotations::Other,
+            ) => {
                 self.bump(&mut children);
                 self.method_rest(children, NodeKind::ConstructorDecl)
             }
-            (TokenKind::Keyword(Keyword::Void), _) => {
+            (TokenKind::Punct(Punct::At), _, AfterAnnotations::Constructor) => {
+                self.fail("illegal start of type")
+            }
+            (
+                TokenKind::Keyword(Keyword::Void),
+                _,
+                AfterAnnotations::Constructor | AfterAnnotations::Other,
+            ) => {
                 let mut void = Vec::new();
                 self.bump(&mut void);
                 children.push(Element::Node(Node {
@@ -300,7 +336,7 @@ impl Parser<'_> {
                 self.expect_identifier(&mut children, Self::missing)?;
                 self.method_rest(children, NodeKind::MethodDecl)
             }
-            _ => {
+            (_, _, AfterAnnotations::Constructor | AfterAnnotations::Other) => {
                 children.push(self.ty()?);
                 match (self.kind(0), self.kind(1)) {
                     (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
