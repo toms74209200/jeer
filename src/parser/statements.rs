@@ -1154,7 +1154,7 @@ impl Parser<'_> {
                 }
                 self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
                 match modifiers {
-                    PatternModifiers::Annotated(offset) => Err(ParseError {
+                    PatternModifiers::Annotated(offset, _) => Err(ParseError {
                         offset,
                         message: "annotations not allowed on record patterns".to_owned(),
                     }),

@@ -56,7 +56,8 @@ impl Parser<'_> {
                 | Keyword::Float
                 | Keyword::Double,
             ) => Ok(self.primitive(annotations)),
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
+            TokenKind::Identifier
+            | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
                 self.class_type_name(annotations, argument)
             }
             _ => self.fail("illegal start of type"),
@@ -236,7 +237,10 @@ impl Parser<'_> {
             match (self.kind(0), annotated) {
                 (
                     TokenKind::Punct(Punct::Dot),
-                    Ok(TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore)),
+                    Ok(
+                        TokenKind::Identifier
+                        | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                    ),
                 ) => {
                     self.bump(&mut children);
                     while self.kind(0) == TokenKind::Punct(Punct::At) {

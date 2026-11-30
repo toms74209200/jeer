@@ -67,7 +67,12 @@ pub(super) enum Modified {
 pub(super) enum PatternModifiers {
     None,
     Final,
-    Annotated(usize),
+    Annotated(usize, Finality),
+}
+
+pub(super) enum Finality {
+    Final,
+    NotFinal,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -75,10 +80,12 @@ pub(super) enum Flag {
     Keyword(Keyword),
     Sealed,
     NonSealed,
+    Enum,
+    Interface,
     Annotation(usize),
 }
 
-const JAVAC_FLAG_ORDER: [(Flag, &str); 14] = [
+const JAVAC_FLAG_ORDER: [(Flag, &str); 16] = [
     (Flag::Keyword(Keyword::Public), "public"),
     (Flag::Keyword(Keyword::Private), "private"),
     (Flag::Keyword(Keyword::Protected), "protected"),
@@ -88,8 +95,10 @@ const JAVAC_FLAG_ORDER: [(Flag, &str); 14] = [
     (Flag::Keyword(Keyword::Volatile), "volatile"),
     (Flag::Keyword(Keyword::Transient), "transient"),
     (Flag::Keyword(Keyword::Native), "native"),
+    (Flag::Interface, "interface"),
     (Flag::Keyword(Keyword::Abstract), "abstract"),
     (Flag::Keyword(Keyword::Strictfp), "strictfp"),
+    (Flag::Enum, "enum"),
     (Flag::Keyword(Keyword::Default), "default"),
     (Flag::Sealed, "sealed"),
     (Flag::NonSealed, "non-sealed"),
@@ -117,14 +126,22 @@ impl Parser<'_> {
         &mut self,
         out: &mut Vec<Element>,
     ) -> Result<PatternModifiers, super::ParseError> {
-        let flags = match self.modifiers(out)? {
+        let read = match self.modifiers(out)? {
             Modified::No => Vec::new(),
             Modified::Yes(flags) => flags,
         };
+        let marked = match self.kind(0) {
+            TokenKind::Keyword(Keyword::Enum) => vec![Flag::Enum],
+            TokenKind::Keyword(Keyword::Interface) => vec![Flag::Interface],
+            _ => Vec::new(),
+        };
+        let flags = [read, marked].concat();
         let final_flag = Flag::Keyword(Keyword::Final);
         let annotation = flags.iter().find_map(|flag| match flag {
             Flag::Annotation(offset) => Some(*offset),
-            Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed => None,
+            Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed | Flag::Enum | Flag::Interface => {
+                None
+            }
         });
         match (
             JAVAC_FLAG_ORDER
@@ -134,7 +151,10 @@ impl Parser<'_> {
             flags.contains(&final_flag),
         ) {
             (Some((_, name)), _, _) => self.fail(&format!("modifier {name} not allowed here")),
-            (None, Some(offset), _) => Ok(PatternModifiers::Annotated(offset)),
+            (None, Some(offset), true) => Ok(PatternModifiers::Annotated(offset, Finality::Final)),
+            (None, Some(offset), false) => {
+                Ok(PatternModifiers::Annotated(offset, Finality::NotFinal))
+            }
             (None, None, true) => Ok(PatternModifiers::Final),
             (None, None, false) => Ok(PatternModifiers::None),
         }
@@ -412,7 +432,8 @@ impl Parser<'_> {
     fn thrown_type(&mut self) -> Parsed {
         let annotations = self.type_annotations()?;
         match self.kind(0) {
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
+            TokenKind::Identifier
+            | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
                 self.class_type(annotations)
             }
             _ => self.missing("<identifier> expected"),
