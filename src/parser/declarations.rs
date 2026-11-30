@@ -337,7 +337,7 @@ impl Parser<'_> {
                 self.method_rest(children, NodeKind::MethodDecl)
             }
             (_, _, AfterAnnotations::Constructor | AfterAnnotations::Other) => {
-                children.push(self.ty()?);
+                children.push(self.unannotated_type(Self::ty)?);
                 match (self.kind(0), self.kind(1)) {
                     (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
                         self.bump(&mut children);
@@ -583,7 +583,9 @@ impl Parser<'_> {
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut component = Vec::new();
             self.modifiers(&mut component)?;
-            component.push(self.type_or_void(|p| p.unchecked_type(|q| q.type_or_void(Self::ty)))?);
+            component.push(self.unannotated_type(|p| {
+                p.type_or_void(|q| q.unchecked_type(|r| r.type_or_void(Self::ty)))
+            })?);
             let arity = self.variable_arity(&mut component)?;
             self.expect_identifier(&mut component, Self::missing)?;
             children.push(Element::Node(Node {
@@ -669,7 +671,9 @@ impl Parser<'_> {
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut parameter = Vec::new();
             self.modifiers(&mut parameter)?;
-            parameter.push(self.type_or_void(|p| p.unchecked_type(|q| q.type_or_void(Self::ty)))?);
+            parameter.push(self.unannotated_type(|p| {
+                p.type_or_void(|q| q.unchecked_type(|r| r.type_or_void(Self::ty)))
+            })?);
             let (kind, arity) = match (self.kind(0), self.kind(1), self.kind(2)) {
                 (TokenKind::Keyword(Keyword::This), _, _) => {
                     self.bump(&mut parameter);

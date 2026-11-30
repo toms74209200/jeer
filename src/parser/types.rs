@@ -63,6 +63,47 @@ impl Parser<'_> {
         }
     }
 
+    pub(super) fn restriction(&self, ty: &Element) -> Restriction {
+        let Some((name, dimensions)) = Self::single_name(ty) else {
+            return Restriction::Unrestricted;
+        };
+        let shape = dimensions
+            .iter()
+            .map(|(_, shape)| *shape)
+            .max()
+            .unwrap_or(Dimensions::Absent);
+        let offset = dimensions
+            .first()
+            .and_then(|(dimension, _)| {
+                dimension
+                    .tokens()
+                    .into_iter()
+                    .find(|token| token.kind == TokenKind::Punct(Punct::LBracket))
+            })
+            .map_or(name.start, |token| token.start);
+        let error = |restricted: &str| ParseError {
+            offset,
+            message: format!("'{restricted}' is not allowed here"),
+        };
+        match (&self.source[name.start..name.end], shape) {
+            (_, Dimensions::Annotated) => Restriction::Unrestricted,
+            ("var", Dimensions::Absent) => Restriction::Var(Arrayed::No, error("var")),
+            ("var", Dimensions::Plain) => Restriction::Var(Arrayed::Yes, error("var")),
+            (restricted, _) if RESTRICTED_TYPE_NAMES.contains(&restricted) => {
+                Restriction::Restricted(error(restricted))
+            }
+            _ => Restriction::Unrestricted,
+        }
+    }
+
+    pub(super) fn unannotated_type(&mut self, read: fn(&mut Self) -> Parsed) -> Parsed {
+        let ty = read(self)?;
+        match self.restriction(&ty) {
+            Restriction::Unrestricted => Ok(ty),
+            Restriction::Var(_, error) | Restriction::Restricted(error) => Err(error),
+        }
+    }
+
     pub(super) fn single_name(ty: &Element) -> Option<(Token, Vec<(&Node, Dimensions)>)> {
         let (element, dimension) = match ty {
             Element::Node(Node {
@@ -311,3 +352,16 @@ pub(super) enum Dimensions {
     Plain,
     Annotated,
 }
+
+pub(super) enum Restriction {
+    Unrestricted,
+    Var(Arrayed, ParseError),
+    Restricted(ParseError),
+}
+
+pub(super) enum Arrayed {
+    No,
+    Yes,
+}
+
+const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
