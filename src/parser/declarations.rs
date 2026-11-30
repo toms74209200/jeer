@@ -24,6 +24,17 @@ pub(super) enum VariableType {
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum Scope {
+    Local,
+    Member,
+}
+
+enum Name {
+    Unnamed,
+    Named,
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum Compound {
     Var(usize),
     Other,
@@ -367,7 +378,11 @@ impl Parser<'_> {
                         self.method_rest(children, NodeKind::MethodDecl)
                     }
                     _ => {
-                        self.variable_declarators(&mut children, VariableType::Explicit)?;
+                        self.variable_declarators(
+                            &mut children,
+                            VariableType::Explicit,
+                            Scope::Member,
+                        )?;
                         self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
                         Ok(Element::Node(Node {
                             kind: NodeKind::FieldDecl,
@@ -426,12 +441,13 @@ impl Parser<'_> {
         &mut self,
         out: &mut Vec<Element>,
         variable_type: VariableType,
+        scope: Scope,
     ) -> Result<(), super::ParseError> {
-        let dimensions = self.variable_declarator(out)?;
+        let dimensions = self.variable_declarator(out, scope)?;
         let compound = variable_type.declarator(dimensions)?;
         while self.kind(0) == TokenKind::Punct(Punct::Comma) {
             self.bump(out);
-            self.variable_declarator(out)?;
+            self.variable_declarator(out, scope)?;
             match compound {
                 Compound::Var(offset) => {
                     return Err(super::ParseError {
@@ -448,13 +464,22 @@ impl Parser<'_> {
     fn variable_declarator(
         &mut self,
         out: &mut Vec<Element>,
+        scope: Scope,
     ) -> Result<Dimensions, super::ParseError> {
         let mut declarator = Vec::new();
+        let name = match self.kind(0) {
+            TokenKind::Keyword(Keyword::Underscore) => Name::Unnamed,
+            _ => Name::Named,
+        };
         self.expect_identifier(&mut declarator, Self::missing)?;
         let dimensions = self.dimensions(&mut declarator)?;
-        if self.kind(0) == TokenKind::Punct(Punct::Assign) {
-            self.bump(&mut declarator);
-            declarator.push(self.variable_initializer()?);
+        match (self.kind(0), scope, name) {
+            (TokenKind::Punct(Punct::Assign), _, _) => {
+                self.bump(&mut declarator);
+                declarator.push(self.variable_initializer()?);
+            }
+            (_, Scope::Member, _) | (_, _, Name::Named) => {}
+            (_, Scope::Local, Name::Unnamed) => return self.fail("= expected"),
         }
         out.push(Element::Node(Node {
             kind: NodeKind::VariableDeclarator,

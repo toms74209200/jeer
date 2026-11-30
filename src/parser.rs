@@ -872,6 +872,12 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { int _; } }"#, 26),
+            (r#"class A { void f() { a<b> _; } }"#, 27),
+            (r#"class A { void f() { if (x) int _; } }"#, 33),
+            (r#"class A { void f() { int _ = 1, _; } }"#, 33),
+            (r#"class A { void f() { for (int _; ;) {} } }"#, 31),
+            (r#"class A { void f() { int _[]; } }"#, 28),
             (r#"class A { void f() { if (x) class B {} } }"#, 28),
             (r#"class A { void f() { while (x) interface B {} } }"#, 31),
             (r#"class A { void f() { if (x) abstract class B {} } }"#, 37),
@@ -1129,6 +1135,70 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-unnamed-local-generic-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-unnamed-local-generic-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-unnamed-local-generic-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-unnamed-local-generic-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-unnamed-local-int-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-unnamed-local-int-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-unnamed-local-int-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-unnamed-local-int-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-unnamed-generic-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-unnamed-generic-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-unnamed-generic-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-unnamed-generic-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-unnamed-int-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-unnamed-int-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-unnamed-int-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-unnamed-int-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-embedded-if-class-after-comment/input.java"

@@ -1,4 +1,4 @@
-use super::declarations::{Flag, Modified, PatternModifiers, VariableType};
+use super::declarations::{Flag, Modified, PatternModifiers, Scope, VariableType};
 use super::types::Dimensions;
 use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
@@ -436,7 +436,7 @@ impl Parser<'_> {
             }
             Statement::LocalVariable => {
                 let (mut children, variable_type) = self.local_variable_head()?;
-                self.variable_declarators(&mut children, variable_type)?;
+                self.variable_declarators(&mut children, variable_type, Scope::Local)?;
                 self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
                 Ok(Element::Node(Node {
                     kind: NodeKind::LocalVariableDecl,
@@ -453,7 +453,7 @@ impl Parser<'_> {
             Statement::LocalVariable => {
                 let (mut ignored, variable_type) = self.local_variable_head()?;
                 let declaration = self.fail("variable declaration not allowed here");
-                self.variable_declarators(&mut ignored, variable_type)?;
+                self.variable_declarators(&mut ignored, variable_type, Scope::Local)?;
                 self.expect(TokenKind::Punct(Punct::Semicolon), &mut ignored)?;
                 declaration
             }
@@ -714,7 +714,7 @@ impl Parser<'_> {
             (TokenKind::Punct(Punct::Semicolon), _) => {}
             (_, Statement::LocalVariable) => {
                 let (mut variable, variable_type) = self.local_variable_head()?;
-                self.variable_declarators(&mut variable, variable_type)?;
+                self.variable_declarators(&mut variable, variable_type, Scope::Local)?;
                 init.push(Element::Node(Node {
                     kind: NodeKind::LocalVariableDecl,
                     children: variable,
