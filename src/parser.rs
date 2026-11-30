@@ -565,6 +565,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)) (TypeArguments (VoidType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Parenthesized (Name)))) (Name)))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (Wildcard (ClassType))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Name))) (Name)))) (ExpressionStmt (Assignment (Name) (Binary (Name) (Name)))))))))"#,
             ),
             (
+                r#"class A { void f() { var x @A [] = null; for (var y @B [] : z) {} } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (Dimension (Annotation (QualifiedName))) (Literal))) (ForEachStmt (LocalVariableDecl (Modifiers) (ClassType) (Dimension (Annotation (QualifiedName)))) (Name) (Block)))))))"#,
+            ),
+            (
                 r#"class A { <T> @Q void m() {} }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (VoidType (Annotation (QualifiedName))) (FormalParameters) (Block)))))"#,
             ),
@@ -864,6 +868,10 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { var x[] = null; } }"#, 21),
+            (r#"class A { void f() { var x[], y = null; } }"#, 21),
+            (r#"class A { void f() { for (var x[] : xs) {} } }"#, 26),
+            (r#"class A { void f() { var x[] = ); } }"#, 31),
             (r#"class A { record x; }"#, 18),
             (r#"class A { record x = null; }"#, 18),
             (r#"class A { static record x {} }"#, 25),
@@ -1073,6 +1081,54 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-local-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-local-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-local-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-local-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-first-of-two-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-first-of-two-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-first-of-two-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-first-of-two-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-for-each-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-for-each-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-for-each-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-declarator-dimensions-for-each-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-var-array-field-after-comment/input.java"
