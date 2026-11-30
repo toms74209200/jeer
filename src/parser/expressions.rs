@@ -1,3 +1,4 @@
+use super::declarations::Modified;
 use super::statements::RECEIVER_THIS;
 use super::{Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -103,13 +104,28 @@ impl Parser<'_> {
                         ) => self.bump(&mut parameters),
                         _ => {
                             let mut parameter = Vec::new();
-                            self.modifiers(&mut parameter)?;
+                            let modified = self.modifiers(&mut parameter)?;
                             parameter.push(self.type_or_void(Self::ty)?);
                             if self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
                                 self.bump(&mut parameter);
                             }
-                            self.expect_identifier(&mut parameter, Self::fail)?;
+                            match (self.kind(0), modified) {
+                                (TokenKind::Keyword(Keyword::Underscore), _) => {
+                                    self.bump(&mut parameter);
+                                }
+                                (
+                                    TokenKind::Identifier
+                                    | TokenKind::Keyword(Keyword::Assert | Keyword::Enum),
+                                    _,
+                                )
+                                | (_, Modified::Yes(_)) => self.name(&mut parameter)?,
+                                (_, Modified::No) => {}
+                            }
                             self.dimensions(&mut parameter)?;
+                            if self.kind(0) == TokenKind::Punct(Punct::At) {
+                                self.probe(Self::type_annotations)?;
+                                return self.fail("illegal start of expression");
+                            }
                             parameters.push(Element::Node(Node {
                                 kind: NodeKind::FormalParameter,
                                 children: parameter,
@@ -121,7 +137,10 @@ impl Parser<'_> {
                         _ => break,
                     }
                 }
-                self.expect(TokenKind::Punct(Punct::RParen), &mut parameters)?;
+                match self.kind(0) == TokenKind::Punct(Punct::RParen) {
+                    true => self.bump(&mut parameters),
+                    false => self.missing("',', ')', or '[' expected")?,
+                }
             }
             _ => self.bump(&mut parameters),
         }

@@ -565,6 +565,10 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)) (TypeArguments (VoidType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType)))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (ClassType (TypeArguments (ClassType)))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Parenthesized (Name)))) (Name)))) (ExpressionStmt (Assignment (Name) (MethodReference (ClassType (TypeArguments (Wildcard (ClassType))))))) (ExpressionStmt (Assignment (Name) (Binary (Binary (Name) (Parenthesized (Name))) (Name)))) (ExpressionStmt (Assignment (Name) (Binary (Name) (Name)))))))))"#,
             ),
             (
+                r#"class A { void f() { r = (int _) -> {}; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType))) (Block)))))))))"#,
+            ),
+            (
                 r#"class A { void f() { a.@A B.c(); a.b.@A C.d(); a.@A B.c = 1; a.@A B.c++; a.@A B.@C D.e(); a.@A B.c().d(); a.b(); a.<T>b(); f(); } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (MethodCall (ClassType (Annotation (QualifiedName))) (Arguments))) (ExpressionStmt (MethodCall (ClassType (Annotation (QualifiedName))) (Arguments))) (ExpressionStmt (Assignment (FieldAccess (ClassType (Annotation (QualifiedName)))) (Literal))) (ExpressionStmt (Postfix (FieldAccess (ClassType (Annotation (QualifiedName)))))) (ExpressionStmt (MethodCall (ClassType (Annotation (QualifiedName)) (Annotation (QualifiedName))) (Arguments))) (ExpressionStmt (MethodCall (MethodCall (ClassType (Annotation (QualifiedName))) (Arguments)) (Arguments))) (ExpressionStmt (MethodCall (Name) (Arguments))) (ExpressionStmt (MethodCall (Name) (TypeArguments (ClassType)) (Arguments))) (ExpressionStmt (MethodCall (Name) (Arguments))))))))"#,
             ),
@@ -921,6 +925,12 @@ import a.B;"#,
             ("sealed class A permits B, int {}", 25),
             ("sealed class A permits B<C> {}", 24),
             ("sealed interface I permits void {}", 26),
+            ("class A { void f() { r = (int a b) -> {}; } }", 31),
+            ("class A { void f() { r = (int x @A) -> {}; } }", 32),
+            ("class A { void f() { r = (int a, int b c) -> {}; } }", 38),
+            ("class A { void f() { r = (final int) -> {}; } }", 35),
+            ("class A { void f() { r = (int assert) -> {}; } }", 30),
+            ("class A { void f() { r = (int enum) -> {}; } }", 30),
             ("class A { void f(int @A [] @1 x) {} }", 28),
             ("class A { void f(a @A [] @B x) {} }", 25),
             ("class A { void f() { x = @A a @B y; } }", 30),
@@ -1883,6 +1893,38 @@ import a.B;"#,
                 include_str!("../tests/fixtures/gjf/reject-void-permits-after-newline/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-void-permits-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-array-lambda-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-array-lambda-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-array-lambda-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-array-lambda-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-varargs-lambda-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-varargs-lambda-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-varargs-lambda-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-void-annotated-varargs-lambda-parameter-after-newline/expected.error"
                 ),
             ),
             (
