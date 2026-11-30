@@ -150,7 +150,32 @@ impl Parser<'_> {
                 self.bump(out);
                 Ok(())
             }
-            false => self.missing(&format!("{kind:?} expected")),
+            false => {
+                let name = lexer::token::PUNCTS
+                    .iter()
+                    .map(|(text, punct)| (*text, TokenKind::Punct(*punct)))
+                    .chain(lexer::token::WORDS)
+                    .find(|(_, word)| *word == kind);
+                let expected = match name {
+                    Some((
+                        text,
+                        TokenKind::Punct(
+                            Punct::Dot
+                            | Punct::Comma
+                            | Punct::Semicolon
+                            | Punct::LParen
+                            | Punct::RParen
+                            | Punct::LBracket
+                            | Punct::RBracket
+                            | Punct::LBrace
+                            | Punct::RBrace,
+                        ),
+                    )) => format!("'{text}'"),
+                    Some((text, _)) => text.to_string(),
+                    None => "<identifier>".to_string(),
+                };
+                self.missing(&format!("{expected} expected"))
+            }
         }
     }
 
@@ -904,6 +929,25 @@ mod tests {
     }
 
     #[test]
+    fn when_expect_with_each_kind_of_token_then_returns_javac_s_accept_message() {
+        let cases = [
+            (TokenKind::Punct(Punct::RParen), "')' expected"),
+            (TokenKind::Punct(Punct::Colon), ": expected"),
+            (TokenKind::Keyword(Keyword::While), "while expected"),
+            (TokenKind::Identifier, "<identifier> expected"),
+        ];
+
+        for (kind, expected) in cases {
+            let (mut parser, _) = Parser::new("1").expect("the source lexes");
+            let error = parser
+                .expect(kind, &mut Vec::new())
+                .expect_err("1 is not the expected token");
+
+            assert_eq!(error.message, expected, "{kind:?}");
+        }
+    }
+
+    #[test]
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
             (r#"class A { void f() { List<A>= b; } }"#, 21),
@@ -989,6 +1033,8 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { g((A this) -> 1); } }"#, 25),
+            (r#"class A { void f() { g((a.this, b) -> 1); } }"#, 30),
             (r#"class A { a.this x; }"#, 12),
             (r#"class A { void f() { x = a.<T>this; } }"#, 30),
             (r#"class A { void f() { x = a.b.<T>this; } }"#, 32),
@@ -1437,6 +1483,38 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-selector-type-arguments-this-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-qualified-this-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-qualified-this-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-qualified-this-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-qualified-this-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-typed-this-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-typed-this-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-typed-this-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-typed-this-parameter-after-newline/expected.error"
                 ),
             ),
             (
