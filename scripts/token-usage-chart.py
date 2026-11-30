@@ -1,9 +1,9 @@
 """Chart the tokens each task spent, from the token usage records.
 
 Reads the body of the issue labelled token-usage-records, whose JSONL block
-holds one record per branch (scripts/token-usage.sh), and a JSON list of
-pull requests (`gh pr list --json number,title,headRefName`), which names
-each branch's PR. Writes one self-contained HTML page: the tokens of each
+holds one record per branch (written by CI's job-token-usage-record.yml),
+and a JSON list of pull requests (`gh pr list --json
+number,title,headRefName`), which names each branch's PR. Writes one self-contained HTML page: the tokens of each
 PR stacked by kind on a log scale, the same without cache reads (which are
 most of every total and hide the rest), and a table. The charts scroll
 sideways and open on the highlighted PR, or on the latest one.

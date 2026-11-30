@@ -4,13 +4,23 @@ on:
   pull_request:
     branches:
       - master
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, edited, synchronize, reopened, closed]
 
 permissions:
   contents: read
 
 jobs:
+  record:
+    uses: ./.github/workflows/job-token-usage-record.yml
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    with:
+      pr: ${{ github.event.pull_request.number }}
   chart:
+    needs: record
+    if: always()
     uses: ./.github/workflows/job-token-usage-chart.yml
     permissions:
       contents: read

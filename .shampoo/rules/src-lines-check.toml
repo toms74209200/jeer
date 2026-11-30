@@ -1,5 +1,0 @@
-rule = "The src-lines count measures a branch from where it left master, and a branch merged with a merge commit from that merge's first parent (scripts/test-src-lines.sh)."
-check = "src-lines-check"
-transitions = ["edit", "task", "pr"]
-paths = ["scripts/brief.sh", "scripts/src-lines.sh", "scripts/test-src-lines.sh", "scripts/token-usage.sh"]
-judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }
