@@ -1,5 +1,5 @@
 use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_NOT_LAST};
-use super::statements::{PatternPosition, RECEIVER_THIS};
+use super::statements::PatternPosition;
 use super::types::{Arrayed, Dimensions, Restriction, Shape};
 use super::{ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -1163,10 +1163,7 @@ impl Parser<'_> {
         children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
         while self.kind(0) == TokenKind::Punct(Punct::Dot) {
             self.bump(&mut children);
-            match self.kind(0) {
-                TokenKind::Keyword(Keyword::This) => return self.fail(RECEIVER_THIS),
-                _ => self.name(&mut children)?,
-            }
+            self.name(&mut children)?;
             if self.kind(0) == TokenKind::Punct(Punct::Lt) {
                 children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
             }
