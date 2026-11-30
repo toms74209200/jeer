@@ -1,6 +1,6 @@
 use super::declarations::{Arity, Modified, VARARGS_NOT_LAST};
 use super::statements::RECEIVER_THIS;
-use super::types::Dimensions;
+use super::types::{Arrayed, Dimensions, Restriction};
 use super::{ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -241,31 +241,10 @@ impl Parser<'_> {
     }
 
     fn declared_kind(&self, ty: &Element) -> Result<Declared, ParseError> {
-        let Some((name, dimensions)) = Self::single_name(ty) else {
-            return Ok(Declared::Explicit);
-        };
-        let shape = dimensions
-            .iter()
-            .map(|(_, shape)| *shape)
-            .max()
-            .unwrap_or(Dimensions::Absent);
-        match (&self.source[name.start..name.end], shape) {
-            (_, Dimensions::Annotated) => Ok(Declared::Explicit),
-            ("var", Dimensions::Absent) => Ok(Declared::Var(Arrayed::No)),
-            ("var", Dimensions::Plain) => Ok(Declared::Var(Arrayed::Yes)),
-            (restricted, _) if RESTRICTED_TYPE_NAMES.contains(&restricted) => Err(ParseError {
-                offset: dimensions
-                    .first()
-                    .and_then(|(dimension, _)| {
-                        dimension
-                            .tokens()
-                            .into_iter()
-                            .find(|token| token.kind == TokenKind::Punct(Punct::LBracket))
-                    })
-                    .map_or(name.start, |token| token.start),
-                message: format!("'{restricted}' is not allowed here"),
-            }),
-            _ => Ok(Declared::Explicit),
+        match self.restriction(ty) {
+            Restriction::Unrestricted => Ok(Declared::Explicit),
+            Restriction::Var(arrayed, _) => Ok(Declared::Var(arrayed)),
+            Restriction::Restricted(error) => Err(error),
         }
     }
 
@@ -1439,13 +1418,6 @@ enum Named {
     Yes,
     No,
 }
-
-enum Arrayed {
-    No,
-    Yes,
-}
-
-const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Parens {

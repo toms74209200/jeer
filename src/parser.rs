@@ -857,7 +857,13 @@ import a.B;"#,
             (r#"class A { void f(@a._ int x) {} }"#, 20),
             (r#"@a._ class A {}"#, 3),
             (r#"class A { void f() { g(1, ; } }"#, 26),
-            (r#"class A { sealed x; non-sealed y; }"#, 23),
+            (r#"class A { sealed x; non-sealed y; }"#, 10),
+            (r#"class A { int x; non-sealed y; }"#, 20),
+            (r#"class A { var x; }"#, 10),
+            (r#"class A { var[] x; }"#, 13),
+            (r#"class A { yield m() {} }"#, 10),
+            (r#"class A { void f(permits[] x) {} }"#, 24),
+            (r#"record R(var x) {}"#, 9),
             (r#"class A { void f() { default: ; } }"#, 21),
             ("class A {\n  void f() throws @B\n  {}\n}", 30),
             ("module m {\n  foo\n}", 13),
@@ -1064,6 +1070,66 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-field-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-field-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-field-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-field-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-var-array-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-sealed-field-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-sealed-field-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-sealed-field-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-sealed-field-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-sealed-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-sealed-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-sealed-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-sealed-parameter-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-generic-constructor-after-comment/input.java"
