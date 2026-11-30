@@ -1,4 +1,4 @@
-use super::declarations::{Flag, Modified, PatternModifiers};
+use super::declarations::{Flag, Modified, PatternModifiers, VariableType};
 use super::types::Dimensions;
 use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenClass, TokenKind};
@@ -256,8 +256,8 @@ impl Parser<'_> {
                 }))
             }
             Statement::LocalVariable => {
-                let (mut children, restricted) = self.local_variable_head()?;
-                self.variable_declarators(&mut children, restricted)?;
+                let (mut children, variable_type) = self.local_variable_head()?;
+                self.variable_declarators(&mut children, variable_type)?;
                 self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
                 Ok(Element::Node(Node {
                     kind: NodeKind::LocalVariableDecl,
@@ -274,9 +274,9 @@ impl Parser<'_> {
     fn embedded(&mut self, other: fn(&mut Self) -> Parsed) -> Parsed {
         match self.statement_kind() {
             Statement::LocalVariable => {
-                let (mut ignored, restricted) = self.local_variable_head()?;
+                let (mut ignored, variable_type) = self.local_variable_head()?;
                 let declaration = self.fail("variable declaration not allowed here");
-                self.variable_declarators(&mut ignored, restricted)?;
+                self.variable_declarators(&mut ignored, variable_type)?;
                 self.expect(TokenKind::Punct(Punct::Semicolon), &mut ignored)?;
                 declaration
             }
@@ -297,31 +297,31 @@ impl Parser<'_> {
         }
     }
 
-    fn local_variable_head(
-        &mut self,
-    ) -> Result<(Vec<Element>, Result<(), ParseError>), ParseError> {
+    fn local_variable_head(&mut self) -> Result<(Vec<Element>, VariableType), ParseError> {
         let mut children = Vec::new();
         self.local_modifiers(&mut children)?;
         let ty = self.type_or_void(Self::ty)?;
-        let restricted = self.restricted_type(&ty);
+        let variable_type = self.variable_type_of(&ty);
         children.push(ty);
-        Ok((children, restricted))
+        Ok((children, variable_type))
     }
 
-    fn restricted_type(&self, ty: &Element) -> Result<(), ParseError> {
+    fn variable_type_of(&self, ty: &Element) -> VariableType {
         let Some((name, dimensions)) = Self::single_name(ty) else {
-            return Ok(());
+            return VariableType::Explicit;
+        };
+        let array = ParseError {
+            offset: name.start,
+            message: "'var' is not allowed as an element type of an array".to_owned(),
         };
         match (&self.source[name.start..name.end], dimensions.first()) {
-            ("sealed", _) => Err(ParseError {
+            ("sealed", _) => VariableType::Restricted(ParseError {
                 offset: name.start,
                 message: "'sealed' is not allowed here".to_owned(),
             }),
-            ("var", Some((_, Dimensions::Plain))) => Err(ParseError {
-                offset: name.start,
-                message: "'var' is not allowed as an element type of an array".to_owned(),
-            }),
-            _ => Ok(()),
+            ("var", Some((_, Dimensions::Plain))) => VariableType::Restricted(array),
+            ("var", None) => VariableType::Var(array),
+            _ => VariableType::Explicit,
         }
     }
 
@@ -506,10 +506,10 @@ impl Parser<'_> {
             Ok(p.kind(0))
         });
         if let Ok(TokenKind::Punct(Punct::Colon)) = each {
-            let (mut variable, restricted) = self.local_variable_head()?;
+            let (mut variable, variable_type) = self.local_variable_head()?;
             self.expect_identifier(&mut variable, Self::missing)?;
-            self.dimensions(&mut variable)?;
-            restricted?;
+            let dimensions = self.dimensions(&mut variable)?;
+            variable_type.declarator(dimensions)?;
             children.push(Element::Node(Node {
                 kind: NodeKind::LocalVariableDecl,
                 children: variable,
@@ -527,8 +527,8 @@ impl Parser<'_> {
         match (self.kind(0), self.statement_kind()) {
             (TokenKind::Punct(Punct::Semicolon), _) => {}
             (_, Statement::LocalVariable) => {
-                let (mut variable, restricted) = self.local_variable_head()?;
-                self.variable_declarators(&mut variable, restricted)?;
+                let (mut variable, variable_type) = self.local_variable_head()?;
+                self.variable_declarators(&mut variable, variable_type)?;
                 init.push(Element::Node(Node {
                     kind: NodeKind::LocalVariableDecl,
                     children: variable,
@@ -585,11 +585,11 @@ impl Parser<'_> {
             while self.kind(0) != TokenKind::Punct(Punct::RParen) {
                 let resource = match self.statement_kind() {
                     Statement::LocalVariable => {
-                        let (mut resource, restricted) = self.local_variable_head()?;
+                        let (mut resource, variable_type) = self.local_variable_head()?;
                         self.expect_identifier(&mut resource, Self::missing)?;
                         self.expect(TokenKind::Punct(Punct::Assign), &mut resource)?;
                         resource.push(self.expression()?);
-                        restricted?;
+                        variable_type.declarator(Dimensions::Absent)?;
                         resource
                     }
                     Statement::LocalClass | Statement::SealedClass | Statement::Other => {

@@ -1,3 +1,4 @@
+use super::types::Dimensions;
 use super::{Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -14,6 +15,23 @@ enum AfterAnnotations {
     Constructor,
     Void,
     Other,
+}
+
+pub(super) enum VariableType {
+    Explicit,
+    Var(super::ParseError),
+    Restricted(super::ParseError),
+}
+
+impl VariableType {
+    pub(super) fn declarator(self, dimensions: Dimensions) -> Result<(), super::ParseError> {
+        match (self, dimensions) {
+            (VariableType::Restricted(error), _)
+            | (VariableType::Var(error), Dimensions::Plain) => Err(error),
+            (VariableType::Var(_), Dimensions::Absent | Dimensions::Annotated)
+            | (VariableType::Explicit, _) => Ok(()),
+        }
+    }
 }
 
 pub(super) enum Modified {
@@ -341,7 +359,7 @@ impl Parser<'_> {
                         self.method_rest(children, NodeKind::MethodDecl)
                     }
                     _ => {
-                        self.variable_declarators(&mut children, Ok(()))?;
+                        self.variable_declarators(&mut children, VariableType::Explicit)?;
                         self.expect(TokenKind::Punct(Punct::Semicolon), &mut children)?;
                         Ok(Element::Node(Node {
                             kind: NodeKind::FieldDecl,
@@ -399,10 +417,10 @@ impl Parser<'_> {
     pub(super) fn variable_declarators(
         &mut self,
         out: &mut Vec<Element>,
-        restricted: Result<(), super::ParseError>,
+        variable_type: VariableType,
     ) -> Result<(), super::ParseError> {
-        self.variable_declarator(out)?;
-        restricted?;
+        let dimensions = self.variable_declarator(out)?;
+        variable_type.declarator(dimensions)?;
         while self.kind(0) == TokenKind::Punct(Punct::Comma) {
             self.bump(out);
             self.variable_declarator(out)?;
@@ -410,10 +428,13 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn variable_declarator(&mut self, out: &mut Vec<Element>) -> Result<(), super::ParseError> {
+    fn variable_declarator(
+        &mut self,
+        out: &mut Vec<Element>,
+    ) -> Result<Dimensions, super::ParseError> {
         let mut declarator = Vec::new();
         self.expect_identifier(&mut declarator, Self::missing)?;
-        self.dimensions(&mut declarator)?;
+        let dimensions = self.dimensions(&mut declarator)?;
         if self.kind(0) == TokenKind::Punct(Punct::Assign) {
             self.bump(&mut declarator);
             declarator.push(self.variable_initializer()?);
@@ -422,7 +443,7 @@ impl Parser<'_> {
             kind: NodeKind::VariableDeclarator,
             children: declarator,
         }));
-        Ok(())
+        Ok(dimensions)
     }
 
     pub(super) fn variable_initializer(&mut self) -> Parsed {
