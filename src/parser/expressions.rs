@@ -886,6 +886,8 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::Underscore) => {
                 return self.fail("underscore not allowed here");
             }
+            TokenKind::Keyword(Keyword::Assert) => return self.fail(super::ASSERT_KEYWORD),
+            TokenKind::Keyword(Keyword::Enum) => return self.fail(super::ENUM_KEYWORD),
             TokenKind::Identifier => {
                 let end = self.name_end(0);
                 let read = match (self.kind(end), self.kind(end + 1)) {

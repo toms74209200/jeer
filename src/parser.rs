@@ -171,11 +171,8 @@ impl Parser<'_> {
     fn name(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
         match self.kind(0) {
             TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
-            TokenKind::Keyword(Keyword::Assert) => self.fail(
-                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
-            ),
-            TokenKind::Keyword(Keyword::Enum) => self
-                .fail("as of release 5, 'enum' is a keyword, and may not be used as an identifier"),
+            TokenKind::Keyword(Keyword::Assert) => self.fail(ASSERT_KEYWORD),
+            TokenKind::Keyword(Keyword::Enum) => self.fail(ENUM_KEYWORD),
             _ => self.expect_identifier(out, Self::missing),
         }
     }
@@ -522,6 +519,10 @@ enum Package {
     Absent,
 }
 
+const ASSERT_KEYWORD: &str =
+    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier";
+const ENUM_KEYWORD: &str =
+    "as of release 5, 'enum' is a keyword, and may not be used as an identifier";
 const DECLARATION_EXPECTED: &str =
     "class, interface, annotation type, enum, record, method or field expected";
 
@@ -987,6 +988,13 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { x = assert; } }"#, 25),
+            (r#"class A { void f() { x = enum; } }"#, 25),
+            (r#"class A { void f() { f(assert); } }"#, 23),
+            (r#"class A { void f() { x = 1 + enum; } }"#, 29),
+            (r#"class A { void f() { x = -assert; } }"#, 26),
+            (r#"class A { void f() { x = (a) assert; } }"#, 29),
+            (r#"class A { void f() { x = assert -> 1; } }"#, 25),
             (
                 r#"class A { void f(Object o) { switch (o) { case default -> {} } } }"#,
                 47,
@@ -1339,6 +1347,38 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-assert-operand-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-assert-operand-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-assert-operand-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-assert-operand-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-enum-operand-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-enum-operand-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-enum-operand-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-enum-operand-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-parenthesized-annotated-name-after-comment/input.java"
