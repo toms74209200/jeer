@@ -4,7 +4,7 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parsed {
-        let ty = self.unchecked_type(Self::type_or_void)?;
+        let ty = self.unchecked_type(|p| p.type_or_void(Self::ty))?;
         self.annotations_end(ty)
     }
 
@@ -20,7 +20,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn type_or_void(&mut self) -> Parsed {
+    pub(super) fn type_or_void(&mut self, other: fn(&mut Self) -> Parsed) -> Parsed {
         let start = self.probe(|p| {
             p.type_annotations()?;
             Ok(p.kind(0))
@@ -34,7 +34,7 @@ impl Parser<'_> {
                     children,
                 }))
             }
-            _ => self.ty(),
+            _ => other(self),
         }
     }
 
@@ -65,10 +65,7 @@ impl Parser<'_> {
 
     pub(super) fn type_annotations(&mut self) -> Result<Vec<Element>, ParseError> {
         let mut annotations = Vec::new();
-        while let (TokenKind::Punct(Punct::At), false) = (
-            self.kind(0),
-            self.kind(1) == TokenKind::Keyword(Keyword::Interface),
-        ) {
+        while self.kind(0) == TokenKind::Punct(Punct::At) {
             annotations.push(self.annotation()?);
         }
         Ok(annotations)
@@ -95,7 +92,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn class_type(&mut self, annotations: Vec<Element>) -> Parsed {
-        let base = self.class_type_name(annotations, Self::type_or_void)?;
+        let base = self.class_type_name(annotations, |p| p.type_or_void(Self::ty))?;
         self.array_type(base)
     }
 

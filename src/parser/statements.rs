@@ -115,7 +115,7 @@ impl Parser<'_> {
     }
 
     fn bare_resource(&mut self) -> Result<Option<Element>, ParseError> {
-        let ty = self.class_type_name(Vec::new(), Self::type_or_void)?;
+        let ty = self.class_type_name(Vec::new(), |p| p.type_or_void(Self::ty))?;
         if let Element::Node(Node { children, .. }) = &ty
             && let Some(Element::Node(
                 arguments @ Node {
@@ -138,7 +138,7 @@ impl Parser<'_> {
 
     fn array_resource(&mut self) -> Result<(), ParseError> {
         let array = self.probe(|p| {
-            let base = p.type_base(Self::type_or_void)?;
+            let base = p.type_base(|p| p.type_or_void(Self::ty))?;
             if let Element::Node(Node {
                 kind: NodeKind::PrimitiveType,
                 ..
@@ -169,12 +169,13 @@ impl Parser<'_> {
         array: &str,
     ) -> Result<Option<Element>, ParseError> {
         let start = self.probe(Self::generic_start);
-        let end = self.probe(
-            |p| match p.class_type_name(Vec::new(), Self::type_or_void) {
-                Ok(_) => p.type_end(),
-                Err(_) => Ok(TypeEnd::Other),
-            },
-        );
+        let end =
+            self.probe(
+                |p| match p.class_type_name(Vec::new(), |p| p.type_or_void(Self::ty)) {
+                    Ok(_) => p.type_end(),
+                    Err(_) => Ok(TypeEnd::Other),
+                },
+            );
         match (start, end) {
             (Err(_), _) | (Ok(()), Ok(TypeEnd::Other)) => Ok(None),
             (Ok(()), Ok(TypeEnd::Bare)) => bare(self),
@@ -300,7 +301,7 @@ impl Parser<'_> {
     ) -> Result<(Vec<Element>, Result<(), ParseError>), ParseError> {
         let mut children = Vec::new();
         self.local_modifiers(&mut children)?;
-        let ty = self.ty()?;
+        let ty = self.type_or_void(Self::ty)?;
         let restricted = self.restricted_type(&ty);
         children.push(ty);
         Ok((children, restricted))
@@ -652,10 +653,10 @@ impl Parser<'_> {
             self.bump(&mut catch);
             self.expect(TokenKind::Punct(Punct::LParen), &mut catch)?;
             self.modifiers(&mut catch)?;
-            let mut types = vec![self.ty()?];
+            let mut types = vec![self.type_or_void(Self::ty)?];
             while self.kind(0) == TokenKind::Punct(Punct::Pipe) {
                 self.bump(&mut types);
-                types.push(self.ty()?);
+                types.push(self.type_or_void(Self::ty)?);
             }
             catch.push(Element::Node(Node {
                 kind: NodeKind::CatchType,
@@ -828,7 +829,7 @@ impl Parser<'_> {
         let start = self.token(0).map_or(self.source.len(), |t| t.start);
         let mut children = Vec::new();
         let modifiers = self.pattern_modifiers(&mut children)?;
-        children.push(self.type_or_void()?);
+        children.push(self.type_or_void(Self::ty)?);
         match self.kind(0) {
             TokenKind::Punct(Punct::LParen) => {
                 self.bump(&mut children);

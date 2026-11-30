@@ -1,3 +1,4 @@
+use super::declarations::Modified;
 use super::statements::RECEIVER_THIS;
 use super::{Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -103,13 +104,28 @@ impl Parser<'_> {
                         ) => self.bump(&mut parameters),
                         _ => {
                             let mut parameter = Vec::new();
-                            self.modifiers(&mut parameter)?;
-                            parameter.push(self.type_or_void()?);
+                            let modified = self.modifiers(&mut parameter)?;
+                            parameter.push(self.type_or_void(Self::ty)?);
                             if self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
                                 self.bump(&mut parameter);
                             }
-                            self.expect_identifier(&mut parameter, Self::fail)?;
+                            match (self.kind(0), modified) {
+                                (TokenKind::Keyword(Keyword::Underscore), _) => {
+                                    self.bump(&mut parameter);
+                                }
+                                (
+                                    TokenKind::Identifier
+                                    | TokenKind::Keyword(Keyword::Assert | Keyword::Enum),
+                                    _,
+                                )
+                                | (_, Modified::Yes(_)) => self.name(&mut parameter)?,
+                                (_, Modified::No) => {}
+                            }
                             self.dimensions(&mut parameter)?;
+                            if self.kind(0) == TokenKind::Punct(Punct::At) {
+                                self.probe(Self::type_annotations)?;
+                                return self.fail("illegal start of expression");
+                            }
                             parameters.push(Element::Node(Node {
                                 kind: NodeKind::FormalParameter,
                                 children: parameter,
@@ -121,7 +137,10 @@ impl Parser<'_> {
                         _ => break,
                     }
                 }
-                self.expect(TokenKind::Punct(Punct::RParen), &mut parameters)?;
+                match self.kind(0) == TokenKind::Punct(Punct::RParen) {
+                    true => self.bump(&mut parameters),
+                    false => self.missing("',', ')', or '[' expected")?,
+                }
             }
             _ => self.bump(&mut parameters),
         }
@@ -185,7 +204,7 @@ impl Parser<'_> {
                     let pattern = self.probe(|p| {
                         let mut ignored = Vec::new();
                         p.modifiers(&mut ignored)?;
-                        p.type_or_void()?;
+                        p.type_or_void(Self::ty)?;
                         Ok(p.kind(0))
                     });
                     match pattern {
@@ -198,7 +217,7 @@ impl Parser<'_> {
                         }
                         _ => {
                             self.modifiers(&mut children)?;
-                            children.push(self.type_or_void()?);
+                            children.push(self.type_or_void(Self::ty)?);
                         }
                     }
                     left = Element::Node(Node {
@@ -363,10 +382,10 @@ impl Parser<'_> {
     fn cast(&mut self) -> Parsed {
         let mut children = Vec::new();
         self.bump(&mut children);
-        children.push(self.type_or_void()?);
+        children.push(self.type_or_void(Self::ty)?);
         while self.kind(0) == TokenKind::Punct(Punct::Amp) {
             self.bump(&mut children);
-            children.push(self.type_or_void()?);
+            children.push(self.type_or_void(Self::ty)?);
         }
         self.expect(TokenKind::Punct(Punct::RParen), &mut children)?;
         let operand = match self.lambda_start() {
@@ -672,7 +691,7 @@ impl Parser<'_> {
                 | Keyword::Double,
             ) => self.expression_type()?,
             TokenKind::Punct(Punct::Lt) => {
-                children.push(self.type_arguments(Self::type_or_void)?);
+                children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
                 match self.kind(0) {
                     TokenKind::Keyword(Keyword::This | Keyword::Super) => self.bump(&mut children),
                     _ => return self.fail("illegal start of expression"),
@@ -695,7 +714,7 @@ impl Parser<'_> {
                     },
                     (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::At)) => NameRead::Name,
                     _ => match self.probe(|p| {
-                        p.unchecked_type(Self::type_or_void)?;
+                        p.unchecked_type(|p| p.type_or_void(Self::ty))?;
                         Ok((p.kind(0), p.kind(1)))
                     }) {
                         Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
@@ -948,7 +967,7 @@ impl Parser<'_> {
             self.bump(&mut children);
             self.name(&mut children)?;
         }
-        children.push(self.type_arguments(Self::type_or_void)?);
+        children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
         while self.kind(0) == TokenKind::Punct(Punct::Dot) {
             self.bump(&mut children);
             match self.kind(0) {
@@ -956,7 +975,7 @@ impl Parser<'_> {
                 _ => self.name(&mut children)?,
             }
             if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                children.push(self.type_arguments(Self::type_or_void)?);
+                children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
             }
         }
         let ty = self.array_type(Element::Node(Node {
@@ -979,7 +998,7 @@ impl Parser<'_> {
     }
 
     fn expression_type(&mut self) -> Parsed {
-        let ty = self.unchecked_type(Self::type_or_void)?;
+        let ty = self.unchecked_type(|p| p.type_or_void(Self::ty))?;
         self.probe(|p| {
             while p.kind(0) == TokenKind::Punct(Punct::At) {
                 p.annotation()?;
@@ -996,7 +1015,7 @@ impl Parser<'_> {
         self.bump(&mut children);
         let typed = self.kind(0) == TokenKind::Punct(Punct::Lt);
         if typed {
-            children.push(self.type_arguments(Self::type_or_void)?);
+            children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
         }
         let annotations = self.type_annotations()?;
         let created = match (self.kind(0), typed) {
@@ -1116,7 +1135,7 @@ impl Parser<'_> {
                     let mut children = vec![base];
                     self.bump(&mut children);
                     if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                        children.push(self.type_arguments(Self::type_or_void)?);
+                        children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
                     }
                     self.name(&mut children)?;
                     match self.kind(0) {
@@ -1147,7 +1166,7 @@ impl Parser<'_> {
                     let mut children = vec![base];
                     self.bump(&mut children);
                     if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                        children.push(self.type_arguments(Self::type_or_void)?);
+                        children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
                     }
                     match self.kind(0) {
                         TokenKind::Keyword(Keyword::New) => self.bump(&mut children),
