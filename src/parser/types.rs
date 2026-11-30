@@ -63,12 +63,23 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn single_name(ty: &Element) -> Option<(Token, Option<&Element>)> {
+    pub(super) fn single_name(ty: &Element) -> Option<(Token, Option<&Node>)> {
         let (element, dimension) = match ty {
             Element::Node(Node {
                 kind: NodeKind::ArrayType,
                 children,
-            }) => (children.first(), children.get(1)),
+            }) => (
+                children.first(),
+                children.iter().find_map(|child| match child {
+                    Element::Node(
+                        dimension @ Node {
+                            kind: NodeKind::Dimension,
+                            ..
+                        },
+                    ) => Some(dimension),
+                    Element::Node(_) | Element::Token(_) => None,
+                }),
+            ),
             other => (Some(other), None),
         };
         let Some(Element::Node(

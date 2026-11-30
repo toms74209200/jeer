@@ -943,7 +943,15 @@ import a.B;"#,
             ("class A { void f() { r = (a.b) -> {}; } }", 26),
             ("class A { void f() { r = (a b, c) -> {}; } }", 25),
             ("class A { void f() { r = (List<A> a, b) -> {}; } }", 25),
-            ("class A { void f() { r = (var[] a, int b) -> {}; } }", 25),
+            ("class A { void f() { r = (var[] a, int b) -> {}; } }", 32),
+            ("class A { void f() { r = (var a, var[] b) -> {}; } }", 39),
+            (
+                "class A { void f() { r = (int a, var b, var[] c) -> {}; } }",
+                25,
+            ),
+            ("class A { void f() { r = (var a, record b) -> {}; } }", 33),
+            ("class A { void f() { r = (yield a) -> {}; } }", 26),
+            ("class A { void f() { r = (final var[] a) -> {}; } }", 38),
             ("class A { void f() { r = (a, 1) -> {}; } }", 28),
             ("class A { void f() { r = (a.) -> {}; } }", 28),
             ("class A { void f() { r = (a, b -> {}; } }", 30),
@@ -1974,6 +1982,86 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-lambda-annotated-unnamed-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-array-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-array-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-array-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-array-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-varargs-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-varargs-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-varargs-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-varargs-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-trailing-dimension-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-trailing-dimension-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-trailing-dimension-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-var-trailing-dimension-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-record-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-record-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-record-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-record-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-record-array-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-record-array-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-record-array-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-record-array-parameter-after-newline/expected.error"
                 ),
             ),
             (

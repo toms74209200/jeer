@@ -115,23 +115,26 @@ impl Parser<'_> {
         let open = self.token(0).map_or(self.source.len(), |t| t.start);
         let mut parameters = Vec::new();
         self.bump(&mut parameters);
-        let mixed = match self.kind(0) == TokenKind::Punct(Punct::RParen) {
-            true => false,
+        let classified = match self.kind(0) == TokenKind::Punct(Punct::RParen) {
+            true => Parameters::Empty,
             false => {
-                let (parameter, first) = self.explicit_parameter()?;
-                parameters.push(parameter);
-                self.explicit_rest(&mut parameters, &first)?
+                let first = self.explicit_parameter(&mut parameters)?;
+                self.explicit_rest(&mut parameters, Self::classify(Parameters::Empty, first))?
             }
         };
         match self.kind(0) == TokenKind::Punct(Punct::RParen) {
             true => self.bump(&mut parameters),
             false => self.missing("',', ')', or '[' expected")?,
         }
-        match mixed {
-            false => Ok(parameters),
-            true => Err(ParseError {
+        match classified {
+            Parameters::Empty | Parameters::Uniform(_) => Ok(parameters),
+            Parameters::Mixed => Err(ParseError {
                 offset: open,
                 message: "invalid lambda parameter declaration (...)".to_owned(),
+            }),
+            Parameters::VarArray(offset) => Err(ParseError {
+                offset,
+                message: "'var' is not allowed as an element type of an array".to_owned(),
             }),
         }
     }
@@ -139,63 +142,107 @@ impl Parser<'_> {
     fn explicit_rest(
         &mut self,
         parameters: &mut Vec<Element>,
-        first: &LambdaParameter,
-    ) -> Result<bool, ParseError> {
+        classified: Parameters,
+    ) -> Result<Parameters, ParseError> {
         match self.kind(0) == TokenKind::Punct(Punct::Comma) {
-            false => Ok(false),
+            false => Ok(classified),
             true => {
                 self.bump(parameters);
-                let (parameter, kind) = self.explicit_parameter()?;
-                parameters.push(parameter);
-                let mixed = self.explicit_rest(parameters, first)?;
-                Ok(mixed || kind != *first)
+                let next = self.explicit_parameter(parameters)?;
+                self.explicit_rest(parameters, Self::classify(classified, next))
             }
         }
     }
 
-    fn explicit_parameter(&mut self) -> Result<(Element, LambdaParameter), ParseError> {
+    fn classify(classified: Parameters, next: Parameter) -> Parameters {
+        match (classified, next) {
+            (Parameters::Empty | Parameters::Uniform(_), Parameter::VarArray(offset)) => {
+                Parameters::VarArray(offset)
+            }
+            (Parameters::Empty, Parameter::Kind(kind)) => Parameters::Uniform(kind),
+            (Parameters::Uniform(kind), Parameter::Kind(next)) if kind == next => {
+                Parameters::Uniform(kind)
+            }
+            (Parameters::Uniform(_), Parameter::Kind(_)) => Parameters::Mixed,
+            (settled @ (Parameters::Mixed | Parameters::VarArray(_)), _) => settled,
+        }
+    }
+
+    fn explicit_parameter(
+        &mut self,
+        parameters: &mut Vec<Element>,
+    ) -> Result<Parameter, ParseError> {
         let mut parameter = Vec::new();
         let modified = self.modifiers(&mut parameter)?;
         let ty = self.type_or_void(Self::ty)?;
-        let declared = self.declared_kind(&ty);
+        let declared = self.declared_kind(&ty)?;
         parameter.push(ty);
-        if self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
-            self.bump(&mut parameter);
-        }
-        let kind = match (self.kind(0), modified) {
+        let varargs = match self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
+            true => {
+                self.bump(&mut parameter);
+                ArrayShape::Array
+            }
+            false => ArrayShape::Plain,
+        };
+        let at = self.token(0).map_or(self.source.len(), |t| t.start);
+        let named = match (self.kind(0), modified) {
             (TokenKind::Keyword(Keyword::Underscore), _) => {
                 self.bump(&mut parameter);
-                declared
+                Named::Yes
             }
             (TokenKind::Identifier | TokenKind::Keyword(Keyword::Assert | Keyword::Enum), _)
             | (_, Modified::Yes(_)) => {
                 self.name(&mut parameter)?;
-                declared
+                Named::Yes
             }
-            (_, Modified::No) => LambdaParameter::Implicit,
+            (_, Modified::No) => Named::No,
         };
-        self.dimensions(&mut parameter)?;
+        let mut trailing = Vec::new();
+        self.dimensions(&mut trailing)?;
         if self.kind(0) == TokenKind::Punct(Punct::At) {
             self.probe(Self::type_annotations)?;
             return self.fail("illegal start of expression");
         }
-        Ok((
-            Element::Node(Node {
-                kind: NodeKind::FormalParameter,
-                children: parameter,
-            }),
-            kind,
-        ))
+        let kind = match (declared, varargs, trailing.as_slice(), named) {
+            (Declared::Var(ArrayShape::Array), _, _, _)
+            | (Declared::Var(ArrayShape::Plain), ArrayShape::Array, _, _)
+            | (Declared::Var(ArrayShape::Plain), ArrayShape::Plain, [_, ..], _) => {
+                Parameter::VarArray(at)
+            }
+            (_, _, _, Named::No) => Parameter::Kind(LambdaParameter::Implicit),
+            (Declared::Var(ArrayShape::Plain), ArrayShape::Plain, [], Named::Yes) => {
+                Parameter::Kind(LambdaParameter::Var)
+            }
+            (Declared::Explicit, _, _, Named::Yes) => Parameter::Kind(LambdaParameter::Explicit),
+        };
+        parameter.extend(trailing);
+        parameters.push(Element::Node(Node {
+            kind: NodeKind::FormalParameter,
+            children: parameter,
+        }));
+        Ok(kind)
     }
 
-    fn declared_kind(&self, ty: &Element) -> LambdaParameter {
-        match Self::single_name(ty) {
-            Some((name, _))
-                if RESTRICTED_TYPE_NAMES.contains(&&self.source[name.start..name.end]) =>
-            {
-                LambdaParameter::Var
-            }
-            _ => LambdaParameter::Explicit,
+    fn declared_kind(&self, ty: &Element) -> Result<Declared, ParseError> {
+        let Some((name, dimension)) = Self::single_name(ty) else {
+            return Ok(Declared::Explicit);
+        };
+        match &self.source[name.start..name.end] {
+            "var" => Ok(Declared::Var(
+                dimension.map_or(ArrayShape::Plain, |_| ArrayShape::Array),
+            )),
+            restricted if RESTRICTED_TYPE_NAMES.contains(&restricted) => Err(ParseError {
+                offset: dimension
+                    .and_then(|dimension| {
+                        dimension
+                            .tokens()
+                            .into_iter()
+                            .find(|token| token.kind == TokenKind::Punct(Punct::LBracket))
+                    })
+                    .map_or(name.start, |token| token.start),
+                message: format!("'{restricted}' is not allowed here"),
+            }),
+            _ => Ok(Declared::Explicit),
         }
     }
 
@@ -1346,6 +1393,33 @@ enum LambdaParameter {
     Var,
     Explicit,
     Implicit,
+}
+
+enum Parameter {
+    Kind(LambdaParameter),
+    VarArray(usize),
+}
+
+enum Parameters {
+    Empty,
+    Uniform(LambdaParameter),
+    Mixed,
+    VarArray(usize),
+}
+
+enum Declared {
+    Var(ArrayShape),
+    Explicit,
+}
+
+enum Named {
+    Yes,
+    No,
+}
+
+enum ArrayShape {
+    Plain,
+    Array,
 }
 
 const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
