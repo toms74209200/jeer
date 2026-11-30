@@ -1341,6 +1341,70 @@ import a.B;"#,
         let cases = [
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-annotated-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-annotated-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-annotated-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-annotated-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-annotated-qualified-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-annotated-qualified-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-annotated-qualified-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-annotated-qualified-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-call-annotation-argument-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-call-annotation-argument-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-call-annotation-argument-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-call-annotation-argument-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-generic-select-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-generic-select-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-generic-select-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-generic-select-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-case-default-label-after-comment/input.java"
                 ),
                 include_str!(
