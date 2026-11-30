@@ -1,16 +1,15 @@
 review = true
 text = '''
-Every branch is a test to write. When the code you are writing looks like
-this, write it as in the example instead.
+Recognize it by: a struct of optional or boolean fields where only some
+combinations are valid; or an earlier step returning a bare flag whose meaning
+a later step must reconstruct by branching.
 
-Recognize it by: a later step inspects a value decided by an earlier step,
-to choose its own behavior; or a struct of optional fields where only some
-combinations are valid.
-
-Write it as: the earlier step returns the behavior itself, as a value of an
-enum or as a function, and the later step applies it with an exhaustive
-`match`. No `_ =>` arm over an enum of our own: the compiler then checks
-that every case is covered.
+Concepts: a sum type (`enum`) is a disjunction: a value proves one case among
+mutually exclusive alternatives, carrying only the data valid in that case.
+Constructing the enum introduces the disjunction; case analysis (`match`)
+eliminates it by showing that every case yields the conclusion—cases that share
+the same proof may be handled together. By contrast, a struct of options states
+a conjunction of maybes, admitting combinations that cannot occur.
 
 Instead of:
 ```rust
@@ -21,7 +20,7 @@ if o.changed { return 1; }
 ```
 
 Tests no longer needed: the combinations that cannot occur, such as an
-error with an output.'''
+error with an output, or `changed: true` with `output: None`.'''
 example = '''
 ```rust
 pub enum Outcome {

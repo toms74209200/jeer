@@ -3,9 +3,9 @@ text = '''
 Recognize it by: a boolean or option argument that switches extra behavior
 on: `trace`, `verbose`, `check_only`.
 
-Concepts: composition builds a function from functions. The extra behavior
-becomes a function that takes the core function and returns a new one, so
-the core has no branch for it.
+Concepts: composition chains implications without adding branches inside
+them. The extra behavior becomes a higher-order function that wraps the core
+function, so the core has no branch for it.
 
 Instead of:
 ```rust
