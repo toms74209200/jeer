@@ -990,6 +990,11 @@ import a.B;"#,
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
             (r#"class A { a.this x; }"#, 12),
+            (r#"class A { void f() { x = a.<T>this; } }"#, 30),
+            (r#"class A { void f() { x = a.b.<T>this; } }"#, 32),
+            (r#"class A { void f() { x = a.<T>b.<T>this; } }"#, 35),
+            (r#"class A { void f() { x = f().<T>this; } }"#, 32),
+            (r#"class A { void f() { x = a[0].<T>this; } }"#, 33),
             (r#"package a.this;"#, 10),
             (r#"import a.this;"#, 9),
             (r#"class A { void f() { a.@B this x; } }"#, 26),
@@ -1400,6 +1405,38 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-selector-type-arguments-this-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-selector-type-arguments-this-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-selector-type-arguments-this-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-selector-type-arguments-this-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-selector-type-arguments-this-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-selector-type-arguments-this-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-selector-type-arguments-this-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-selector-type-arguments-this-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-qualified-field-type-this-after-comment/input.java"

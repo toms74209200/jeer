@@ -595,7 +595,7 @@ impl Parser<'_> {
                     let mut children = Vec::new();
                     self.name(&mut children)?;
                     let head = self.annotated_head(children)?;
-                    let operand = self.selectors(head)?;
+                    let operand = self.selectors(head, Chain::Qualident)?;
                     let operand = self.increments(operand)?;
                     let left = self.binary(1, operand)?;
                     let condition = self.conditional_rest(left)?;
@@ -922,16 +922,19 @@ impl Parser<'_> {
                     NameRead::ExpressionType => self.expression_type()?,
                     NameRead::Name => {
                         self.bump(&mut children);
-                        Element::Node(Node {
-                            kind: NodeKind::Name,
-                            children,
-                        })
+                        return self.selectors(
+                            Element::Node(Node {
+                                kind: NodeKind::Name,
+                                children,
+                            }),
+                            Chain::Qualident,
+                        );
                     }
                 }
             }
             _ => return self.fail("illegal start of expression"),
         };
-        self.selectors(base)
+        self.selectors(base, Chain::Rest)
     }
 
     fn annotated_reference(reference: &[Element], annotations: &[Element]) -> Vec<Element> {
@@ -1295,10 +1298,12 @@ impl Parser<'_> {
         }
     }
 
-    fn selectors(&mut self, mut base: Element) -> Parsed {
+    fn selectors(&mut self, base: Element, chain: Chain) -> Parsed {
+        let mut state = (base, chain);
         loop {
+            let (base, current) = state;
             let callable = matches!(&base, Element::Node(node) if matches!(node.kind, NodeKind::Name | NodeKind::This | NodeKind::Super));
-            base = match (self.kind(0), self.kind(1), callable) {
+            let next = match (self.kind(0), self.kind(1), callable) {
                 (TokenKind::Punct(Punct::LParen), _, true) => {
                     let mut children = vec![base];
                     children.push(self.arguments()?);
@@ -1338,9 +1343,18 @@ impl Parser<'_> {
                 (TokenKind::Punct(Punct::Dot), _, _) => {
                     let mut children = vec![base];
                     self.bump(&mut children);
-                    if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                        children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
+                    let arguments = match self.kind(0) {
+                        TokenKind::Punct(Punct::Lt) => {
+                            Some(self.type_arguments(|p| p.type_or_void(Self::ty))?)
+                        }
+                        _ => None,
+                    };
+                    if let (Some(_), Chain::Qualident, TokenKind::Keyword(Keyword::This)) =
+                        (&arguments, current, self.kind(0))
+                    {
+                        return self.fail("illegal start of expression");
                     }
+                    children.extend(arguments);
                     self.name(&mut children)?;
                     match self.kind(0) {
                         TokenKind::Punct(Punct::LParen) => {
@@ -1350,10 +1364,16 @@ impl Parser<'_> {
                                 children,
                             })
                         }
-                        _ => Element::Node(Node {
-                            kind: NodeKind::FieldAccess,
-                            children,
-                        }),
+                        _ => {
+                            state = (
+                                Element::Node(Node {
+                                    kind: NodeKind::FieldAccess,
+                                    children,
+                                }),
+                                current,
+                            );
+                            continue;
+                        }
                     }
                 }
                 (TokenKind::Punct(Punct::LBracket), _, _) => {
@@ -1383,8 +1403,15 @@ impl Parser<'_> {
                 }
                 _ => return Ok(base),
             };
+            state = (next, Chain::Rest);
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum Chain {
+    Qualident,
+    Rest,
 }
 
 enum NameRead {
