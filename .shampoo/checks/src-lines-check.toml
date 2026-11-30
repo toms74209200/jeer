@@ -1,2 +1,0 @@
-command = "scripts/brief.sh scripts/test-src-lines.sh"
-size = "small"

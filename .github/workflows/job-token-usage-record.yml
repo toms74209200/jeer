@@ -1,0 +1,58 @@
+name: Job - Token usage record
+
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: 'The PR whose token usage to record'
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ inputs.pr }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Collect the PR and the records
+        run: |
+          mkdir -p out
+          gh pr view "$PR" --json body --jq .body > out/pr-body.md
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+            --jq '.[] | select(.filename | startswith("src/")) | "\(.additions) \(.deletions)"' \
+            | awk '{a += $1; d += $2} END {print a + 0, d + 0}' > out/src-lines.txt
+          issue=$(gh issue list --label token-usage-records --state open --json number --jq '.[0].number // error("no open issue labelled token-usage-records")')
+          echo "ISSUE=$issue" >> "$GITHUB_ENV"
+          gh issue view "$issue" --json body --jq .body | tr -d '\r' > out/records.md
+      - name: Record the PR's token usage
+        run: |
+          record=$(sed -n 's/.*<!-- token-usage \({.*}\) -->.*/\1/p' out/pr-body.md | head -n 1)
+          if [ -z "$record" ]; then
+            echo "#$PR: no token-usage line in its body; nothing recorded" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          read -r added deleted < out/src-lines.txt
+          line=$(jq -c --argjson a "$added" --argjson d "$deleted" \
+            '. + {src_lines_added: $a, src_lines_deleted: $d,
+                  total_tokens_per_src_line: (if $a + $d > 0 then (.total_tokens / ($a + $d) | round) else null end),
+                  output_tokens_per_src_line: (if $a + $d > 0 then (.tokens.output_tokens / ($a + $d) | round) else null end)}' <<<"$record")
+          branch=$(jq -r .branch <<<"$line")
+          awk -v head="{\"branch\":\"$branch\"" -v line="$line" '
+            /^```jsonl$/ { block = 1; print; next }
+            block && /^```/ { print line; block = 0; closed = 1; print; next }
+            block && index($0, head) == 1 { next }
+            { print }
+            END { if (!closed) { print "the records issue has no jsonl block" > "/dev/stderr"; exit 1 } }' out/records.md > out/records-new.md
+          gh issue edit "$ISSUE" --body-file out/records-new.md > /dev/null

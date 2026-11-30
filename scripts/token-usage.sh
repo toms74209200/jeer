@@ -1,7 +1,6 @@
 #!/bin/bash
 set -u
 
-here=$(cd "$(dirname "$0")" && pwd) || exit 2
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 branch=${1:-$(git rev-parse --abbrev-ref HEAD)} || exit 2
@@ -10,10 +9,8 @@ if [ ! -d "$transcripts" ]; then
 	echo "token-usage: no session transcripts at $transcripts; nothing to observe"
 	exit 0
 fi
-counts=$("$here/src-lines.sh" "$branch") || exit 2
-read -r added deleted <<<"$counts"
 mkdir -p out/token-usage || exit 2
-python3 -I - "$transcripts" "$branch" "$added" "$deleted" "out/token-usage/$branch.json" <<'PY'
+python3 -I - "$transcripts" "$branch" "out/token-usage/$branch.json" <<'PY'
 import glob
 import json
 import os
@@ -27,7 +24,7 @@ def misbehaved(kind, value, trace):
 
 sys.excepthook = misbehaved
 
-transcripts, branch, added, deleted, output = sys.argv[1:6]
+transcripts, branch, output = sys.argv[1:4]
 files = glob.glob(os.path.join(transcripts, "*.jsonl")) + glob.glob(
     os.path.join(transcripts, "*", "subagents", "*.jsonl")
 )
@@ -46,50 +43,15 @@ for path in files:
         usages[message["id"]] = message["usage"]
 kinds = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
 totals = {kind: sum(usage.get(kind, 0) for usage in usages.values()) for kind in kinds}
-total = sum(totals.values())
-lines = int(added) + int(deleted)
-report = {
-    "branch": branch,
-    "messages": len(usages),
-    "tokens": totals,
-    "total_tokens": total,
-    "src_lines_added": int(added),
-    "src_lines_deleted": int(deleted),
-    "total_tokens_per_src_line": round(total / lines) if lines else None,
-    "output_tokens_per_src_line": round(totals["output_tokens"] / lines) if lines else None,
-}
+report = {"branch": branch, "messages": len(usages), "tokens": totals, "total_tokens": sum(totals.values())}
 with open(output, "w") as out:
     json.dump(report, out, indent=1)
 print(
-    "token-usage %s: %d tokens over %d messages (output %d, cache read %d, cache creation %d, input %d) "
-    "for +%s/-%s lines in src: %s tokens per line, %s output tokens per line"
+    "token-usage %s: %d tokens over %d messages (output %d, cache read %d, cache creation %d, input %d)"
     % (
-        branch, total, len(usages), totals["output_tokens"], totals["cache_read_input_tokens"],
-        totals["cache_creation_input_tokens"], totals["input_tokens"], added, deleted,
-        report["total_tokens_per_src_line"], report["output_tokens_per_src_line"],
+        branch, report["total_tokens"], len(usages), totals["output_tokens"], totals["cache_read_input_tokens"],
+        totals["cache_creation_input_tokens"], totals["input_tokens"],
     )
 )
+print("<!-- token-usage %s -->" % json.dumps(report, separators=(",", ":")))
 PY
-[ $? -eq 0 ] || exit 2
-issue=$(gh issue list --label token-usage-records --state open --json number --jq '.[0].number // empty') || exit 2
-if [ -z "$issue" ]; then
-	echo "token-usage: no open issue labelled token-usage-records to record in"
-	exit 2
-fi
-gh issue view "$issue" --json body --jq .body |
-	python3 -I -c '
-import json
-import sys
-
-report = json.load(open(sys.argv[1]))
-line = json.dumps(report, separators=(",", ":"))
-head, fence, rest = sys.stdin.read().replace("\r\n", "\n").partition("```jsonl\n")
-records, close, tail = rest.partition("```")
-if not fence or not close:
-    sys.stderr.write("token-usage: the records issue has no jsonl block\n")
-    sys.exit(2)
-kept = [r for r in records.splitlines() if r and json.loads(r)["branch"] != report["branch"]]
-sys.stdout.write(head + fence + "\n".join(kept + [line]) + "\n" + close + tail)
-' "out/token-usage/$branch.json" >out/token-usage/issue-body.md || exit 2
-gh issue edit "$issue" --body-file out/token-usage/issue-body.md >/dev/null || exit 2
-echo "token-usage: recorded in issue #$issue"
