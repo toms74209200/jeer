@@ -63,24 +63,41 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn single_name(ty: &Element) -> Option<(Token, Option<&Node>)> {
+    pub(super) fn single_name(ty: &Element) -> Option<(Token, Vec<(&Node, Dimensions)>)> {
         let (element, dimension) = match ty {
             Element::Node(Node {
                 kind: NodeKind::ArrayType,
                 children,
             }) => (
                 children.first(),
-                children.iter().find_map(|child| match child {
-                    Element::Node(
-                        dimension @ Node {
-                            kind: NodeKind::Dimension,
-                            ..
-                        },
-                    ) => Some(dimension),
-                    Element::Node(_) | Element::Token(_) => None,
-                }),
+                children
+                    .iter()
+                    .filter_map(|child| match child {
+                        Element::Node(
+                            dimension @ Node {
+                                kind: NodeKind::Dimension,
+                                ..
+                            },
+                        ) => Some((
+                            dimension,
+                            match dimension.children.iter().any(|element| {
+                                matches!(
+                                    element,
+                                    Element::Node(Node {
+                                        kind: NodeKind::Annotation,
+                                        ..
+                                    })
+                                )
+                            }) {
+                                true => Dimensions::Annotated,
+                                false => Dimensions::Plain,
+                            },
+                        )),
+                        Element::Node(_) | Element::Token(_) => None,
+                    })
+                    .collect(),
             ),
-            other => (Some(other), None),
+            other => (Some(other), Vec::new()),
         };
         let Some(Element::Node(
             class @ Node {
@@ -176,10 +193,9 @@ impl Parser<'_> {
 
     pub(super) fn array_type(&mut self, base: Element) -> Parsed {
         let mut dimensions = Vec::new();
-        self.dimensions(&mut dimensions)?;
-        match dimensions.is_empty() {
-            true => Ok(base),
-            false => {
+        match self.dimensions(&mut dimensions)? {
+            Dimensions::Absent => Ok(base),
+            Dimensions::Plain | Dimensions::Annotated => {
                 let mut children = vec![base];
                 children.extend(dimensions);
                 Ok(Element::Node(Node {
@@ -190,33 +206,36 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn dimensions(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        loop {
-            let bracket = self.probe(|p| {
-                let mut ignored = Vec::new();
-                while p.kind(0) == TokenKind::Punct(Punct::At) {
-                    p.annotation()?;
-                }
-                p.bump(&mut ignored);
-                Ok((ignored.last().cloned(), p.kind(0)))
-            });
-            match bracket {
-                Ok((Some(Element::Token(open)), TokenKind::Punct(Punct::RBracket)))
-                    if open.kind == TokenKind::Punct(Punct::LBracket) =>
-                {
-                    let mut dimension = Vec::new();
-                    while self.kind(0) == TokenKind::Punct(Punct::At) {
-                        dimension.push(self.annotation()?);
-                    }
-                    self.bump(&mut dimension);
-                    self.bump(&mut dimension);
-                    out.push(Element::Node(Node {
-                        kind: NodeKind::Dimension,
-                        children: dimension,
-                    }));
-                }
-                _ => return Ok(()),
+    pub(super) fn dimensions(&mut self, out: &mut Vec<Element>) -> Result<Dimensions, ParseError> {
+        let bracket = self.probe(|p| {
+            let mut ignored = Vec::new();
+            while p.kind(0) == TokenKind::Punct(Punct::At) {
+                p.annotation()?;
             }
+            p.bump(&mut ignored);
+            Ok((ignored.last().cloned(), p.kind(0)))
+        });
+        match bracket {
+            Ok((Some(Element::Token(open)), TokenKind::Punct(Punct::RBracket)))
+                if open.kind == TokenKind::Punct(Punct::LBracket) =>
+            {
+                let mut dimension = Vec::new();
+                while self.kind(0) == TokenKind::Punct(Punct::At) {
+                    dimension.push(self.annotation()?);
+                }
+                let shape = match dimension.is_empty() {
+                    true => Dimensions::Plain,
+                    false => Dimensions::Annotated,
+                };
+                self.bump(&mut dimension);
+                self.bump(&mut dimension);
+                out.push(Element::Node(Node {
+                    kind: NodeKind::Dimension,
+                    children: dimension,
+                }));
+                Ok(shape.max(self.dimensions(out)?))
+            }
+            _ => Ok(Dimensions::Absent),
         }
     }
 
@@ -284,4 +303,11 @@ impl Parser<'_> {
             children,
         }))
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Dimensions {
+    Absent,
+    Plain,
+    Annotated,
 }

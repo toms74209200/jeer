@@ -1,5 +1,6 @@
 use super::declarations::Modified;
 use super::statements::RECEIVER_THIS;
+use super::types::Dimensions;
 use super::{ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -180,9 +181,9 @@ impl Parser<'_> {
         let varargs = match self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
             true => {
                 self.bump(&mut parameter);
-                ArrayShape::Array
+                Arrayed::Yes
             }
-            false => ArrayShape::Plain,
+            false => Arrayed::No,
         };
         let at = self.token(0).map_or(self.source.len(), |t| t.start);
         let named = match (self.kind(0), modified) {
@@ -197,25 +198,31 @@ impl Parser<'_> {
             }
             (_, Modified::No) => Named::No,
         };
-        let mut trailing = Vec::new();
-        self.dimensions(&mut trailing)?;
+        let trailing = self.dimensions(&mut parameter)?;
         if self.kind(0) == TokenKind::Punct(Punct::At) {
             self.probe(Self::type_annotations)?;
             return self.fail("illegal start of expression");
         }
-        let kind = match (declared, varargs, trailing.as_slice(), named) {
-            (Declared::Var(ArrayShape::Array), _, _, _)
-            | (Declared::Var(ArrayShape::Plain), ArrayShape::Array, _, _)
-            | (Declared::Var(ArrayShape::Plain), ArrayShape::Plain, [_, ..], _) => {
+        let kind = match (declared, varargs, trailing, named) {
+            (Declared::Var(_), _, Dimensions::Annotated, Named::Yes) => {
+                Parameter::Kind(LambdaParameter::Explicit)
+            }
+            (Declared::Var(Arrayed::Yes), _, Dimensions::Absent | Dimensions::Plain, _)
+            | (
+                Declared::Var(Arrayed::No),
+                Arrayed::Yes,
+                Dimensions::Absent | Dimensions::Plain,
+                _,
+            )
+            | (Declared::Var(Arrayed::No), Arrayed::No, Dimensions::Plain, _) => {
                 Parameter::VarArray(at)
             }
             (_, _, _, Named::No) => Parameter::Kind(LambdaParameter::Implicit),
-            (Declared::Var(ArrayShape::Plain), ArrayShape::Plain, [], Named::Yes) => {
+            (Declared::Var(Arrayed::No), Arrayed::No, Dimensions::Absent, Named::Yes) => {
                 Parameter::Kind(LambdaParameter::Var)
             }
             (Declared::Explicit, _, _, Named::Yes) => Parameter::Kind(LambdaParameter::Explicit),
         };
-        parameter.extend(trailing);
         parameters.push(Element::Node(Node {
             kind: NodeKind::FormalParameter,
             children: parameter,
@@ -224,16 +231,22 @@ impl Parser<'_> {
     }
 
     fn declared_kind(&self, ty: &Element) -> Result<Declared, ParseError> {
-        let Some((name, dimension)) = Self::single_name(ty) else {
+        let Some((name, dimensions)) = Self::single_name(ty) else {
             return Ok(Declared::Explicit);
         };
-        match &self.source[name.start..name.end] {
-            "var" => Ok(Declared::Var(
-                dimension.map_or(ArrayShape::Plain, |_| ArrayShape::Array),
-            )),
-            restricted if RESTRICTED_TYPE_NAMES.contains(&restricted) => Err(ParseError {
-                offset: dimension
-                    .and_then(|dimension| {
+        let shape = dimensions
+            .iter()
+            .map(|(_, shape)| *shape)
+            .max()
+            .unwrap_or(Dimensions::Absent);
+        match (&self.source[name.start..name.end], shape) {
+            (_, Dimensions::Annotated) => Ok(Declared::Explicit),
+            ("var", Dimensions::Absent) => Ok(Declared::Var(Arrayed::No)),
+            ("var", Dimensions::Plain) => Ok(Declared::Var(Arrayed::Yes)),
+            (restricted, _) if RESTRICTED_TYPE_NAMES.contains(&restricted) => Err(ParseError {
+                offset: dimensions
+                    .first()
+                    .and_then(|(dimension, _)| {
                         dimension
                             .tokens()
                             .into_iter()
@@ -1408,7 +1421,7 @@ enum Parameters {
 }
 
 enum Declared {
-    Var(ArrayShape),
+    Var(Arrayed),
     Explicit,
 }
 
@@ -1417,9 +1430,9 @@ enum Named {
     No,
 }
 
-enum ArrayShape {
-    Plain,
-    Array,
+enum Arrayed {
+    No,
+    Yes,
 }
 
 const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];

@@ -569,6 +569,22 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters) (Block)))))))))"#,
             ),
             (
+                r#"class A { void f() { r = (var @A [] a) -> {}; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters (FormalParameter (Modifiers) (ArrayType (ClassType) (Dimension (Annotation (QualifiedName)))))) (Block)))))))))"#,
+            ),
+            (
+                r#"class A { void f() { r = (var b @B []) -> {}; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType) (Dimension (Annotation (QualifiedName))))) (Block)))))))))"#,
+            ),
+            (
+                r#"class A { void f() { r = (var[] @C [] c) -> {}; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters (FormalParameter (Modifiers) (ArrayType (ClassType) (Dimension) (Dimension (Annotation (QualifiedName)))))) (Block)))))))))"#,
+            ),
+            (
+                r#"class A { void f() { r = (record @D [] d) -> {}; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters (FormalParameter (Modifiers) (ArrayType (ClassType) (Dimension (Annotation (QualifiedName)))))) (Block)))))))))"#,
+            ),
+            (
                 r#"class A { void f() { r = (int _) -> {}; } }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (Assignment (Name) (Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType))) (Block)))))))))"#,
             ),
@@ -950,6 +966,11 @@ import a.B;"#,
                 25,
             ),
             ("class A { void f() { r = (var a, record b) -> {}; } }", 33),
+            ("class A { void f() { r = (var a, var) -> {}; } }", 25),
+            (
+                "class A { void f() { r = (var a, var @A [] b) -> {}; } }",
+                25,
+            ),
             ("class A { void f() { r = (yield a) -> {}; } }", 26),
             ("class A { void f() { r = (final var[] a) -> {}; } }", 38),
             ("class A { void f() { r = (a, 1) -> {}; } }", 28),

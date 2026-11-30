@@ -1,4 +1,5 @@
 use super::declarations::{Flag, Modified, PatternModifiers};
+use super::types::Dimensions;
 use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -308,30 +309,18 @@ impl Parser<'_> {
     }
 
     fn restricted_type(&self, ty: &Element) -> Result<(), ParseError> {
-        let Some((name, dimension)) = Self::single_name(ty) else {
+        let Some((name, dimensions)) = Self::single_name(ty) else {
             return Ok(());
         };
-        match (&self.source[name.start..name.end], dimension) {
+        match (&self.source[name.start..name.end], dimensions.first()) {
             ("sealed", _) => Err(ParseError {
                 offset: name.start,
                 message: "'sealed' is not allowed here".to_owned(),
             }),
-            ("var", Some(Node { children, .. }))
-                if !children.iter().any(|element| {
-                    matches!(
-                        element,
-                        Element::Node(Node {
-                            kind: NodeKind::Annotation,
-                            ..
-                        })
-                    )
-                }) =>
-            {
-                Err(ParseError {
-                    offset: name.start,
-                    message: "'var' is not allowed as an element type of an array".to_owned(),
-                })
-            }
+            ("var", Some((_, Dimensions::Plain))) => Err(ParseError {
+                offset: name.start,
+                message: "'var' is not allowed as an element type of an array".to_owned(),
+            }),
             _ => Ok(()),
         }
     }
