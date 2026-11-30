@@ -1,0 +1,13 @@
+review = true
+text = '''
+Under the Curry–Howard isomorphism, a type is a proposition and a value is its
+proof. Looser types than the domain allows force extra branches, and every
+branch is a test to write.
+
+The functions, composition, product-of-applications and sum-types policies
+apply this single principle to implication (functions), composition,
+conjunction (product-of-applications) and disjunction (sum-types).
+
+Review for the proposition, not the syntax: "Recognize it by" and the examples
+are diagnostic cues, not mechanical bans. Code satisfies these policies whenever
+its types accurately state what holds and make illegal states unrepresentable.'''
