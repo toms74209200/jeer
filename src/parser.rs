@@ -1044,6 +1044,11 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { x = a.<T>b.c; } }"#, 32),
+            (r#"class A { void f() { x = a.<T>b; } }"#, 31),
+            (r#"class A { void f() { x = a.<T>b[0]; } }"#, 34),
+            (r#"class A { void f() { x = f().<T>b; } }"#, 33),
+            (r#"class A { void f() { x = f().<T>b.c; } }"#, 33),
             (r#"class A { void f() { g((A this) -> 1); } }"#, 25),
             (r#"class A { void f() { g((a.this, b) -> 1); } }"#, 30),
             (r#"class A { a.this x; }"#, 12),
@@ -1526,6 +1531,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-lambda-typed-this-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-field-after-selector-type-arguments-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-field-after-selector-type-arguments-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-field-after-selector-type-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-field-after-selector-type-arguments-after-newline/expected.error"
                 ),
             ),
             (
