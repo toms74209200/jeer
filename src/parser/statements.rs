@@ -587,9 +587,10 @@ impl Parser<'_> {
                     Statement::LocalVariable => {
                         let (mut resource, variable_type) = self.local_variable_head()?;
                         self.expect_identifier(&mut resource, Self::missing)?;
+                        let dimensions = self.dimensions(&mut resource)?;
                         self.expect(TokenKind::Punct(Punct::Assign), &mut resource)?;
                         resource.push(self.expression()?);
-                        variable_type.declarator(Dimensions::Absent)?;
+                        variable_type.declarator(dimensions)?;
                         resource
                     }
                     Statement::LocalClass | Statement::SealedClass | Statement::Other => {

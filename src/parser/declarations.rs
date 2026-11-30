@@ -23,13 +23,21 @@ pub(super) enum VariableType {
     Restricted(super::ParseError),
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Compound {
+    Var(usize),
+    Other,
+}
+
 impl VariableType {
-    pub(super) fn declarator(self, dimensions: Dimensions) -> Result<(), super::ParseError> {
+    pub(super) fn declarator(self, dimensions: Dimensions) -> Result<Compound, super::ParseError> {
         match (self, dimensions) {
             (VariableType::Restricted(error), _)
             | (VariableType::Var(error), Dimensions::Plain) => Err(error),
-            (VariableType::Var(_), Dimensions::Absent | Dimensions::Annotated)
-            | (VariableType::Explicit, _) => Ok(()),
+            (VariableType::Var(error), Dimensions::Absent | Dimensions::Annotated) => {
+                Ok(Compound::Var(error.offset))
+            }
+            (VariableType::Explicit, _) => Ok(Compound::Other),
         }
     }
 }
@@ -420,10 +428,19 @@ impl Parser<'_> {
         variable_type: VariableType,
     ) -> Result<(), super::ParseError> {
         let dimensions = self.variable_declarator(out)?;
-        variable_type.declarator(dimensions)?;
+        let compound = variable_type.declarator(dimensions)?;
         while self.kind(0) == TokenKind::Punct(Punct::Comma) {
             self.bump(out);
             self.variable_declarator(out)?;
+            match compound {
+                Compound::Var(offset) => {
+                    return Err(super::ParseError {
+                        offset,
+                        message: "'var' is not allowed in a compound declaration".to_owned(),
+                    });
+                }
+                Compound::Other => {}
+            }
         }
         Ok(())
     }
