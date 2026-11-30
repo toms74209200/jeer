@@ -872,6 +872,21 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { if (x) class B {} } }"#, 28),
+            (r#"class A { void f() { while (x) interface B {} } }"#, 31),
+            (r#"class A { void f() { if (x) abstract class B {} } }"#, 37),
+            (r#"class A { void f() { x: record B() {} } }"#, 24),
+            (
+                r#"class A { void f() { switch (x) { case 1 -> class B {} } } }"#,
+                44,
+            ),
+            (r#"class A { void f() { if (x) sealed class B {} } }"#, 28),
+            (r#"class A { void f() { if (x) enum B {} } }"#, 28),
+            (r#"class A { void f() { if (x) @A class B {} } }"#, 31),
+            (
+                r#"class A { void f() { if (x) class B { int y = ; } } }"#,
+                46,
+            ),
             (r#"class A { void f() { try (f()) {} } }"#, 27),
             (r#"class A { void f() { try (a.b()) {} } }"#, 29),
             (r#"class A { void f() { try (a[0]) {} } }"#, 27),
@@ -1114,6 +1129,102 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-class-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-class-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-class-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-class-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-while-interface-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-while-interface-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-while-interface-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-while-interface-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-abstract-class-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-abstract-class-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-abstract-class-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-abstract-class-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-label-record-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-label-record-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-label-record-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-label-record-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-switch-rule-class-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-switch-rule-class-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-switch-rule-class-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-switch-rule-class-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-sealed-class-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-sealed-class-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-sealed-class-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-embedded-if-sealed-class-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!("../tests/fixtures/gjf/reject-resource-call-after-comment/input.java"),
                 include_str!(
