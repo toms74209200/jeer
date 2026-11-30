@@ -316,7 +316,7 @@ impl Parser<'_> {
                 offset: name.start,
                 message: "'sealed' is not allowed here".to_owned(),
             }),
-            ("var", Some(Element::Node(Node { children, .. })))
+            ("var", Some(Node { children, .. }))
                 if !children.iter().any(|element| {
                     matches!(
                         element,
