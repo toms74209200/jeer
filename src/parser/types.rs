@@ -104,42 +104,63 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn single_name(ty: &Element) -> Option<(Token, Vec<(&Node, Dimensions)>)> {
-        let (element, dimension) = match ty {
+    pub(super) fn dimensions_of(ty: &Element) -> Vec<(&Node, Shape)> {
+        match ty {
             Element::Node(Node {
                 kind: NodeKind::ArrayType,
                 children,
-            }) => (
-                children.first(),
-                children
-                    .iter()
-                    .filter_map(|child| match child {
-                        Element::Node(
-                            dimension @ Node {
-                                kind: NodeKind::Dimension,
-                                ..
-                            },
-                        ) => Some((
-                            dimension,
-                            match dimension.children.iter().any(|element| {
-                                matches!(
-                                    element,
-                                    Element::Node(Node {
-                                        kind: NodeKind::Annotation,
-                                        ..
-                                    })
-                                )
-                            }) {
-                                true => Dimensions::Annotated,
-                                false => Dimensions::Plain,
-                            },
-                        )),
-                        Element::Node(_) | Element::Token(_) => None,
-                    })
-                    .collect(),
-            ),
-            other => (Some(other), Vec::new()),
+            }) => children
+                .iter()
+                .filter_map(|child| match child {
+                    Element::Node(
+                        dimension @ Node {
+                            kind: NodeKind::Dimension,
+                            ..
+                        },
+                    ) => Some((
+                        dimension,
+                        match dimension.children.iter().find_map(|element| match element {
+                            Element::Node(
+                                annotation @ Node {
+                                    kind: NodeKind::Annotation,
+                                    ..
+                                },
+                            ) => annotation.tokens().into_iter().find(|token| {
+                                matches!(token.kind.class(), TokenClass::Significant)
+                            }),
+                            Element::Node(_) | Element::Token(_) => None,
+                        }) {
+                            Some(at) => Shape::Annotated(at),
+                            None => Shape::Plain,
+                        },
+                    )),
+                    Element::Node(_) | Element::Token(_) => None,
+                })
+                .collect(),
+            Element::Node(_) | Element::Token(_) => Vec::new(),
+        }
+    }
+
+    pub(super) fn single_name(ty: &Element) -> Option<(Token, Vec<(&Node, Dimensions)>)> {
+        let element = match ty {
+            Element::Node(Node {
+                kind: NodeKind::ArrayType,
+                children,
+            }) => children.first(),
+            other => Some(other),
         };
+        let dimension = Self::dimensions_of(ty)
+            .into_iter()
+            .map(|(node, shape)| {
+                (
+                    node,
+                    match shape {
+                        Shape::Plain => Dimensions::Plain,
+                        Shape::Annotated(_) => Dimensions::Annotated,
+                    },
+                )
+            })
+            .collect();
         let Some(Element::Node(
             class @ Node {
                 kind: NodeKind::ClassType,
@@ -346,6 +367,11 @@ impl Parser<'_> {
     }
 }
 
+pub(super) enum Shape {
+    Plain,
+    Annotated(Token),
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Dimensions {
     Absent,
@@ -364,4 +390,4 @@ pub(super) enum Arrayed {
     Yes,
 }
 
-const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
+pub(super) const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];

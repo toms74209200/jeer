@@ -1,9 +1,11 @@
 use super::declarations::{Arity, Modified, VARARGS_NOT_LAST};
 use super::statements::RECEIVER_THIS;
-use super::types::{Arrayed, Dimensions, Restriction};
+use super::types::{Arrayed, Dimensions, Restriction, Shape};
 use super::{ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
+
+const CLASS_LITERAL_ANNOTATED: &str = "no annotations are allowed in the type of a class literal";
 
 const BINARY: [(Punct, u8); 19] = [
     (Punct::PipePipe, 1),
@@ -718,8 +720,7 @@ impl Parser<'_> {
                         kind: NodeKind::ClassLiteral,
                         ..
                     }) => {
-                        return self
-                            .fail("no annotations are allowed in the type of a class literal");
+                        return self.fail(CLASS_LITERAL_ANNOTATED);
                     }
                     Element::Node(Node {
                         kind: NodeKind::FieldAccess,
@@ -1185,8 +1186,20 @@ impl Parser<'_> {
             }
             Ok(())
         })?;
-        match self.kind(0) {
-            TokenKind::Punct(Punct::At) => self.fail("illegal start of expression"),
+        let annotation = Self::dimensions_of(&ty)
+            .into_iter()
+            .find_map(|(_, shape)| match shape {
+                Shape::Annotated(at) => Some(at),
+                Shape::Plain => None,
+            });
+        match (self.kind(0), self.kind(1), annotation) {
+            (TokenKind::Punct(Punct::At), _, _) => self.fail("illegal start of expression"),
+            (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class), Some(at)) => {
+                Err(ParseError {
+                    offset: at.start,
+                    message: CLASS_LITERAL_ANNOTATED.to_owned(),
+                })
+            }
             _ => Ok(ty),
         }
     }

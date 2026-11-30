@@ -872,6 +872,18 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { final yield x; } }"#, 27),
+            (r#"class A { void f() { final permits x; } }"#, 27),
+            (r#"class A { void f() { permits x; } }"#, 21),
+            (r#"class A { void f() { record[] x; } }"#, 21),
+            (r#"class A { void f() { final record[] x; } }"#, 27),
+            (r#"class A { void f() { yield[] x; } }"#, 21),
+            (r#"class A { void f() { x = int @A [].class; } }"#, 29),
+            (r#"class A { void f() { x = a.b @A [].class; } }"#, 29),
+            (r#"class A { void f() { x = a @A [] @B [].class; } }"#, 27),
+            (r#"class A { void f() { static int x; } }"#, 21),
+            (r#"class A { void f() { public int x; } }"#, 21),
+            (r#"class A { void f() { native int x; } }"#, 21),
             (r#"class A { void f() { int _; } }"#, 26),
             (r#"class A { void f() { a<b> _; } }"#, 27),
             (r#"class A { void f() { if (x) int _; } }"#, 33),
@@ -1135,6 +1147,50 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-yield-final-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-yield-final-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-yield-final-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-yield-final-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-class-literal-annotated-dimension-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-class-literal-annotated-dimension-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-class-literal-annotated-dimension-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-class-literal-annotated-dimension-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-local-static-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-static-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-local-static-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-static-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-unnamed-local-generic-after-comment/input.java"
