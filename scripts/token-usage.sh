@@ -1,6 +1,7 @@
 #!/bin/bash
 set -u
 
+here=$(cd "$(dirname "$0")" && pwd) || exit 2
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 branch=${1:-$(git rev-parse --abbrev-ref HEAD)} || exit 2
@@ -9,8 +10,8 @@ if [ ! -d "$transcripts" ]; then
 	echo "token-usage: no session transcripts at $transcripts; nothing to observe"
 	exit 0
 fi
-base=$(git merge-base origin/master "$branch" 2>/dev/null || git merge-base master "$branch") || exit 2
-read -r added deleted < <(git diff --numstat "$base" "$branch" -- src | awk '{a += $1; d += $2} END {print a + 0, d + 0}')
+counts=$("$here/src-lines.sh" "$branch") || exit 2
+read -r added deleted <<<"$counts"
 mkdir -p out/token-usage || exit 2
 python3 -I - "$transcripts" "$branch" "$added" "$deleted" "out/token-usage/$branch.json" <<'PY'
 import glob
