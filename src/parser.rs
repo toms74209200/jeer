@@ -995,6 +995,10 @@ import a.B;"#,
             (r#"class A { void f() { x = -assert; } }"#, 26),
             (r#"class A { void f() { x = (a) assert; } }"#, 29),
             (r#"class A { void f() { x = assert -> 1; } }"#, 25),
+            (r#"class A { void f() { f(a,); } }"#, 25),
+            (r#"class A { void f() { new A(a,); } }"#, 29),
+            (r#"class A { void f() { this.f(a,); } }"#, 30),
+            (r#"class A { void f() { x = (f(a,)) - 1; } }"#, 30),
             (
                 r#"class A { void f(Object o) { switch (o) { case default -> {} } } }"#,
                 47,
@@ -1441,6 +1445,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-parenthesized-generic-select-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-call-trailing-comma-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-call-trailing-comma-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-call-trailing-comma-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-call-trailing-comma-after-newline/expected.error"
                 ),
             ),
             (
