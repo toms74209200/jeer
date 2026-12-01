@@ -623,12 +623,11 @@ impl Parser<'_> {
         self.expect(Expected::LBrace, &mut children)?;
         loop {
             match self.kind(0) {
-                TokenKind::Punct(Punct::RBrace) => break,
-                TokenKind::Eof => return self.missing("'}' expected"),
+                TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => break,
                 _ => children.push(self.member(context)?),
             }
         }
-        self.bump(&mut children);
+        self.expect(Expected::RBrace, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::ClassBody,
             children,
@@ -695,8 +694,7 @@ impl Parser<'_> {
             self.bump(&mut children);
             loop {
                 match self.kind(0) {
-                    TokenKind::Punct(Punct::RBrace) => break,
-                    TokenKind::Eof => return self.missing("'}' expected"),
+                    TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => break,
                     TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore)
                         if self.text(0) != name
                             && matches!(
@@ -712,7 +710,7 @@ impl Parser<'_> {
                 }
             }
         }
-        self.bump(&mut children);
+        self.expect(Expected::RBrace, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::EnumBody,
             children,

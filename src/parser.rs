@@ -17,11 +17,14 @@ pub struct ParseError {
 
 type Parsed = Result<Element, ParseError>;
 
+const PREMATURE_EOF: &str = "reached end of file while parsing";
+
 #[derive(Debug, Clone, Copy)]
 enum Expected {
     LParen,
     RParen,
     LBrace,
+    RBrace,
     RBracket,
     Semicolon,
     Colon,
@@ -115,9 +118,17 @@ impl Parser<'_> {
 
     fn fail<T>(&self, expected: &str) -> Result<T, ParseError> {
         let offset = self.token(0).map_or(self.source.len(), |t| t.start);
+        self.syntax_error(offset, expected)
+    }
+
+    fn syntax_error<T>(&self, offset: usize, expected: &str) -> Result<T, ParseError> {
+        let message = match self.kind(0) {
+            TokenKind::Eof => PREMATURE_EOF,
+            _ => expected,
+        };
         Err(ParseError {
             offset,
-            message: expected.to_owned(),
+            message: message.to_owned(),
         })
     }
 
@@ -132,10 +143,7 @@ impl Parser<'_> {
             },
             |rest| rest.start,
         );
-        Err(ParseError {
-            offset,
-            message: expected.to_owned(),
-        })
+        self.syntax_error(offset, expected)
     }
 
     fn trivia(&mut self, out: &mut Vec<Element>) {
@@ -164,6 +172,7 @@ impl Parser<'_> {
             Expected::LParen => (TokenKind::Punct(Punct::LParen), "'(' expected"),
             Expected::RParen => (TokenKind::Punct(Punct::RParen), "')' expected"),
             Expected::LBrace => (TokenKind::Punct(Punct::LBrace), "'{' expected"),
+            Expected::RBrace => (TokenKind::Punct(Punct::RBrace), "'}' expected"),
             Expected::RBracket => (TokenKind::Punct(Punct::RBracket), "']' expected"),
             Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
             Expected::Colon => (TokenKind::Punct(Punct::Colon), ": expected"),
@@ -957,6 +966,7 @@ mod tests {
             (Expected::LParen, "'(' expected"),
             (Expected::RParen, "')' expected"),
             (Expected::LBrace, "'{' expected"),
+            (Expected::RBrace, "'}' expected"),
             (Expected::RBracket, "']' expected"),
             (Expected::Semicolon, "';' expected"),
             (Expected::Colon, ": expected"),
@@ -1501,6 +1511,26 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_input_ending_inside_braces_then_returns_javac_s_premature_end() {
+        let cases = [
+            ("class A {", 9),
+            ("class A { void f() {", 20),
+            ("enum E { A; int x;", 18),
+            ("class A { void f() { switch (x) { case 1:", 41),
+            ("class A { void f() { switch (x) { case 1 -> {}", 46),
+        ];
+        for (source, offset) in cases {
+            let error = parse(source).map_err(|e| (e.offset, e.message));
+
+            assert_eq!(
+                error.map(|_| ()),
+                Err((offset, "reached end of file while parsing".to_owned())),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
             (
@@ -1773,6 +1803,30 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-enum-constants-double-comma-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-brace/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-brace/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-comma/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-comma/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-constant/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-constant/expected.error"
                 ),
             ),
             (
