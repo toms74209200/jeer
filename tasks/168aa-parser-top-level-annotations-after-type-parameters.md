@@ -6,4 +6,4 @@ javac's topLevelMethodOrFieldDeclaration, like a member's, adds annotations afte
 
 ## Done when
 - `parse` reads both at top level with the annotations among the method's modifiers, as in a class body, with a small test of each tree
-- reject-top-level-method-type-parameters-then-annotation-after-{newline,comment} keep passing at every commit, now through google-java-format's token check, never re-skipped (§8.4)
+- reject-top-level-method-type-parameters-then-annotation-after-{newline,comment} keep passing at every commit, now through google-java-format's token check, never re-skipped (§8.4), with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line` that hold the token check's message, so a parser rejection would fail them

@@ -12,3 +12,4 @@ Every rejected gjf fixture whose error is javac's gets javac's message at javac'
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first
 - Every rejected gjf fixture whose error is javac's gets its `expected.error` message at its line from `parse`, judged by a small test over the fixtures
 - The first parser is gone: `parse` reads everything through the combinators
+- Every fixture and the dev corpus pass

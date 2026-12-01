@@ -13,5 +13,5 @@ The cases the first parser's visitor tasks held, oracle against it, with their f
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first
-- The visitor formats every declaration and statement from the typed tree as GJF does, with no deferral, and the fixtures above pass with their skip markers deleted
+- The visitor formats every declaration and statement from the typed tree as GJF does, with no deferral, and the fixtures above pass with their skip markers deleted, each rejected one (GJF's token check at its last sync) with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
 - Every fixture and the dev corpus pass
