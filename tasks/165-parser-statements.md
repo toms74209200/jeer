@@ -6,10 +6,13 @@ Blocks and every statement of javac's blockStatement and parseSimpleStatement: l
 
 javac's arguments(typeArgs, t) rejects an unqualified call of `yield` in an expression (`x = yield(1);`: `invalid use of a restricted identifier 'yield'`, isInvalidUnqualifiedMethodIdentifier), which jeer accepts; task 163a reads the call as the qualident loop's `(` and names the case here, beside the `yield` statement whose reading decides the same name.
 
+javac's SWITCH arm of term3 reads a switch expression and drops type arguments before it, so `int y = <T>switch (x) { default -> 1; };` passes javac's parser and GJF reports `did not generate token "<"`, where jeer reports `illegal start of expression` (task 163aa's review); an oracle fixture, across a newline, first.
+
 The first parser's tasks recorded this case with no fixture yet, oracle against the first parser (task 155i, from task 155's review):
 - `return o instanceof final String` then `;` on the next line: `L3 ... modifier final not allowed here`, which the first parser formats
 
 ## Done when
+- An oracle fixture for `<T>switch` is added in a fixtures commit first, and it passes with GJF's message and line
 - An oracle fixture for `x = yield(1);` is added in a fixtures commit first, and it passes with javac's message and line, its skip marker deleted, with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row (at `yield`) in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
 - Oracle fixtures for the case above, across a newline and a comment, are added in a fixtures task first
 - `parse` reads these constructs through the combinators into types of their own, projected into the current tree as task 161 does, with small tests per construct, and the first parser's procedures for them are gone

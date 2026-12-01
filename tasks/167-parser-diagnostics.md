@@ -7,6 +7,7 @@ Every rejected gjf fixture whose error is javac's gets javac's message at javac'
 - javac's reportSyntaxError giving `reached end of file while parsing` when the current token is EOF (task 155l): reject-unbalanced-brace, and with no fixture yet `<T>` and `x =` then the end of the file in a method, and an enum body ending after a constant
 - reject-extra-brace (task 155n): `L3 ... class, interface, annotation type, enum, record, method or field expected`
 - an import after a type declaration, where the first parser says `class, interface, enum, or record expected`: whether javac 25 gives that message there, or another, is settled on the oracle with a fixture (task 155n)
+- javac's literal() range errors, which jeer accepts (task 163aa's review): `2147483648` and `9223372036854775808L` (`integer number too large`), `1e999f` (`floating-point number too large`), `1e-999` (`floating-point number too small`), with `-2147483648` accepted through the SUB case's literal(names.hyphen)
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first
