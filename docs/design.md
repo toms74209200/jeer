@@ -217,7 +217,7 @@ Trees: a lossless untyped CST (Roslyn's red-green trees, rowan) keeps the surfac
 - Comments, blank lines and layout, which javac's tree drops and a formatter needs, stay in the lexer's token stream, as GJF rebuilds its own token stream beside javac's tree; how a tree is joined to that stream is part of what the parser hands to other contexts (§8.6).
 ### 8.6 Open
 Each of these is checked on the oracle's rejected fixtures before the code that depends on it:
-- Whether javac's messages are a function of the failed proposition and the position (javac places some errors at the end of the previous token, others at the current one, and reports only the first).
+- Whether javac's messages are a function of the failed proposition and the position (javac places some errors at the end of the previous token, others at the current one; its parser recovers and can report several, of which GJF's rejection shows the first).
 - Whether a cover refined after it is read reports javac's position and its first error where javac rejects in the middle of a term.
 - How a lookahead classifier whose decision changes the diagnostic (`(` and case labels) is a proof rather than a bare decision.
 - Recursion depth on long operator chains and deep nesting, which javac reads with loops and explicit stacks, and the cost of typed trees on the parse-scaling check.
