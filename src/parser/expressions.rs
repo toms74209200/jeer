@@ -3,10 +3,10 @@ use super::projection::{Construct, project};
 use super::selectors::{QUALIFIED, REST, TYPE_SELECTORS};
 use super::statements::PatternPosition;
 use super::types::{
-    Arrayed, CREATED_TYPE, DIMENSIONS, Dimensions, Restriction, TYPE_ARGUMENTS, TYPE_OR_VOID, Type,
-    TypeOrVoid, UNCHECKED_TYPE, UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE_OR_VOID,
+    Arrayed, DIMENSIONS, Dimensions, Restriction, TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeOrVoid,
+    UNCHECKED_TYPE, UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE_OR_VOID,
 };
-use super::{Expected, ParseError, Parsed, Parser, TypeContext};
+use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
@@ -700,7 +700,6 @@ impl Parser<'_> {
                         children,
                     })
                 }
-                TokenKind::Keyword(Keyword::New) => self.creator(Vec::new())?,
                 TokenKind::Punct(Punct::At) => {
                     let first = self.fail("illegal start of expression");
                     let annotations = std::iter::from_fn(|| {
@@ -1222,87 +1221,6 @@ impl Parser<'_> {
                 })
             }
             _ => Ok(ty),
-        }
-    }
-
-    pub(super) fn creator(&mut self, mut children: Vec<Element>) -> Parsed {
-        self.bump(&mut children);
-        let arguments = self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)?;
-        let start = self.probe(|p| {
-            p.annotations()?;
-            Ok(p.kind(0))
-        })?;
-        let created = match (start, &arguments) {
-            (
-                TokenKind::Keyword(
-                    Keyword::Boolean
-                    | Keyword::Byte
-                    | Keyword::Short
-                    | Keyword::Int
-                    | Keyword::Long
-                    | Keyword::Char
-                    | Keyword::Float
-                    | Keyword::Double,
-                ),
-                Some(_),
-            ) => {
-                self.annotations()?;
-                return self.missing("<identifier> expected");
-            }
-            _ => self.take(CREATED_TYPE, Construct::CreatedType)?,
-        };
-        let array = matches!(&created, Element::Node(node) if node.kind == NodeKind::ArrayType);
-        children.extend(arguments);
-        children.push(created);
-        match (self.kind(0), array) {
-            (TokenKind::Punct(Punct::LBracket | Punct::At), _) => {
-                loop {
-                    let sized = self.probe(|p| {
-                        while p.kind(0) == TokenKind::Punct(Punct::At) {
-                            p.annotation()?;
-                        }
-                        Ok((p.kind(0), p.kind(1)))
-                    });
-                    match sized {
-                        Ok((TokenKind::Punct(Punct::LBracket), next))
-                            if next != TokenKind::Punct(Punct::RBracket) => {}
-                        _ => break,
-                    }
-                    let mut dimension = Vec::new();
-                    while self.kind(0) == TokenKind::Punct(Punct::At) {
-                        dimension.push(self.annotation()?);
-                    }
-                    self.bump(&mut dimension);
-                    dimension.push(self.expression()?);
-                    self.expect(Expected::RBracket, &mut dimension)?;
-                    children.push(Element::Node(Node {
-                        kind: NodeKind::Dimension,
-                        children: dimension,
-                    }));
-                }
-                self.dimensions(&mut children)?;
-                Ok(Element::Node(Node {
-                    kind: NodeKind::NewArray,
-                    children,
-                }))
-            }
-            (TokenKind::Punct(Punct::LBrace), true) => {
-                children.push(self.array_initializer()?);
-                Ok(Element::Node(Node {
-                    kind: NodeKind::NewArray,
-                    children,
-                }))
-            }
-            _ => {
-                children.push(self.arguments()?);
-                if self.kind(0) == TokenKind::Punct(Punct::LBrace) {
-                    children.push(self.class_body(TypeContext::Other)?);
-                }
-                Ok(Element::Node(Node {
-                    kind: NodeKind::NewClass,
-                    children,
-                }))
-            }
         }
     }
 }

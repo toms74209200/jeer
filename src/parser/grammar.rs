@@ -45,6 +45,11 @@ pub(super) enum Message {
     NotAllowedHere(&'static str),
     ExpectedGreaterOrComma,
     ExpectedWildcardBound,
+    ExpectedParenOrBracket,
+    ArrayDimensionMissing,
+    DimensionAndInitializer,
+    ArrayWithDiamond,
+    ArrayWithTypeArguments,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +111,13 @@ impl Accept {
 pub(super) enum Rule {
     PreviousEnd,
     Current,
+    Earlier(Earlier),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Earlier {
+    Lexeme(usize),
+    Token(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,6 +206,8 @@ impl Scan<'_> {
             (Rule::PreviousEnd, Some(rest), _) => rest.start,
             (Rule::PreviousEnd, None, Some(previous)) => self.lexemes[previous].token.end,
             (Rule::PreviousEnd, None, None) => 0,
+            (Rule::Earlier(Earlier::Lexeme(index)), _, _) => self.lexemes[index].token.start,
+            (Rule::Earlier(Earlier::Token(index)), _, _) => self.tokens[index].start,
         };
         let message = match (found, proposition.message) {
             (None, _) => super::PREMATURE_EOF.to_owned(),
@@ -215,6 +229,16 @@ impl Scan<'_> {
             (Some(_), Message::NotAllowedHere(name)) => format!("'{name}' is not allowed here"),
             (Some(_), Message::ExpectedGreaterOrComma) => "> or ',' expected".to_owned(),
             (Some(_), Message::ExpectedWildcardBound) => ">, extends, or super expected".to_owned(),
+            (Some(_), Message::ExpectedParenOrBracket) => "'(' or '[' expected".to_owned(),
+            (Some(_), Message::ArrayDimensionMissing) => "array dimension missing".to_owned(),
+            (Some(_), Message::DimensionAndInitializer) => {
+                "array creation with both dimension expression and initialization is illegal"
+                    .to_owned()
+            }
+            (Some(_), Message::ArrayWithDiamond) => "cannot create array with '<>'".to_owned(),
+            (Some(_), Message::ArrayWithTypeArguments) => {
+                "cannot create array with type arguments".to_owned()
+            }
         };
         ParseError { offset, message }
     }
@@ -335,6 +359,46 @@ impl Grammar for Name {
                 Message::Expected(Accept::Identifier),
                 Rule::PreviousEnd,
             )),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Here;
+
+impl Grammar for Here {
+    type Output = (usize, Option<Token>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (usize, Option<Token>)> {
+        Ok(((input.pos, input.split), input))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Any;
+
+impl Grammar for Any {
+    type Output = Lexeme;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
+        match input.current() {
+            Some(lexeme) => Ok((
+                lexeme,
+                Input {
+                    pos: input.pos + 1,
+                    split: None,
+                    ..input
+                },
+            )),
+            None => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::IllegalStartOfExpression,
+                    rule: Rule::Current,
+                    at: input.pos,
+                    split: input.split,
+                }),
+                committed: false,
+            }),
         }
     }
 }
