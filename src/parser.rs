@@ -252,6 +252,14 @@ impl Parser<'_> {
         grammar: G,
         construct: fn(G::Output) -> Construct,
     ) -> Result<Option<Element>, ParseError> {
+        let read = self.read_if(grammar)?;
+        Ok(read.map(|output| self.weave(project(construct(output)))))
+    }
+
+    fn read_if<G: Grammar<Failure = Miss>>(
+        &mut self,
+        grammar: G,
+    ) -> Result<Option<G::Output>, ParseError> {
         let input = Input {
             scan: self.scan,
             pos: self.pos,
@@ -261,7 +269,7 @@ impl Parser<'_> {
             Ok((output, rest)) => {
                 self.pos = rest.pos;
                 self.split = rest.split;
-                Ok(Some(self.weave(project(construct(output)))))
+                Ok(Some(output))
             }
             Err(Some(failure)) => Err(self.scan.error(failure)),
             Err(None) => Ok(None),
@@ -1328,6 +1336,9 @@ mod tests {
     #[test]
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
+            ("class A { A() { <? extends T>this(); } }", 17),
+            ("class A { <T> A() { <T> this\n .x(); } }", 30),
+            ("class A { <T> A() { <T> super // c\n\n .x(); } }", 37),
             (r#"class A { void f() { x = f().<T>g ; } }"#, 34),
             (r#"class A { void f() { x = f().super ; } }"#, 35),
             (r#"class A { void f() { x = A.super.<T>f ; } }"#, 38),
@@ -1959,6 +1970,30 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-type-argument-constructor-invocation/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-type-argument-constructor-invocation/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-this-select-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-this-select-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-super-select-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-super-select-after-comment/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-call-select-type-arguments-without-arguments-after-newline/input.java"
