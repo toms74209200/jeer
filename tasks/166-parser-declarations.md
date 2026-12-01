@@ -2,7 +2,7 @@
 
 Bounded context: `parser` (`src/parser.rs`, `src/parser/`).
 
-Classes, interfaces, enums (with javac's enumBody), records (headers, compact constructors), annotation types, their members and modifiers (in javac's flag order for its messages), type parameters and the annotations after them (annosAfterParams), and javac's top-level choice for a compact source file (a type declaration start, else a method or field, else `class, interface, annotation type, enum, record, method or field expected`). A top-level method with annotations after its type parameters (`<T> @A void f() {}`) is still rejected here as the first parser rejects it, since its fixtures pass on that rejection until gjf's token check for it exists (task 168a); task 168aa reads it.
+Classes, interfaces, enums (with javac's enumBody), records (headers, compact constructors), annotation types, their members and modifiers (in javac's flag order for its messages), type parameters and the annotations after them (annosAfterParams), and javac's top-level choice for a compact source file (a type declaration start, else a method or field, else `class, interface, annotation type, enum, record, method or field expected`). The three top-level forms with annotations after type parameters (`<T> @A void f() {}`, `<T> @A int f() {}`, and `<T>` then `@Q B() {}` in an implicit class) are still rejected here as the first parser rejects them, since their fixtures pass on that rejection until gjf's token check for them exists (task 168a); task 168aa reads them.
 
 The first parser's tasks recorded this case, oracle against the first parser:
 - `abstract` then `;` at top level: `L2 ... class, interface, annotation type, enum, record, method or field expected` (task 155n, no fixture yet)
