@@ -1,9 +1,21 @@
 use super::grammar::Lexeme;
-use super::syntax::{Element, Node, NodeKind};
+use super::syntax::{Element, NodeKind};
 use super::units::{Directive, Import, ImportTail, ModuleBody, PackageBody, QualifiedName};
+
+pub(super) struct Tree {
+    pub(super) kind: NodeKind,
+    pub(super) children: Vec<Piece>,
+}
+
+pub(super) enum Piece {
+    Token(Lexeme),
+    Tree(Tree),
+    Element(Element),
+}
 
 pub(super) enum Construct {
     Package {
+        modifiers: Vec<Element>,
         keyword: Lexeme,
         body: PackageBody,
     },
@@ -12,20 +24,21 @@ pub(super) enum Construct {
         body: Import,
     },
     Module {
+        modifiers: Vec<Element>,
         open: Option<Lexeme>,
         keyword: Lexeme,
         body: ModuleBody,
     },
 }
 
-pub(super) fn project(construct: Construct) -> Vec<Element> {
-    let token = |lexeme: Lexeme| Element::Token(lexeme.token);
+pub(super) fn project(construct: Construct) -> Tree {
+    let token = Piece::Token;
     let qualified = |name: QualifiedName| {
         let children = std::iter::once(name.first)
             .chain(name.rest.into_iter().flat_map(|(dot, part)| [dot, part]))
             .map(token)
             .collect();
-        Element::Node(Node {
+        Piece::Tree(Tree {
             kind: NodeKind::QualifiedName,
             children,
         })
@@ -37,9 +50,18 @@ pub(super) fn project(construct: Construct) -> Vec<Element> {
             .collect::<Vec<_>>()
     };
     match construct {
-        Construct::Package { keyword, body } => {
-            vec![token(keyword), qualified(body.name), token(body.semicolon)]
-        }
+        Construct::Package {
+            modifiers,
+            keyword,
+            body,
+        } => Tree {
+            kind: NodeKind::PackageDecl,
+            children: modifiers
+                .into_iter()
+                .map(Piece::Element)
+                .chain([token(keyword), qualified(body.name), token(body.semicolon)])
+                .collect(),
+        },
         Construct::Import { keyword, body } => {
             let children = match body {
                 Import::Module {
@@ -75,18 +97,19 @@ pub(super) fn project(construct: Construct) -> Vec<Element> {
                         .collect()
                 }
             };
-            vec![Element::Node(Node {
+            Tree {
                 kind: NodeKind::ImportDecl,
                 children,
-            })]
+            }
         }
         Construct::Module {
+            modifiers,
             open,
             keyword,
             body,
         } => {
             let directives = body.directives.into_iter().map(|directive| {
-                let children: Vec<Element> = match directive {
+                let children: Vec<Piece> = match directive {
                     Directive::Requires {
                         word,
                         modifiers,
@@ -129,18 +152,22 @@ pub(super) fn project(construct: Construct) -> Vec<Element> {
                         semicolon,
                     } => vec![token(word), qualified(name), token(semicolon)],
                 };
-                Element::Node(Node {
+                Piece::Tree(Tree {
                     kind: NodeKind::ModuleDirective,
                     children,
                 })
             });
-            open.into_iter()
-                .chain([keyword])
-                .map(token)
-                .chain([qualified(body.name), token(body.left)])
-                .chain(directives)
-                .chain([token(body.right)])
-                .collect()
+            Tree {
+                kind: NodeKind::ModuleDecl,
+                children: modifiers
+                    .into_iter()
+                    .map(Piece::Element)
+                    .chain(open.into_iter().chain([keyword]).map(token))
+                    .chain([qualified(body.name), token(body.left)])
+                    .chain(directives)
+                    .chain([token(body.right)])
+                    .collect(),
+            }
         }
     }
 }

@@ -12,7 +12,7 @@ use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node, NodeKind};
 use grammar::{Failure, Grammar, Input, Lexeme};
-use projection::{Construct, project};
+use projection::{Construct, Piece, Tree, project};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ParseError {
@@ -219,26 +219,33 @@ impl Parser<'_> {
         }
     }
 
-    fn weave(&mut self, elements: &[Element], at: usize) -> (Vec<Element>, usize) {
-        match elements.split_first() {
-            None => (Vec::new(), at),
-            Some((Element::Token(token), rest)) => {
-                let index = self.scan.significant[at];
-                let trivia = self.scan.tokens[self.raw..index].iter().copied();
-                let woven: Vec<Element> = trivia.chain([*token]).map(Element::Token).collect();
+    fn weave(&mut self, tree: Tree) -> Element {
+        let children = tree
+            .children
+            .into_iter()
+            .flat_map(|piece| self.thread(piece))
+            .collect();
+        Element::Node(Node {
+            kind: tree.kind,
+            children,
+        })
+    }
+
+    fn thread(&mut self, piece: Piece) -> Vec<Element> {
+        match piece {
+            Piece::Token(lexeme) => {
+                let index = self.scan.significant[lexeme.at];
+                let woven = self.scan.tokens[self.raw..index]
+                    .iter()
+                    .copied()
+                    .chain([lexeme.token])
+                    .map(Element::Token)
+                    .collect();
                 self.raw = index + 1;
-                let (more, end) = self.weave(rest, at + 1);
-                (woven.into_iter().chain(more).collect(), end)
+                woven
             }
-            Some((Element::Node(node), rest)) => {
-                let (children, next) = self.weave(&node.children, at);
-                let (more, end) = self.weave(rest, next);
-                let woven = Element::Node(Node {
-                    kind: node.kind,
-                    children,
-                });
-                (std::iter::once(woven).chain(more).collect(), end)
-            }
+            Piece::Tree(tree) => vec![self.weave(tree)],
+            Piece::Element(element) => vec![element],
         }
     }
 
@@ -374,13 +381,11 @@ impl Parser<'_> {
                 };
                 self.pos += 1;
                 let body = self.read(units::PACKAGE_BODY)?;
-                let (woven, _) =
-                    self.weave(&project(Construct::Package { keyword, body }), keyword.at);
-                package.extend(woven);
-                children.push(Element::Node(Node {
-                    kind: NodeKind::PackageDecl,
-                    children: package,
-                }));
+                children.push(self.weave(project(Construct::Package {
+                    modifiers: package,
+                    keyword,
+                    body,
+                })));
                 Package::Declared(start)
             }
             _ => Package::Absent,
@@ -403,9 +408,7 @@ impl Parser<'_> {
                     };
                     self.pos += 1;
                     let body = self.read(units::IMPORT)?;
-                    let (woven, _) =
-                        self.weave(&project(Construct::Import { keyword, body }), keyword.at);
-                    children.extend(woven);
+                    children.push(self.weave(project(Construct::Import { keyword, body })));
                 }
                 (
                     Some(Token {
@@ -585,8 +588,8 @@ impl Parser<'_> {
     }
 
     fn module(&mut self, open: Option<Token>, keyword: Token) -> Parsed {
-        let mut children = Vec::new();
-        self.modifiers(&mut children)?;
+        let mut modifiers = Vec::new();
+        self.modifiers(&mut modifiers)?;
         let start = self.pos;
         let open = open.map(|token| Lexeme { token, at: start });
         let keyword = Lexeme {
@@ -596,16 +599,12 @@ impl Parser<'_> {
         self.pos = keyword.at + 1;
         let body = self.read(units::MODULE_BODY)?;
         let construct = Construct::Module {
+            modifiers,
             open,
             keyword,
             body,
         };
-        let (woven, _) = self.weave(&project(construct), start);
-        children.extend(woven);
-        Ok(Element::Node(Node {
-            kind: NodeKind::ModuleDecl,
-            children,
-        }))
+        Ok(self.weave(project(construct)))
     }
 }
 
@@ -1039,6 +1038,51 @@ mod tests {
 
             assert_eq!(decision, expected, "{label}");
         }
+    }
+
+    #[test]
+    fn when_weave_with_each_piece_then_returns_the_node_with_its_trivia_before_each_token() {
+        let source = " a /* c */ b";
+        let (scanned, _) = Scanned::new(source).expect("the source lexes");
+        let tokens = scanned.tokens.clone();
+        let tree = Tree {
+            kind: NodeKind::PackageDecl,
+            children: vec![
+                Piece::Element(Element::Token(tokens[0])),
+                Piece::Token(scanned.lexemes[0]),
+                Piece::Tree(Tree {
+                    kind: NodeKind::QualifiedName,
+                    children: vec![Piece::Token(scanned.lexemes[1])],
+                }),
+            ],
+        };
+        let mut parser = Parser::from(&scanned);
+        parser.raw = 1;
+
+        let woven = parser.weave(tree);
+
+        assert_eq!(
+            (woven, parser.raw),
+            (
+                Element::Node(Node {
+                    kind: NodeKind::PackageDecl,
+                    children: vec![
+                        Element::Token(tokens[0]),
+                        Element::Token(tokens[1]),
+                        Element::Node(Node {
+                            kind: NodeKind::QualifiedName,
+                            children: vec![
+                                Element::Token(tokens[2]),
+                                Element::Token(tokens[3]),
+                                Element::Token(tokens[4]),
+                                Element::Token(tokens[5])
+                            ],
+                        }),
+                    ],
+                }),
+                6,
+            )
+        );
     }
 
     #[test]
