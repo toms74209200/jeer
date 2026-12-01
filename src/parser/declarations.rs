@@ -637,6 +637,13 @@ impl Parser<'_> {
     fn enum_body(&mut self) -> Parsed {
         let mut children = Vec::new();
         self.expect(Expected::LBrace, &mut children)?;
+        if self.kind(0) == TokenKind::Punct(Punct::Comma) {
+            self.bump(&mut children);
+            match self.kind(0) {
+                TokenKind::Punct(Punct::Semicolon | Punct::RBrace) => {}
+                _ => return self.missing("'}' or ';' expected"),
+            }
+        }
         loop {
             match self.kind(0) {
                 TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
