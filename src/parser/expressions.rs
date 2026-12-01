@@ -220,7 +220,7 @@ impl Parser<'_> {
         };
         let trailing = self.dimensions(&mut parameter)?;
         if self.kind(0) == TokenKind::Punct(Punct::At) {
-            self.probe(Self::type_annotations)?;
+            self.probe(Self::annotations)?;
             return self.fail("illegal start of expression");
         }
         let kind = match (declared, varargs, trailing, named) {
@@ -634,7 +634,7 @@ impl Parser<'_> {
         match self.head_select(0) {
             HeadSelect::Annotated => {
                 self.bump(&mut children);
-                children.extend(self.type_annotations()?);
+                children.extend(self.annotations()?);
                 self.name(&mut children)?;
                 self.annotated_head(children)
             }
@@ -1214,13 +1214,13 @@ impl Parser<'_> {
             children,
         }))?;
         let bracket = self.probe(|p| {
-            p.type_annotations()?;
+            p.annotations()?;
             Ok(p.kind(0))
         })?;
         match (self.kind(0), bracket) {
             (TokenKind::Punct(Punct::ColonColon), _) => Ok(ty),
             (_, TokenKind::Punct(Punct::LBracket)) => {
-                let mut ignored = self.type_annotations()?;
+                let mut ignored = self.annotations()?;
                 self.bump(&mut ignored);
                 self.missing("']' expected")
             }
@@ -1260,7 +1260,7 @@ impl Parser<'_> {
         if typed {
             children.push(self.type_arguments()?);
         }
-        let annotations = self.type_annotations()?;
+        let annotations = self.annotations()?;
         let created = match (self.kind(0), typed) {
             (
                 TokenKind::Keyword(

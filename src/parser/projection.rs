@@ -1,5 +1,6 @@
-use super::grammar::Lexeme;
+use super::grammar::{Lexeme, Woven};
 use super::syntax::{Element, NodeKind};
+use super::types::Dimension;
 use super::units::{Directive, Import, ImportTail, ModuleBody, PackageBody, QualifiedName};
 
 pub(super) struct Tree {
@@ -10,6 +11,7 @@ pub(super) struct Tree {
 pub(super) enum Piece {
     Token(Lexeme),
     Tree(Tree),
+    Woven(Woven),
     Element(Element),
 }
 
@@ -29,6 +31,7 @@ pub(super) enum Construct {
         keyword: Lexeme,
         body: ModuleBody,
     },
+    Dimension(Dimension),
 }
 
 pub(super) fn project(construct: Construct) -> Tree {
@@ -169,5 +172,14 @@ pub(super) fn project(construct: Construct) -> Tree {
                     .collect(),
             }
         }
+        Construct::Dimension(dimension) => Tree {
+            kind: NodeKind::Dimension,
+            children: dimension
+                .annotations
+                .into_iter()
+                .map(Piece::Woven)
+                .chain([token(dimension.open), token(dimension.close)])
+                .collect(),
+        },
     }
 }
