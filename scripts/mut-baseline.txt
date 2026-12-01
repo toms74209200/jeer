@@ -17,7 +17,6 @@ src/parser/declarations.rs	annotation	3
 src/parser/declarations.rs	method_rest	3
 src/parser/declarations.rs	type_parameters	3
 src/parser/expressions.rs	binary	4
-src/parser/expressions.rs	selectors	7
 src/parser/statements.rs	for_statement	6
 src/parser/statements.rs	try_statement	6
 src/steps/import_order.rs	apply	9

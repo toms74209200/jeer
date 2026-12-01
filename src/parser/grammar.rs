@@ -41,6 +41,7 @@ pub(super) enum Message {
     ExpectedWord(&'static str),
     RepeatedModifier,
     IllegalStartOfType,
+    IllegalStartOfExpression,
     NotAllowedHere(&'static str),
     ExpectedGreaterOrComma,
     ExpectedWildcardBound,
@@ -59,6 +60,8 @@ pub(super) enum Accept {
     At,
     LeftBracket,
     RightBracket,
+    Class,
+    LeftParen,
 }
 
 impl Accept {
@@ -75,6 +78,8 @@ impl Accept {
             Accept::At => TokenKind::Punct(Punct::At),
             Accept::LeftBracket => TokenKind::Punct(Punct::LBracket),
             Accept::RightBracket => TokenKind::Punct(Punct::RBracket),
+            Accept::Class => TokenKind::Keyword(Keyword::Class),
+            Accept::LeftParen => TokenKind::Punct(Punct::LParen),
         }
     }
 
@@ -91,6 +96,8 @@ impl Accept {
             Accept::At => "@",
             Accept::LeftBracket => "'['",
             Accept::RightBracket => "']'",
+            Accept::Class => "class",
+            Accept::LeftParen => "'('",
         }
     }
 }
@@ -202,6 +209,9 @@ impl Scan<'_> {
             (Some(_), Message::ExpectedWord(word)) => format!("'{word}' expected"),
             (Some(_), Message::RepeatedModifier) => "repeated modifier".to_owned(),
             (Some(_), Message::IllegalStartOfType) => "illegal start of type".to_owned(),
+            (Some(_), Message::IllegalStartOfExpression) => {
+                "illegal start of expression".to_owned()
+            }
             (Some(_), Message::NotAllowedHere(name)) => format!("'{name}' is not allowed here"),
             (Some(_), Message::ExpectedGreaterOrComma) => "> or ',' expected".to_owned(),
             (Some(_), Message::ExpectedWildcardBound) => ">, extends, or super expected".to_owned(),
@@ -445,13 +455,19 @@ impl<P: Grammar> Grammar for Many<P> {
     type Output = Vec<P::Output>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Self::Output> {
+        self.gather(Vec::new(), input)
+    }
+}
+
+impl<P: Grammar> Many<P> {
+    fn gather<'a>(&self, mut read: Vec<P::Output>, input: Input<'a>) -> Ran<'a, Vec<P::Output>> {
         match self.0.run(input).map_err(Fails::settle) {
-            Ok((first, rest)) => {
-                let (more, rest) = self.run(rest)?;
-                Ok((std::iter::once(first).chain(more).collect(), rest))
+            Ok((item, rest)) => {
+                read.push(item);
+                self.gather(read, rest)
             }
             Err(Some(failure)) => Err(failure),
-            Err(None) => Ok((Vec::new(), input)),
+            Err(None) => Ok((read, input)),
         }
     }
 }

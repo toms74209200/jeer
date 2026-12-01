@@ -1,4 +1,8 @@
 use super::grammar::{Closing, Lexeme, Woven};
+use super::selectors::{
+    self, Call, ClassLiteral, End, Index, Invoked, Qualident, Qualified, Reference, Rest, Segment,
+    Select, SuperSuffix,
+};
 use super::syntax::{Element, NodeKind};
 use super::types::{
     Argument, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type, TypeArguments,
@@ -16,7 +20,30 @@ pub(super) enum Piece {
     Split(Lexeme),
     Tree(Tree),
     Woven(Woven),
+    Spread(Woven),
     Element(Element),
+}
+
+pub(super) enum Term {
+    Element(Element),
+    Tree(Tree),
+}
+
+impl From<Term> for Piece {
+    fn from(term: Term) -> Self {
+        match term {
+            Term::Element(element) => Piece::Element(element),
+            Term::Tree(tree) => Piece::Tree(tree),
+        }
+    }
+}
+
+pub(super) trait Selecting {
+    fn on(self, base: Term) -> Term;
+}
+
+pub(super) trait Dotted {
+    fn after(self, base: Term, dot: Lexeme) -> Term;
 }
 
 pub(super) enum Construct {
@@ -194,18 +221,7 @@ pub(super) fn project(construct: Construct) -> Tree {
         Construct::CreatedType(ty) => ty.tree(),
         Construct::ClassType(class) => class.tree(),
         Construct::TypeArguments(arguments) => arguments.tree(),
-        Construct::TypeOrVoid(TypeOrVoid::Void {
-            annotations,
-            keyword,
-        }) => Tree {
-            kind: NodeKind::VoidType,
-            children: annotations
-                .into_iter()
-                .map(Piece::Woven)
-                .chain([token(keyword)])
-                .collect(),
-        },
-        Construct::TypeOrVoid(TypeOrVoid::Type(ty)) => ty.tree(),
+        Construct::TypeOrVoid(ty) => ty.tree(),
     }
 }
 
@@ -275,7 +291,26 @@ impl<A: Projected> Projected for ClassType<A> {
     }
 }
 
-impl Projected for TypeArguments {
+impl Projected for TypeOrVoid {
+    fn tree(self) -> Tree {
+        match self {
+            TypeOrVoid::Void {
+                annotations,
+                keyword,
+            } => Tree {
+                kind: NodeKind::VoidType,
+                children: annotations
+                    .into_iter()
+                    .map(Piece::Woven)
+                    .chain([Piece::Token(keyword)])
+                    .collect(),
+            },
+            TypeOrVoid::Type(ty) => ty.tree(),
+        }
+    }
+}
+
+impl<A: Projected> Projected for TypeArguments<A> {
     fn tree(self) -> Tree {
         let close = match self.close {
             Closing::Whole(close) => Piece::Token(close),
@@ -330,6 +365,199 @@ impl Projected for Argument {
                     }))
                     .collect(),
             },
+        }
+    }
+}
+
+impl<A: Selecting, B: Selecting> Selecting for (A, B) {
+    fn on(self, base: Term) -> Term {
+        self.1.on(self.0.on(base))
+    }
+}
+
+impl<S: Selecting> Selecting for Option<S> {
+    fn on(self, base: Term) -> Term {
+        match self {
+            Some(selector) => selector.on(base),
+            None => base,
+        }
+    }
+}
+
+impl<S: Selecting> Selecting for Vec<S> {
+    fn on(self, base: Term) -> Term {
+        self.into_iter()
+            .fold(base, |term, selector| selector.on(term))
+    }
+}
+
+impl Selecting for Call {
+    fn on(self, base: Term) -> Term {
+        Term::Tree(Tree {
+            kind: NodeKind::MethodCall,
+            children: vec![base.into(), Piece::Woven(self.0)],
+        })
+    }
+}
+
+impl Selecting for Index {
+    fn on(self, base: Term) -> Term {
+        Term::Tree(Tree {
+            kind: NodeKind::ArrayAccess,
+            children: vec![
+                base.into(),
+                Piece::Token(self.open),
+                Piece::Woven(self.index),
+                Piece::Token(self.close),
+            ],
+        })
+    }
+}
+
+impl Selecting for Reference {
+    fn on(self, base: Term) -> Term {
+        Term::Tree(Tree {
+            kind: NodeKind::MethodReference,
+            children: [base.into(), Piece::Token(self.colons)]
+                .into_iter()
+                .chain(
+                    self.arguments
+                        .map(|arguments| Piece::Tree(arguments.tree())),
+                )
+                .chain([Piece::Token(self.name)])
+                .collect(),
+        })
+    }
+}
+
+impl Selecting for ClassLiteral {
+    fn on(self, base: Term) -> Term {
+        Term::Tree(Tree {
+            kind: NodeKind::ClassLiteral,
+            children: vec![
+                base.into(),
+                Piece::Token(self.dot),
+                Piece::Token(self.keyword),
+            ],
+        })
+    }
+}
+
+impl Selecting for SuperSuffix {
+    fn on(self, base: Term) -> Term {
+        match self {
+            SuperSuffix::Call(call) => call.on(base),
+            SuperSuffix::Reference(reference) => reference.on(base),
+            SuperSuffix::Select(dot, select) => select.after(base, dot),
+        }
+    }
+}
+
+impl Selecting for Rest {
+    fn on(self, base: Term) -> Term {
+        match self {
+            Rest::Index(index) => index.on(base),
+            Rest::Reference(reference) => reference.on(base),
+            Rest::Dotted(dot, dotted) => dotted.after(base, dot),
+        }
+    }
+}
+
+impl Selecting for End {
+    fn on(self, base: Term) -> Term {
+        match self {
+            End::Call(call) => call.on(base),
+            End::Index(index) => index.on(base),
+            End::Dotted(dot, qualified) => qualified.after(base, dot),
+        }
+    }
+}
+
+impl Selecting for Qualident {
+    fn on(self, base: Term) -> Term {
+        let selected = self
+            .segments
+            .into_iter()
+            .fold(base, |term, (dot, segment)| segment.after(term, dot));
+        self.end.on(selected)
+    }
+}
+
+impl Dotted for Invoked {
+    fn after(self, base: Term, dot: Lexeme) -> Term {
+        Term::Tree(Tree {
+            kind: NodeKind::MethodCall,
+            children: [base.into(), Piece::Token(dot)]
+                .into_iter()
+                .chain(
+                    self.arguments
+                        .map(|arguments| Piece::Tree(arguments.tree())),
+                )
+                .chain([Piece::Token(self.name), Piece::Woven(self.call.0)])
+                .collect(),
+        })
+    }
+}
+
+impl Dotted for Select {
+    fn after(self, base: Term, dot: Lexeme) -> Term {
+        match self {
+            Select::Field(name) => Term::Tree(Tree {
+                kind: NodeKind::FieldAccess,
+                children: vec![base.into(), Piece::Token(dot), Piece::Token(name)],
+            }),
+            Select::Invoked(invoked) => invoked.after(base, dot),
+        }
+    }
+}
+
+impl Dotted for Segment {
+    fn after(self, base: Term, dot: Lexeme) -> Term {
+        match self {
+            Segment::Field(name) => Select::Field(name).after(base, dot),
+            Segment::Typed(arguments, name) => Term::Tree(Tree {
+                kind: NodeKind::FieldAccess,
+                children: vec![
+                    base.into(),
+                    Piece::Token(dot),
+                    Piece::Tree(arguments.tree()),
+                    Piece::Token(name),
+                ],
+            }),
+        }
+    }
+}
+
+impl Dotted for selectors::Dotted {
+    fn after(self, base: Term, dot: Lexeme) -> Term {
+        match self {
+            selectors::Dotted::Super(keyword, call) => call.on(Term::Tree(Tree {
+                kind: NodeKind::Super,
+                children: vec![base.into(), Piece::Token(dot), Piece::Token(keyword)],
+            })),
+            selectors::Dotted::Created(created) => Term::Tree(Tree {
+                kind: NodeKind::NewClass,
+                children: vec![base.into(), Piece::Token(dot), Piece::Spread(created)],
+            }),
+            selectors::Dotted::Select(select) => select.after(base, dot),
+        }
+    }
+}
+
+impl Dotted for Qualified {
+    fn after(self, base: Term, dot: Lexeme) -> Term {
+        let keyword = |base: Term, kind, keyword| {
+            Term::Tree(Tree {
+                kind,
+                children: vec![base.into(), Piece::Token(dot), Piece::Token(keyword)],
+            })
+        };
+        match self {
+            Qualified::Class(class) => keyword(base, NodeKind::ClassLiteral, class),
+            Qualified::This(this) => keyword(base, NodeKind::This, this),
+            Qualified::Super(super_, suffix) => suffix.on(keyword(base, NodeKind::Super, super_)),
+            Qualified::Created(created) => selectors::Dotted::Created(created).after(base, dot),
+            Qualified::Invoked(invoked) => invoked.after(base, dot),
         }
     }
 }
