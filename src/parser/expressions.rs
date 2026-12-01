@@ -199,7 +199,7 @@ impl Parser<'_> {
                 (Declared::Explicit, varargs)
             }
             TypeStart::Other => {
-                let ty = self.unchecked_type(|q| q.type_or_void(Self::ty))?;
+                let ty = self.unchecked_type()?;
                 let declared = self.declared_kind(&ty)?;
                 parameter.push(ty);
                 (declared, self.variable_arity(&mut parameter)?)
@@ -890,7 +890,7 @@ impl Parser<'_> {
                 | Keyword::Double,
             ) => self.expression_type()?,
             TokenKind::Punct(Punct::Lt) => {
-                children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
+                children.push(self.type_arguments()?);
                 match self.kind(0) {
                     TokenKind::Keyword(Keyword::This | Keyword::Super) => self.bump(&mut children),
                     _ => return self.fail("illegal start of expression"),
@@ -915,7 +915,7 @@ impl Parser<'_> {
                     },
                     (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::At)) => NameRead::Name,
                     _ => match self.probe(|p| {
-                        p.unchecked_type(|p| p.type_or_void(Self::ty))?;
+                        p.unchecked_type()?;
                         Ok((p.kind(0), p.kind(1)))
                     }) {
                         Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
@@ -1171,12 +1171,12 @@ impl Parser<'_> {
             self.bump(&mut children);
             self.name(&mut children)?;
         }
-        children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
+        children.push(self.type_arguments()?);
         while self.kind(0) == TokenKind::Punct(Punct::Dot) {
             self.bump(&mut children);
             self.name(&mut children)?;
             if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
+                children.push(self.type_arguments()?);
             }
         }
         let ty = self.array_type(Element::Node(Node {
@@ -1199,7 +1199,7 @@ impl Parser<'_> {
     }
 
     fn expression_type(&mut self) -> Parsed {
-        let ty = self.unchecked_type(|p| p.type_or_void(Self::ty))?;
+        let ty = self.unchecked_type()?;
         self.probe(|p| {
             while p.kind(0) == TokenKind::Punct(Punct::At) {
                 p.annotation()?;
@@ -1228,7 +1228,7 @@ impl Parser<'_> {
         self.bump(&mut children);
         let typed = self.kind(0) == TokenKind::Punct(Punct::Lt);
         if typed {
-            children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
+            children.push(self.type_arguments()?);
         }
         let annotations = self.type_annotations()?;
         let created = match (self.kind(0), typed) {
@@ -1249,7 +1249,7 @@ impl Parser<'_> {
                 TokenKind::Identifier
                 | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
                 _,
-            ) => self.class_type(annotations)?,
+            ) => self.class_type(annotations, Self::creator_type_arguments)?,
             _ => return self.missing("<identifier> expected"),
         };
         let array = matches!(&created, Element::Node(node) if node.kind == NodeKind::ArrayType);
@@ -1349,9 +1349,7 @@ impl Parser<'_> {
                 let mut children = vec![base];
                 self.bump(&mut children);
                 let arguments = match self.kind(0) {
-                    TokenKind::Punct(Punct::Lt) => {
-                        Some(self.type_arguments(|p| p.type_or_void(Self::ty))?)
-                    }
+                    TokenKind::Punct(Punct::Lt) => Some(self.type_arguments()?),
                     _ => None,
                 };
                 let saved = arguments.as_ref().map(|_| chain);
@@ -1428,7 +1426,7 @@ impl Parser<'_> {
                 let mut children = vec![base];
                 self.bump(&mut children);
                 if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                    children.push(self.type_arguments(|p| p.type_or_void(Self::ty))?);
+                    children.push(self.type_arguments()?);
                 }
                 match self.kind(0) {
                     TokenKind::Keyword(Keyword::New) => self.bump(&mut children),

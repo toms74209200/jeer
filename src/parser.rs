@@ -905,6 +905,14 @@ mod tests {
                 r#"(CompilationUnit (InterfaceDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Literal))))))"#,
             ),
             (
+                r#"class A { Object f = new B<C>(); }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (NewClass (ClassType (TypeArguments (ClassType))) (Arguments)))))))"#,
+            ),
+            (
+                r#"class A { List<@B ? extends C> f; }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType (TypeArguments (Wildcard (Annotation (QualifiedName)) (ClassType)))) (VariableDeclarator)))))"#,
+            ),
+            (
                 r#"class A { @Ann(x = {@B, @C}) int f; }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers (Annotation (QualifiedName) (AnnotationArguments (ElementValuePair (ElementValueArray (Annotation (QualifiedName)) (Annotation (QualifiedName))))))) (PrimitiveType) (VariableDeclarator)))))"#,
             ),
@@ -1541,6 +1549,34 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/reject-empty-type-arguments-field/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-empty-type-arguments-field/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-empty-type-arguments-parameter/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-empty-type-arguments-parameter/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-empty-type-arguments-local/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-empty-type-arguments-local/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-empty-type-arguments-split-lines/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-empty-type-arguments-split-lines/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-call-selector-type-arguments-this-after-comment/input.java"

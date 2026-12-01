@@ -4,7 +4,7 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parsed {
-        let ty = self.unchecked_type(|p| p.type_or_void(Self::ty))?;
+        let ty = self.unchecked_type()?;
         self.annotations_end(ty)
     }
 
@@ -47,12 +47,12 @@ impl Parser<'_> {
         }))
     }
 
-    pub(super) fn unchecked_type(&mut self, argument: fn(&mut Self) -> Parsed) -> Parsed {
-        let base = self.type_base(argument)?;
+    pub(super) fn unchecked_type(&mut self) -> Parsed {
+        let base = self.type_base()?;
         self.array_type(base)
     }
 
-    pub(super) fn type_base(&mut self, argument: fn(&mut Self) -> Parsed) -> Parsed {
+    pub(super) fn type_base(&mut self) -> Parsed {
         let annotations = self.type_annotations()?;
         match self.kind(0) {
             TokenKind::Keyword(
@@ -67,7 +67,7 @@ impl Parser<'_> {
             ) => Ok(self.primitive(annotations)),
             TokenKind::Identifier
             | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
-                self.class_type_name(annotations, argument)
+                self.class_type_name(annotations, Self::type_arguments)
             }
             _ => self.fail("illegal start of type"),
         }
@@ -219,21 +219,25 @@ impl Parser<'_> {
         Ok(name)
     }
 
-    pub(super) fn class_type(&mut self, annotations: Vec<Element>) -> Parsed {
-        let base = self.class_type_name(annotations, |p| p.type_or_void(Self::ty))?;
+    pub(super) fn class_type(
+        &mut self,
+        annotations: Vec<Element>,
+        arguments: fn(&mut Self) -> Parsed,
+    ) -> Parsed {
+        let base = self.class_type_name(annotations, arguments)?;
         self.array_type(base)
     }
 
     pub(super) fn class_type_name(
         &mut self,
         annotations: Vec<Element>,
-        argument: fn(&mut Self) -> Parsed,
+        arguments: fn(&mut Self) -> Parsed,
     ) -> Parsed {
         let mut children = annotations;
         children.extend(self.type_name()?);
         loop {
             if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                children.push(self.type_arguments(argument)?);
+                children.push(arguments(self)?);
             }
             let annotated = self.probe(|p| {
                 let mut ignored = Vec::new();
@@ -316,62 +320,65 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn type_arguments(&mut self, reader: fn(&mut Self) -> Parsed) -> Parsed {
+    pub(super) fn creator_type_arguments(&mut self) -> Parsed {
+        match self.kind(1) {
+            TokenKind::Punct(Punct::Gt) => {
+                let mut children = Vec::new();
+                self.bump(&mut children);
+                self.bump(&mut children);
+                Ok(Element::Node(Node {
+                    kind: NodeKind::TypeArguments,
+                    children,
+                }))
+            }
+            _ => self.type_arguments(),
+        }
+    }
+
+    pub(super) fn type_arguments(&mut self) -> Parsed {
         let mut children = Vec::new();
         self.bump(&mut children);
-        if !matches!(
-            self.kind(0),
-            TokenKind::Punct(
-                Punct::Gt
-                    | Punct::GtGt
-                    | Punct::GtGtGt
-                    | Punct::GtEq
-                    | Punct::GtGtEq
-                    | Punct::GtGtGtEq
-            )
-        ) {
-            loop {
-                let wildcard = self.probe(|p| {
-                    let mut ignored = Vec::new();
-                    while p.kind(0) == TokenKind::Punct(Punct::At) {
-                        p.annotation()?;
-                    }
-                    p.bump(&mut ignored);
-                    Ok(ignored.last().cloned())
-                });
-                match wildcard {
-                    Ok(Some(Element::Token(question)))
-                        if question.kind == TokenKind::Punct(Punct::Question) =>
-                    {
-                        let mut argument = Vec::new();
-                        while self.kind(0) == TokenKind::Punct(Punct::At) {
-                            argument.push(self.annotation()?);
-                        }
-                        if self.kind(1) == TokenKind::Identifier {
-                            return self.fail(">, extends, or super expected");
-                        }
-                        self.bump(&mut argument);
-                        match self.kind(0) {
-                            TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
-                                self.bump(&mut argument);
-                                argument.push(reader(self)?);
-                            }
-                            TokenKind::Keyword(
-                                Keyword::Underscore | Keyword::Assert | Keyword::Enum,
-                            ) => self.name(&mut argument)?,
-                            _ => {}
-                        }
-                        children.push(Element::Node(Node {
-                            kind: NodeKind::Wildcard,
-                            children: argument,
-                        }));
-                    }
-                    _ => children.push(reader(self)?),
+        loop {
+            let wildcard = self.probe(|p| {
+                let mut ignored = Vec::new();
+                while p.kind(0) == TokenKind::Punct(Punct::At) {
+                    p.annotation()?;
                 }
-                match self.kind(0) {
-                    TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                    _ => break,
+                p.bump(&mut ignored);
+                Ok(ignored.last().cloned())
+            });
+            match wildcard {
+                Ok(Some(Element::Token(question)))
+                    if question.kind == TokenKind::Punct(Punct::Question) =>
+                {
+                    let mut argument = Vec::new();
+                    while self.kind(0) == TokenKind::Punct(Punct::At) {
+                        argument.push(self.annotation()?);
+                    }
+                    if self.kind(1) == TokenKind::Identifier {
+                        return self.fail(">, extends, or super expected");
+                    }
+                    self.bump(&mut argument);
+                    match self.kind(0) {
+                        TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
+                            self.bump(&mut argument);
+                            argument.push(self.type_or_void(Self::ty)?);
+                        }
+                        TokenKind::Keyword(
+                            Keyword::Underscore | Keyword::Assert | Keyword::Enum,
+                        ) => self.name(&mut argument)?,
+                        _ => {}
+                    }
+                    children.push(Element::Node(Node {
+                        kind: NodeKind::Wildcard,
+                        children: argument,
+                    }));
                 }
+                _ => children.push(self.type_or_void(Self::ty)?),
+            }
+            match self.kind(0) {
+                TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
+                _ => break,
             }
         }
         self.close_angle(&mut children, "> or ',' expected")?;

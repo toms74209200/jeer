@@ -152,7 +152,7 @@ impl Parser<'_> {
     }
 
     fn bare_resource(&mut self) -> Result<Option<Element>, ParseError> {
-        let ty = self.class_type_name(Vec::new(), |p| p.type_or_void(Self::ty))?;
+        let ty = self.class_type_name(Vec::new(), Self::type_arguments)?;
         if let Element::Node(Node { children, .. }) = &ty
             && let Some(Element::Node(
                 arguments @ Node {
@@ -176,7 +176,7 @@ impl Parser<'_> {
     fn array_resource(&mut self) -> ArrayResource {
         let start = self.token(0).map_or(self.source.len(), |t| t.start);
         self.probe(|p| {
-            let base = p.type_base(|p| p.type_or_void(Self::ty))?;
+            let base = p.type_base()?;
             let generic = matches!(
                 &base,
                 Element::Node(Node { children, .. }) if children.iter().any(|child| matches!(
@@ -377,13 +377,12 @@ impl Parser<'_> {
         array: &str,
     ) -> Result<Option<Element>, ParseError> {
         let start = self.probe(Self::generic_start);
-        let end =
-            self.probe(
-                |p| match p.class_type_name(Vec::new(), |p| p.type_or_void(Self::ty)) {
-                    Ok(_) => p.type_end(),
-                    Err(_) => Ok(TypeEnd::Other),
-                },
-            );
+        let end = self.probe(
+            |p| match p.class_type_name(Vec::new(), Self::type_arguments) {
+                Ok(_) => p.type_end(),
+                Err(_) => Ok(TypeEnd::Other),
+            },
+        );
         match (start, end) {
             (Err(_), _) | (Ok(()), Ok(TypeEnd::Other)) => Ok(None),
             (Ok(()), Ok(TypeEnd::Bare)) => bare(self),
