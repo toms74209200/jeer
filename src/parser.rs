@@ -1,3 +1,4 @@
+mod creators;
 mod declarations;
 mod expressions;
 mod grammar;
@@ -31,7 +32,6 @@ enum Expected {
     RParen,
     LBrace,
     RBrace,
-    RBracket,
     Semicolon,
     Colon,
     Assign,
@@ -322,14 +322,6 @@ impl Parser<'_> {
                 self.raw = woven.end;
                 lead(before, woven.element)
             }
-            Piece::Spread(woven) => self
-                .thread(Piece::Woven(woven))
-                .into_iter()
-                .flat_map(|element| match element {
-                    Element::Node(node) => node.children,
-                    token @ Element::Token(_) => vec![token],
-                })
-                .collect(),
             Piece::Element(element) => vec![element],
         }
     }
@@ -350,7 +342,6 @@ impl Parser<'_> {
             Expected::RParen => (TokenKind::Punct(Punct::RParen), "')' expected"),
             Expected::LBrace => (TokenKind::Punct(Punct::LBrace), "'{' expected"),
             Expected::RBrace => (TokenKind::Punct(Punct::RBrace), "'}' expected"),
-            Expected::RBracket => (TokenKind::Punct(Punct::RBracket), "']' expected"),
             Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
             Expected::Colon => (TokenKind::Punct(Punct::Colon), ": expected"),
             Expected::Assign => (TokenKind::Punct(Punct::Assign), "= expected"),
@@ -1266,52 +1257,12 @@ mod tests {
     }
 
     #[test]
-    fn when_weave_with_spread_pieces_then_returns_their_children_with_the_trivia_before_each() {
-        let source = " a /* c */ b";
-        let (scanned, _) = Scanned::new(source).expect("the source lexes");
-        let tokens = scanned.tokens.clone();
-        let tree = Tree {
-            kind: NodeKind::NewClass,
-            children: vec![
-                Piece::Spread(grammar::Woven {
-                    element: Element::Node(Node {
-                        kind: NodeKind::QualifiedName,
-                        children: vec![Element::Token(tokens[1])],
-                    }),
-                    start: 1,
-                    end: 2,
-                }),
-                Piece::Spread(grammar::Woven {
-                    element: Element::Token(tokens[5]),
-                    start: 5,
-                    end: 6,
-                }),
-            ],
-        };
-        let mut parser = Parser::from(&scanned);
-
-        let woven = parser.weave(tree);
-
-        assert_eq!(
-            (woven, parser.raw),
-            (
-                Element::Node(Node {
-                    kind: NodeKind::NewClass,
-                    children: tokens.iter().copied().map(Element::Token).collect(),
-                }),
-                6,
-            )
-        );
-    }
-
-    #[test]
     fn when_expect_with_each_kind_of_token_then_returns_javac_s_accept_message() {
         let cases = [
             (Expected::LParen, "'(' expected"),
             (Expected::RParen, "')' expected"),
             (Expected::LBrace, "'{' expected"),
             (Expected::RBrace, "'}' expected"),
-            (Expected::RBracket, "']' expected"),
             (Expected::Semicolon, "';' expected"),
             (Expected::Colon, ": expected"),
             (Expected::Assign, "= expected"),
@@ -1336,6 +1287,40 @@ mod tests {
     #[test]
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
+            (r#"class A { void g() { x = new <@A a .B>C[1]; } }"#, 35),
+            (r#"class A { void g() { x = new <a. @X B>C[1]; } }"#, 33),
+            (r#"class A { void g() { x = new <B @X []>C[1]; } }"#, 32),
+            (r#"class A { void g() { x = new <@A B <C>>D[1]; } }"#, 35),
+            (r#"class A { void g() { x = new <int @X []>C[1]; } }"#, 37),
+            (r#"class A { void g() { x = new A<>.(); } }"#, 32),
+            (r#"class A { void g() { x = new <a .B>C[1]; } }"#, 32),
+            (r#"class A { void g() { x = new A[1][] @B; } }"#, 36),
+            (r#"class A { void g() { x = new int[] @A(1 2) {}; } }"#, 39),
+            (r#"class A { Object f = new int[1] {}"#, 32),
+            (r#"class A { Object f = new A<>[1]"#, 26),
+            (r#"class A { Object f = new <T>A[1]"#, 26),
+            (r#"class A { Object f = new int[] @A"#, 31),
+            (r#"class A { void g() { x = new A[1] @B; } }"#, 38),
+            (r#"class A { void g() { x = a.new B[1]; } }"#, 32),
+            (r#"class A { void g() { x = a.new int[1]; } }"#, 30),
+            (r#"class A { void g() { x = f().new B[] {}; } }"#, 34),
+            (r#"class A { void g() { int[] y = {1 2}; } }"#, 33),
+            (r#"class A { void g() { x = new <T>A[1]; } }"#, 30),
+            (r#"class A { void g() { x = new A<>[1]; } }"#, 30),
+            (r#"class A { void g() { x = new A<>.B(); } }"#, 32),
+            (r#"class A { void g() { x = new A[][1]; } }"#, 33),
+            (r#"class A { void g() { x = a.new B<?>(); } }"#, 33),
+            (r#"class A { void g() { x = new A[1][][2]; } }"#, 36),
+            (r#"class A { void g() { x = a.new B.C(); } }"#, 32),
+            (r#"class A { Object f = new <? extends T>A(); }"#, 26),
+            (r#"class A { void g() { x = new int[]; } }"#, 34),
+            (r#"class A { void g() { x = new int[1] {}; } }"#, 36),
+            (r#"class A { void g() { x = new int[] @A {}; } }"#, 35),
+            (r#"class A { void g() { x = new int[] {,1}; } }"#, 37),
+            (r#"class A { void g() { x = new A.(); } }"#, 31),
+            (r#"class A { void g() { x = new A; } }"#, 30),
+            (r#"class A { void g() { x = new int; } }"#, 32),
+            (r#"class A { void g() { x = new int @A; } }"#, 35),
             ("class A { A() { <? extends T>this(); } }", 17),
             ("class A { <T> A() { <T> this\n .x(); } }", 30),
             ("class A { <T> A() { <T> super // c\n\n .x(); } }", 37),
@@ -1970,6 +1955,262 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-select-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-select-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-member-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-member-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-dimension-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-dimension-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-generic-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-generic-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-primitive-dimension-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-primitive-dimension-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-select-after-diamond-without-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-select-after-diamond-without-name/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-select-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-select-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-annotation-after-empty-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-annotation-after-empty-dimension/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-malformed-annotation-before-initializer/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-malformed-annotation-before-initializer/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-dimension-and-initializer-at-end/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-dimension-and-initializer-at-end/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-diamond-at-end/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-diamond-at-end/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-at-end/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments-at-end/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-annotation-before-initializer-at-end/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-annotation-before-initializer-at-end/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-annotation-after-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-annotation-after-dimension/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-qualified-creator-array/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-qualified-creator-array/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-creator-primitive-array/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-creator-primitive-array/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-qualified-creator-array-initializer/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-qualified-creator-array-initializer/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-initializer-missing-comma/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-initializer-missing-comma/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-type-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-array-creation-diamond/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-array-creation-diamond/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-select-after-diamond/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-select-after-diamond/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-sized-after-empty-first/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-sized-after-empty-first/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-qualified-creator-wildcard/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-creator-wildcard/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-sized-after-empty/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-sized-after-empty/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-qualified-creator-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-creator-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-type-argument-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-type-argument-creator/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-dimension-missing/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-dimension-missing/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-dimension-and-initializer/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-dimension-and-initializer/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-annotation-before-initializer/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-creation-annotation-before-initializer/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-initializer-leading-comma-element/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-array-initializer-leading-comma-element/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-creator-dot-without-name/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-dot-without-name/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-creator-without-arguments/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-without-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-primitive-creator-without-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-primitive-creator-without-dimension/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-primitive-creator-annotation-without-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-primitive-creator-annotation-without-dimension/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-wildcard-type-argument-constructor-invocation/input.java"

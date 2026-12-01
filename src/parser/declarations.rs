@@ -1,3 +1,4 @@
+use super::creators::ARRAY_INITIALIZER;
 use super::projection::Construct;
 use super::types::{
     DeclaratorShape, THROWN_TYPE, TYPE_OR_VOID, UNRESTRICTED_TYPE,
@@ -519,27 +520,10 @@ impl Parser<'_> {
     }
 
     pub(super) fn variable_initializer(&mut self) -> Parsed {
-        match self.kind(0) {
-            TokenKind::Punct(Punct::LBrace) => self.array_initializer(),
-            _ => self.expression(),
+        match self.take_if(ARRAY_INITIALIZER, Construct::ArrayInitializer)? {
+            Some(initializer) => Ok(initializer),
+            None => self.expression(),
         }
-    }
-
-    pub(super) fn array_initializer(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.bump(&mut children);
-        loop {
-            match self.kind(0) {
-                TokenKind::Punct(Punct::RBrace) => break,
-                TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                _ => children.push(self.variable_initializer()?),
-            }
-        }
-        self.bump(&mut children);
-        Ok(Element::Node(Node {
-            kind: NodeKind::ArrayInitializer,
-            children,
-        }))
     }
 
     pub(super) fn type_declaration(&mut self, mut children: Vec<Element>) -> Parsed {

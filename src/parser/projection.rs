@@ -1,3 +1,4 @@
+use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Closing, Lexeme, Woven};
 use super::selectors::{
     self, Call, ClassLiteral, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest,
@@ -20,7 +21,6 @@ pub(super) enum Piece {
     Split(Lexeme),
     Tree(Tree),
     Woven(Woven),
-    Spread(Woven),
     Element(Element),
 }
 
@@ -65,7 +65,7 @@ pub(super) enum Construct {
     Dimension(Dimension),
     Type(Type),
     ClassType(ClassType<TypeArguments>),
-    CreatedType(Type<CreatorArguments>),
+    ArrayInitializer(ArrayInitializer),
     TypeArguments(TypeArguments),
     TypeOrVoid(TypeOrVoid),
 }
@@ -218,7 +218,7 @@ pub(super) fn project(construct: Construct) -> Tree {
                 .collect(),
         },
         Construct::Type(ty) => ty.tree(),
-        Construct::CreatedType(ty) => ty.tree(),
+        Construct::ArrayInitializer(initializer) => initializer.tree(),
         Construct::ClassType(class) => class.tree(),
         Construct::TypeArguments(arguments) => arguments.tree(),
         Construct::TypeOrVoid(ty) => ty.tree(),
@@ -331,7 +331,7 @@ impl<A: Projected> Projected for TypeArguments<A> {
     }
 }
 
-impl Projected for CreatorArguments {
+impl<A: Projected> Projected for CreatorArguments<A> {
     fn tree(self) -> Tree {
         match self {
             CreatorArguments::Diamond { open, close } => Tree {
@@ -535,10 +535,7 @@ impl Dotted for selectors::Dotted {
                 kind: NodeKind::Super,
                 children: vec![base.into(), Piece::Token(dot), Piece::Token(keyword)],
             })),
-            selectors::Dotted::Created(created) => Term::Tree(Tree {
-                kind: NodeKind::NewClass,
-                children: vec![base.into(), Piece::Token(dot), Piece::Spread(created)],
-            }),
+            selectors::Dotted::Created(created) => (*created).after(base, dot),
             selectors::Dotted::Select(select) => select.after(base, dot),
         }
     }
@@ -556,7 +553,7 @@ impl Dotted for Qualified {
             Qualified::Class(class) => keyword(base, NodeKind::ClassLiteral, class),
             Qualified::This(this) => keyword(base, NodeKind::This, this),
             Qualified::Super(super_, suffix) => suffix.on(keyword(base, NodeKind::Super, super_)),
-            Qualified::Created(created) => selectors::Dotted::Created(created).after(base, dot),
+            Qualified::Created(created) => (*created).after(base, dot),
             Qualified::Invoked(invoked) => invoked.after(base, dot),
         }
     }
@@ -574,6 +571,7 @@ impl From<Head> for Term {
             Head::Literal(literal) => leaf(NodeKind::Literal, literal),
             Head::This(this, call) => call.on(leaf(NodeKind::This, this)),
             Head::Super(super_, suffix) => suffix.on(leaf(NodeKind::Super, super_)),
+            Head::Created(creator) => Term::Tree((*creator).tree()),
             Head::Invocation {
                 arguments,
                 keyword,
@@ -586,6 +584,131 @@ impl From<Head> for Term {
                     Piece::Woven(call.0),
                 ],
             }),
+        }
+    }
+}
+
+impl<A: Projected> IntoIterator for Instance<A> {
+    type Item = Piece;
+    type IntoIter = std::vec::IntoIter<Piece>;
+    fn into_iter(self) -> Self::IntoIter {
+        let base = Base {
+            annotations: self.annotations,
+            kind: BaseKind::Class(self.class),
+        };
+        [Piece::Tree(base.tree()), Piece::Woven(self.call.0)]
+            .into_iter()
+            .chain(self.body.map(Piece::Woven))
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+}
+
+impl Dotted for Inner {
+    fn after(self, base: Term, dot: Lexeme) -> Term {
+        Term::Tree(Tree {
+            kind: NodeKind::NewClass,
+            children: [base.into(), Piece::Token(dot), Piece::Token(self.new)]
+                .into_iter()
+                .chain(
+                    self.arguments
+                        .map(|arguments| Piece::Tree(arguments.tree())),
+                )
+                .chain(self.instance)
+                .collect(),
+        })
+    }
+}
+
+impl Projected for Creator {
+    fn tree(self) -> Tree {
+        let head = std::iter::once(Piece::Token(self.new)).chain(
+            self.arguments
+                .map(|arguments| Piece::Tree(arguments.tree())),
+        );
+        match self.created {
+            Created::Class(instance) => Tree {
+                kind: NodeKind::NewClass,
+                children: head.chain(instance).collect(),
+            },
+            Created::Initialized {
+                base,
+                first,
+                more,
+                initializer,
+            } => {
+                let ty = Type {
+                    base,
+                    dimensions: std::iter::once(first).chain(more).collect(),
+                };
+                Tree {
+                    kind: NodeKind::NewArray,
+                    children: head
+                        .chain([Piece::Tree(ty.tree()), Piece::Tree(initializer.tree())])
+                        .collect(),
+                }
+            }
+            Created::Sized {
+                base,
+                first,
+                more,
+                empty,
+            } => {
+                let sized = |sized: Sized| {
+                    Piece::Tree(Tree {
+                        kind: NodeKind::Dimension,
+                        children: sized
+                            .annotations
+                            .into_iter()
+                            .map(Piece::Woven)
+                            .chain([
+                                Piece::Token(sized.open),
+                                Piece::Woven(sized.size),
+                                Piece::Token(sized.close),
+                            ])
+                            .collect(),
+                    })
+                };
+                Tree {
+                    kind: NodeKind::NewArray,
+                    children: head
+                        .chain([Piece::Tree(base.tree())])
+                        .chain(std::iter::once(first).chain(more).map(sized))
+                        .chain(
+                            empty.into_iter().map(|dimension| {
+                                Piece::Tree(project(Construct::Dimension(dimension)))
+                            }),
+                        )
+                        .collect(),
+                }
+            }
+        }
+    }
+}
+
+impl Projected for ArrayInitializer {
+    fn tree(self) -> Tree {
+        let elements: Vec<Piece> = match self.elements {
+            Elements::Empty => Vec::new(),
+            Elements::Comma(comma) => vec![Piece::Token(comma)],
+            Elements::Listed {
+                first,
+                rest,
+                trailing,
+            } => std::iter::once(Piece::Woven(first))
+                .chain(
+                    rest.into_iter()
+                        .flat_map(|(comma, element)| [Piece::Token(comma), Piece::Woven(element)]),
+                )
+                .chain(trailing.map(Piece::Token))
+                .collect(),
+        };
+        Tree {
+            kind: NodeKind::ArrayInitializer,
+            children: std::iter::once(Piece::Token(self.open))
+                .chain(elements)
+                .chain([Piece::Token(self.close)])
+                .collect(),
         }
     }
 }

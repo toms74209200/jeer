@@ -1,5 +1,6 @@
 use std::marker::PhantomData;
 
+use super::creators::{CREATOR, Creator, CreatorGrammar, INNER, Inner, InnerGrammar};
 use super::grammar::{
     Accept, Ahead, Alt, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, Legacy, Lexeme, Many,
     Map, Message, Name, Not, OneOf, Opt, Peek, RIGHT_BRACKET, Ran, Rule, Seq, Woven,
@@ -80,7 +81,7 @@ pub(super) enum SuperSuffix {
 
 pub(super) enum Dotted {
     Super(Lexeme, Call),
-    Created(Woven),
+    Created(Box<Inner>),
     Select(Select),
 }
 
@@ -99,7 +100,7 @@ pub(super) enum Qualified {
     Class(Lexeme),
     This(Lexeme),
     Super(Lexeme, SuperSuffix),
-    Created(Woven),
+    Created(Box<Inner>),
     Invoked(Invoked),
 }
 
@@ -118,6 +119,7 @@ pub(super) enum Head {
     Literal(Lexeme),
     This(Lexeme, Option<Call>),
     Super(Lexeme, SuperSuffix),
+    Created(Box<Creator>),
     Invocation {
         arguments: Explicit,
         keyword: Lexeme,
@@ -172,18 +174,16 @@ const NOT_AFTER_TYPE_ARGUMENTS: OneOf = OneOf(&[
 
 const CLASS: Is = Is(Accept::Class);
 
-const CREATOR: Legacy = Legacy(|parser| parser.creator(Vec::new()));
+pub(super) type CallGrammar = Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Call>;
 
-type CallGrammar = Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Call>;
-
-const CALL: CallGrammar = Map(
+pub(super) const CALL: CallGrammar = Map(
     Seq(Peek(LEFT_PAREN), Legacy(|parser| parser.arguments())),
     |((), call)| Call(call),
 );
 
-type ArgumentsGrammar = Alt<CallGrammar, Fail<Call>>;
+pub(super) type ArgumentsGrammar = Alt<CallGrammar, Fail<Call>>;
 
-const ARGUMENTS: ArgumentsGrammar = Alt(
+pub(super) const ARGUMENTS: ArgumentsGrammar = Alt(
     CALL,
     Fail(
         Message::Expected(Accept::LeftParen),
@@ -272,7 +272,7 @@ type IllegalGrammar<T> = Map<Seq<Peek<OneOf>, Cut<Fail<T>>>, fn(((), T)) -> T>;
 type DottedGrammar = Alt<
     Map<Seq<OneOf, ArgumentsGrammar>, fn((Lexeme, Call)) -> Dotted>,
     Alt<
-        Map<Seq<Peek<OneOf>, Legacy>, fn(((), Woven)) -> Dotted>,
+        Map<InnerGrammar, fn(Inner) -> Dotted>,
         Alt<
             Map<
                 Seq<
@@ -291,9 +291,7 @@ const DOTTED: DottedGrammar = Alt(
         Dotted::Super(keyword, call)
     }),
     Alt(
-        Map(Seq(Peek(NEW), CREATOR), |((), created)| {
-            Dotted::Created(created)
-        }),
+        Map(INNER, |created| Dotted::Created(Box::new(created))),
         Alt(
             Map(
                 Seq(
@@ -417,7 +415,7 @@ type AfterDotGrammar = Alt<
         Alt<
             Map<Seq<OneOf, SuperSuffixGrammar>, fn((Lexeme, SuperSuffix)) -> After>,
             Alt<
-                Map<Seq<Peek<OneOf>, Legacy>, fn(((), Woven)) -> After>,
+                Map<InnerGrammar, fn(Inner) -> After>,
                 Alt<
                     Map<
                         Seq<ExpressionArgumentsGrammar, TypedTailGrammar>,
@@ -441,8 +439,8 @@ const AFTER_DOT: AfterDotGrammar = Alt(
                 After::Qualified(Qualified::Super(keyword, suffix))
             }),
             Alt(
-                Map(Seq(Peek(NEW), CREATOR), |((), created)| {
-                    After::Qualified(Qualified::Created(created))
+                Map(INNER, |created| {
+                    After::Qualified(Qualified::Created(Box::new(created)))
                 }),
                 Alt(
                     Map(
@@ -575,7 +573,7 @@ type HeadGrammar = Alt<
         Map<Seq<OneOf, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> Head>,
         Alt<
             Map<Seq<OneOf, SuperSuffixGrammar>, fn((Lexeme, SuperSuffix)) -> Head>,
-            InvocationGrammar,
+            Alt<Map<CreatorGrammar, fn(Creator) -> Head>, InvocationGrammar>,
         >,
     >,
 >;
@@ -590,26 +588,29 @@ const HEAD: HeadGrammar = Alt(
             Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
                 Head::Super(keyword, suffix)
             }),
-            Map(
-                Seq(
-                    EXPRESSION_ARGUMENTS,
+            Alt(
+                Map(CREATOR, |creator| Head::Created(Box::new(creator))),
+                Map(
                     Seq(
-                        Alt(
-                            THIS_OR_SUPER,
-                            Fail(
-                                Message::IllegalStartOfExpression,
-                                Rule::Current,
-                                PhantomData,
+                        EXPRESSION_ARGUMENTS,
+                        Seq(
+                            Alt(
+                                THIS_OR_SUPER,
+                                Fail(
+                                    Message::IllegalStartOfExpression,
+                                    Rule::Current,
+                                    PhantomData,
+                                ),
                             ),
+                            ARGUMENTS,
                         ),
-                        ARGUMENTS,
                     ),
+                    |(arguments, (keyword, call))| Head::Invocation {
+                        arguments,
+                        keyword,
+                        call,
+                    },
                 ),
-                |(arguments, (keyword, call))| Head::Invocation {
-                    arguments,
-                    keyword,
-                    call,
-                },
             ),
         ),
     ),

@@ -1,0 +1,908 @@
+use std::marker::PhantomData;
+
+use super::TypeContext;
+use super::grammar::{
+    Accept, Ahead, Alt, Any, COMMA, Check, Cut, DOT, Earlier, Fail, Failure, Here, Is,
+    LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition,
+    RIGHT_BRACE, RIGHT_BRACKET, Reason, Rule, Seq, Woven,
+};
+use super::selectors::{ARGUMENTS, ArgumentsGrammar, CALL, Call, CallGrammar, Explicit};
+use super::types::{
+    ANNOTATIONS, AnnotationsGrammar, Base, BaseKind, CREATOR_ARGUMENTS, ClassType,
+    CreatorArguments, CreatorArgumentsGrammar, Dimension, EXPRESSION_ARGUMENTS,
+    ExpressionArgumentsGrammar, INNER_ARGUMENTS, InnerArgumentsGrammar, Member, NameKind,
+    PRIMITIVE, Type, TypeName, TypeOrVoid,
+};
+use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+
+pub(super) struct Creator {
+    pub(super) new: Lexeme,
+    pub(super) arguments: Option<Explicit>,
+    pub(super) created: Created,
+}
+
+pub(super) enum Created {
+    Class(Instance<CreatorArguments>),
+    Initialized {
+        base: Base<CreatorArguments>,
+        first: Dimension,
+        more: Vec<Dimension>,
+        initializer: ArrayInitializer,
+    },
+    Sized {
+        base: Base<CreatorArguments>,
+        first: Sized,
+        more: Vec<Sized>,
+        empty: Vec<Dimension>,
+    },
+}
+
+pub(super) struct Instance<A> {
+    pub(super) annotations: Vec<Woven>,
+    pub(super) class: ClassType<A>,
+    pub(super) call: Call,
+    pub(super) body: Option<Woven>,
+}
+
+pub(super) struct Inner {
+    pub(super) new: Lexeme,
+    pub(super) arguments: Option<Explicit>,
+    pub(super) instance: Instance<CreatorArguments<TypeOrVoid>>,
+}
+
+pub(super) struct Sized {
+    pub(super) annotations: Vec<Woven>,
+    pub(super) open: Lexeme,
+    pub(super) size: Woven,
+    pub(super) close: Lexeme,
+}
+
+pub(super) struct ArrayInitializer {
+    pub(super) open: Lexeme,
+    pub(super) elements: Elements,
+    pub(super) close: Lexeme,
+}
+
+pub(super) enum Elements {
+    Empty,
+    Comma(Lexeme),
+    Listed {
+        first: Woven,
+        rest: Vec<(Lexeme, Woven)>,
+        trailing: Option<Lexeme>,
+    },
+}
+
+pub(super) enum Bracketed {
+    Empty {
+        close: Lexeme,
+        more: Vec<Dimension>,
+        initializer: ArrayInitializer,
+    },
+    Sized {
+        size: Woven,
+        close: Lexeme,
+        more: Vec<Sized>,
+        empty: Vec<Dimension>,
+        initializer: Option<ArrayInitializer>,
+    },
+}
+
+pub(super) struct ArrayRest {
+    annotations: Vec<Woven>,
+    open: Lexeme,
+    bracketed: Bracketed,
+}
+
+pub(super) enum Tail {
+    Array(Box<ArrayRest>),
+    Instance(Call, Option<Woven>),
+}
+
+pub(super) enum Raw {
+    Primitive(Lexeme, ArrayRest),
+    Class(ClassType<CreatorArguments>, Tail),
+}
+
+type Read = (Lexeme, ((Option<Explicit>, (Vec<Woven>, Raw)), Position));
+
+const NEW: OneOf = OneOf(&[TokenKind::Keyword(Keyword::New)]);
+
+const OPEN_BRACE: OneOf = OneOf(&[TokenKind::Punct(Punct::LBrace)]);
+
+const CLOSE_BRACE: OneOf = OneOf(&[TokenKind::Punct(Punct::RBrace)]);
+
+const OPEN_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::LBracket)]);
+
+const CLOSE_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::RBracket)]);
+
+const AT: OneOf = OneOf(&[TokenKind::Punct(Punct::At)]);
+
+const EXPRESSION: Legacy = Legacy(|parser| parser.expression());
+
+const ELEMENT: Legacy = Legacy(|parser| parser.variable_initializer());
+
+type BodyGrammar = Map<Seq<Peek<OneOf>, Legacy>, fn(((), Woven)) -> Woven>;
+
+const BODY: BodyGrammar = Map(
+    Seq(
+        Peek(OPEN_BRACE),
+        Legacy(|parser| parser.class_body(TypeContext::Other)),
+    ),
+    |((), body)| body,
+);
+
+type ElementsGrammar = Alt<
+    Map<Is, fn(Lexeme) -> Elements>,
+    Alt<
+        Map<Peek<OneOf>, fn(()) -> Elements>,
+        Map<
+            Seq<Legacy, Seq<Many<Seq<Ahead<Is, Not>, Legacy>>, Opt<Is>>>,
+            fn((Woven, (Vec<(Lexeme, Woven)>, Option<Lexeme>))) -> Elements,
+        >,
+    >,
+>;
+
+const ELEMENTS: ElementsGrammar = Alt(
+    Map(COMMA, Elements::Comma),
+    Alt(
+        Map(Peek(CLOSE_BRACE), |()| Elements::Empty),
+        Map(
+            Seq(
+                ELEMENT,
+                Seq(
+                    Many(Seq(
+                        Ahead(COMMA, Not(TokenKind::Punct(Punct::RBrace))),
+                        ELEMENT,
+                    )),
+                    Opt(COMMA),
+                ),
+            ),
+            |(first, (rest, trailing))| Elements::Listed {
+                first,
+                rest,
+                trailing,
+            },
+        ),
+    ),
+);
+
+pub(super) type ArrayInitializerGrammar =
+    Map<Seq<OneOf, Seq<ElementsGrammar, Is>>, fn((Lexeme, (Elements, Lexeme))) -> ArrayInitializer>;
+
+pub(super) const ARRAY_INITIALIZER: ArrayInitializerGrammar = Map(
+    Seq(OPEN_BRACE, Seq(ELEMENTS, RIGHT_BRACE)),
+    |(open, (elements, close))| ArrayInitializer {
+        open,
+        elements,
+        close,
+    },
+);
+
+type Position = (usize, Option<Token>);
+
+type BracketGrammar = Check<
+    Seq<Here, Seq<AnnotationsGrammar, Seq<Opt<Seq<OneOf, Is>>, Here>>>,
+    fn(
+        (Position, (Vec<Woven>, (Option<(Lexeme, Lexeme)>, Position))),
+    ) -> Result<Dimension, Failure>,
+>;
+
+const BRACKET: BracketGrammar = Check(
+    Seq(
+        Here,
+        Seq(
+            ANNOTATIONS,
+            Seq(Opt(Seq(OPEN_BRACKET, RIGHT_BRACKET)), Here),
+        ),
+    ),
+    |((start, _), (annotations, (pair, (at, split))))| match pair {
+        Some((open, close)) => Ok(Dimension {
+            annotations,
+            open,
+            close,
+        }),
+        None => Err(Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::IllegalStartOfExpression,
+                rule: Rule::Earlier(Earlier::Lexeme(start)),
+                at,
+                split,
+            }),
+            committed: true,
+        }),
+    },
+);
+
+type BracketsGrammar =
+    Many<Map<Seq<Peek<Alt<OneOf, OneOf>>, BracketGrammar>, fn(((), Dimension)) -> Dimension>>;
+
+const BRACKETS: BracketsGrammar = Many(Map(
+    Seq(Peek(Alt(OPEN_BRACKET, AT)), BRACKET),
+    |((), dimension)| dimension,
+));
+
+type SizedLevelGrammar = Map<
+    Seq<
+        Peek<Ahead<Peek<Alt<OneOf, OneOf>>, Ahead<AnnotationsGrammar, Ahead<Any, Not>>>>,
+        Seq<AnnotationsGrammar, Seq<Any, Seq<Legacy, Is>>>,
+    >,
+    fn(((), (Vec<Woven>, (Lexeme, (Woven, Lexeme))))) -> Sized,
+>;
+
+const SIZED_LEVEL: SizedLevelGrammar = Map(
+    Seq(
+        Peek(Ahead(
+            Peek(Alt(OPEN_BRACKET, AT)),
+            Ahead(
+                ANNOTATIONS,
+                Ahead(Any, Not(TokenKind::Punct(Punct::RBracket))),
+            ),
+        )),
+        Seq(ANNOTATIONS, Seq(Any, Seq(EXPRESSION, RIGHT_BRACKET))),
+    ),
+    |((), (annotations, (open, (size, close))))| Sized {
+        annotations,
+        open,
+        size,
+        close,
+    },
+);
+
+type EmptyLevelGrammar = Map<
+    Seq<Peek<Alt<OneOf, OneOf>>, Seq<AnnotationsGrammar, Seq<Any, Seq<Is, BracketsGrammar>>>>,
+    fn(((), (Vec<Woven>, (Lexeme, (Lexeme, Vec<Dimension>))))) -> Vec<Dimension>,
+>;
+
+const EMPTY_LEVEL: EmptyLevelGrammar = Map(
+    Seq(
+        Peek(Alt(OPEN_BRACKET, AT)),
+        Seq(ANNOTATIONS, Seq(Any, Seq(RIGHT_BRACKET, BRACKETS))),
+    ),
+    |((), (annotations, (open, (close, more))))| {
+        std::iter::once(Dimension {
+            annotations,
+            open,
+            close,
+        })
+        .chain(more)
+        .collect()
+    },
+);
+
+type InitializedGrammar = Alt<ArrayInitializerGrammar, Fail<ArrayInitializer>>;
+
+const INITIALIZED: InitializedGrammar = Alt(
+    ARRAY_INITIALIZER,
+    Fail(Message::ArrayDimensionMissing, Rule::Current, PhantomData),
+);
+
+type BracketedGrammar = Alt<
+    Map<
+        Seq<OneOf, Seq<BracketsGrammar, InitializedGrammar>>,
+        fn((Lexeme, (Vec<Dimension>, ArrayInitializer))) -> Bracketed,
+    >,
+    Map<
+        Seq<
+            Legacy,
+            Seq<
+                Is,
+                Seq<
+                    Many<SizedLevelGrammar>,
+                    Seq<Opt<EmptyLevelGrammar>, Opt<ArrayInitializerGrammar>>,
+                >,
+            >,
+        >,
+        fn(
+            (
+                Woven,
+                (
+                    Lexeme,
+                    (
+                        Vec<Sized>,
+                        (Option<Vec<Dimension>>, Option<ArrayInitializer>),
+                    ),
+                ),
+            ),
+        ) -> Bracketed,
+    >,
+>;
+
+const BRACKETED: BracketedGrammar = Alt(
+    Map(
+        Seq(CLOSE_BRACKET, Seq(BRACKETS, INITIALIZED)),
+        |(close, (more, initializer))| Bracketed::Empty {
+            close,
+            more,
+            initializer,
+        },
+    ),
+    Map(
+        Seq(
+            EXPRESSION,
+            Seq(
+                RIGHT_BRACKET,
+                Seq(
+                    Many(SIZED_LEVEL),
+                    Seq(Opt(EMPTY_LEVEL), Opt(ARRAY_INITIALIZER)),
+                ),
+            ),
+        ),
+        |(size, (close, (more, (empty, initializer))))| Bracketed::Sized {
+            size,
+            close,
+            more,
+            empty: empty.unwrap_or_default(),
+            initializer,
+        },
+    ),
+);
+
+type ArrayRestGrammar = Map<
+    Seq<AnnotationsGrammar, Seq<Is, BracketedGrammar>>,
+    fn((Vec<Woven>, (Lexeme, Bracketed))) -> ArrayRest,
+>;
+
+const ARRAY_REST: ArrayRestGrammar = Map(
+    Seq(ANNOTATIONS, Seq(LEFT_BRACKET, BRACKETED)),
+    |(annotations, (open, bracketed))| ArrayRest {
+        annotations,
+        open,
+        bracketed,
+    },
+);
+
+type SegmentArgumentsGrammar = Check<
+    Seq<CreatorArgumentsGrammar, Opt<Peek<Is>>>,
+    fn((CreatorArguments, Option<()>)) -> Result<CreatorArguments, Failure>,
+>;
+
+const SEGMENT_ARGUMENTS: SegmentArgumentsGrammar = Check(
+    Seq(CREATOR_ARGUMENTS, Opt(Peek(DOT))),
+    |(arguments, dot)| match (arguments, dot) {
+        (CreatorArguments::Diamond { close, .. }, Some(())) => Err(Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::IllegalStartOfType,
+                rule: Rule::Current,
+                at: close.at + 1,
+                split: None,
+            }),
+            committed: true,
+        }),
+        (arguments, _) => Ok(arguments),
+    },
+);
+
+type CreatedClassGrammar = Map<
+    Seq<
+        Name,
+        Seq<
+            Opt<SegmentArgumentsGrammar>,
+            Many<
+                Map<
+                    Seq<Is, Seq<AnnotationsGrammar, Seq<Name, Opt<SegmentArgumentsGrammar>>>>,
+                    fn(
+                        (Lexeme, (Vec<Woven>, (Lexeme, Option<CreatorArguments>))),
+                    ) -> Member<CreatorArguments>,
+                >,
+            >,
+        >,
+    >,
+    fn(
+        (
+            Lexeme,
+            (Option<CreatorArguments>, Vec<Member<CreatorArguments>>),
+        ),
+    ) -> ClassType<CreatorArguments>,
+>;
+
+const CREATED_CLASS: CreatedClassGrammar = Map(
+    Seq(
+        Name,
+        Seq(
+            Opt(SEGMENT_ARGUMENTS),
+            Many(Map(
+                Seq(DOT, Seq(ANNOTATIONS, Seq(Name, Opt(SEGMENT_ARGUMENTS)))),
+                |(dot, (annotations, (name, arguments)))| Member {
+                    dot,
+                    annotations,
+                    name,
+                    arguments,
+                },
+            )),
+        ),
+    ),
+    |(name, (arguments, members))| ClassType {
+        name: TypeName {
+            lexeme: name,
+            kind: NameKind::Plain,
+        },
+        arguments,
+        members,
+    },
+);
+
+type TailGrammar = Alt<
+    Map<ArrayRestGrammar, fn(ArrayRest) -> Tail>,
+    Alt<Map<Seq<CallGrammar, Opt<BodyGrammar>>, fn((Call, Option<Woven>)) -> Tail>, Fail<Tail>>,
+>;
+
+const TAIL: TailGrammar = Alt(
+    Map(ARRAY_REST, |rest| Tail::Array(Box::new(rest))),
+    Alt(
+        Map(Seq(CALL, Opt(BODY)), |(call, body)| {
+            Tail::Instance(call, body)
+        }),
+        Fail(Message::ExpectedParenOrBracket, Rule::Current, PhantomData),
+    ),
+);
+
+type ClassRawGrammar =
+    Map<Seq<CreatedClassGrammar, TailGrammar>, fn((ClassType<CreatorArguments>, Tail)) -> Raw>;
+
+const CLASS_RAW: ClassRawGrammar = Map(Seq(CREATED_CLASS, TAIL), |(class, tail)| {
+    Raw::Class(class, tail)
+});
+
+type PlainGrammar = Seq<
+    AnnotationsGrammar,
+    Alt<Map<Seq<OneOf, ArrayRestGrammar>, fn((Lexeme, ArrayRest)) -> Raw>, ClassRawGrammar>,
+>;
+
+const PLAIN: PlainGrammar = Seq(
+    ANNOTATIONS,
+    Alt(
+        Map(Seq(PRIMITIVE, ARRAY_REST), |(keyword, rest)| {
+            Raw::Primitive(keyword, rest)
+        }),
+        CLASS_RAW,
+    ),
+);
+
+type TypedGrammar = Seq<
+    AnnotationsGrammar,
+    Alt<Map<Seq<Peek<OneOf>, Cut<Fail<Raw>>>, fn(((), Raw)) -> Raw>, ClassRawGrammar>,
+>;
+
+const TYPED: TypedGrammar = Seq(
+    ANNOTATIONS,
+    Alt(
+        Map(
+            Seq(
+                Peek(PRIMITIVE),
+                Cut(Fail(
+                    Message::Expected(Accept::Identifier),
+                    Rule::PreviousEnd,
+                    PhantomData,
+                )),
+            ),
+            |((), illegal)| illegal,
+        ),
+        CLASS_RAW,
+    ),
+);
+
+pub(super) type CreatorGrammar = Check<
+    Seq<
+        OneOf,
+        Seq<
+            Alt<
+                Map<
+                    Seq<ExpressionArgumentsGrammar, TypedGrammar>,
+                    fn((Explicit, (Vec<Woven>, Raw))) -> (Option<Explicit>, (Vec<Woven>, Raw)),
+                >,
+                Map<PlainGrammar, fn((Vec<Woven>, Raw)) -> (Option<Explicit>, (Vec<Woven>, Raw))>,
+            >,
+            Here,
+        >,
+    >,
+    fn(Read) -> Result<Creator, Failure>,
+>;
+
+pub(super) const CREATOR: CreatorGrammar = Check(
+    Seq(
+        NEW,
+        Seq(
+            Alt(
+                Map(Seq(EXPRESSION_ARGUMENTS, TYPED), |(arguments, raw)| {
+                    (Some(arguments), raw)
+                }),
+                Map(PLAIN, |raw| (None, raw)),
+            ),
+            Here,
+        ),
+    ),
+    create,
+);
+
+fn create((new, ((arguments, (annotations, raw)), (at, split))): Read) -> Result<Creator, Failure> {
+    let refused = |message, earlier: Earlier| Failure {
+        reason: Reason::Failed(Proposition {
+            message,
+            rule: Rule::Earlier(earlier),
+            at,
+            split,
+        }),
+        committed: true,
+    };
+    let array = |base: Base<CreatorArguments>, rest: ArrayRest, diamond: Option<Lexeme>| {
+        let created = match rest.bracketed {
+            Bracketed::Empty {
+                close,
+                more,
+                initializer,
+            } => Created::Initialized {
+                base,
+                first: Dimension {
+                    annotations: rest.annotations,
+                    open: rest.open,
+                    close,
+                },
+                more,
+                initializer,
+            },
+            Bracketed::Sized {
+                initializer: Some(initializer),
+                ..
+            } => {
+                return Err(refused(
+                    Message::DimensionAndInitializer,
+                    Earlier::Lexeme(initializer.open.at),
+                ));
+            }
+            Bracketed::Sized {
+                size,
+                close,
+                more,
+                empty,
+                initializer: None,
+            } => Created::Sized {
+                base,
+                first: Sized {
+                    annotations: rest.annotations,
+                    open: rest.open,
+                    size,
+                    close,
+                },
+                more,
+                empty,
+            },
+        };
+        match (diamond, &arguments) {
+            (Some(open), _) => Err(refused(Message::ArrayWithDiamond, Earlier::Lexeme(open.at))),
+            (None, Some(arguments)) => Err(refused(
+                Message::ArrayWithTypeArguments,
+                tree_position(&arguments.first),
+            )),
+            (None, None) => Ok(created),
+        }
+    };
+    let created = match raw {
+        Raw::Class(class, Tail::Instance(call, body)) => Created::Class(Instance {
+            annotations,
+            class,
+            call,
+            body,
+        }),
+        Raw::Class(class, Tail::Array(rest)) => {
+            let diamond = std::iter::once(class.arguments.as_ref())
+                .chain(class.members.iter().map(|member| member.arguments.as_ref()))
+                .rev()
+                .find_map(|listed| listed)
+                .and_then(|listed| match listed {
+                    CreatorArguments::Diamond { open, .. } => Some(*open),
+                    CreatorArguments::Arguments(_) => None,
+                });
+            let base = Base {
+                annotations,
+                kind: BaseKind::Class(class),
+            };
+            array(base, *rest, diamond)?
+        }
+        Raw::Primitive(keyword, rest) => {
+            let base = Base {
+                annotations,
+                kind: BaseKind::Primitive(keyword),
+            };
+            array(base, rest, None)?
+        }
+    };
+    Ok(Creator {
+        new,
+        arguments,
+        created,
+    })
+}
+
+fn tree_position(argument: &TypeOrVoid) -> Earlier {
+    let annotated = |annotations: &[Woven], otherwise: Earlier| {
+        annotations
+            .first()
+            .map_or(otherwise, |annotation| Earlier::Token(annotation.start))
+    };
+    match argument {
+        TypeOrVoid::Void {
+            annotations,
+            keyword,
+        } => annotated(annotations, Earlier::Lexeme(keyword.at)),
+        TypeOrVoid::Type(Type { base, dimensions }) => match (&base.kind, dimensions.first()) {
+            (BaseKind::Primitive(_), Some(dimension)) => Earlier::Lexeme(dimension.open.at),
+            (BaseKind::Class(_), Some(dimension)) => {
+                annotated(&dimension.annotations, Earlier::Lexeme(dimension.open.at))
+            }
+            (BaseKind::Primitive(keyword), None) => {
+                annotated(&base.annotations, Earlier::Lexeme(keyword.at))
+            }
+            (BaseKind::Class(class), None) => match (class.members.last(), &class.arguments) {
+                (Some(member), _) => member.arguments.as_ref().map_or_else(
+                    || annotated(&member.annotations, Earlier::Lexeme(member.dot.at)),
+                    |listed| Earlier::Lexeme(listed.open.at),
+                ),
+                (None, Some(listed)) => Earlier::Lexeme(listed.open.at),
+                (None, None) => annotated(&base.annotations, Earlier::Lexeme(class.name.lexeme.at)),
+            },
+        },
+    }
+}
+
+pub(super) type InnerGrammar = Map<
+    Seq<
+        OneOf,
+        Seq<
+            Opt<ExpressionArgumentsGrammar>,
+            Seq<
+                AnnotationsGrammar,
+                Seq<Name, Seq<Opt<InnerArgumentsGrammar>, Seq<ArgumentsGrammar, Opt<BodyGrammar>>>>,
+            >,
+        >,
+    >,
+    fn(
+        (
+            Lexeme,
+            (
+                Option<Explicit>,
+                (
+                    Vec<Woven>,
+                    (
+                        Lexeme,
+                        (Option<CreatorArguments<TypeOrVoid>>, (Call, Option<Woven>)),
+                    ),
+                ),
+            ),
+        ),
+    ) -> Inner,
+>;
+
+pub(super) const INNER: InnerGrammar = Map(
+    Seq(
+        NEW,
+        Seq(
+            Opt(EXPRESSION_ARGUMENTS),
+            Seq(
+                ANNOTATIONS,
+                Seq(Name, Seq(Opt(INNER_ARGUMENTS), Seq(ARGUMENTS, Opt(BODY)))),
+            ),
+        ),
+    ),
+    |(new, (arguments, (annotations, (name, (listed, (call, body))))))| Inner {
+        new,
+        arguments,
+        instance: Instance {
+            annotations,
+            class: ClassType {
+                name: TypeName {
+                    lexeme: name,
+                    kind: NameKind::Plain,
+                },
+                arguments: listed,
+                members: Vec::new(),
+            },
+            call,
+            body,
+        },
+    },
+);
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::syntax::Element;
+    use crate::parser::{Parser, Scanned};
+
+    #[test]
+    fn when_expression_with_each_creation_then_returns_its_tree_or_javac_s_error() {
+        let cases = [
+            (
+                "new <a.B<C>>D[1];",
+                Err((8, "cannot create array with type arguments")),
+            ),
+            (
+                "new <@A a.B>C[1];",
+                Err((9, "cannot create array with type arguments")),
+            ),
+            (
+                "new <a.@X B>C[1];",
+                Err((7, "cannot create array with type arguments")),
+            ),
+            (
+                "new <B @X []>C[1];",
+                Err((7, "cannot create array with type arguments")),
+            ),
+            (
+                "new <@A B<C>>D[1];",
+                Err((9, "cannot create array with type arguments")),
+            ),
+            (
+                "new <int @X []>C[1];",
+                Err((12, "cannot create array with type arguments")),
+            ),
+            (
+                "new <@A int>C[1];",
+                Err((5, "cannot create array with type arguments")),
+            ),
+            (
+                "new A[1][2][];",
+                Ok(
+                    "(NewArray (ClassType) (Dimension (Literal)) (Dimension (Literal)) (Dimension))",
+                ),
+            ),
+            (
+                "new <T>A[1];",
+                Err((5, "cannot create array with type arguments")),
+            ),
+            (
+                "new <a\n.B>C[1];",
+                Err((7, "cannot create array with type arguments")),
+            ),
+            (
+                "new <B<C>>D[1];",
+                Err((6, "cannot create array with type arguments")),
+            ),
+            (
+                "new <B[]>C[1];",
+                Err((6, "cannot create array with type arguments")),
+            ),
+            (
+                "new <@A B>C[1];",
+                Err((5, "cannot create array with type arguments")),
+            ),
+            (
+                "new <a.B<C>.D>E[1];",
+                Err((11, "cannot create array with type arguments")),
+            ),
+            (
+                "new <int>A[1];",
+                Err((5, "cannot create array with type arguments")),
+            ),
+            (
+                "new <void>A[1];",
+                Err((5, "cannot create array with type arguments")),
+            ),
+            (
+                "new <@A void>A[1];",
+                Err((5, "cannot create array with type arguments")),
+            ),
+            (
+                "new A<B>[1]",
+                Ok("(NewArray (ClassType (TypeArguments (ClassType))) (Dimension (Literal)))"),
+            ),
+            ("new A<>[1];", Err((5, "cannot create array with '<>'"))),
+            (
+                "new A<B>.C<>[1];",
+                Err((10, "cannot create array with '<>'")),
+            ),
+            ("new int[] @A {};", Err((10, "illegal start of expression"))),
+            (
+                "new int[1] {};",
+                Err((
+                    11,
+                    "array creation with both dimension expression and initialization is illegal",
+                )),
+            ),
+            ("new A<>.()", Err((7, "illegal start of type"))),
+            ("new A<B>.C<>.D()", Err((12, "illegal start of type"))),
+            ("new A[1][] @B; }", Err((11, "illegal start of expression"))),
+            ("new int[] @A(1 2) {}", Err((14, "')' expected"))),
+            ("new A()", Ok("(NewClass (ClassType) (Arguments))")),
+            (
+                "new A<>()",
+                Ok("(NewClass (ClassType (TypeArguments)) (Arguments))"),
+            ),
+            (
+                "new <T>A<B>.C<D>(1) {}",
+                Ok(
+                    "(NewClass (TypeArguments (ClassType)) (ClassType (TypeArguments (ClassType)) (TypeArguments (ClassType))) (Arguments (Literal)) (ClassBody))",
+                ),
+            ),
+            (
+                "new @A int[1] @B [2][]",
+                Ok(
+                    "(NewArray (PrimitiveType (Annotation (QualifiedName))) (Dimension (Literal)) (Dimension (Annotation (QualifiedName)) (Literal)) (Dimension))",
+                ),
+            ),
+            (
+                "new A[] {1, {}, {,}, {2,}}",
+                Ok(
+                    "(NewArray (ArrayType (ClassType) (Dimension)) (ArrayInitializer (Literal) (ArrayInitializer) (ArrayInitializer) (ArrayInitializer (Literal))))",
+                ),
+            ),
+            (
+                "new int[] @A [] {}",
+                Ok(
+                    "(NewArray (ArrayType (PrimitiveType) (Dimension) (Dimension (Annotation (QualifiedName)))) (ArrayInitializer))",
+                ),
+            ),
+            (
+                "a.new <T>@A B<>() {}",
+                Ok(
+                    "(NewClass (Name) (TypeArguments (ClassType)) (ClassType (Annotation (QualifiedName)) (TypeArguments)) (Arguments) (ClassBody))",
+                ),
+            ),
+            (
+                "a.new B<C, void>()",
+                Ok(
+                    "(NewClass (Name) (ClassType (TypeArguments (ClassType) (VoidType))) (Arguments))",
+                ),
+            ),
+            (
+                "new A()[0]",
+                Ok("(ArrayAccess (NewClass (ClassType) (Arguments)) (Literal))"),
+            ),
+            ("new <T>int[1]", Err((7, "<identifier> expected"))),
+            ("new <T>A[1]", Err((5, "reached end of file while parsing"))),
+            ("new A<>[1]", Err((5, "reached end of file while parsing"))),
+            ("new A<>.B()", Err((7, "illegal start of type"))),
+            ("new A;", Err((5, "'(' or '[' expected"))),
+            ("new A.()", Err((6, "<identifier> expected"))),
+            ("new int;", Err((7, "'[' expected"))),
+            ("new int @A;", Err((10, "'[' expected"))),
+            ("new int[];", Err((9, "array dimension missing"))),
+            ("new int[] @A {}", Err((10, "illegal start of expression"))),
+            (
+                "new int[] @A",
+                Err((10, "reached end of file while parsing")),
+            ),
+            (
+                "new int[1] {}",
+                Err((11, "reached end of file while parsing")),
+            ),
+            ("new A[][1]", Err((8, "']' expected"))),
+            ("new A[1][][2]", Err((11, "']' expected"))),
+            ("new A[1;", Err((7, "']' expected"))),
+            ("new A[1] @B; }", Err((13, "illegal start of expression"))),
+            (
+                "new A[1] @B",
+                Err((11, "reached end of file while parsing")),
+            ),
+            (
+                "new A[1] @B [2] @C [] []",
+                Ok(
+                    "(NewArray (ClassType) (Dimension (Literal)) (Dimension (Annotation (QualifiedName)) (Literal)) (Dimension (Annotation (QualifiedName))) (Dimension))",
+                ),
+            ),
+            ("new A[1][] @B [2]", Err((15, "']' expected"))),
+            ("new int[] {1 2}", Err((12, "'}' expected"))),
+            ("new int[] {,1}", Err((12, "'}' expected"))),
+            ("a.new B[1]", Err((7, "'(' expected"))),
+            ("a.new B.C()", Err((7, "'(' expected"))),
+            ("a.new B<?>()", Err((8, "illegal start of type"))),
+            ("a.new int()", Err((5, "<identifier> expected"))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser.expression().map(|element| match element {
+                Element::Node(node) => node.to_string(),
+                Element::Token(_) => String::new(),
+            });
+
+            assert_eq!(
+                result.map_err(|error| (error.offset, error.message)),
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message): (usize, &str)| (offset, message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+}

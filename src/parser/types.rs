@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar,
-    IDENTIFIER, Input, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
-    Opt, Peek, Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Woven,
+    AT, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar, IDENTIFIER,
+    Input, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
+    Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Woven,
 };
 use super::projection::{Construct, Piece, project};
 use super::{ParseError, Parser};
@@ -140,9 +140,9 @@ pub(super) struct TypeArguments<A = Argument> {
     pub(super) close: Closing,
 }
 
-pub(super) enum CreatorArguments {
+pub(super) enum CreatorArguments<A = Argument> {
     Diamond { open: Lexeme, close: Lexeme },
-    Arguments(TypeArguments),
+    Arguments(TypeArguments<A>),
 }
 
 pub(super) enum TypeOrVoid {
@@ -275,17 +275,17 @@ pub(super) fn shape(dimensions: &[Dimension]) -> Dimensions {
     }
 }
 
-type AnnotationsGrammar = Many<Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Woven>>;
+pub(super) type AnnotationsGrammar = Many<Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Woven>>;
 
-const ANNOTATIONS: AnnotationsGrammar = Many(Map(
+pub(super) const ANNOTATIONS: AnnotationsGrammar = Many(Map(
     Seq(Peek(AT), Legacy(|parser| parser.annotation())),
     |((), woven)| woven,
 ));
 
-type DimensionGrammar =
+pub(super) type DimensionGrammar =
     Map<Seq<AnnotationsGrammar, Seq<Is, Is>>, fn((Vec<Woven>, (Lexeme, Lexeme))) -> Dimension>;
 
-const DIMENSION: DimensionGrammar = Map(
+pub(super) const DIMENSION: DimensionGrammar = Map(
     Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET)),
     |(annotations, (open, close))| Dimension {
         annotations,
@@ -302,7 +302,7 @@ pub(super) const DIMENSIONS: DimensionsGrammar =
         dimension
     }));
 
-const PRIMITIVE: OneOf = OneOf(&[
+pub(super) const PRIMITIVE: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Boolean),
     TokenKind::Keyword(Keyword::Byte),
     TokenKind::Keyword(Keyword::Short),
@@ -449,30 +449,28 @@ pub(super) const TYPE_ARGUMENTS: TypeArgumentsGrammar = Map(Seq(LESS_THAN, LIST)
 type ExpressionListGrammar =
     Seq<Seq<TypeOrVoidGrammar<TypeGrammar>, Many<Seq<Is, TypeOrVoidGrammar<TypeGrammar>>>>, Close>;
 
+const EXPRESSION_LIST: ExpressionListGrammar =
+    Seq(Seq(TYPE_OR_VOID, Many(Seq(COMMA, TYPE_OR_VOID))), Close);
+
 pub(super) type ExpressionArgumentsGrammar = Map<
     Seq<OneOf, ExpressionListGrammar>,
     fn((Lexeme, Listed<TypeOrVoid>)) -> TypeArguments<TypeOrVoid>,
 >;
 
-pub(super) const EXPRESSION_ARGUMENTS: ExpressionArgumentsGrammar = Map(
-    Seq(
-        LESS_THAN,
-        Seq(Seq(TYPE_OR_VOID, Many(Seq(COMMA, TYPE_OR_VOID))), Close),
-    ),
-    listed!(),
-);
+pub(super) const EXPRESSION_ARGUMENTS: ExpressionArgumentsGrammar =
+    Map(Seq(LESS_THAN, EXPRESSION_LIST), listed!());
 
-pub(super) enum Opened {
+pub(super) enum Opened<A = Argument> {
     Diamond(Lexeme),
-    Listed(Box<Listed>),
+    Listed(Box<Listed<A>>),
 }
 
-type CreatorArgumentsGrammar = Map<
+pub(super) type CreatorArgumentsGrammar = Map<
     Seq<OneOf, Alt<Map<OneOf, fn(Lexeme) -> Opened>, Map<ListGrammar, fn(Listed) -> Opened>>>,
     fn((Lexeme, Opened)) -> CreatorArguments,
 >;
 
-const CREATOR_ARGUMENTS: CreatorArgumentsGrammar = Map(
+pub(super) const CREATOR_ARGUMENTS: CreatorArgumentsGrammar = Map(
     Seq(
         LESS_THAN,
         Alt(
@@ -483,6 +481,31 @@ const CREATOR_ARGUMENTS: CreatorArgumentsGrammar = Map(
     |(open, opened)| match opened {
         Opened::Diamond(close) => CreatorArguments::Diamond { open, close },
         Opened::Listed(listed) => CreatorArguments::Arguments(LISTED((open, *listed))),
+    },
+);
+
+pub(super) type InnerArgumentsGrammar = Map<
+    Seq<
+        OneOf,
+        Alt<
+            Map<OneOf, fn(Lexeme) -> Opened<TypeOrVoid>>,
+            Map<ExpressionListGrammar, fn(Listed<TypeOrVoid>) -> Opened<TypeOrVoid>>,
+        >,
+    >,
+    fn((Lexeme, Opened<TypeOrVoid>)) -> CreatorArguments<TypeOrVoid>,
+>;
+
+pub(super) const INNER_ARGUMENTS: InnerArgumentsGrammar = Map(
+    Seq(
+        LESS_THAN,
+        Alt(
+            Map(GREATER, Opened::Diamond),
+            Map(EXPRESSION_LIST, |listed| Opened::Listed(Box::new(listed))),
+        ),
+    ),
+    |(open, opened)| match opened {
+        Opened::Diamond(close) => CreatorArguments::Diamond { open, close },
+        Opened::Listed(listed) => CreatorArguments::Arguments((listed!())((open, *listed))),
     },
 );
 
@@ -542,9 +565,6 @@ macro_rules! class_type {
 
 pub(super) const CLASS_TYPE: ClassTypeGrammar<Arguments, TypeArguments> = class_type!(Arguments);
 
-const CREATED_CLASS_TYPE: ClassTypeGrammar<CreatorArgumentsGrammar, CreatorArguments> =
-    class_type!(CREATOR_ARGUMENTS);
-
 type BaseGrammar<A, O> = Map<
     Seq<
         AnnotationsGrammar,
@@ -597,21 +617,6 @@ pub(super) const UNCHECKED_TYPE: UncheckedGrammar =
         base,
         dimensions,
     });
-
-pub(super) const CREATED_TYPE: UncheckedOf<CreatorArgumentsGrammar, CreatorArguments> = Map(
-    Seq(
-        base!(
-            CREATED_CLASS_TYPE,
-            Fail(
-                Message::Expected(Accept::Identifier),
-                Rule::PreviousEnd,
-                PhantomData
-            )
-        ),
-        DIMENSIONS,
-    ),
-    |(base, dimensions)| Type { base, dimensions },
-);
 
 type ThrownGrammar = Map<
     Seq<Seq<AnnotationsGrammar, ClassTypeGrammar<Arguments, TypeArguments>>, DimensionsGrammar>,
@@ -838,12 +843,6 @@ mod tests {
                 super::super::projection::Construct::Type,
             )
         };
-        let created: Take = &|p| {
-            p.take(
-                super::CREATED_TYPE,
-                super::super::projection::Construct::CreatedType,
-            )
-        };
         let type_or_void: Take = &|p| {
             p.take(
                 super::TYPE_OR_VOID,
@@ -877,7 +876,7 @@ mod tests {
                 super::super::projection::Construct::ClassType,
             )
         };
-        let cases: [Case; 25] = [
+        let cases: [Case; 23] = [
             ("int", ty, Ok(("(PrimitiveType)", "int"))),
             (
                 "@A int",
@@ -917,12 +916,6 @@ mod tests {
             ("assert", ty, Err((0, crate::parser::ASSERT_KEYWORD))),
             ("int @A x", ty, Err((4, "illegal start of type"))),
             ("int @A x", unchecked, Ok(("(PrimitiveType)", "int"))),
-            ("a<>", created, Ok(("(ClassType (TypeArguments))", "a<>"))),
-            (
-                "a<b>",
-                created,
-                Ok(("(ClassType (TypeArguments (ClassType)))", "a<b>")),
-            ),
             (
                 "@A e",
                 thrown,
