@@ -1518,6 +1518,14 @@ import a.B;"#,
             ),
             ("class A { void f() { x = (List<?\n_>) y; } }", 33),
             ("class A ) {}", 7),
+            ("class A { void f() { x = String[].length; } }", 34),
+            ("class A { void f() { int.length; } }", 25),
+            ("class A { void f() { for (int.length; ;) {} } }", 30),
+            ("class A { void f() { for (int @A x; ;) {} } }", 30),
+            ("class A { void f() { int[]::new; } }", 21),
+            ("class A { void f() { x = int.length; } }", 29),
+            ("class A { void f() { f(int); } }", 26),
+            ("class A { void f() { for (int; ;) {} } }", 26),
         ];
         for (source, offset) in cases {
             let error = parse(source).map_err(|e| e.offset);
@@ -1549,6 +1557,94 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-type-argument/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-type-argument/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-without-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-without-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-without-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-without-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-binding-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-binding-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-binding-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-binding-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-without-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-without-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-without-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-without-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-colon-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-colon-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-colon-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-colon-after-newline/expected.error"
+                ),
+            ),
             (
                 include_str!("../tests/fixtures/gjf/reject-empty-type-arguments-field/input.java"),
                 include_str!(

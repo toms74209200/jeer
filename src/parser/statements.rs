@@ -751,6 +751,25 @@ impl Parser<'_> {
                 }));
             }
             _ => {
+                if let Ok(Some(next)) = self.probe(|p| match p.kind(0) {
+                    TokenKind::Keyword(
+                        Keyword::Boolean
+                        | Keyword::Byte
+                        | Keyword::Short
+                        | Keyword::Int
+                        | Keyword::Long
+                        | Keyword::Char
+                        | Keyword::Float
+                        | Keyword::Double,
+                    ) => {
+                        p.unchecked_type()?;
+                        Ok(Some(p.kind(0)))
+                    }
+                    _ => Ok(None),
+                }) && !matches!(next, TokenKind::Punct(Punct::Dot | Punct::At))
+                {
+                    return self.fail(NOT_A_STATEMENT);
+                }
                 self.bare_type(|p| p.fail(NOT_A_STATEMENT), NOT_A_STATEMENT)?;
                 self.expression_list(&mut init)?;
             }
@@ -867,6 +886,25 @@ impl Parser<'_> {
     }
 
     fn expression_statement(&mut self) -> Parsed {
+        if let Ok(Some(next)) = self.probe(|p| match p.kind(0) {
+            TokenKind::Keyword(
+                Keyword::Boolean
+                | Keyword::Byte
+                | Keyword::Short
+                | Keyword::Int
+                | Keyword::Long
+                | Keyword::Char
+                | Keyword::Float
+                | Keyword::Double,
+            ) => {
+                p.unchecked_type()?;
+                Ok(Some(p.kind(0)))
+            }
+            _ => Ok(None),
+        }) && !matches!(next, TokenKind::Punct(Punct::Dot | Punct::At))
+        {
+            return self.fail(NOT_A_STATEMENT);
+        }
         self.bare_type(|p| p.fail(NOT_A_STATEMENT), NOT_A_STATEMENT)?;
         let expression = self.expression_in_statement()?;
         Self::statement_expression(&expression)?;
