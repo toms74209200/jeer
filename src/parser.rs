@@ -17,6 +17,8 @@ pub struct ParseError {
 
 type Parsed = Result<Element, ParseError>;
 
+const PREMATURE_EOF: &str = "reached end of file while parsing";
+
 #[derive(Debug, Clone, Copy)]
 enum Expected {
     LParen,
@@ -115,10 +117,20 @@ impl Parser<'_> {
 
     fn fail<T>(&self, expected: &str) -> Result<T, ParseError> {
         let offset = self.token(0).map_or(self.source.len(), |t| t.start);
-        Err(ParseError {
-            offset,
-            message: expected.to_owned(),
-        })
+        self.syntax_error(offset, expected)
+    }
+
+    fn syntax_error<T>(&self, offset: usize, expected: &str) -> Result<T, ParseError> {
+        match self.kind(0) {
+            TokenKind::Eof => Err(ParseError {
+                offset,
+                message: PREMATURE_EOF.to_owned(),
+            }),
+            _ => Err(ParseError {
+                offset,
+                message: expected.to_owned(),
+            }),
+        }
     }
 
     fn missing<T>(&self, expected: &str) -> Result<T, ParseError> {
@@ -132,10 +144,7 @@ impl Parser<'_> {
             },
             |rest| rest.start,
         );
-        Err(ParseError {
-            offset,
-            message: expected.to_owned(),
-        })
+        self.syntax_error(offset, expected)
     }
 
     fn trivia(&mut self, out: &mut Vec<Element>) {
@@ -1773,6 +1782,30 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-enum-constants-double-comma-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-brace/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-brace/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-comma/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-comma/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-constant/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-constant/expected.error"
                 ),
             ),
             (
