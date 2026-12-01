@@ -55,12 +55,11 @@ impl Parser<'_> {
         self.expect(Expected::LBrace, &mut children)?;
         loop {
             match self.kind(0) {
-                TokenKind::Punct(Punct::RBrace) => break,
-                TokenKind::Eof => return self.missing("'}' expected"),
+                TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => break,
                 _ => children.push(self.block_statement()?),
             }
         }
-        self.bump(&mut children);
+        self.expect(Expected::RBrace, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::Block,
             children,
@@ -892,7 +891,10 @@ impl Parser<'_> {
     pub(super) fn switch_block(&mut self, rule: fn(&mut Self) -> Parsed) -> Parsed {
         let mut children = Vec::new();
         self.expect(Expected::LBrace, &mut children)?;
-        while self.kind(0) != TokenKind::Punct(Punct::RBrace) {
+        while !matches!(
+            self.kind(0),
+            TokenKind::Punct(Punct::RBrace) | TokenKind::Eof
+        ) {
             let mut entry = vec![self.switch_label()?];
             match self.kind(0) {
                 TokenKind::Punct(Punct::Arrow) => {
@@ -911,7 +913,9 @@ impl Parser<'_> {
                     self.bump(&mut entry);
                     loop {
                         match self.kind(0) {
-                            TokenKind::Keyword(Keyword::Case) | TokenKind::Punct(Punct::RBrace) => {
+                            TokenKind::Keyword(Keyword::Case)
+                            | TokenKind::Punct(Punct::RBrace)
+                            | TokenKind::Eof => {
                                 break;
                             }
                             TokenKind::Keyword(Keyword::Default)
@@ -922,7 +926,6 @@ impl Parser<'_> {
                             {
                                 break;
                             }
-                            TokenKind::Eof => return self.missing("'}' expected"),
                             _ => entry.push(self.block_statement()?),
                         }
                     }
@@ -934,7 +937,7 @@ impl Parser<'_> {
                 _ => return self.missing(": or -> expected"),
             }
         }
-        self.bump(&mut children);
+        self.expect(Expected::RBrace, &mut children)?;
         Ok(Element::Node(Node {
             kind: NodeKind::SwitchBlock,
             children,

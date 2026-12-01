@@ -24,6 +24,7 @@ enum Expected {
     LParen,
     RParen,
     LBrace,
+    RBrace,
     RBracket,
     Semicolon,
     Colon,
@@ -121,16 +122,14 @@ impl Parser<'_> {
     }
 
     fn syntax_error<T>(&self, offset: usize, expected: &str) -> Result<T, ParseError> {
-        match self.kind(0) {
-            TokenKind::Eof => Err(ParseError {
-                offset,
-                message: PREMATURE_EOF.to_owned(),
-            }),
-            _ => Err(ParseError {
-                offset,
-                message: expected.to_owned(),
-            }),
-        }
+        let message = match self.kind(0) {
+            TokenKind::Eof => PREMATURE_EOF,
+            _ => expected,
+        };
+        Err(ParseError {
+            offset,
+            message: message.to_owned(),
+        })
     }
 
     fn missing<T>(&self, expected: &str) -> Result<T, ParseError> {
@@ -173,6 +172,7 @@ impl Parser<'_> {
             Expected::LParen => (TokenKind::Punct(Punct::LParen), "'(' expected"),
             Expected::RParen => (TokenKind::Punct(Punct::RParen), "')' expected"),
             Expected::LBrace => (TokenKind::Punct(Punct::LBrace), "'{' expected"),
+            Expected::RBrace => (TokenKind::Punct(Punct::RBrace), "'}' expected"),
             Expected::RBracket => (TokenKind::Punct(Punct::RBracket), "']' expected"),
             Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
             Expected::Colon => (TokenKind::Punct(Punct::Colon), ": expected"),
@@ -966,6 +966,7 @@ mod tests {
             (Expected::LParen, "'(' expected"),
             (Expected::RParen, "')' expected"),
             (Expected::LBrace, "'{' expected"),
+            (Expected::RBrace, "'}' expected"),
             (Expected::RBracket, "']' expected"),
             (Expected::Semicolon, "';' expected"),
             (Expected::Colon, ": expected"),
@@ -1506,6 +1507,26 @@ import a.B;"#,
             let error = parse(source).map_err(|e| e.offset);
 
             assert_eq!(error.map(|_| ()), Err(offset), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_input_ending_inside_braces_then_returns_javac_s_premature_end() {
+        let cases = [
+            ("class A {", 9),
+            ("class A { void f() {", 20),
+            ("enum E { A; int x;", 18),
+            ("class A { void f() { switch (x) { case 1:", 41),
+            ("class A { void f() { switch (x) { case 1 -> {}", 46),
+        ];
+        for (source, offset) in cases {
+            let error = parse(source).map_err(|e| (e.offset, e.message));
+
+            assert_eq!(
+                error.map(|_| ()),
+                Err((offset, "reached end of file while parsing".to_owned())),
+                "{source}"
+            );
         }
     }
 
