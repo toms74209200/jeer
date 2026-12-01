@@ -1,12 +1,14 @@
 use std::marker::PhantomData;
 
+use super::declarations::{Compound, VariableType};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, Cut, DOT, Fail, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message,
-    Name, OneOf, Opt, Peek, Probe, RIGHT_BRACKET, Rule, Seq, Woven,
+    AT, Accept, Ahead, Alt, Check, Cut, DOT, Fail, Failure, Grammar, Input, Is, LEFT_BRACKET,
+    Legacy, Lexeme, Many, Map, Message, Name, OneOf, Opt, Peek, Probe, Proposition, RIGHT_BRACKET,
+    Ran, Reason, Rule, Seq, Woven,
 };
 use super::projection::{Construct, Piece, project};
 use super::{ParseError, Parsed, Parser};
-use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
@@ -18,6 +20,22 @@ impl Parser<'_> {
             .collect())
     }
 
+    pub(super) fn declarator_dimensions(
+        &mut self,
+        out: &mut Vec<Element>,
+    ) -> Result<DeclaratorShape, ParseError> {
+        let dimensions = self.read(DIMENSIONS)?;
+        let first = dimensions.first().map_or(Dimensions::Absent, |first| {
+            shape(std::slice::from_ref(first))
+        });
+        out.extend(
+            dimensions
+                .into_iter()
+                .map(|dimension| self.weave(project(Construct::Dimension(dimension)))),
+        );
+        Ok(DeclaratorShape(first))
+    }
+
     pub(super) fn dimensions(&mut self, out: &mut Vec<Element>) -> Result<Dimensions, ParseError> {
         let dimensions = self.read(DIMENSIONS)?;
         let shape = shape(&dimensions);
@@ -27,151 +45,6 @@ impl Parser<'_> {
                 .map(|dimension| self.weave(project(Construct::Dimension(dimension)))),
         );
         Ok(shape)
-    }
-
-    pub(super) fn type_or_void(&mut self, other: fn(&mut Self) -> Parsed) -> Parsed {
-        match self.type_start()? {
-            TypeStart::Void => self.void_type(),
-            TypeStart::Other => other(self),
-        }
-    }
-
-    pub(super) fn type_start(&mut self) -> Result<TypeStart, ParseError> {
-        let start = self.probe(|p| {
-            p.annotations()?;
-            Ok(p.kind(0))
-        })?;
-        match start {
-            TokenKind::Keyword(Keyword::Void) => Ok(TypeStart::Void),
-            _ => Ok(TypeStart::Other),
-        }
-    }
-
-    pub(super) fn void_type(&mut self) -> Parsed {
-        let mut children = self.annotations()?;
-        self.bump(&mut children);
-        Ok(Element::Node(Node {
-            kind: NodeKind::VoidType,
-            children,
-        }))
-    }
-
-    pub(super) fn restriction(&self, ty: &Element) -> Restriction {
-        let Some((name, dimensions)) = Self::single_name(ty) else {
-            return Restriction::Unrestricted;
-        };
-        let shape = dimensions
-            .iter()
-            .map(|(_, shape)| *shape)
-            .max()
-            .unwrap_or(Dimensions::Absent);
-        let offset = dimensions
-            .first()
-            .and_then(|(dimension, _)| {
-                dimension
-                    .tokens()
-                    .into_iter()
-                    .find(|token| token.kind == TokenKind::Punct(Punct::LBracket))
-            })
-            .map_or(name.start, |token| token.start);
-        let error = |restricted: &str| ParseError {
-            offset,
-            message: format!("'{restricted}' is not allowed here"),
-        };
-        match (&self.scan.source[name.start..name.end], shape) {
-            (_, Dimensions::Annotated) => Restriction::Unrestricted,
-            ("var", Dimensions::Absent) => Restriction::Var(Arrayed::No, error("var")),
-            ("var", Dimensions::Plain) => Restriction::Var(Arrayed::Yes, error("var")),
-            (restricted, _) if RESTRICTED_TYPE_NAMES.contains(&restricted) => {
-                Restriction::Restricted(error(restricted))
-            }
-            _ => Restriction::Unrestricted,
-        }
-    }
-
-    pub(super) fn unannotated_type(&mut self, read: fn(&mut Self) -> Parsed) -> Parsed {
-        let ty = read(self)?;
-        match self.restriction(&ty) {
-            Restriction::Unrestricted => Ok(ty),
-            Restriction::Var(_, error) | Restriction::Restricted(error) => Err(error),
-        }
-    }
-
-    pub(super) fn dimensions_of(ty: &Element) -> Vec<(&Node, Shape)> {
-        match ty {
-            Element::Node(Node {
-                kind: NodeKind::ArrayType,
-                children,
-            }) => children
-                .iter()
-                .filter_map(|child| match child {
-                    Element::Node(
-                        dimension @ Node {
-                            kind: NodeKind::Dimension,
-                            ..
-                        },
-                    ) => Some((
-                        dimension,
-                        match dimension.children.iter().find_map(|element| match element {
-                            Element::Node(
-                                annotation @ Node {
-                                    kind: NodeKind::Annotation,
-                                    ..
-                                },
-                            ) => annotation.tokens().into_iter().find(|token| {
-                                matches!(token.kind.class(), TokenClass::Significant)
-                            }),
-                            Element::Node(_) | Element::Token(_) => None,
-                        }) {
-                            Some(at) => Shape::Annotated(at),
-                            None => Shape::Plain,
-                        },
-                    )),
-                    Element::Node(_) | Element::Token(_) => None,
-                })
-                .collect(),
-            Element::Node(_) | Element::Token(_) => Vec::new(),
-        }
-    }
-
-    pub(super) fn single_name(ty: &Element) -> Option<(Token, Vec<(&Node, Dimensions)>)> {
-        let element = match ty {
-            Element::Node(Node {
-                kind: NodeKind::ArrayType,
-                children,
-            }) => children.first(),
-            other => Some(other),
-        };
-        let dimension = Self::dimensions_of(ty)
-            .into_iter()
-            .map(|(node, shape)| {
-                (
-                    node,
-                    match shape {
-                        Shape::Plain => Dimensions::Plain,
-                        Shape::Annotated(_) => Dimensions::Annotated,
-                    },
-                )
-            })
-            .collect();
-        let Some(Element::Node(
-            class @ Node {
-                kind: NodeKind::ClassType,
-                ..
-            },
-        )) = element
-        else {
-            return None;
-        };
-        let tokens = class.tokens();
-        let significant: Vec<_> = tokens
-            .iter()
-            .filter(|t| matches!(t.kind.class(), TokenClass::Significant))
-            .collect();
-        match significant.as_slice() {
-            [name] => Some((**name, dimension)),
-            _ => None,
-        }
     }
 
     pub(super) fn creator_type_arguments(&mut self) -> Parsed {
@@ -216,7 +89,7 @@ impl Parser<'_> {
                     match self.kind(0) {
                         TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
                             self.bump(&mut argument);
-                            argument.push(self.type_or_void(|p| p.take(TYPE, Construct::Type))?);
+                            argument.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?);
                         }
                         TokenKind::Keyword(
                             Keyword::Underscore | Keyword::Assert | Keyword::Enum,
@@ -228,7 +101,7 @@ impl Parser<'_> {
                         children: argument,
                     }));
                 }
-                _ => children.push(self.type_or_void(|p| p.take(TYPE, Construct::Type))?),
+                _ => children.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?),
             }
             match self.kind(0) {
                 TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
@@ -243,22 +116,34 @@ impl Parser<'_> {
     }
 }
 
-pub(super) enum Shape {
-    Plain,
-    Annotated(Token),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dimensions {
     Absent,
     Plain,
     Annotated,
 }
 
+pub(super) struct DeclaratorShape(Dimensions);
+
+impl DeclaratorShape {
+    pub(super) fn declare(self, ty: VariableType) -> Result<Compound, ParseError> {
+        match (ty, self.0) {
+            (VariableType::Restricted(error), _)
+            | (VariableType::Var(error), Dimensions::Plain)
+            | (VariableType::VarArray(error), Dimensions::Absent | Dimensions::Plain) => Err(error),
+            (VariableType::Var(error), Dimensions::Absent | Dimensions::Annotated)
+            | (VariableType::VarArray(error), Dimensions::Annotated) => {
+                Ok(Compound::Var(error.offset))
+            }
+            (VariableType::Explicit, _) => Ok(Compound::Other),
+        }
+    }
+}
+
 pub(super) enum Restriction {
     Unrestricted,
-    Var(Arrayed, ParseError),
-    Restricted(ParseError),
+    Var(Arrayed, Failure),
+    Restricted(Failure),
 }
 
 pub(super) enum Arrayed {
@@ -266,11 +151,17 @@ pub(super) enum Arrayed {
     Yes,
 }
 
-pub(super) const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
+#[derive(Clone, Copy)]
+pub(super) enum NameKind {
+    Plain,
+    Var,
+    Restricted(&'static str),
+}
 
-pub(super) enum TypeStart {
-    Void,
-    Other,
+#[derive(Clone, Copy)]
+pub(super) struct TypeName {
+    pub(super) lexeme: Lexeme,
+    pub(super) kind: NameKind,
 }
 
 pub(super) struct Member {
@@ -281,7 +172,7 @@ pub(super) struct Member {
 }
 
 pub(super) struct ClassType {
-    pub(super) name: Lexeme,
+    pub(super) name: TypeName,
     pub(super) arguments: Option<Woven>,
     pub(super) members: Vec<Member>,
 }
@@ -301,13 +192,124 @@ pub(super) struct Type {
     pub(super) dimensions: Vec<Dimension>,
 }
 
+pub(super) enum TypeOrVoid {
+    Void {
+        annotations: Vec<Woven>,
+        keyword: Lexeme,
+    },
+    Type(Type),
+}
+
+pub(super) struct Unrestricted<T>(T);
+
+const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
+
+impl Type {
+    pub(super) fn named(&self) -> Option<TypeName> {
+        match &self.base {
+            Base {
+                annotations,
+                kind:
+                    BaseKind::Class(ClassType {
+                        name,
+                        arguments: None,
+                        members,
+                    }),
+            } if annotations.is_empty() && members.is_empty() => Some(*name),
+            Base { .. } => None,
+        }
+    }
+
+    pub(super) fn restriction(&self) -> Restriction {
+        let at = |name: Lexeme| {
+            self.dimensions
+                .first()
+                .map_or(name.at, |dimension| dimension.open.at)
+        };
+        let failure = |word: &'static str, name: Lexeme| Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::NotAllowedHere(word),
+                rule: Rule::Current,
+                at: at(name),
+                split: None,
+            }),
+            committed: true,
+        };
+        match (self.named(), shape(&self.dimensions)) {
+            (
+                None
+                | Some(TypeName {
+                    kind: NameKind::Plain,
+                    ..
+                }),
+                _,
+            )
+            | (
+                Some(TypeName {
+                    kind: NameKind::Var | NameKind::Restricted(_),
+                    ..
+                }),
+                Dimensions::Annotated,
+            ) => Restriction::Unrestricted,
+            (
+                Some(TypeName {
+                    lexeme,
+                    kind: NameKind::Var,
+                }),
+                Dimensions::Absent,
+            ) => Restriction::Var(Arrayed::No, failure("var", lexeme)),
+            (
+                Some(TypeName {
+                    lexeme,
+                    kind: NameKind::Var,
+                }),
+                Dimensions::Plain,
+            ) => Restriction::Var(Arrayed::Yes, failure("var", lexeme)),
+            (
+                Some(TypeName {
+                    lexeme,
+                    kind: NameKind::Restricted(word),
+                }),
+                Dimensions::Absent | Dimensions::Plain,
+            ) => Restriction::Restricted(failure(word, lexeme)),
+        }
+    }
+}
+
+impl TypeOrVoid {
+    pub(super) fn restriction(&self) -> Restriction {
+        match self {
+            TypeOrVoid::Void { .. } => Restriction::Unrestricted,
+            TypeOrVoid::Type(ty) => ty.restriction(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SimpleName;
+
+impl Grammar for SimpleName {
+    type Output = TypeName;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, TypeName> {
+        let (name, rest) = Name.run(input)?;
+        let spelled = &input.scan.source[name.token.start..name.token.end];
+        let kind = match RESTRICTED_TYPE_NAMES.iter().find(|word| **word == spelled) {
+            Some(&"var") => NameKind::Var,
+            Some(word) => NameKind::Restricted(word),
+            None => NameKind::Plain,
+        };
+        Ok((TypeName { lexeme: name, kind }, rest))
+    }
+}
+
 pub(super) struct Dimension {
     pub(super) annotations: Vec<Woven>,
     pub(super) open: Lexeme,
     pub(super) close: Lexeme,
 }
 
-fn shape(dimensions: &[Dimension]) -> Dimensions {
+pub(super) fn shape(dimensions: &[Dimension]) -> Dimensions {
     match (
         dimensions.is_empty(),
         dimensions
@@ -394,15 +396,15 @@ type MemberGrammar = Map<
 >;
 
 type ClassTypeGrammar = Map<
-    Seq<Name, Seq<Opt<ArgumentsGrammar>, Many<MemberGrammar>>>,
-    fn((Lexeme, (Option<Woven>, Vec<Member>))) -> ClassType,
+    Seq<SimpleName, Seq<Opt<ArgumentsGrammar>, Many<MemberGrammar>>>,
+    fn((TypeName, (Option<Woven>, Vec<Member>))) -> ClassType,
 >;
 
 macro_rules! class_type {
     ($arguments:expr) => {
         Map(
             Seq(
-                Name,
+                SimpleName,
                 Seq(
                     Opt($arguments),
                     Many(Map(
@@ -534,6 +536,89 @@ pub(super) const TYPE: TypeGrammar = Map(
     |(ty, _)| ty,
 );
 
+const VOID: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Void)]);
+
+const ANNOTATED: fn((Vec<Woven>, TypeOrVoid)) -> TypeOrVoid = |(annotations, read)| match read {
+    TypeOrVoid::Void { keyword, .. } => TypeOrVoid::Void {
+        annotations,
+        keyword,
+    },
+    TypeOrVoid::Type(Type { base, dimensions }) => TypeOrVoid::Type(Type {
+        base: Base {
+            annotations: annotations.into_iter().chain(base.annotations).collect(),
+            kind: base.kind,
+        },
+        dimensions,
+    }),
+};
+
+type TypeOrVoidGrammar<G> = Map<
+    Seq<
+        AnnotationsGrammar,
+        Alt<Map<OneOf, fn(Lexeme) -> TypeOrVoid>, Map<G, fn(Type) -> TypeOrVoid>>,
+    >,
+    fn((Vec<Woven>, TypeOrVoid)) -> TypeOrVoid,
+>;
+
+macro_rules! type_or_void {
+    ($ty:expr) => {
+        Map(
+            Seq(
+                ANNOTATIONS,
+                Alt(
+                    Map(VOID, |keyword| TypeOrVoid::Void {
+                        annotations: Vec::new(),
+                        keyword,
+                    }),
+                    Map($ty, TypeOrVoid::Type),
+                ),
+            ),
+            ANNOTATED,
+        )
+    };
+}
+
+pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = type_or_void!(TYPE);
+
+pub(super) const UNCHECKED_TYPE_OR_VOID: TypeOrVoidGrammar<UncheckedGrammar> =
+    type_or_void!(UNCHECKED_TYPE);
+
+type UnrestrictedGrammar<G, T> = Check<G, fn(T) -> Result<Unrestricted<T>, Failure>>;
+
+pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<TypeGrammar, Type> =
+    Check(TYPE, |ty| match ty.restriction() {
+        Restriction::Unrestricted => Ok(Unrestricted(ty)),
+        Restriction::Var(_, failure) | Restriction::Restricted(failure) => Err(failure),
+    });
+
+const UNRESTRICTED: fn(TypeOrVoid) -> Result<Unrestricted<TypeOrVoid>, Failure> =
+    |ty| match ty.restriction() {
+        Restriction::Unrestricted => Ok(Unrestricted(ty)),
+        Restriction::Var(_, failure) | Restriction::Restricted(failure) => Err(failure),
+    };
+
+pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
+    TypeOrVoidGrammar<TypeGrammar>,
+    TypeOrVoid,
+> = Check(TYPE_OR_VOID, UNRESTRICTED);
+
+pub(super) const UNRESTRICTED_UNCHECKED_TYPE_OR_VOID: UnrestrictedGrammar<
+    TypeOrVoidGrammar<UncheckedGrammar>,
+    TypeOrVoid,
+> = Check(UNCHECKED_TYPE_OR_VOID, UNRESTRICTED);
+
+impl From<Unrestricted<Type>> for Construct {
+    fn from(Unrestricted(ty): Unrestricted<Type>) -> Self {
+        Construct::Type(ty)
+    }
+}
+
+impl From<Unrestricted<TypeOrVoid>> for Construct {
+    fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
+        Construct::TypeOrVoid(ty)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Dimensions;
@@ -643,6 +728,18 @@ mod tests {
                 super::super::projection::Construct::Type,
             )
         };
+        let type_or_void: Take = &|p| {
+            p.take(
+                super::TYPE_OR_VOID,
+                super::super::projection::Construct::TypeOrVoid,
+            )
+        };
+        let unrestricted: Take = &|p| {
+            p.take(
+                super::UNRESTRICTED_TYPE,
+                super::super::projection::Construct::from,
+            )
+        };
         let thrown: Take = &|p| {
             p.take(
                 super::THROWN_TYPE,
@@ -656,7 +753,7 @@ mod tests {
                 super::super::projection::Construct::ClassType,
             )
         };
-        let cases: [Case; 17] = [
+        let cases: [Case; 24] = [
             ("int", ty, Ok(("(PrimitiveType)", "int"))),
             (
                 "@A int",
@@ -712,6 +809,28 @@ mod tests {
                 class,
                 Ok(("(ClassType (TypeArguments (ClassType)))", "a<b>.c")),
             ),
+            ("void", type_or_void, Ok(("(VoidType)", "void"))),
+            (
+                "@A void",
+                type_or_void,
+                Ok(("(VoidType (Annotation (QualifiedName)))", "@A void")),
+            ),
+            ("int", type_or_void, Ok(("(PrimitiveType)", "int"))),
+            ("var", unrestricted, Err((0, "'var' is not allowed here"))),
+            (
+                "yield[]",
+                unrestricted,
+                Err((5, "'yield' is not allowed here")),
+            ),
+            (
+                "var @A []",
+                unrestricted,
+                Ok((
+                    "(ArrayType (ClassType) (Dimension (Annotation (QualifiedName))))",
+                    "var @A []",
+                )),
+            ),
+            ("a.var", unrestricted, Ok(("(ClassType)", "a.var"))),
         ];
         for (source, take, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -737,6 +856,35 @@ mod tests {
                     .map_err(|(offset, message)| (offset, message.to_owned())),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_restriction_with_each_named_type_then_returns_javac_s_restriction() {
+        let cases = [
+            ("var", "var unarrayed"),
+            ("var[]", "var arrayed"),
+            ("var @A []", "unrestricted"),
+            ("record", "restricted"),
+            ("permits[]", "restricted"),
+            ("a.var", "unrestricted"),
+            ("var<a>", "unrestricted"),
+            ("@A var", "unrestricted"),
+            ("int", "unrestricted"),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+            let ty = parser.read(super::UNCHECKED_TYPE).expect("the type reads");
+
+            let restriction = match ty.restriction() {
+                super::Restriction::Unrestricted => "unrestricted",
+                super::Restriction::Var(super::Arrayed::No, _) => "var unarrayed",
+                super::Restriction::Var(super::Arrayed::Yes, _) => "var arrayed",
+                super::Restriction::Restricted(_) => "restricted",
+            };
+
+            assert_eq!(restriction, expected, "{source}");
         }
     }
 }
