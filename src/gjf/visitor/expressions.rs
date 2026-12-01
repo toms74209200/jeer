@@ -244,6 +244,24 @@ impl<'a> Visitor<'a> {
                     current = receiver;
                 }
                 (
+                    NodeKind::FieldAccess,
+                    [
+                        Element::Node(receiver),
+                        Element::Token(dot),
+                        Element::Node(_),
+                        Element::Token(name),
+                    ],
+                ) => {
+                    links.push(Link {
+                        dot: Some(dot),
+                        name,
+                        call: None,
+                        indices,
+                        end,
+                    });
+                    current = receiver;
+                }
+                (
                     NodeKind::MethodCall,
                     [
                         Element::Node(receiver),
