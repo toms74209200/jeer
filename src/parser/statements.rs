@@ -174,7 +174,7 @@ impl Parser<'_> {
     }
 
     fn array_resource(&mut self) -> ArrayResource {
-        let start = self.token(0).map_or(self.source.len(), |t| t.start);
+        let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         self.probe(|p| {
             let base = p.type_base()?;
             let generic = matches!(
@@ -194,7 +194,7 @@ impl Parser<'_> {
             {
                 p.type_annotations()?;
             }
-            let at = p.token(0).map_or(p.source.len(), |t| t.start);
+            let at = p.token(0).map_or(p.scan.source.len(), |t| t.start);
             let mut ignored = Vec::new();
             Ok(
                 match (p.dimensions(&mut ignored)?, p.kind(0), p.kind(1), generic) {
@@ -232,7 +232,7 @@ impl Parser<'_> {
         if let Some(ty) = self.bare_type(Self::bare_resource, RESOURCE_NEEDS_VARIABLE)? {
             return Ok(ResourceTerm(ty));
         }
-        let start = self.token(0).map_or(self.source.len(), |t| t.start);
+        let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         let expression = self.expression()?;
         let significant = |tokens: Vec<Token>| {
             tokens
@@ -401,7 +401,7 @@ impl Parser<'_> {
                 Ok(TypeEnd::Other)
             }
             (TokenKind::Punct(Punct::LBracket | Punct::At), _) => {
-                let at = self.token(0).map_or(self.source.len(), |t| t.start);
+                let at = self.token(0).map_or(self.scan.source.len(), |t| t.start);
                 self.dimensions(&mut ignored)?;
                 match self.kind(0) {
                     TokenKind::Punct(Punct::ColonColon) => Ok(TypeEnd::Other),
@@ -527,7 +527,7 @@ impl Parser<'_> {
             offset: name.start,
             message: "'var' is not allowed as an element type of an array".to_owned(),
         };
-        match (&self.source[name.start..name.end], dimensions.first()) {
+        match (&self.scan.source[name.start..name.end], dimensions.first()) {
             ("var", Some((_, Dimensions::Plain))) => VariableType::Restricted(array),
             ("var", None) => VariableType::Var(array),
             ("var", Some(_)) => VariableType::Explicit,
@@ -1165,7 +1165,7 @@ impl Parser<'_> {
                 children,
             }));
         }
-        let start = self.token(0).map_or(self.source.len(), |t| t.start);
+        let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         let mut children = Vec::new();
         let modifiers = self.pattern_modifiers(&mut children)?;
         let ty = self.type_or_void(Self::ty)?;

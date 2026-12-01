@@ -1,12 +1,11 @@
-use super::ParseError;
+use super::{ParseError, Scan};
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub(super) struct Input<'a> {
-    pub(super) lexemes: &'a [Lexeme],
-    pub(super) source: &'a str,
+    pub(super) scan: Scan<'a>,
     pub(super) pos: usize,
 }
 
@@ -125,7 +124,7 @@ impl Fails for Miss {
     }
 }
 
-impl Input<'_> {
+impl Scan<'_> {
     pub(super) fn error(&self, failure: Failure) -> ParseError {
         let found = self.lexemes.get(failure.at).copied();
         let offset = match (failure.rule, failure.at.checked_sub(1)) {
@@ -158,7 +157,7 @@ impl Grammar for Is {
     type Output = Lexeme;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
-        match input.lexemes.get(input.pos).copied() {
+        match input.scan.lexemes.get(input.pos).copied() {
             Some(lexeme) if lexeme.token.kind == self.0.kind() => Ok((
                 lexeme,
                 Input {
@@ -183,8 +182,8 @@ impl Grammar for Word {
     type Output = Lexeme;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
-        let spelled = |lexeme: &Lexeme| &input.source[lexeme.token.start..lexeme.token.end];
-        match input.lexemes.get(input.pos).copied() {
+        let spelled = |lexeme: &Lexeme| &input.scan.source[lexeme.token.start..lexeme.token.end];
+        match input.scan.lexemes.get(input.pos).copied() {
             Some(lexeme)
                 if lexeme.token.kind == TokenKind::Identifier && spelled(&lexeme) == self.0 =>
             {
@@ -231,6 +230,7 @@ impl Grammar for Name {
             committed: false,
         };
         match input
+            .scan
             .lexemes
             .get(input.pos)
             .copied()
@@ -270,7 +270,7 @@ impl Grammar for End {
     type Output = ();
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        match input.lexemes.get(input.pos).copied() {
+        match input.scan.lexemes.get(input.pos).copied() {
             None => Ok(((), input)),
             Some(_) => Err(Failure {
                 message: Message::EndOfInput,
@@ -294,7 +294,7 @@ impl<T> Grammar for Refuse<T> {
     type Output = T;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T, Miss> {
-        match input.lexemes.get(input.pos).copied() {
+        match input.scan.lexemes.get(input.pos).copied() {
             Some(lexeme) if lexeme.token.kind == self.0 => Err(Miss::Failed(Failure {
                 message: self.1,
                 rule: self.2,
@@ -313,7 +313,7 @@ impl Grammar for Not {
     type Output = ();
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
-        match input.lexemes.get(input.pos).copied() {
+        match input.scan.lexemes.get(input.pos).copied() {
             Some(lexeme) if lexeme.token.kind == self.0 => Err(Miss::Declined),
             Some(_) | None => Ok(((), input)),
         }
@@ -439,8 +439,7 @@ pub(super) const STATIC: Is = Is(Accept::Static);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lexer;
-    use crate::lexer::token::TokenClass;
+    use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (
         &'c str,
@@ -892,24 +891,16 @@ mod tests {
             ),
         ];
         for (source, run, expected) in cases {
-            let lexed = lexer::scan(source).expect("the source lexes");
-            let lexemes: Vec<Lexeme> = lexed
-                .tokens
-                .iter()
-                .filter(|token| matches!(token.kind.class(), TokenClass::Significant))
-                .enumerate()
-                .map(|(at, &token)| Lexeme { token, at })
-                .collect();
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let input = Input {
-                lexemes: &lexemes,
-                source,
+                scan: Parser::from(&scanned).scan,
                 pos: 0,
             };
 
             let result = run(input).map_err(|miss| match miss {
                 Miss::Declined => (0, "declined".to_owned()),
                 Miss::Failed(failure) => {
-                    let error = input.error(failure);
+                    let error = input.scan.error(failure);
                     (error.offset, error.message)
                 }
             });

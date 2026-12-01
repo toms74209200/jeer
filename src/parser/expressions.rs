@@ -115,7 +115,7 @@ impl Parser<'_> {
     }
 
     fn explicit_parameters(&mut self) -> Result<Vec<Element>, ParseError> {
-        let open = self.token(0).map_or(self.source.len(), |t| t.start);
+        let open = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         let mut parameters = Vec::new();
         self.bump(&mut parameters);
         let classified = match self.kind(0) == TokenKind::Punct(Punct::RParen) {
@@ -192,7 +192,7 @@ impl Parser<'_> {
                 let varargs = match self.kind(0) {
                     TokenKind::Punct(Punct::Ellipsis) => {
                         self.bump(&mut parameter);
-                        Arity::Variable(self.token(0).map_or(self.source.len(), |t| t.start))
+                        Arity::Variable(self.token(0).map_or(self.scan.source.len(), |t| t.start))
                     }
                     _ => Arity::Fixed,
                 };
@@ -205,7 +205,7 @@ impl Parser<'_> {
                 (declared, self.variable_arity(&mut parameter)?)
             }
         };
-        let at = self.token(0).map_or(self.source.len(), |t| t.start);
+        let at = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         let named = match (self.kind(0), modified) {
             (TokenKind::Keyword(Keyword::Underscore), _) => {
                 self.bump(&mut parameter);
@@ -274,7 +274,7 @@ impl Parser<'_> {
     }
 
     fn implicit_parameter(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        let start = self.token(0).map_or(self.source.len(), |t| t.start);
+        let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         match self.kind(0) {
             TokenKind::Keyword(Keyword::Underscore) => self.bump(out),
             TokenKind::Identifier | TokenKind::Keyword(Keyword::Assert | Keyword::Enum) => {
@@ -567,11 +567,14 @@ impl Parser<'_> {
         match self.kind(at + 1) {
             TokenKind::Punct(Punct::Dot) => self.annotation_end(at + 2),
             TokenKind::Punct(Punct::LParen) => self
+                .scan
                 .closing
                 .get(self.pos + at + 1)
                 .copied()
                 .flatten()
-                .map_or(self.significant.len() - self.pos, |close| close - self.pos),
+                .map_or(self.scan.significant.len() - self.pos, |close| {
+                    close - self.pos
+                }),
             _ => at,
         }
     }
@@ -1544,6 +1547,7 @@ enum Parens {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::Scanned;
 
     #[test]
     fn when_analyze_parens_with_each_token_it_decides_on_then_returns_javac_s_result() {
@@ -1631,7 +1635,8 @@ mod tests {
             ("(a, 1", Parens::ImplicitLambda),
         ];
         for (source, expected) in cases {
-            let (parser, _) = Parser::new(source).expect(source);
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let parser = Parser::from(&scanned);
 
             let result = parser.analyze_parens(0, 0, false, Parens::Other);
 

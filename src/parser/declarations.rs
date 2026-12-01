@@ -209,7 +209,8 @@ impl Parser<'_> {
                 return Ok(seen);
             }
             (TokenKind::Punct(Punct::At), _) => {
-                let at = Flag::Annotation(self.token(0).map_or(self.source.len(), |t| t.start));
+                let at =
+                    Flag::Annotation(self.token(0).map_or(self.scan.source.len(), |t| t.start));
                 children.push(self.annotation()?);
                 return self.modifier_run([seen, vec![at]].concat(), children);
             }
@@ -799,7 +800,7 @@ impl Parser<'_> {
             TokenKind::Punct(Punct::Ellipsis) => {
                 self.bump(out);
                 Ok(Arity::Variable(
-                    self.token(0).map_or(self.source.len(), |t| t.start),
+                    self.token(0).map_or(self.scan.source.len(), |t| t.start),
                 ))
             }
             _ => without_ellipsis,
