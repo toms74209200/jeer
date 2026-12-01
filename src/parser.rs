@@ -1052,6 +1052,8 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"enum E { <T> void f() {} }"#, 9),
+            (r#"enum E { A, @X <T> B }"#, 15),
             (r#"enum E { 1 }"#, 9),
             (r#"enum E { record R() {} }"#, 9),
             (r#"class A { void f() { x = a.<T>new B(); } }"#, 30),
@@ -1658,6 +1660,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-enum-constant-without-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-member-among-enum-constants-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-member-among-enum-constants-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-member-among-enum-constants-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-member-among-enum-constants-after-newline/expected.error"
                 ),
             ),
             (
