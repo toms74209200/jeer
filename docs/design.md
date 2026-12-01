@@ -186,7 +186,9 @@ The fixes cluster where Java added syntax over tokens that already had a meaning
 | A type or an expression (`void.class`, `List<String>::new`, an annotated type) | type, expression |
 | `(` | parenthesized expression, cast, lambda parameters |
 | `<` | less-than, type arguments |
-| A contextual keyword (`var`, `yield`, `record`, `sealed`, `permits`, `when`, `_`, `module`, ...) | identifier, keyword |
+| `>>`, `>>>`, `>=`, `>>=`, `>>>=` | shift or comparison, or one or more closing type arguments (one token split) |
+| A contextual keyword (`var`, `yield`, `record`, `sealed`, `permits`, `when`, `module`, ...) | identifier, keyword |
+| `_` (a keyword token since Java 9) | unnamed variable or pattern, or a use javac rejects |
 | A case label | pattern, expression |
 
 javac resolves each by procedure (mode bits narrowed while a term is read, lookahead classifiers such as `analyzeParens`), and that procedure fixes where and how it reports an error. The first parser had no representation of an unresolved reading, so it probed and reparsed, recovered facts from the tree it had built, and checked restrictions at each site separately.
