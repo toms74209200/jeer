@@ -11,7 +11,7 @@ use crate::lexer;
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node, NodeKind};
-use grammar::{Failure, Grammar, Input, Lexeme};
+use grammar::{Fails, Failure, Grammar, Input, Lexeme, Miss};
 use projection::{Construct, Piece, Tree, project};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -246,6 +246,27 @@ impl Parser<'_> {
         Ok(self.weave(project(construct(output))))
     }
 
+    fn take_if<G: Grammar<Failure = Miss>>(
+        &mut self,
+        grammar: G,
+        construct: fn(G::Output) -> Construct,
+    ) -> Result<Option<Element>, ParseError> {
+        let input = Input {
+            scan: self.scan,
+            pos: self.pos,
+            split: self.split,
+        };
+        match grammar.run(input).map_err(Fails::settle) {
+            Ok((output, rest)) => {
+                self.pos = rest.pos;
+                self.split = rest.split;
+                Ok(Some(self.weave(project(construct(output)))))
+            }
+            Err(Some(failure)) => Err(self.scan.error(failure)),
+            Err(None) => Ok(None),
+        }
+    }
+
     fn weave(&mut self, tree: Tree) -> Element {
         let children = tree
             .children
@@ -269,6 +290,17 @@ impl Parser<'_> {
                     .map(Element::Token)
                     .collect();
                 self.raw = index + 1;
+                woven
+            }
+            Piece::Split(lexeme) => {
+                let index = self.scan.significant[lexeme.at];
+                let woven = self.scan.tokens[self.raw..index]
+                    .iter()
+                    .copied()
+                    .chain([lexeme.token])
+                    .map(Element::Token)
+                    .collect();
+                self.raw = index;
                 woven
             }
             Piece::Tree(tree) => vec![self.weave(tree)],
@@ -1273,6 +1305,8 @@ mod tests {
                 r#"class A { void f() { var @A [] x[] @B [] = null; } }"#,
                 21,
             ),
+            (r#"class A { Object f = -@A x; }"#, 22),
+            (r#"class A { Object f = -@A(; }"#, 25),
             (r#"class A { void f() { List<A>= b; } }"#, 21),
             (r#"class A { void f() { bar; } }"#, 21),
             (r#"class A { void f() { int; } }"#, 21),

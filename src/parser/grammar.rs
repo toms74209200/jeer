@@ -42,6 +42,8 @@ pub(super) enum Message {
     RepeatedModifier,
     IllegalStartOfType,
     NotAllowedHere(&'static str),
+    ExpectedGreaterOrComma,
+    ExpectedWildcardBound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +203,8 @@ impl Scan<'_> {
             (Some(_), Message::RepeatedModifier) => "repeated modifier".to_owned(),
             (Some(_), Message::IllegalStartOfType) => "illegal start of type".to_owned(),
             (Some(_), Message::NotAllowedHere(name)) => format!("'{name}' is not allowed here"),
+            (Some(_), Message::ExpectedGreaterOrComma) => "> or ',' expected".to_owned(),
+            (Some(_), Message::ExpectedWildcardBound) => ">, extends, or super expected".to_owned(),
         };
         ParseError { offset, message }
     }
@@ -586,6 +590,75 @@ impl<T> Grammar for Fail<T> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Closing {
+    Whole(Lexeme),
+    Split(Lexeme),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Close;
+
+impl Grammar for Close {
+    type Output = Closing;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Closing> {
+        let greater = TokenKind::Punct(Punct::Gt);
+        let rest = |kind: TokenKind, lexeme: Lexeme| {
+            Ok((
+                Closing::Split(Lexeme {
+                    token: Token {
+                        kind: greater,
+                        start: lexeme.token.start,
+                        end: lexeme.token.start + 1,
+                    },
+                    at: lexeme.at,
+                }),
+                Input {
+                    split: Some(Token {
+                        kind,
+                        start: lexeme.token.start + 1,
+                        end: lexeme.token.end,
+                    }),
+                    ..input
+                },
+            ))
+        };
+        match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
+            Some((lexeme, TokenKind::Punct(Punct::Gt))) => Ok((
+                Closing::Whole(lexeme),
+                Input {
+                    pos: input.pos + 1,
+                    split: None,
+                    ..input
+                },
+            )),
+            Some((lexeme, TokenKind::Punct(Punct::GtGt))) => rest(greater, lexeme),
+            Some((lexeme, TokenKind::Punct(Punct::GtGtGt))) => {
+                rest(TokenKind::Punct(Punct::GtGt), lexeme)
+            }
+            Some((lexeme, TokenKind::Punct(Punct::GtEq))) => {
+                rest(TokenKind::Punct(Punct::Assign), lexeme)
+            }
+            Some((lexeme, TokenKind::Punct(Punct::GtGtEq))) => {
+                rest(TokenKind::Punct(Punct::GtEq), lexeme)
+            }
+            Some((lexeme, TokenKind::Punct(Punct::GtGtGtEq))) => {
+                rest(TokenKind::Punct(Punct::GtGtEq), lexeme)
+            }
+            Some(_) | None => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::ExpectedGreaterOrComma,
+                    rule: Rule::Current,
+                    at: input.pos,
+                    split: input.split,
+                }),
+                committed: false,
+            }),
+        }
+    }
+}
+
 pub(super) struct Woven {
     pub(super) element: Element,
     pub(super) start: usize,
@@ -671,7 +744,16 @@ mod tests {
             _ => Ok(names.len()),
         };
         let premature = super::super::PREMATURE_EOF;
-        let cases: [Case; 60] = [
+        let closed = |source: &str, closing: Closing, rest: Input| {
+            let close = match closing {
+                Closing::Whole(close) | Closing::Split(close) => close.token,
+            };
+            std::iter::once(&source[close.start..close.end])
+                .chain(rest.split.map(|split| &source[split.start..split.end]))
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        let cases: [Case; 67] = [
             (
                 "a",
                 &|i| {
@@ -1259,6 +1341,76 @@ mod tests {
                         .map_err(Into::into)
                 },
                 Err((0, "illegal start of type")),
+            ),
+            (
+                ">",
+                &|i| {
+                    Close
+                        .run(i)
+                        .map(|(o, r)| (closed(">", o, r), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok((">", 1)),
+            ),
+            (
+                ">>",
+                &|i| {
+                    Close
+                        .run(i)
+                        .map(|(o, r)| (closed(">>", o, r), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok((">|>", 0)),
+            ),
+            (
+                ">>>",
+                &|i| {
+                    Close
+                        .run(i)
+                        .map(|(o, r)| (closed(">>>", o, r), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok((">|>>", 0)),
+            ),
+            (
+                ">=",
+                &|i| {
+                    Close
+                        .run(i)
+                        .map(|(o, r)| (closed(">=", o, r), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok((">|=", 0)),
+            ),
+            (
+                ">>=",
+                &|i| {
+                    Close
+                        .run(i)
+                        .map(|(o, r)| (closed(">>=", o, r), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok((">|>=", 0)),
+            ),
+            (
+                ">>>=",
+                &|i| {
+                    Close
+                        .run(i)
+                        .map(|(o, r)| (closed(">>>=", o, r), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok((">|>>=", 0)),
+            ),
+            (
+                "x",
+                &|i| {
+                    Close
+                        .run(i)
+                        .map(|(o, r)| (closed("x", o, r), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((0, "> or ',' expected")),
             ),
         ];
         for (source, run, expected) in cases {

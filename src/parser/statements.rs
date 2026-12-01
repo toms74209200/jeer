@@ -171,7 +171,7 @@ impl Parser<'_> {
             .map_or(&class.arguments, |member| &member.arguments);
         match last {
             Some(arguments) => Err(ParseError {
-                offset: self.scan.tokens[arguments.start].start,
+                offset: arguments.open.token.start,
                 message: RESOURCE_NEEDS_VARIABLE.to_owned(),
             }),
             None => Ok(Some(self.weave(project(Construct::ClassType(class))))),

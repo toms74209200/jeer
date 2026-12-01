@@ -2,8 +2,8 @@ use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_N
 use super::projection::{Construct, project};
 use super::statements::PatternPosition;
 use super::types::{
-    Arrayed, CREATED_TYPE, DIMENSIONS, Dimensions, Restriction, TYPE_OR_VOID, Type, TypeOrVoid,
-    UNCHECKED_TYPE, UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE_OR_VOID,
+    Arrayed, CREATED_TYPE, DIMENSIONS, Dimensions, Restriction, TYPE_ARGUMENTS, TYPE_OR_VOID, Type,
+    TypeOrVoid, UNCHECKED_TYPE, UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE_OR_VOID,
 };
 use super::{Expected, ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -687,227 +687,9 @@ impl Parser<'_> {
 
     fn primary(&mut self) -> Parsed {
         let mut children = Vec::new();
-        let base = match self.kind(0) {
-            TokenKind::IntegerLiteral
-            | TokenKind::FloatingLiteral
-            | TokenKind::CharLiteral
-            | TokenKind::StringLiteral
-            | TokenKind::TextBlock
-            | TokenKind::True
-            | TokenKind::False
-            | TokenKind::Null => {
-                self.bump(&mut children);
-                Element::Node(Node {
-                    kind: NodeKind::Literal,
-                    children,
-                })
-            }
-            TokenKind::Punct(Punct::LParen) => {
-                self.bump(&mut children);
-                children.push(self.expression()?);
-                self.expect(Expected::RParen, &mut children)?;
-                Element::Node(Node {
-                    kind: NodeKind::Parenthesized,
-                    children,
-                })
-            }
-            TokenKind::Keyword(Keyword::This) => {
-                self.bump(&mut children);
-                Element::Node(Node {
-                    kind: NodeKind::This,
-                    children,
-                })
-            }
-            TokenKind::Keyword(Keyword::Super) => {
-                self.bump(&mut children);
-                Element::Node(Node {
-                    kind: NodeKind::Super,
-                    children,
-                })
-            }
-            TokenKind::Keyword(Keyword::New) => self.creator(Vec::new())?,
-            TokenKind::Punct(Punct::At) => {
-                let first = self.fail("illegal start of expression");
-                let annotations = std::iter::from_fn(|| {
-                    (self.kind(0) == TokenKind::Punct(Punct::At)).then(|| self.annotation())
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-                match self.unary()? {
-                    Element::Node(Node {
-                        kind: NodeKind::MethodReference,
-                        children,
-                    }) => Element::Node(Node {
-                        kind: NodeKind::MethodReference,
-                        children: Self::annotated_reference(&children, &annotations),
-                    }),
-                    Element::Node(Node {
-                        kind: NodeKind::ClassLiteral,
-                        ..
-                    }) => {
-                        return self.fail(CLASS_LITERAL_ANNOTATED);
-                    }
-                    Element::Node(Node {
-                        kind: NodeKind::FieldAccess,
-                        ..
-                    }) => return self.fail("illegal start of expression"),
-                    Element::Token(_)
-                    | Element::Node(Node {
-                        kind:
-                            NodeKind::CompilationUnit
-                            | NodeKind::PackageDecl
-                            | NodeKind::ImportDecl
-                            | NodeKind::ModuleDecl
-                            | NodeKind::ModuleDirective
-                            | NodeKind::QualifiedName
-                            | NodeKind::Modifiers
-                            | NodeKind::Annotation
-                            | NodeKind::AnnotationArguments
-                            | NodeKind::ElementValuePair
-                            | NodeKind::ElementValueArray
-                            | NodeKind::ClassDecl
-                            | NodeKind::InterfaceDecl
-                            | NodeKind::EnumDecl
-                            | NodeKind::RecordDecl
-                            | NodeKind::AnnotationTypeDecl
-                            | NodeKind::TypeParameters
-                            | NodeKind::TypeParameter
-                            | NodeKind::TypeBound
-                            | NodeKind::ExtendsClause
-                            | NodeKind::ImplementsClause
-                            | NodeKind::PermitsClause
-                            | NodeKind::ClassBody
-                            | NodeKind::EnumBody
-                            | NodeKind::EnumConstant
-                            | NodeKind::RecordHeader
-                            | NodeKind::RecordComponent
-                            | NodeKind::FieldDecl
-                            | NodeKind::VariableDeclarator
-                            | NodeKind::MethodDecl
-                            | NodeKind::ConstructorDecl
-                            | NodeKind::CompactConstructorDecl
-                            | NodeKind::FormalParameters
-                            | NodeKind::FormalParameter
-                            | NodeKind::ReceiverParameter
-                            | NodeKind::ThrowsClause
-                            | NodeKind::DefaultValue
-                            | NodeKind::Initializer
-                            | NodeKind::EmptyDecl
-                            | NodeKind::PrimitiveType
-                            | NodeKind::ClassType
-                            | NodeKind::ArrayType
-                            | NodeKind::Dimension
-                            | NodeKind::TypeArguments
-                            | NodeKind::Wildcard
-                            | NodeKind::VoidType
-                            | NodeKind::Block
-                            | NodeKind::LocalVariableDecl
-                            | NodeKind::LocalClassDecl
-                            | NodeKind::ExpressionStmt
-                            | NodeKind::IfStmt
-                            | NodeKind::WhileStmt
-                            | NodeKind::DoStmt
-                            | NodeKind::ForStmt
-                            | NodeKind::ForInit
-                            | NodeKind::ForUpdate
-                            | NodeKind::ForEachStmt
-                            | NodeKind::TryStmt
-                            | NodeKind::ResourceSpecification
-                            | NodeKind::Resource
-                            | NodeKind::CatchClause
-                            | NodeKind::CatchType
-                            | NodeKind::FinallyClause
-                            | NodeKind::SwitchStmt
-                            | NodeKind::SwitchBlock
-                            | NodeKind::SwitchRule
-                            | NodeKind::SwitchGroup
-                            | NodeKind::SwitchLabel
-                            | NodeKind::Guard
-                            | NodeKind::ReturnStmt
-                            | NodeKind::BreakStmt
-                            | NodeKind::ContinueStmt
-                            | NodeKind::ThrowStmt
-                            | NodeKind::YieldStmt
-                            | NodeKind::SynchronizedStmt
-                            | NodeKind::LabeledStmt
-                            | NodeKind::AssertStmt
-                            | NodeKind::EmptyStmt
-                            | NodeKind::Literal
-                            | NodeKind::Name
-                            | NodeKind::MethodCall
-                            | NodeKind::Arguments
-                            | NodeKind::NewClass
-                            | NodeKind::NewArray
-                            | NodeKind::ArrayInitializer
-                            | NodeKind::ArrayAccess
-                            | NodeKind::Unary
-                            | NodeKind::Postfix
-                            | NodeKind::Binary
-                            | NodeKind::InstanceOf
-                            | NodeKind::Conditional
-                            | NodeKind::Assignment
-                            | NodeKind::Lambda
-                            | NodeKind::LambdaParameters
-                            | NodeKind::Cast
-                            | NodeKind::Parenthesized
-                            | NodeKind::This
-                            | NodeKind::Super
-                            | NodeKind::SwitchExpr
-                            | NodeKind::TypePattern
-                            | NodeKind::RecordPattern
-                            | NodeKind::MatchAllPattern,
-                        ..
-                    }) => return first,
-                }
-            }
-            TokenKind::Keyword(Keyword::Switch) => {
-                self.bump(&mut children);
-                self.expect(Expected::LParen, &mut children)?;
-                children.push(self.expression()?);
-                self.expect(Expected::RParen, &mut children)?;
-                children.push(self.switch_block(Self::expression_rule)?);
-                Element::Node(Node {
-                    kind: NodeKind::SwitchExpr,
-                    children,
-                })
-            }
-            TokenKind::Keyword(Keyword::Void) => match (self.kind(1), self.kind(2)) {
-                (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class)) => {
-                    self.bump(&mut children);
-                    Element::Node(Node {
-                        kind: NodeKind::VoidType,
-                        children,
-                    })
-                }
-                (TokenKind::Punct(Punct::Dot), _) => {
-                    self.bump(&mut children);
-                    self.bump(&mut children);
-                    return self.missing("class expected");
-                }
-                _ => return self.fail("illegal start of expression"),
-            },
-            TokenKind::Keyword(
-                Keyword::Boolean
-                | Keyword::Byte
-                | Keyword::Short
-                | Keyword::Int
-                | Keyword::Long
-                | Keyword::Char
-                | Keyword::Float
-                | Keyword::Double,
-            ) => {
-                let ty = self.expression_type()?;
-                match (self.kind(0), self.kind(1)) {
-                    (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class))
-                    | (TokenKind::Punct(Punct::ColonColon), _) => ty,
-                    (TokenKind::Punct(Punct::Dot), _) => {
-                        self.bump(&mut children);
-                        return self.missing("class expected");
-                    }
-                    _ => return self.fail("'.class' expected"),
-                }
-            }
-            TokenKind::Punct(Punct::Lt) => {
-                children.push(self.type_arguments()?);
+        let base = match self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)? {
+            Some(arguments) => {
+                children.push(arguments);
                 match self.kind(0) {
                     TokenKind::Keyword(Keyword::This | Keyword::Super) => self.bump(&mut children),
                     _ => return self.fail("illegal start of expression"),
@@ -918,62 +700,285 @@ impl Parser<'_> {
                     children,
                 })
             }
-            TokenKind::Keyword(Keyword::Underscore) => {
-                return self.fail("underscore not allowed here");
-            }
-            TokenKind::Keyword(Keyword::Assert) => return self.fail(super::ASSERT_KEYWORD),
-            TokenKind::Keyword(Keyword::Enum) => return self.fail(super::ENUM_KEYWORD),
-            TokenKind::Identifier => {
-                let end = self.name_end(0);
-                let read = match (self.kind(end), self.kind(end + 1)) {
-                    (TokenKind::Punct(Punct::Lt), _) => match self.member_ref(end, 0) {
-                        MemberRef::Type(illegal) => NameRead::MemberRef(illegal),
-                        MemberRef::Expression => NameRead::Name,
-                    },
-                    (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::At)) => NameRead::Name,
-                    (bracket, closing) => match self.probe(|p| {
-                        p.read(UNCHECKED_TYPE)?;
-                        Ok((p.kind(0), p.kind(1)))
-                    }) {
-                        Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
-                        | Ok((TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class))) => {
-                            NameRead::ExpressionType
+            None => match self.kind(0) {
+                TokenKind::IntegerLiteral
+                | TokenKind::FloatingLiteral
+                | TokenKind::CharLiteral
+                | TokenKind::StringLiteral
+                | TokenKind::TextBlock
+                | TokenKind::True
+                | TokenKind::False
+                | TokenKind::Null => {
+                    self.bump(&mut children);
+                    Element::Node(Node {
+                        kind: NodeKind::Literal,
+                        children,
+                    })
+                }
+                TokenKind::Punct(Punct::LParen) => {
+                    self.bump(&mut children);
+                    children.push(self.expression()?);
+                    self.expect(Expected::RParen, &mut children)?;
+                    Element::Node(Node {
+                        kind: NodeKind::Parenthesized,
+                        children,
+                    })
+                }
+                TokenKind::Keyword(Keyword::This) => {
+                    self.bump(&mut children);
+                    Element::Node(Node {
+                        kind: NodeKind::This,
+                        children,
+                    })
+                }
+                TokenKind::Keyword(Keyword::Super) => {
+                    self.bump(&mut children);
+                    Element::Node(Node {
+                        kind: NodeKind::Super,
+                        children,
+                    })
+                }
+                TokenKind::Keyword(Keyword::New) => self.creator(Vec::new())?,
+                TokenKind::Punct(Punct::At) => {
+                    let first = self.fail("illegal start of expression");
+                    let annotations = std::iter::from_fn(|| {
+                        (self.kind(0) == TokenKind::Punct(Punct::At)).then(|| self.annotation())
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                    match self.unary()? {
+                        Element::Node(Node {
+                            kind: NodeKind::MethodReference,
+                            children,
+                        }) => Element::Node(Node {
+                            kind: NodeKind::MethodReference,
+                            children: Self::annotated_reference(&children, &annotations),
+                        }),
+                        Element::Node(Node {
+                            kind: NodeKind::ClassLiteral,
+                            ..
+                        }) => {
+                            return self.fail(CLASS_LITERAL_ANNOTATED);
                         }
-                        _ => match (bracket, closing) {
-                            (
-                                TokenKind::Punct(Punct::LBracket),
-                                TokenKind::Punct(Punct::RBracket),
-                            ) => NameRead::ArrayType,
-                            _ => NameRead::Name,
-                        },
-                    },
-                };
-                match read {
-                    NameRead::MemberRef(illegal) => self.member_ref_type(illegal)?,
-                    NameRead::ExpressionType => self.expression_type()?,
-                    NameRead::ArrayType => {
-                        self.read(UNCHECKED_TYPE)?;
-                        return match self.kind(0) {
-                            TokenKind::Punct(Punct::Dot) => {
-                                self.bump(&mut children);
-                                self.missing("class expected")
-                            }
-                            _ => self.fail("'.class' expected"),
-                        };
-                    }
-                    NameRead::Name => {
-                        self.bump(&mut children);
-                        return self.selectors(
-                            Element::Node(Node {
-                                kind: NodeKind::Name,
-                                children,
-                            }),
-                            Chain::Qualident,
-                        );
+                        Element::Node(Node {
+                            kind: NodeKind::FieldAccess,
+                            ..
+                        }) => return self.fail("illegal start of expression"),
+                        Element::Token(_)
+                        | Element::Node(Node {
+                            kind:
+                                NodeKind::CompilationUnit
+                                | NodeKind::PackageDecl
+                                | NodeKind::ImportDecl
+                                | NodeKind::ModuleDecl
+                                | NodeKind::ModuleDirective
+                                | NodeKind::QualifiedName
+                                | NodeKind::Modifiers
+                                | NodeKind::Annotation
+                                | NodeKind::AnnotationArguments
+                                | NodeKind::ElementValuePair
+                                | NodeKind::ElementValueArray
+                                | NodeKind::ClassDecl
+                                | NodeKind::InterfaceDecl
+                                | NodeKind::EnumDecl
+                                | NodeKind::RecordDecl
+                                | NodeKind::AnnotationTypeDecl
+                                | NodeKind::TypeParameters
+                                | NodeKind::TypeParameter
+                                | NodeKind::TypeBound
+                                | NodeKind::ExtendsClause
+                                | NodeKind::ImplementsClause
+                                | NodeKind::PermitsClause
+                                | NodeKind::ClassBody
+                                | NodeKind::EnumBody
+                                | NodeKind::EnumConstant
+                                | NodeKind::RecordHeader
+                                | NodeKind::RecordComponent
+                                | NodeKind::FieldDecl
+                                | NodeKind::VariableDeclarator
+                                | NodeKind::MethodDecl
+                                | NodeKind::ConstructorDecl
+                                | NodeKind::CompactConstructorDecl
+                                | NodeKind::FormalParameters
+                                | NodeKind::FormalParameter
+                                | NodeKind::ReceiverParameter
+                                | NodeKind::ThrowsClause
+                                | NodeKind::DefaultValue
+                                | NodeKind::Initializer
+                                | NodeKind::EmptyDecl
+                                | NodeKind::PrimitiveType
+                                | NodeKind::ClassType
+                                | NodeKind::ArrayType
+                                | NodeKind::Dimension
+                                | NodeKind::TypeArguments
+                                | NodeKind::Wildcard
+                                | NodeKind::VoidType
+                                | NodeKind::Block
+                                | NodeKind::LocalVariableDecl
+                                | NodeKind::LocalClassDecl
+                                | NodeKind::ExpressionStmt
+                                | NodeKind::IfStmt
+                                | NodeKind::WhileStmt
+                                | NodeKind::DoStmt
+                                | NodeKind::ForStmt
+                                | NodeKind::ForInit
+                                | NodeKind::ForUpdate
+                                | NodeKind::ForEachStmt
+                                | NodeKind::TryStmt
+                                | NodeKind::ResourceSpecification
+                                | NodeKind::Resource
+                                | NodeKind::CatchClause
+                                | NodeKind::CatchType
+                                | NodeKind::FinallyClause
+                                | NodeKind::SwitchStmt
+                                | NodeKind::SwitchBlock
+                                | NodeKind::SwitchRule
+                                | NodeKind::SwitchGroup
+                                | NodeKind::SwitchLabel
+                                | NodeKind::Guard
+                                | NodeKind::ReturnStmt
+                                | NodeKind::BreakStmt
+                                | NodeKind::ContinueStmt
+                                | NodeKind::ThrowStmt
+                                | NodeKind::YieldStmt
+                                | NodeKind::SynchronizedStmt
+                                | NodeKind::LabeledStmt
+                                | NodeKind::AssertStmt
+                                | NodeKind::EmptyStmt
+                                | NodeKind::Literal
+                                | NodeKind::Name
+                                | NodeKind::MethodCall
+                                | NodeKind::Arguments
+                                | NodeKind::NewClass
+                                | NodeKind::NewArray
+                                | NodeKind::ArrayInitializer
+                                | NodeKind::ArrayAccess
+                                | NodeKind::Unary
+                                | NodeKind::Postfix
+                                | NodeKind::Binary
+                                | NodeKind::InstanceOf
+                                | NodeKind::Conditional
+                                | NodeKind::Assignment
+                                | NodeKind::Lambda
+                                | NodeKind::LambdaParameters
+                                | NodeKind::Cast
+                                | NodeKind::Parenthesized
+                                | NodeKind::This
+                                | NodeKind::Super
+                                | NodeKind::SwitchExpr
+                                | NodeKind::TypePattern
+                                | NodeKind::RecordPattern
+                                | NodeKind::MatchAllPattern,
+                            ..
+                        }) => return first,
                     }
                 }
-            }
-            _ => return self.fail("illegal start of expression"),
+                TokenKind::Keyword(Keyword::Switch) => {
+                    self.bump(&mut children);
+                    self.expect(Expected::LParen, &mut children)?;
+                    children.push(self.expression()?);
+                    self.expect(Expected::RParen, &mut children)?;
+                    children.push(self.switch_block(Self::expression_rule)?);
+                    Element::Node(Node {
+                        kind: NodeKind::SwitchExpr,
+                        children,
+                    })
+                }
+                TokenKind::Keyword(Keyword::Void) => match (self.kind(1), self.kind(2)) {
+                    (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class)) => {
+                        self.bump(&mut children);
+                        Element::Node(Node {
+                            kind: NodeKind::VoidType,
+                            children,
+                        })
+                    }
+                    (TokenKind::Punct(Punct::Dot), _) => {
+                        self.bump(&mut children);
+                        self.bump(&mut children);
+                        return self.missing("class expected");
+                    }
+                    _ => return self.fail("illegal start of expression"),
+                },
+                TokenKind::Keyword(
+                    Keyword::Boolean
+                    | Keyword::Byte
+                    | Keyword::Short
+                    | Keyword::Int
+                    | Keyword::Long
+                    | Keyword::Char
+                    | Keyword::Float
+                    | Keyword::Double,
+                ) => {
+                    let ty = self.expression_type()?;
+                    match (self.kind(0), self.kind(1)) {
+                        (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class))
+                        | (TokenKind::Punct(Punct::ColonColon), _) => ty,
+                        (TokenKind::Punct(Punct::Dot), _) => {
+                            self.bump(&mut children);
+                            return self.missing("class expected");
+                        }
+                        _ => return self.fail("'.class' expected"),
+                    }
+                }
+                TokenKind::Keyword(Keyword::Underscore) => {
+                    return self.fail("underscore not allowed here");
+                }
+                TokenKind::Keyword(Keyword::Assert) => return self.fail(super::ASSERT_KEYWORD),
+                TokenKind::Keyword(Keyword::Enum) => return self.fail(super::ENUM_KEYWORD),
+                TokenKind::Identifier => {
+                    let end = self.name_end(0);
+                    let read = match (self.kind(end), self.kind(end + 1)) {
+                        (TokenKind::Punct(Punct::Lt), _) => match self.member_ref(end, 0) {
+                            MemberRef::Type(illegal) => NameRead::MemberRef(illegal),
+                            MemberRef::Expression => NameRead::Name,
+                        },
+                        (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::At)) => {
+                            NameRead::Name
+                        }
+                        (bracket, closing) => match self.probe(|p| {
+                            p.read(UNCHECKED_TYPE)?;
+                            Ok((p.kind(0), p.kind(1)))
+                        }) {
+                            Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
+                            | Ok((
+                                TokenKind::Punct(Punct::Dot),
+                                TokenKind::Keyword(Keyword::Class),
+                            )) => NameRead::ExpressionType,
+                            _ => match (bracket, closing) {
+                                (
+                                    TokenKind::Punct(Punct::LBracket),
+                                    TokenKind::Punct(Punct::RBracket),
+                                ) => NameRead::ArrayType,
+                                _ => NameRead::Name,
+                            },
+                        },
+                    };
+                    match read {
+                        NameRead::MemberRef(illegal) => self.member_ref_type(illegal)?,
+                        NameRead::ExpressionType => self.expression_type()?,
+                        NameRead::ArrayType => {
+                            self.read(UNCHECKED_TYPE)?;
+                            return match self.kind(0) {
+                                TokenKind::Punct(Punct::Dot) => {
+                                    self.bump(&mut children);
+                                    self.missing("class expected")
+                                }
+                                _ => self.fail("'.class' expected"),
+                            };
+                        }
+                        NameRead::Name => {
+                            self.bump(&mut children);
+                            return self.selectors(
+                                Element::Node(Node {
+                                    kind: NodeKind::Name,
+                                    children,
+                                }),
+                                Chain::Qualident,
+                            );
+                        }
+                    }
+                }
+                _ => return self.fail("illegal start of expression"),
+            },
         };
         self.selectors(base, Chain::Rest)
     }
@@ -1204,13 +1209,11 @@ impl Parser<'_> {
             self.bump(&mut children);
             self.name(&mut children)?;
         }
-        children.push(self.type_arguments()?);
+        children.extend(self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)?);
         while self.kind(0) == TokenKind::Punct(Punct::Dot) {
             self.bump(&mut children);
             self.name(&mut children)?;
-            if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                children.push(self.type_arguments()?);
-            }
+            children.extend(self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)?);
         }
         let class = Element::Node(Node {
             kind: NodeKind::ClassType,
@@ -1272,15 +1275,12 @@ impl Parser<'_> {
 
     fn creator(&mut self, mut children: Vec<Element>) -> Parsed {
         self.bump(&mut children);
-        let typed = self.kind(0) == TokenKind::Punct(Punct::Lt);
-        if typed {
-            children.push(self.type_arguments()?);
-        }
+        let arguments = self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)?;
         let start = self.probe(|p| {
             p.annotations()?;
             Ok(p.kind(0))
         })?;
-        let created = match (start, typed) {
+        let created = match (start, &arguments) {
             (
                 TokenKind::Keyword(
                     Keyword::Boolean
@@ -1292,14 +1292,15 @@ impl Parser<'_> {
                     | Keyword::Float
                     | Keyword::Double,
                 ),
-                true,
+                Some(_),
             ) => {
                 self.annotations()?;
                 return self.missing("<identifier> expected");
             }
-            _ => self.take(CREATED_TYPE, Construct::Type)?,
+            _ => self.take(CREATED_TYPE, Construct::CreatedType)?,
         };
         let array = matches!(&created, Element::Node(node) if node.kind == NodeKind::ArrayType);
+        children.extend(arguments);
         children.push(created);
         match (self.kind(0), array) {
             (TokenKind::Punct(Punct::LBracket | Punct::At), _) => {
@@ -1395,10 +1396,7 @@ impl Parser<'_> {
             (TokenKind::Punct(Punct::Dot), _, _) => {
                 let mut children = vec![base];
                 self.bump(&mut children);
-                let arguments = match self.kind(0) {
-                    TokenKind::Punct(Punct::Lt) => Some(self.type_arguments()?),
-                    _ => None,
-                };
+                let arguments = self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)?;
                 let saved = arguments.as_ref().map(|_| chain);
                 match (saved, self.kind(0), self.kind(1)) {
                     (
@@ -1472,9 +1470,7 @@ impl Parser<'_> {
             (TokenKind::Punct(Punct::ColonColon), _, _) => {
                 let mut children = vec![base];
                 self.bump(&mut children);
-                if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                    children.push(self.type_arguments()?);
-                }
+                children.extend(self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)?);
                 match self.kind(0) {
                     TokenKind::Keyword(Keyword::New) => self.bump(&mut children),
                     _ => self.name(&mut children)?,

@@ -2,14 +2,14 @@ use std::marker::PhantomData;
 
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, Check, Cut, DOT, Fail, Failure, Grammar, Input, Is, LEFT_BRACKET,
-    Legacy, Lexeme, Many, Map, Message, Name, OneOf, Opt, Peek, Probe, Proposition, RIGHT_BRACKET,
-    Ran, Reason, Rule, Seq, Woven,
+    AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar,
+    IDENTIFIER, Input, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
+    Opt, Peek, Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Woven,
 };
 use super::projection::{Construct, Piece, project};
-use super::{ParseError, Parsed, Parser};
+use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
-use crate::parser::syntax::{Element, Node, NodeKind};
+use crate::parser::syntax::Element;
 
 impl Parser<'_> {
     pub(super) fn annotations(&mut self) -> Result<Vec<Element>, ParseError> {
@@ -45,74 +45,6 @@ impl Parser<'_> {
                 .map(|dimension| self.weave(project(Construct::Dimension(dimension)))),
         );
         Ok(shape)
-    }
-
-    pub(super) fn creator_type_arguments(&mut self) -> Parsed {
-        match self.kind(1) {
-            TokenKind::Punct(Punct::Gt) => {
-                let mut children = Vec::new();
-                self.bump(&mut children);
-                self.bump(&mut children);
-                Ok(Element::Node(Node {
-                    kind: NodeKind::TypeArguments,
-                    children,
-                }))
-            }
-            _ => self.type_arguments(),
-        }
-    }
-
-    pub(super) fn type_arguments(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.bump(&mut children);
-        loop {
-            let wildcard = self.probe(|p| {
-                let mut ignored = Vec::new();
-                while p.kind(0) == TokenKind::Punct(Punct::At) {
-                    p.annotation()?;
-                }
-                p.bump(&mut ignored);
-                Ok(ignored.last().cloned())
-            });
-            match wildcard {
-                Ok(Some(Element::Token(question)))
-                    if question.kind == TokenKind::Punct(Punct::Question) =>
-                {
-                    let mut argument = Vec::new();
-                    while self.kind(0) == TokenKind::Punct(Punct::At) {
-                        argument.push(self.annotation()?);
-                    }
-                    if self.kind(1) == TokenKind::Identifier {
-                        return self.fail(">, extends, or super expected");
-                    }
-                    self.bump(&mut argument);
-                    match self.kind(0) {
-                        TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
-                            self.bump(&mut argument);
-                            argument.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?);
-                        }
-                        TokenKind::Keyword(
-                            Keyword::Underscore | Keyword::Assert | Keyword::Enum,
-                        ) => self.name(&mut argument)?,
-                        _ => {}
-                    }
-                    children.push(Element::Node(Node {
-                        kind: NodeKind::Wildcard,
-                        children: argument,
-                    }));
-                }
-                _ => children.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?),
-            }
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                _ => break,
-            }
-        }
-        self.close_angle(&mut children, "> or ',' expected")?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::TypeArguments,
-            children,
-        }))
     }
 }
 
@@ -164,32 +96,53 @@ pub(super) struct TypeName {
     pub(super) kind: NameKind,
 }
 
-pub(super) struct Member {
+pub(super) struct Member<A> {
     pub(super) dot: Lexeme,
     pub(super) annotations: Vec<Woven>,
     pub(super) name: Lexeme,
-    pub(super) arguments: Option<Woven>,
+    pub(super) arguments: Option<A>,
 }
 
-pub(super) struct ClassType {
+pub(super) struct ClassType<A> {
     pub(super) name: TypeName,
-    pub(super) arguments: Option<Woven>,
-    pub(super) members: Vec<Member>,
+    pub(super) arguments: Option<A>,
+    pub(super) members: Vec<Member<A>>,
 }
 
-pub(super) enum BaseKind {
+pub(super) enum BaseKind<A> {
     Primitive(Lexeme),
-    Class(ClassType),
+    Class(ClassType<A>),
 }
 
-pub(super) struct Base {
+pub(super) struct Base<A> {
     pub(super) annotations: Vec<Woven>,
-    pub(super) kind: BaseKind,
+    pub(super) kind: BaseKind<A>,
 }
 
-pub(super) struct Type {
-    pub(super) base: Base,
+pub(super) struct Type<A = TypeArguments> {
+    pub(super) base: Base<A>,
     pub(super) dimensions: Vec<Dimension>,
+}
+
+pub(super) enum Argument {
+    Type(TypeOrVoid),
+    Wildcard {
+        annotations: Vec<Woven>,
+        question: Lexeme,
+        bound: Option<(Lexeme, TypeOrVoid)>,
+    },
+}
+
+pub(super) struct TypeArguments {
+    pub(super) open: Lexeme,
+    pub(super) first: Box<Argument>,
+    pub(super) rest: Vec<(Lexeme, Argument)>,
+    pub(super) close: Closing,
+}
+
+pub(super) enum CreatorArguments {
+    Diamond { open: Lexeme, close: Lexeme },
+    Arguments(TypeArguments),
 }
 
 pub(super) enum TypeOrVoid {
@@ -372,32 +325,168 @@ const MEMBER_START: Alt<OneOf, OneOf> =
 
 const LESS_THAN: OneOf = OneOf(&[TokenKind::Punct(Punct::Lt)]);
 
-type ArgumentsGrammar = Map<Seq<Peek<OneOf>, Legacy>, fn(((), Woven)) -> Woven>;
+const GREATER: OneOf = OneOf(&[TokenKind::Punct(Punct::Gt)]);
 
-const ARGUMENTS: ArgumentsGrammar = Map(
-    Seq(Peek(LESS_THAN), Legacy(|parser| parser.type_arguments())),
-    |((), arguments)| arguments,
-);
+const QUESTION: OneOf = OneOf(&[TokenKind::Punct(Punct::Question)]);
 
-const CREATOR_ARGUMENTS: ArgumentsGrammar = Map(
-    Seq(
-        Peek(LESS_THAN),
-        Legacy(|parser| parser.creator_type_arguments()),
-    ),
-    |((), arguments)| arguments,
-);
+const BOUND_KIND: OneOf = OneOf(&[
+    TokenKind::Keyword(Keyword::Extends),
+    TokenKind::Keyword(Keyword::Super),
+]);
 
-type MemberGrammar = Map<
-    Seq<
-        Peek<Ahead<Seq<Is, AnnotationsGrammar>, Alt<OneOf, OneOf>>>,
-        Seq<Is, Seq<AnnotationsGrammar, Seq<Name, Opt<ArgumentsGrammar>>>>,
+type Bound = Alt<
+    Seq<OneOf, TypeOrVoidGrammar<TypeGrammar>>,
+    Alt<
+        Refuse<(Lexeme, TypeOrVoid)>,
+        Alt<Refuse<(Lexeme, TypeOrVoid)>, Refuse<(Lexeme, TypeOrVoid)>>,
     >,
-    fn(((), (Lexeme, (Vec<Woven>, (Lexeme, Option<Woven>))))) -> Member,
 >;
 
-type ClassTypeGrammar = Map<
-    Seq<SimpleName, Seq<Opt<ArgumentsGrammar>, Many<MemberGrammar>>>,
-    fn((TypeName, (Option<Woven>, Vec<Member>))) -> ClassType,
+type ArgumentGrammar = Map<
+    Seq<
+        AnnotationsGrammar,
+        Alt<
+            Map<Seq<Peek<Seq<OneOf, Is>>, Cut<Fail<Argument>>>, fn(((), Argument)) -> Argument>,
+            Alt<
+                Map<Seq<OneOf, Opt<Bound>>, fn((Lexeme, Option<(Lexeme, TypeOrVoid)>)) -> Argument>,
+                Map<TypeOrVoidGrammar<TypeGrammar>, fn(TypeOrVoid) -> Argument>,
+            >,
+        >,
+    >,
+    fn((Vec<Woven>, Argument)) -> Argument,
+>;
+
+const ARGUMENT: ArgumentGrammar = Map(
+    Seq(
+        ANNOTATIONS,
+        Alt(
+            Map(
+                Seq(
+                    Peek(Seq(QUESTION, IDENTIFIER)),
+                    Cut(Fail(
+                        Message::ExpectedWildcardBound,
+                        Rule::Current,
+                        PhantomData,
+                    )),
+                ),
+                |((), argument)| argument,
+            ),
+            Alt(
+                Map(
+                    Seq(
+                        QUESTION,
+                        Opt(Alt(
+                            Seq(BOUND_KIND, TYPE_OR_VOID),
+                            Alt(
+                                Refuse(
+                                    TokenKind::Keyword(Keyword::Underscore),
+                                    Message::UnderscoreName,
+                                    Rule::Current,
+                                    PhantomData,
+                                ),
+                                Alt(
+                                    Refuse(
+                                        TokenKind::Keyword(Keyword::Assert),
+                                        Message::AssertName,
+                                        Rule::Current,
+                                        PhantomData,
+                                    ),
+                                    Refuse(
+                                        TokenKind::Keyword(Keyword::Enum),
+                                        Message::EnumName,
+                                        Rule::Current,
+                                        PhantomData,
+                                    ),
+                                ),
+                            ),
+                        )),
+                    ),
+                    |(question, bound)| Argument::Wildcard {
+                        annotations: Vec::new(),
+                        question,
+                        bound,
+                    },
+                ),
+                Map(TYPE_OR_VOID, Argument::Type),
+            ),
+        ),
+    ),
+    |(annotations, argument)| match argument {
+        Argument::Wildcard {
+            question, bound, ..
+        } => Argument::Wildcard {
+            annotations,
+            question,
+            bound,
+        },
+        Argument::Type(ty) => Argument::Type(ANNOTATED((annotations, ty))),
+    },
+);
+
+type ListGrammar = Seq<Seq<ArgumentGrammar, Many<Seq<Is, ArgumentGrammar>>>, Close>;
+
+const LIST: ListGrammar = Seq(Seq(ARGUMENT, Many(Seq(COMMA, ARGUMENT))), Close);
+
+type Listed = ((Argument, Vec<(Lexeme, Argument)>), Closing);
+
+const LISTED: fn((Lexeme, Listed)) -> TypeArguments =
+    |(open, ((first, rest), close))| TypeArguments {
+        open,
+        first: Box::new(first),
+        rest,
+        close,
+    };
+
+type TypeArgumentsGrammar = Map<Seq<OneOf, ListGrammar>, fn((Lexeme, Listed)) -> TypeArguments>;
+
+pub(super) const TYPE_ARGUMENTS: TypeArgumentsGrammar = Map(Seq(LESS_THAN, LIST), LISTED);
+
+pub(super) enum Opened {
+    Diamond(Lexeme),
+    Listed(Box<Listed>),
+}
+
+type CreatorArgumentsGrammar = Map<
+    Seq<OneOf, Alt<Map<OneOf, fn(Lexeme) -> Opened>, Map<ListGrammar, fn(Listed) -> Opened>>>,
+    fn((Lexeme, Opened)) -> CreatorArguments,
+>;
+
+const CREATOR_ARGUMENTS: CreatorArgumentsGrammar = Map(
+    Seq(
+        LESS_THAN,
+        Alt(
+            Map(GREATER, Opened::Diamond),
+            Map(LIST, |listed| Opened::Listed(Box::new(listed))),
+        ),
+    ),
+    |(open, opened)| match opened {
+        Opened::Diamond(close) => CreatorArguments::Diamond { open, close },
+        Opened::Listed(listed) => CreatorArguments::Arguments(LISTED((open, *listed))),
+    },
+);
+
+#[derive(Clone, Copy)]
+pub(super) struct Arguments;
+
+impl Grammar for Arguments {
+    type Output = TypeArguments;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, TypeArguments, Miss> {
+        TYPE_ARGUMENTS.run(input)
+    }
+}
+
+type MemberGrammar<A, O> = Map<
+    Seq<
+        Peek<Ahead<Seq<Is, AnnotationsGrammar>, Alt<OneOf, OneOf>>>,
+        Seq<Is, Seq<AnnotationsGrammar, Seq<Name, Opt<A>>>>,
+    >,
+    fn(((), (Lexeme, (Vec<Woven>, (Lexeme, Option<O>))))) -> Member<O>,
+>;
+
+type ClassTypeGrammar<A, O> = Map<
+    Seq<SimpleName, Seq<Opt<A>, Many<MemberGrammar<A, O>>>>,
+    fn((TypeName, (Option<O>, Vec<Member<O>>))) -> ClassType<O>,
 >;
 
 macro_rules! class_type {
@@ -430,22 +519,26 @@ macro_rules! class_type {
     };
 }
 
-pub(super) const CLASS_TYPE: ClassTypeGrammar = class_type!(ARGUMENTS);
+pub(super) const CLASS_TYPE: ClassTypeGrammar<Arguments, TypeArguments> = class_type!(Arguments);
 
-const CREATED_CLASS_TYPE: ClassTypeGrammar = class_type!(CREATOR_ARGUMENTS);
+const CREATED_CLASS_TYPE: ClassTypeGrammar<CreatorArgumentsGrammar, CreatorArguments> =
+    class_type!(CREATOR_ARGUMENTS);
 
-type BaseGrammar = Map<
+type BaseGrammar<A, O> = Map<
     Seq<
         AnnotationsGrammar,
         Alt<
-            Map<OneOf, fn(Lexeme) -> BaseKind>,
+            Map<OneOf, fn(Lexeme) -> BaseKind<O>>,
             Alt<
-                Map<Seq<Peek<OneOf>, Cut<ClassTypeGrammar>>, fn(((), ClassType)) -> BaseKind>,
-                Fail<BaseKind>,
+                Map<
+                    Seq<Peek<OneOf>, Cut<ClassTypeGrammar<A, O>>>,
+                    fn(((), ClassType<O>)) -> BaseKind<O>,
+                >,
+                Fail<BaseKind<O>>,
             >,
         >,
     >,
-    fn((Vec<Woven>, BaseKind)) -> Base,
+    fn((Vec<Woven>, BaseKind<O>)) -> Base<O>,
 >;
 
 macro_rules! base {
@@ -468,13 +561,15 @@ macro_rules! base {
     };
 }
 
-pub(super) const TYPE_BASE: BaseGrammar = base!(
+pub(super) const TYPE_BASE: BaseGrammar<Arguments, TypeArguments> = base!(
     CLASS_TYPE,
     Fail(Message::IllegalStartOfType, Rule::Current, PhantomData)
 );
 
-type UncheckedGrammar =
-    Map<Seq<BaseGrammar, DimensionsGrammar>, fn((Base, Vec<Dimension>)) -> Type>;
+type UncheckedOf<A, O> =
+    Map<Seq<BaseGrammar<A, O>, DimensionsGrammar>, fn((Base<O>, Vec<Dimension>)) -> Type<O>>;
+
+type UncheckedGrammar = UncheckedOf<Arguments, TypeArguments>;
 
 pub(super) const UNCHECKED_TYPE: UncheckedGrammar =
     Map(Seq(TYPE_BASE, DIMENSIONS), |(base, dimensions)| Type {
@@ -482,7 +577,7 @@ pub(super) const UNCHECKED_TYPE: UncheckedGrammar =
         dimensions,
     });
 
-pub(super) const CREATED_TYPE: UncheckedGrammar = Map(
+pub(super) const CREATED_TYPE: UncheckedOf<CreatorArgumentsGrammar, CreatorArguments> = Map(
     Seq(
         base!(
             CREATED_CLASS_TYPE,
@@ -498,8 +593,8 @@ pub(super) const CREATED_TYPE: UncheckedGrammar = Map(
 );
 
 type ThrownGrammar = Map<
-    Seq<Seq<AnnotationsGrammar, ClassTypeGrammar>, DimensionsGrammar>,
-    fn(((Vec<Woven>, ClassType), Vec<Dimension>)) -> Type,
+    Seq<Seq<AnnotationsGrammar, ClassTypeGrammar<Arguments, TypeArguments>>, DimensionsGrammar>,
+    fn(((Vec<Woven>, ClassType<TypeArguments>), Vec<Dimension>)) -> Type,
 >;
 
 pub(super) const THROWN_TYPE: ThrownGrammar = Map(
@@ -725,7 +820,7 @@ mod tests {
         let created: Take = &|p| {
             p.take(
                 super::CREATED_TYPE,
-                super::super::projection::Construct::Type,
+                super::super::projection::Construct::CreatedType,
             )
         };
         let type_or_void: Take = &|p| {
@@ -746,14 +841,22 @@ mod tests {
                 super::super::projection::Construct::Type,
             )
         };
-        let base: Take = &|p| p.take(super::TYPE_BASE, super::super::projection::Construct::Base);
+        let base: Take = &|p| {
+            p.take(
+                super::Map(super::TYPE_BASE, |base| super::Type {
+                    base,
+                    dimensions: Vec::new(),
+                }),
+                super::super::projection::Construct::Type,
+            )
+        };
         let class: Take = &|p| {
             p.take(
                 super::CLASS_TYPE,
                 super::super::projection::Construct::ClassType,
             )
         };
-        let cases: [Case; 24] = [
+        let cases: [Case; 25] = [
             ("int", ty, Ok(("(PrimitiveType)", "int"))),
             (
                 "@A int",
@@ -794,6 +897,11 @@ mod tests {
             ("int @A x", ty, Err((4, "illegal start of type"))),
             ("int @A x", unchecked, Ok(("(PrimitiveType)", "int"))),
             ("a<>", created, Ok(("(ClassType (TypeArguments))", "a<>"))),
+            (
+                "a<b>",
+                created,
+                Ok(("(ClassType (TypeArguments (ClassType)))", "a<b>")),
+            ),
             (
                 "@A e",
                 thrown,
@@ -885,6 +993,60 @@ mod tests {
             };
 
             assert_eq!(restriction, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_take_if_with_type_arguments_then_returns_them_none_or_javac_s_error() {
+        let cases = [
+            (
+                "<a, ? extends b>",
+                Ok(Some("(TypeArguments (ClassType) (Wildcard (ClassType)))")),
+            ),
+            ("a", Ok(None)),
+            ("<a;", Err((2, "> or ',' expected"))),
+            (
+                "<a<b>>",
+                Ok(Some(
+                    "(TypeArguments (ClassType (TypeArguments (ClassType))))",
+                )),
+            ),
+            (
+                "<@A ? super b, @B int>",
+                Ok(Some(
+                    "(TypeArguments (Wildcard (Annotation (QualifiedName)) (ClassType)) (PrimitiveType (Annotation (QualifiedName))))",
+                )),
+            ),
+            ("<void>", Ok(Some("(TypeArguments (VoidType))"))),
+            ("<? x>", Err((1, ">, extends, or super expected"))),
+            ("<? _>", Err((3, "underscore not allowed here"))),
+            ("<? assert>", Err((3, crate::parser::ASSERT_KEYWORD))),
+            ("<? enum>", Err((3, crate::parser::ENUM_KEYWORD))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let taken = parser.take_if(
+                super::TYPE_ARGUMENTS,
+                super::super::projection::Construct::TypeArguments,
+            );
+
+            let shown = taken
+                .map(|element| {
+                    element.map(|element| match element {
+                        Element::Node(node) => node.to_string(),
+                        Element::Token(_) => String::new(),
+                    })
+                })
+                .map_err(|error| (error.offset, error.message));
+            assert_eq!(
+                shown,
+                expected
+                    .map(|tree| tree.map(str::to_owned))
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source}"
+            );
         }
     }
 }

@@ -1,6 +1,9 @@
-use super::grammar::{Lexeme, Woven};
+use super::grammar::{Closing, Lexeme, Woven};
 use super::syntax::{Element, NodeKind};
-use super::types::{Base, BaseKind, ClassType, Dimension, Type, TypeOrVoid};
+use super::types::{
+    Argument, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type, TypeArguments,
+    TypeOrVoid,
+};
 use super::units::{Directive, Import, ImportTail, ModuleBody, PackageBody, QualifiedName};
 
 pub(super) struct Tree {
@@ -10,6 +13,7 @@ pub(super) struct Tree {
 
 pub(super) enum Piece {
     Token(Lexeme),
+    Split(Lexeme),
     Tree(Tree),
     Woven(Woven),
     Element(Element),
@@ -33,8 +37,9 @@ pub(super) enum Construct {
     },
     Dimension(Dimension),
     Type(Type),
-    Base(Base),
-    ClassType(ClassType),
+    ClassType(ClassType<TypeArguments>),
+    CreatedType(Type<CreatorArguments>),
+    TypeArguments(TypeArguments),
     TypeOrVoid(TypeOrVoid),
 }
 
@@ -185,59 +190,10 @@ pub(super) fn project(construct: Construct) -> Tree {
                 .chain([token(dimension.open), token(dimension.close)])
                 .collect(),
         },
-        Construct::Type(ty) => {
-            let base = project(Construct::Base(ty.base));
-            match ty.dimensions.is_empty() {
-                true => base,
-                false => {
-                    Tree {
-                        kind: NodeKind::ArrayType,
-                        children: std::iter::once(Piece::Tree(base))
-                            .chain(ty.dimensions.into_iter().map(|dimension| {
-                                Piece::Tree(project(Construct::Dimension(dimension)))
-                            }))
-                            .collect(),
-                    }
-                }
-            }
-        }
-        Construct::Base(Base {
-            annotations,
-            kind: BaseKind::Primitive(keyword),
-        }) => Tree {
-            kind: NodeKind::PrimitiveType,
-            children: annotations
-                .into_iter()
-                .map(Piece::Woven)
-                .chain([token(keyword)])
-                .collect(),
-        },
-        Construct::Base(Base {
-            annotations,
-            kind: BaseKind::Class(class),
-        }) => {
-            let class = project(Construct::ClassType(class));
-            Tree {
-                kind: class.kind,
-                children: annotations
-                    .into_iter()
-                    .map(Piece::Woven)
-                    .chain(class.children)
-                    .collect(),
-            }
-        }
-        Construct::ClassType(class) => Tree {
-            kind: NodeKind::ClassType,
-            children: std::iter::once(token(class.name.lexeme))
-                .chain(class.arguments.map(Piece::Woven))
-                .chain(class.members.into_iter().flat_map(|member| {
-                    std::iter::once(token(member.dot))
-                        .chain(member.annotations.into_iter().map(Piece::Woven))
-                        .chain([token(member.name)])
-                        .chain(member.arguments.map(Piece::Woven))
-                }))
-                .collect(),
-        },
+        Construct::Type(ty) => ty.tree(),
+        Construct::CreatedType(ty) => ty.tree(),
+        Construct::ClassType(class) => class.tree(),
+        Construct::TypeArguments(arguments) => arguments.tree(),
         Construct::TypeOrVoid(TypeOrVoid::Void {
             annotations,
             keyword,
@@ -249,6 +205,131 @@ pub(super) fn project(construct: Construct) -> Tree {
                 .chain([token(keyword)])
                 .collect(),
         },
-        Construct::TypeOrVoid(TypeOrVoid::Type(ty)) => project(Construct::Type(ty)),
+        Construct::TypeOrVoid(TypeOrVoid::Type(ty)) => ty.tree(),
+    }
+}
+
+pub(super) trait Projected {
+    fn tree(self) -> Tree;
+}
+
+impl<A: Projected> Projected for Type<A> {
+    fn tree(self) -> Tree {
+        let base = self.base.tree();
+        match self.dimensions.is_empty() {
+            true => base,
+            false => Tree {
+                kind: NodeKind::ArrayType,
+                children: std::iter::once(Piece::Tree(base))
+                    .chain(
+                        self.dimensions
+                            .into_iter()
+                            .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+                    )
+                    .collect(),
+            },
+        }
+    }
+}
+
+impl<A: Projected> Projected for Base<A> {
+    fn tree(self) -> Tree {
+        let annotations = self.annotations.into_iter().map(Piece::Woven);
+        match self.kind {
+            BaseKind::Primitive(keyword) => Tree {
+                kind: NodeKind::PrimitiveType,
+                children: annotations.chain([Piece::Token(keyword)]).collect(),
+            },
+            BaseKind::Class(class) => {
+                let class = class.tree();
+                Tree {
+                    kind: class.kind,
+                    children: annotations.chain(class.children).collect(),
+                }
+            }
+        }
+    }
+}
+
+impl<A: Projected> Projected for ClassType<A> {
+    fn tree(self) -> Tree {
+        let listed =
+            |arguments: Option<A>| arguments.map(|arguments| Piece::Tree(arguments.tree()));
+        let members: Vec<Piece> = self
+            .members
+            .into_iter()
+            .flat_map(|member| {
+                std::iter::once(Piece::Token(member.dot))
+                    .chain(member.annotations.into_iter().map(Piece::Woven))
+                    .chain([Piece::Token(member.name)])
+                    .chain(listed(member.arguments))
+            })
+            .collect();
+        Tree {
+            kind: NodeKind::ClassType,
+            children: std::iter::once(Piece::Token(self.name.lexeme))
+                .chain(listed(self.arguments))
+                .chain(members)
+                .collect(),
+        }
+    }
+}
+
+impl Projected for TypeArguments {
+    fn tree(self) -> Tree {
+        let close = match self.close {
+            Closing::Whole(close) => Piece::Token(close),
+            Closing::Split(close) => Piece::Split(close),
+        };
+        Tree {
+            kind: NodeKind::TypeArguments,
+            children: std::iter::once(Piece::Token(self.open))
+                .chain([Piece::Tree(self.first.tree())])
+                .chain(
+                    self.rest
+                        .into_iter()
+                        .flat_map(|(comma, next)| [Piece::Token(comma), Piece::Tree(next.tree())]),
+                )
+                .chain([close])
+                .collect(),
+        }
+    }
+}
+
+impl Projected for CreatorArguments {
+    fn tree(self) -> Tree {
+        match self {
+            CreatorArguments::Diamond { open, close } => Tree {
+                kind: NodeKind::TypeArguments,
+                children: vec![Piece::Token(open), Piece::Token(close)],
+            },
+            CreatorArguments::Arguments(arguments) => arguments.tree(),
+        }
+    }
+}
+
+impl Projected for Argument {
+    fn tree(self) -> Tree {
+        match self {
+            Argument::Type(ty) => project(Construct::TypeOrVoid(ty)),
+            Argument::Wildcard {
+                annotations,
+                question,
+                bound,
+            } => Tree {
+                kind: NodeKind::Wildcard,
+                children: annotations
+                    .into_iter()
+                    .map(Piece::Woven)
+                    .chain([Piece::Token(question)])
+                    .chain(bound.into_iter().flat_map(|(keyword, ty)| {
+                        [
+                            Piece::Token(keyword),
+                            Piece::Tree(project(Construct::TypeOrVoid(ty))),
+                        ]
+                    }))
+                    .collect(),
+            },
+        }
     }
 }
