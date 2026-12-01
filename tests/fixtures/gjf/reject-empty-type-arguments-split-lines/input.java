@@ -1,0 +1,4 @@
+class A {
+  List<
+  > x;
+}
