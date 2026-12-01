@@ -221,7 +221,7 @@ Each of these is checked on the oracle's rejected fixtures before the code that 
 - Whether a cover refined after it is read reports javac's position and its first error where javac rejects in the middle of a term.
 - How a lookahead classifier whose decision changes the diagnostic (`(` and case labels) is a proof rather than a bare decision.
 - Recursion depth on long operator chains and deep nesting, which javac reads with loops and explicit stacks, and the cost of typed trees on the parse-scaling check.
-- What the parser hands to other contexts (§7.1 still names the CST), decided apart from this section.
+- What the parser hands to other contexts, decided apart from this section (task 156); until then these still name the lossless CST: the §7 diagram, §7.1, §10's CST node count, the structure policy, the roundtrip and diff-coverage rules, and task 203.
 - Whether the first parser is replaced piece by piece or at once.
 
 ## 9. Formatter
