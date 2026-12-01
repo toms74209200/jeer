@@ -1,0 +1,17 @@
+# Format declarations and statements from the typed tree
+
+Bounded context: `gjf` (`src/gjf/`).
+
+GJF's JavaInputAstVisitor for declarations and statements, ported over the new parser's types (tasks 161 to 167) instead of the first parser's `Node`: each visit takes the construct's type, so a shape it cannot hold is not representable and no visit checks a shape again or defers (`Unformatted::Deferred`). It replaces the visitor's procedures for these constructs as it goes, and reads an expression through the parser's projection into `Node` until task 168b, so it runs on every fixture and the dev corpus from its first commit. Where an expression the `Node` visitor still formats holds a statement or a declaration (a lambda body, an anonymous class body, a switch expression's cases), the `Node` visitor finds the construct's typed node by its token span and hands it to this visitor; task 168b removes that lookup with the `Node` visitor.
+
+The cases the first parser's visitor tasks held, oracle against it, with their fixtures where they have one:
+- annotated varargs: `void f(a` then `@A` then `... x) {}` joins to `void f(a @A ... x) {}` (157c, no fixture yet); a lambda's `(String @A` then `... xs) -> {}` (157ca; lambda-annotated-varargs-parameter-*)
+- annotated dimensions as maybeAddDims writes them: lambda-var-annotated-trailing-dimension-parameter-after-newline, and a field, a local and a parameter with an annotated dimension before and after the name (157i, no fixture yet)
+- annotations after type parameters (annosAfterParams): `<T>` then `@Q int m()`, annotated-generic-void-method-after-newline, and `<T>` then `@Q B() {}` in `class Ma` (`expected token: 'Q'; generated ( instead`), the same at the top level of an implicit class, and at top level `<T> @A void f() {}` and `<T> @A int f() {}` (`expected token: '<type>'; generated @ instead`; reject-top-level-method-type-parameters-then-annotation-after-{newline,comment}, which pass on the parser's rejection until task 168aa reads the form) (157j, 157ja)
+- an implicit var with annotated dimensions: the twenty-one reject-*var-annotated-array-* fixtures, reject-var-annotated-array-after-{brace,final,for}-line among them, GJF's token check at its last sync; `final var x @A [] = null;` (`L2 ... expected token: '@'; generated = instead`, no fixture yet) (157d)
+- a try resource's declarator dimensions: `try (A` then `x[] = null) {}` joins to one line (157k, no fixture yet)
+
+## Done when
+- Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first
+- The visitor formats every declaration and statement from the typed tree as GJF does, with no deferral, and the fixtures above pass with their skip markers deleted
+- Every fixture and the dev corpus pass
