@@ -233,17 +233,8 @@ impl<'a> Visitor<'a> {
                         Element::Token(dot),
                         Element::Token(name),
                     ],
-                ) => {
-                    links.push(Link {
-                        dot: Some(dot),
-                        name,
-                        call: None,
-                        indices,
-                        end,
-                    });
-                    current = receiver;
-                }
-                (
+                )
+                | (
                     NodeKind::FieldAccess,
                     [
                         Element::Node(receiver),
