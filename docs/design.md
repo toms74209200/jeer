@@ -173,16 +173,56 @@ Rules that keep them bounded:
 - A context's internal types and staging never cross its root: `gjf` decides itself what to do with input it cannot format yet.
 
 ## 8. Parser
-javac / JDT are not ported. javac's syntax tree is built for compilation and drops some comment, blank-line, and layout information (GJF itself rebuilds a separate token stream to restore comment positions). A formatter is better served by a lossless CST.
+### 8.1 What the parser must reproduce
+The requirement is not the JLS grammar but javac's parser as GJF runs it: the set of inputs it accepts, and for the rest the message and the position of its first error. The two differ: javac's parser accepts more than the JLS (what its attribution phase rejects passes, and GJF runs only the parser) and rejects some inputs the grammar admits, with messages of its own.
 
-| Option | Pros | Cons |
+The first parser (a hand-written recursive descent over a mutable cursor, building a lossless untyped CST) took this set as a by-product. Of its 79 commits, 69 are bug fixes, each a case where it differed from javac. Read by their subjects, 19 accepted what javac rejects, 7 rejected what javac accepts, 22 gave another message or position, and 17 read another construct; two subjects fall in two of these classes and six in none (such as an expected token reported by its Rust name). Several fix the same fact again at another site ("at more sites", "at the other type sites", "elsewhere").
+
+### 8.2 Where the difficulty is
+The fixes cluster where Java added syntax over tokens that already had a meaning, to stay compatible with existing code: type annotations (11), type arguments (8), `var` (7), `void` as a type in an expression (6), lambdas (5), enums (5), restricted and contextual names (`_`, `sealed`, `record`, about 8). Statements present since 1.0 (`if`, `while`, `for`, `try`) have almost none. The number of keywords or constructs is not the cause: a reserved keyword is told apart by the lexer. The cause is ambiguity at a few points:
+
+| Point | Readings |
+|---|---|
+| A type or an expression (`void.class`, `List<String>::new`, an annotated type) | type, expression |
+| `(` | parenthesized expression, cast, lambda parameters |
+| `<` | less-than, type arguments |
+| `>>`, `>>>`, `>=`, `>>=`, `>>>=` | shift or comparison, or one or more closing type arguments (one token split) |
+| A contextual keyword (`var`, `yield`, `record`, `sealed`, `permits`, `when`, `module`, ...) | identifier, keyword |
+| `_` (a keyword token since Java 9) | unnamed variable or pattern, or a use javac rejects |
+| A case label | pattern, expression |
+
+javac resolves each by procedure (mode bits narrowed while a term is read, lookahead classifiers such as `analyzeParens`), and that procedure fixes where and how it reports an error. The first parser had no representation of an unresolved reading, so it probed and reparsed, recovered facts from the tree it had built, and checked restrictions at each site separately.
+
+### 8.3 Constraint
+A function is a proof (the functions policy, under Curry–Howard): its type states what the parsed input is, and its body establishes it. This rules out representing the parser the way javac or a table-driven LR automaton does. javac keeps what it has established in a mutable token state and mode bits, and returns a tree that may be a type or an expression; a table-driven LR parser keeps it in a state number and a stack, which takes GADTs or dependent types to type (typed LR stacks in Menhir[12], the Coq-validated LR parser of CompCert[13]). Recursive ascent[14][15], one function per LR state taking the known stack suffix as typed arguments, can be typed in Rust; what rules LR out is §8.1, as its states do not correspond to javac's decisions.
+
+### 8.4 Options
+| Family | What it teaches | Fit under §8.1–§8.3 |
 |---|---|---|
-| A. tree-sitter-java | Exists, usable from Rust, fast to start | Limited control, error recovery, and trivia handling |
-| B. Hand-written recursive descent + lossless CST (Rowan-style) | Full control; proven approach (Biome / oxc / rust-analyzer) | More code (the grammar is mid-sized; a few thousand lines expected) |
+| LR / LALR, generated (Knuth[6], DeRemer[7], yacc[8]; JDT's parser[39]) | The grammar is the one source; conflicts are found statically; disambiguation is declared apart from the grammar (Aho, Johnson & Ullman[9]); error messages can be data per state, checked for coverage (Jeffery's Merr[10], Menhir's `.messages`[11]) | Its states do not correspond to javac's decisions, so neither do its diagnostics (§8.1); only recursive ascent can be typed in Rust (§8.3) |
+| LL / predictive, hand-written (Wirth[16]; javac) or derived (ANTLR's LL(*)[17], ALL(*)[18]) | Prediction can be derived from the grammar instead of written a second time by hand; contextual keywords as semantic predicates | javac's form is the procedure §8.3 rules out; a derived predictor needs the grammar as data |
+| Operator precedence (Floyd[19], Pratt[20]) | Ambiguous tokens as a table keyed by the token and its left context; a new form is a row | Fits expressions; one part of a parser |
+| PEG / packrat (Ford[21][22]) | Ordered choice makes ambiguity disappear by definition, and so hides it | The failure mode of the first parser's probes |
+| Generalized and extensible parsing (Earley[23]; Tomita's GLR[24]; SDF[25] with Klint & Visser's disambiguation filters[26]; Van Wyk & Schwerdfeger's context-aware scanning in Copper[27], used with Silver attribute grammars in the extensible Java framework ableJ[28]; Schwerdfeger & Van Wyk's modular determinism analysis[29], which verifies that LALR(1) grammar extensions compose) | Grammar, disambiguation and lexing kept apart and composed; contextual keywords are an artifact of a separate lexer; language extension as grammar composition, checked statically | Diagnostics unrelated to javac's |
+| Parser combinators (Wadler[30]; Hutton & Meijer[31]; Leijen & Meijer[32]; Swierstra & Duponcheel[33]) | Grammar, syntax type and parser are isomorphic: sequence is a product, choice a sum, repetition a list; committed choice puts errors where a predictive parser reports them; a deep (initial) embedding keeps the grammar as data, so the same grammar is run, analyzed for determinism, and mapped to diagnostics | Fits §8.3 directly |
 
-Plan: B in the end. A remains available for prototyping and as a comparison point.
+Trees: a lossless untyped CST (Roslyn's red-green trees[34], rowan[35]) keeps the surface for editors but proves nothing, so every consumer checks its shape again; typed views over it (rust-analyzer[36]) return `Option` and still check; algebraic data types make the compiler list every consumer of a new construct; a tree indexed by phase (Trees that Grow[37]) holds an unresolved and a resolved reading as one family; attribute grammars[38] and JastAdd's extensible Java compiler[40] add Java's releases as modules.
 
-Syntactic issues to watch: contextual keywords (`var`, `record`, `sealed`, `permits`, `yield`), lambda vs. cast disambiguation, `>>` vs. nested generics, syntax added in each Java release, error recovery on broken code.
+### 8.5 Approach
+- The grammar is held as code: a deep embedding of typed combinators, one generic type per combinator (`Seq<A, B>`, `Alt<A, B>`, `Map<P, F>`) carrying its output type, so the output type is the proposition and the combinator structure is the tag that other interpretations read. The combinators are data, not functions of their own: what branches is each interpretation (running the grammar, analyzing it for determinism, mapping its failures to diagnostics), one deep function per interpretation behind the grammar's types (the functions policy). No library, and no monadic bind where the grammar's structure must stay analyzable.
+- Choice commits once a token is consumed, as in Parsec; it needs no backtracking where the first token decides.
+- An ambiguity point of §8.2 is a type of its own: a cover reading of what the alternatives share, refined to one alternative by a function `Cover -> Result<Alternative, Diagnostic>` once the context decides.
+- A restricted or contextual name at a site is a type whose constructor is the check, so the sites are the type's uses.
+- A diagnostic is the proposition that failed and its position; if javac's messages are a function of these (§8.6), javac's message is data keyed by them.
+- Comments, blank lines and layout, which javac's tree drops and a formatter needs, stay in the lexer's token stream, as GJF rebuilds its own token stream beside javac's tree; how a tree is joined to that stream is part of what the parser hands to other contexts (§8.6).
+### 8.6 Open
+Each of these is checked on the oracle's rejected fixtures before the code that depends on it:
+- Whether javac's messages are a function of the failed proposition and the position (javac places some errors at the end of the previous token, others at the current one; its parser recovers and can report several, of which GJF's rejection shows the first).
+- Whether a cover refined after it is read reports javac's position and its first error where javac rejects in the middle of a term.
+- How a lookahead classifier whose decision changes the diagnostic (`(` and case labels) is a proof rather than a bare decision.
+- Recursion depth on long operator chains and deep nesting, which javac reads with loops and explicit stacks, and the cost of typed trees on the parse-scaling check.
+- What the parser hands to other contexts, decided apart from this section (task 156); until then these still name the lossless CST: the §7 diagram, §7.1, §10's CST node count, the structure policy, the roundtrip and diff-coverage rules, and task 203.
+- Whether the first parser is replaced piece by piece or at once.
 
 ## 9. Formatter
 - Wadler-style Doc IR (group / indent / softline), as in Biome / Oxfmt / Ruff
@@ -207,6 +247,7 @@ Purpose: locating bottlenecks — which phase, on which input. Judging whether a
 
 ### To decide
 - [ ] Configuration approach (§6.4): decide before building the CLI
+- [ ] Whether the first parser is replaced piece by piece or at once (§8.6)
 
 ---
 
@@ -216,3 +257,38 @@ Purpose: locating bottlenecks — which phase, on which input. Judging whether a
 - [3] ktrs. https://docs.rs/crate/ktrs/0.5.1
 - [4] google-java-format. https://github.com/google/google-java-format
 - [5] Spotless. https://github.com/diffplug/spotless
+- [6] D. E. Knuth. On the translation of languages from left to right. Information and Control 8(6), 1965.
+- [7] F. L. DeRemer. Practical translators for LR(k) languages. PhD thesis, MIT, 1969.
+- [8] S. C. Johnson. Yacc: Yet Another Compiler-Compiler. Computing Science Technical Report 32, Bell Laboratories, 1975.
+- [9] A. V. Aho, S. C. Johnson, J. D. Ullman. Deterministic parsing of ambiguous grammars. Communications of the ACM 18(8), 1975.
+- [10] C. L. Jeffery. Generating LR syntax error messages from examples. ACM TOPLAS 25(5), 2003.
+- [11] F. Pottier. Reachability and error diagnosis in LR(1) parsers. Compiler Construction (CC), 2016.
+- [12] F. Pottier, Y. Régis-Gianas. Towards efficient, typed LR parsers. ML Workshop 2005, ENTCS 148(2), 2006.
+- [13] J.-H. Jourdan, F. Pottier, X. Leroy. Validating LR(1) parsers. ESOP, 2012.
+- [14] T. J. Pennello. Very fast LR parsing. SIGPLAN Symposium on Compiler Construction, 1986.
+- [15] G. H. Roberts. Recursive ascent: an LR analog to recursive descent. SIGPLAN Notices 23(8), 1988.
+- [16] N. Wirth. Compiler Construction. Addison-Wesley, 1996.
+- [17] T. Parr, K. Fisher. LL(*): the foundation of the ANTLR parser generator. PLDI, 2011.
+- [18] T. Parr, S. Harwell, K. Fisher. Adaptive LL(*) parsing: the power of dynamic analysis. OOPSLA, 2014.
+- [19] R. W. Floyd. Syntactic analysis and operator precedence. Journal of the ACM 10(3), 1963.
+- [20] V. R. Pratt. Top down operator precedence. POPL, 1973.
+- [21] B. Ford. Packrat parsing: simple, powerful, lazy, linear time. ICFP, 2002.
+- [22] B. Ford. Parsing expression grammars: a recognition-based syntactic foundation. POPL, 2004.
+- [23] J. Earley. An efficient context-free parsing algorithm. Communications of the ACM 13(2), 1970.
+- [24] M. Tomita. Efficient Parsing for Natural Language. Kluwer, 1985.
+- [25] E. Visser. Syntax Definition for Language Prototyping. PhD thesis, University of Amsterdam, 1997.
+- [26] P. Klint, E. Visser. Using filters for the disambiguation of context-free grammars. ASMICS Workshop on Parsing Theory, 1994.
+- [27] E. Van Wyk, A. Schwerdfeger. Context-aware scanning for parsing extensible languages. GPCE, 2007.
+- [28] E. Van Wyk, L. Krishnan, D. Bodin, A. Schwerdfeger. Attribute grammar-based language extensions for Java. ECOOP, 2007.
+- [29] A. Schwerdfeger, E. Van Wyk. Verifiable composition of deterministic grammars. PLDI, 2009.
+- [30] P. Wadler. How to replace failure by a list of successes. FPCA, 1985.
+- [31] G. Hutton, E. Meijer. Monadic parsing in Haskell. Journal of Functional Programming 8(4), 1998.
+- [32] D. Leijen, E. Meijer. Parsec: direct style monadic parser combinators for the real world. Technical Report UU-CS-2001-35, Utrecht University, 2001.
+- [33] S. D. Swierstra, L. Duponcheel. Deterministic, error-correcting combinator parsers. Advanced Functional Programming, LNCS 1129, 1996.
+- [34] E. Lippert. Persistence, façades and Roslyn's red-green trees. Fabulous Adventures in Coding, 2012.
+- [35] rowan. https://github.com/rust-analyzer/rowan
+- [36] rust-analyzer. https://github.com/rust-lang/rust-analyzer
+- [37] S. Najd, S. Peyton Jones. Trees that grow. Journal of Universal Computer Science 23(1), 2017.
+- [38] D. E. Knuth. Semantics of context-free languages. Mathematical Systems Theory 2(2), 1968.
+- [39] Eclipse JDT Core, its parser generated with the Jikes Parser Generator. https://github.com/eclipse-jdt/eclipse.jdt.core
+- [40] T. Ekman, G. Hedin. The JastAdd extensible Java compiler. OOPSLA, 2007.
