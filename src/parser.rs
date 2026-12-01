@@ -627,6 +627,14 @@ mod tests {
                 r#"(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers)) (FieldDecl (Modifiers) (ClassType) (VariableDeclarator)))))"#,
             ),
             (
+                r#"class A { Object o = (String @A ... xs) -> {}; }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType) (Annotation (QualifiedName)))) (Block)))))))"#,
+            ),
+            (
+                r#"class A { Object o = (void ... x) -> {}; }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (Lambda (LambdaParameters (FormalParameter (Modifiers) (VoidType))) (Block)))))))"#,
+            ),
+            (
                 r#"open module m {}"#,
                 r#"(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))"#,
             ),
@@ -1827,6 +1835,38 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-enum-body-end-of-file-after-constant/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-incomplete-explicit-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-incomplete-explicit-parameter-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-incomplete-explicit-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-incomplete-explicit-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-mixed-implicit-explicit-parameters-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-mixed-implicit-explicit-parameters-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-mixed-implicit-explicit-parameters-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-mixed-implicit-explicit-parameters-after-newline/expected.error"
                 ),
             ),
             (

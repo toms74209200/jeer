@@ -1,6 +1,6 @@
 use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_NOT_LAST};
 use super::statements::PatternPosition;
-use super::types::{Arrayed, Dimensions, Restriction, Shape};
+use super::types::{Arrayed, Dimensions, Restriction, Shape, TypeStart};
 use super::{Expected, ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -186,18 +186,26 @@ impl Parser<'_> {
     ) -> Result<(Parameter, Arity), ParseError> {
         let mut parameter = Vec::new();
         let modified = self.modifiers(&mut parameter)?;
-        let ty = self.type_or_void(Self::ty)?;
-        let declared = self.declared_kind(&ty)?;
-        parameter.push(ty);
-        let arity: fn(usize) -> Arity = match self.kind(0) == TokenKind::Punct(Punct::Ellipsis) {
-            true => {
-                self.bump(&mut parameter);
-                Arity::Variable
+        let (declared, varargs) = match self.type_start()? {
+            TypeStart::Void => {
+                parameter.push(self.void_type()?);
+                let varargs = match self.kind(0) {
+                    TokenKind::Punct(Punct::Ellipsis) => {
+                        self.bump(&mut parameter);
+                        Arity::Variable(self.token(0).map_or(self.source.len(), |t| t.start))
+                    }
+                    _ => Arity::Fixed,
+                };
+                (Declared::Explicit, varargs)
             }
-            false => |_| Arity::Fixed,
+            TypeStart::Other => {
+                let ty = self.unchecked_type(|q| q.type_or_void(Self::ty))?;
+                let declared = self.declared_kind(&ty)?;
+                parameter.push(ty);
+                (declared, self.variable_arity(&mut parameter)?)
+            }
         };
         let at = self.token(0).map_or(self.source.len(), |t| t.start);
-        let varargs = arity(at);
         let named = match (self.kind(0), modified) {
             (TokenKind::Keyword(Keyword::Underscore), _) => {
                 self.bump(&mut parameter);
