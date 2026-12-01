@@ -1356,30 +1356,19 @@ impl Parser<'_> {
                     | (Some(Chain::Rest), TokenKind::Keyword(Keyword::New), _) => {
                         return self.fail("illegal start of expression");
                     }
-                    (
-                        Some(_),
-                        TokenKind::Keyword(Keyword::Super),
-                        TokenKind::Punct(Punct::LParen),
-                    ) => {
-                        children.extend(arguments);
-                        self.bump(&mut children);
-                        children.push(self.arguments()?);
-                        return self.selectors(
-                            Element::Node(Node {
-                                kind: NodeKind::MethodCall,
-                                children,
-                            }),
-                            Chain::Rest,
-                        );
-                    }
-                    (Some(_), TokenKind::Keyword(Keyword::Super), _) => {
+                    (Some(Chain::Qualident), TokenKind::Keyword(Keyword::Super), next)
+                        if next != TokenKind::Punct(Punct::LParen) =>
+                    {
                         self.bump(&mut children);
                         return self.fail("'(' expected");
                     }
                     _ => {}
                 }
                 children.extend(arguments);
-                self.name(&mut children)?;
+                match (saved, self.kind(0)) {
+                    (Some(_), TokenKind::Keyword(Keyword::Super)) => self.bump(&mut children),
+                    _ => self.name(&mut children)?,
+                }
                 match (self.kind(0), self.kind(1), saved) {
                     (TokenKind::Punct(Punct::LParen), _, _) => {
                         children.push(self.arguments()?);

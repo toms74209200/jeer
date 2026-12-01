@@ -598,8 +598,12 @@ mod tests {
                 r#"(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName) (QualifiedName) (QualifiedName)) (ModuleDirective (QualifiedName) (QualifiedName)) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName) (QualifiedName) (QualifiedName))))"#,
             ),
             (
-                r#"class A { void f() { a.<T>super(); f().<T>super(); } }"#,
-                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (MethodCall (Name) (TypeArguments (ClassType)) (Arguments))) (ExpressionStmt (MethodCall (MethodCall (Name) (Arguments)) (TypeArguments (ClassType)) (Arguments))))))))"#,
+                r#"class A { void f() { a.<T>super(); } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (MethodCall (Name) (TypeArguments (ClassType)) (Arguments))))))))"#,
+            ),
+            (
+                r#"class A { void f() { f().<T>super(); } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (MethodCall (MethodCall (Name) (Arguments)) (TypeArguments (ClassType)) (Arguments))))))))"#,
             ),
             (
                 r#"open module m {}"#,
