@@ -350,7 +350,7 @@ impl Parser<'_> {
                             | TokenKind::Keyword(Keyword::Underscore)
                             | TokenKind::Punct(Punct::LParen),
                         ) => {
-                            children.push(self.pattern(Self::missing, PatternPosition::Top)?);
+                            children.push(self.pattern(PatternPosition::Top)?);
                         }
                         _ => {
                             match self.pattern_modifiers(&mut children)? {
@@ -888,7 +888,18 @@ impl Parser<'_> {
                 | Keyword::Char
                 | Keyword::Float
                 | Keyword::Double,
-            ) => self.expression_type()?,
+            ) => {
+                let ty = self.expression_type()?;
+                match (self.kind(0), self.kind(1)) {
+                    (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class))
+                    | (TokenKind::Punct(Punct::ColonColon), _) => ty,
+                    (TokenKind::Punct(Punct::Dot), _) => {
+                        self.bump(&mut children);
+                        return self.missing("class expected");
+                    }
+                    _ => return self.fail("'.class' expected"),
+                }
+            }
             TokenKind::Punct(Punct::Lt) => {
                 children.push(self.type_arguments()?);
                 match self.kind(0) {
@@ -914,7 +925,7 @@ impl Parser<'_> {
                         MemberRef::Expression => NameRead::Name,
                     },
                     (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::At)) => NameRead::Name,
-                    _ => match self.probe(|p| {
+                    (bracket, closing) => match self.probe(|p| {
                         p.unchecked_type()?;
                         Ok((p.kind(0), p.kind(1)))
                     }) {
@@ -922,12 +933,28 @@ impl Parser<'_> {
                         | Ok((TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class))) => {
                             NameRead::ExpressionType
                         }
-                        _ => NameRead::Name,
+                        _ => match (bracket, closing) {
+                            (
+                                TokenKind::Punct(Punct::LBracket),
+                                TokenKind::Punct(Punct::RBracket),
+                            ) => NameRead::ArrayType,
+                            _ => NameRead::Name,
+                        },
                     },
                 };
                 match read {
                     NameRead::MemberRef(illegal) => self.member_ref_type(illegal)?,
                     NameRead::ExpressionType => self.expression_type()?,
+                    NameRead::ArrayType => {
+                        self.unchecked_type()?;
+                        return match self.kind(0) {
+                            TokenKind::Punct(Punct::Dot) => {
+                                self.bump(&mut children);
+                                self.missing("class expected")
+                            }
+                            _ => self.fail("'.class' expected"),
+                        };
+                    }
                     NameRead::Name => {
                         self.bump(&mut children);
                         return self.selectors(
@@ -1452,6 +1479,7 @@ enum Chain {
 enum NameRead {
     MemberRef(&'static str),
     ExpressionType,
+    ArrayType,
     Name,
 }
 
