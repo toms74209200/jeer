@@ -1346,22 +1346,32 @@ impl Parser<'_> {
                     }
                     _ => None,
                 };
-                if let (Some(_), Chain::Qualident, TokenKind::Keyword(Keyword::This)) =
-                    (&arguments, chain, self.kind(0))
+                let saved = arguments.as_ref().map(|_| chain);
+                if let (Some(Chain::Qualident), TokenKind::Keyword(Keyword::This)) =
+                    (saved, self.kind(0))
                 {
                     return self.fail("illegal start of expression");
                 }
                 children.extend(arguments);
                 self.name(&mut children)?;
-                match self.kind(0) {
-                    TokenKind::Punct(Punct::LParen) => {
+                match (self.kind(0), self.kind(1), saved) {
+                    (TokenKind::Punct(Punct::LParen), _, _) => {
                         children.push(self.arguments()?);
                         Element::Node(Node {
                             kind: NodeKind::MethodCall,
                             children,
                         })
                     }
-                    _ => {
+                    (_, _, Some(Chain::Rest)) => return self.fail("'(' expected"),
+                    (
+                        TokenKind::Punct(Punct::Dot),
+                        TokenKind::Identifier,
+                        Some(Chain::Qualident),
+                    ) => {
+                        self.bump(&mut children);
+                        return self.fail("illegal start of expression");
+                    }
+                    (TokenKind::Punct(Punct::Dot), _, _) | (_, _, None) => {
                         return self.selectors(
                             Element::Node(Node {
                                 kind: NodeKind::FieldAccess,
@@ -1369,6 +1379,15 @@ impl Parser<'_> {
                             }),
                             chain,
                         );
+                    }
+                    (TokenKind::Punct(Punct::LBracket), _, Some(Chain::Qualident)) => {
+                        self.bump(&mut children);
+                        children.push(self.expression()?);
+                        self.expect(Expected::RBracket, &mut children)?;
+                        return self.fail("illegal start of expression");
+                    }
+                    (_, _, Some(Chain::Qualident)) => {
+                        return self.fail("illegal start of expression");
                     }
                 }
             }
