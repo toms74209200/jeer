@@ -296,20 +296,39 @@ impl<'a> Visitor<'a> {
                     current = receiver;
                 }
                 (NodeKind::MethodCall, [Element::Node(callee), Element::Node(arguments)]) => {
-                    let [Element::Token(name)] = callee.children.as_slice() else {
-                        return Err(Unformatted::Deferred);
-                    };
-                    links.push(Link {
-                        dot: None,
-                        name,
-                        call: Some(Call {
-                            type_arguments: None,
-                            arguments,
-                        }),
-                        indices,
-                        end,
-                    });
-                    break None;
+                    match callee.children.as_slice() {
+                        [Element::Token(name)] => {
+                            links.push(Link {
+                                dot: None,
+                                name,
+                                call: Some(Call {
+                                    type_arguments: None,
+                                    arguments,
+                                }),
+                                indices,
+                                end,
+                            });
+                            break None;
+                        }
+                        [
+                            Element::Node(receiver),
+                            Element::Token(dot),
+                            Element::Token(name),
+                        ] => {
+                            links.push(Link {
+                                dot: Some(dot),
+                                name,
+                                call: Some(Call {
+                                    type_arguments: None,
+                                    arguments,
+                                }),
+                                indices,
+                                end,
+                            });
+                            current = receiver;
+                        }
+                        _ => return Err(Unformatted::Deferred),
+                    }
                 }
                 (
                     NodeKind::MethodCall,
