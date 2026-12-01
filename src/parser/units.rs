@@ -2,7 +2,8 @@ use std::marker::PhantomData;
 
 use super::grammar::{
     Ahead, Alt, COMMA, Check, DOT, End, Expect, Failure, IDENTIFIER, Is, LEFT_BRACE, Lexeme, Many,
-    Map, Message, Name, Not, Opt, RIGHT_BRACE, Refuse, Rule, SEMICOLON, STAR, STATIC, Seq, Word,
+    Map, Message, Name, Not, Opt, Proposition, RIGHT_BRACE, Reason, Refuse, Rule, SEMICOLON, STAR,
+    STATIC, Seq, Word,
 };
 use crate::lexer::token::{Punct, TokenKind};
 
@@ -223,9 +224,12 @@ const DIRECTIVE: DirectiveGrammar = Alt(
                         });
                         match repeated {
                             Some((_, modifier)) => Err(Failure {
-                                message: Message::RepeatedModifier,
-                                rule: Rule::Current,
-                                at: modifier.at,
+                                reason: Reason::Failed(Proposition {
+                                    message: Message::RepeatedModifier,
+                                    rule: Rule::Current,
+                                    at: modifier.at,
+                                    split: None,
+                                }),
                                 committed: true,
                             }),
                             None => Ok(modifiers),

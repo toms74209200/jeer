@@ -369,7 +369,7 @@ impl Parser<'_> {
         }
         let after_annotations = match (
             self.probe(|p| {
-                p.type_annotations()?;
+                p.annotations()?;
                 Ok((p.kind(0), p.kind(1)))
             })?,
             context,
@@ -399,7 +399,7 @@ impl Parser<'_> {
                 self.fail("illegal start of type")
             }
             (_, _, AfterAnnotations::Void) => {
-                let mut void = self.type_annotations()?;
+                let mut void = self.annotations()?;
                 self.bump(&mut void);
                 children.push(Element::Node(Node {
                     kind: NodeKind::VoidType,
@@ -433,7 +433,7 @@ impl Parser<'_> {
     }
 
     fn thrown_type(&mut self) -> Parsed {
-        let annotations = self.type_annotations()?;
+        let annotations = self.annotations()?;
         match self.kind(0) {
             TokenKind::Identifier
             | TokenKind::Keyword(

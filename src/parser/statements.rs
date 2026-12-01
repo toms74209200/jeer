@@ -192,7 +192,7 @@ impl Parser<'_> {
                 ..
             }) = base
             {
-                p.type_annotations()?;
+                p.annotations()?;
             }
             let at = p.token(0).map_or(p.scan.source.len(), |t| t.start);
             let mut ignored = Vec::new();
@@ -406,7 +406,7 @@ impl Parser<'_> {
                 match self.kind(0) {
                     TokenKind::Punct(Punct::ColonColon) => Ok(TypeEnd::Other),
                     TokenKind::Punct(Punct::LBracket | Punct::At) => {
-                        self.type_annotations()?;
+                        self.annotations()?;
                         match self.kind(0) {
                             TokenKind::Punct(Punct::LBracket) => {
                                 self.bump(&mut ignored);

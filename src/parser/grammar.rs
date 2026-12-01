@@ -1,4 +1,5 @@
-use super::{ParseError, Scan};
+use super::syntax::Element;
+use super::{ParseError, Parsed, Parser, Scan};
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -7,6 +8,7 @@ use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 pub(super) struct Input<'a> {
     pub(super) scan: Scan<'a>,
     pub(super) pos: usize,
+    pub(super) split: Option<Token>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +52,9 @@ pub(super) enum Accept {
     RightBrace,
     Star,
     Static,
+    At,
+    LeftBracket,
+    RightBracket,
 }
 
 impl Accept {
@@ -63,6 +68,9 @@ impl Accept {
             Accept::RightBrace => TokenKind::Punct(Punct::RBrace),
             Accept::Star => TokenKind::Punct(Punct::Star),
             Accept::Static => TokenKind::Keyword(Keyword::Static),
+            Accept::At => TokenKind::Punct(Punct::At),
+            Accept::LeftBracket => TokenKind::Punct(Punct::LBracket),
+            Accept::RightBracket => TokenKind::Punct(Punct::RBracket),
         }
     }
 
@@ -76,6 +84,9 @@ impl Accept {
             Accept::RightBrace => "'}'",
             Accept::Star => "*",
             Accept::Static => "static",
+            Accept::At => "@",
+            Accept::LeftBracket => "'['",
+            Accept::RightBracket => "']'",
         }
     }
 }
@@ -87,14 +98,26 @@ pub(super) enum Rule {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Failure {
+pub(super) struct Proposition {
     pub(super) message: Message,
     pub(super) rule: Rule,
     pub(super) at: usize,
+    pub(super) split: Option<Token>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Reason {
+    Failed(Proposition),
+    Reported(ParseError),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Failure {
+    pub(super) reason: Reason,
     pub(super) committed: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Miss {
     Declined,
     Failed(Failure),
@@ -124,15 +147,44 @@ impl Fails for Miss {
     }
 }
 
+impl Input<'_> {
+    pub(super) fn current(&self) -> Option<Lexeme> {
+        match self.split {
+            Some(token) => Some(Lexeme {
+                token,
+                at: self.pos,
+            }),
+            None => self.scan.lexemes.get(self.pos).copied(),
+        }
+    }
+}
+
 impl Scan<'_> {
     pub(super) fn error(&self, failure: Failure) -> ParseError {
-        let found = self.lexemes.get(failure.at).copied();
-        let offset = match (failure.rule, failure.at.checked_sub(1)) {
-            (Rule::Current, _) => found.map_or(self.source.len(), |lexeme| lexeme.token.start),
-            (Rule::PreviousEnd, Some(previous)) => self.lexemes[previous].token.end,
-            (Rule::PreviousEnd, None) => 0,
+        match failure.reason {
+            Reason::Failed(proposition) => self.diagnose(proposition),
+            Reason::Reported(error) => error,
+        }
+    }
+
+    fn diagnose(&self, proposition: Proposition) -> ParseError {
+        let found = Input {
+            scan: *self,
+            pos: proposition.at,
+            split: proposition.split,
+        }
+        .current();
+        let offset = match (
+            proposition.rule,
+            proposition.split,
+            proposition.at.checked_sub(1),
+        ) {
+            (Rule::Current, _, _) => found.map_or(self.source.len(), |lexeme| lexeme.token.start),
+            (Rule::PreviousEnd, Some(rest), _) => rest.start,
+            (Rule::PreviousEnd, None, Some(previous)) => self.lexemes[previous].token.end,
+            (Rule::PreviousEnd, None, None) => 0,
         };
-        let message = match (found, failure.message) {
+        let message = match (found, proposition.message) {
             (None, _) => super::PREMATURE_EOF.to_owned(),
             (Some(_), Message::Expected(accept)) => format!("{} expected", accept.javac_name()),
             (Some(_), Message::EndOfInput) => "<end of input> expected".to_owned(),
@@ -157,18 +209,22 @@ impl Grammar for Is {
     type Output = Lexeme;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
-        match input.scan.lexemes.get(input.pos).copied() {
+        match input.current() {
             Some(lexeme) if lexeme.token.kind == self.0.kind() => Ok((
                 lexeme,
                 Input {
                     pos: input.pos + 1,
+                    split: None,
                     ..input
                 },
             )),
             Some(_) | None => Err(Failure {
-                message: Message::Expected(self.0),
-                rule: Rule::PreviousEnd,
-                at: input.pos,
+                reason: Reason::Failed(Proposition {
+                    message: Message::Expected(self.0),
+                    rule: Rule::PreviousEnd,
+                    at: input.pos,
+                    split: input.split,
+                }),
                 committed: false,
             }),
         }
@@ -183,7 +239,7 @@ impl Grammar for Word {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
         let spelled = |lexeme: &Lexeme| &input.scan.source[lexeme.token.start..lexeme.token.end];
-        match input.scan.lexemes.get(input.pos).copied() {
+        match input.current() {
             Some(lexeme)
                 if lexeme.token.kind == TokenKind::Identifier && spelled(&lexeme) == self.0 =>
             {
@@ -191,6 +247,7 @@ impl Grammar for Word {
                     lexeme,
                     Input {
                         pos: input.pos + 1,
+                        split: None,
                         ..input
                     },
                 ))
@@ -208,9 +265,12 @@ impl Grammar for Expect {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
         self.0.run(input).map_err(|_| Failure {
-            message: Message::ExpectedWord(self.0.0),
-            rule: Rule::Current,
-            at: input.pos,
+            reason: Reason::Failed(Proposition {
+                message: Message::ExpectedWord(self.0.0),
+                rule: Rule::Current,
+                at: input.pos,
+                split: input.split,
+            }),
             committed: false,
         })
     }
@@ -224,22 +284,20 @@ impl Grammar for Name {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
         let refused = |message: Message, rule: Rule| Failure {
-            message,
-            rule,
-            at: input.pos,
+            reason: Reason::Failed(Proposition {
+                message,
+                rule,
+                at: input.pos,
+                split: input.split,
+            }),
             committed: false,
         };
-        match input
-            .scan
-            .lexemes
-            .get(input.pos)
-            .copied()
-            .map(|lexeme| (lexeme, lexeme.token.kind))
-        {
+        match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
             Some((lexeme, TokenKind::Identifier)) => Ok((
                 lexeme,
                 Input {
                     pos: input.pos + 1,
+                    split: None,
                     ..input
                 },
             )),
@@ -270,12 +328,15 @@ impl Grammar for End {
     type Output = ();
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        match input.scan.lexemes.get(input.pos).copied() {
+        match input.current() {
             None => Ok(((), input)),
             Some(_) => Err(Failure {
-                message: Message::EndOfInput,
-                rule: Rule::PreviousEnd,
-                at: input.pos,
+                reason: Reason::Failed(Proposition {
+                    message: Message::EndOfInput,
+                    rule: Rule::PreviousEnd,
+                    at: input.pos,
+                    split: input.split,
+                }),
                 committed: false,
             }),
         }
@@ -294,11 +355,14 @@ impl<T> Grammar for Refuse<T> {
     type Output = T;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T, Miss> {
-        match input.scan.lexemes.get(input.pos).copied() {
+        match input.current() {
             Some(lexeme) if lexeme.token.kind == self.0 => Err(Miss::Failed(Failure {
-                message: self.1,
-                rule: self.2,
-                at: input.pos,
+                reason: Reason::Failed(Proposition {
+                    message: self.1,
+                    rule: self.2,
+                    at: input.pos,
+                    split: input.split,
+                }),
                 committed: true,
             })),
             Some(_) | None => Err(Miss::Declined),
@@ -313,7 +377,7 @@ impl Grammar for Not {
     type Output = ();
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
-        match input.scan.lexemes.get(input.pos).copied() {
+        match input.current() {
             Some(lexeme) if lexeme.token.kind == self.0 => Err(Miss::Declined),
             Some(_) | None => Ok(((), input)),
         }
@@ -427,6 +491,65 @@ impl<P: Grammar, Q: Grammar> Grammar for Ahead<P, Q> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Peek<P>(pub(super) P);
+
+impl<P: Grammar> Grammar for Peek<P> {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        self.0
+            .run(input)
+            .map(|_| ((), input))
+            .map_err(|_| Miss::Declined)
+    }
+}
+
+pub(super) struct Woven {
+    pub(super) element: Element,
+    pub(super) start: usize,
+    pub(super) end: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Legacy(pub(super) for<'p> fn(&mut Parser<'p>) -> Parsed);
+
+impl Grammar for Legacy {
+    type Output = Woven;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Woven> {
+        let start = input
+            .scan
+            .significant
+            .get(input.pos)
+            .copied()
+            .unwrap_or(input.scan.tokens.len());
+        let mut parser = Parser {
+            scan: input.scan,
+            pos: input.pos,
+            raw: start,
+            split: input.split,
+        };
+        let element = (self.0)(&mut parser).map_err(|error| Failure {
+            reason: Reason::Reported(error),
+            committed: true,
+        })?;
+        let woven = Woven {
+            element,
+            start,
+            end: parser.raw,
+        };
+        Ok((
+            woven,
+            Input {
+                pos: parser.pos,
+                split: parser.split,
+                ..input
+            },
+        ))
+    }
+}
+
 pub(super) const IDENTIFIER: Is = Is(Accept::Identifier);
 pub(super) const DOT: Is = Is(Accept::Dot);
 pub(super) const SEMICOLON: Is = Is(Accept::Semicolon);
@@ -435,6 +558,9 @@ pub(super) const LEFT_BRACE: Is = Is(Accept::LeftBrace);
 pub(super) const RIGHT_BRACE: Is = Is(Accept::RightBrace);
 pub(super) const STAR: Is = Is(Accept::Star);
 pub(super) const STATIC: Is = Is(Accept::Static);
+pub(super) const AT: Is = Is(Accept::At);
+pub(super) const LEFT_BRACKET: Is = Is(Accept::LeftBracket);
+pub(super) const RIGHT_BRACKET: Is = Is(Accept::RightBracket);
 
 #[cfg(test)]
 mod tests {
@@ -453,15 +579,18 @@ mod tests {
             |source: &str, lexeme: Lexeme| source[lexeme.token.start..lexeme.token.end].to_owned();
         let repeated = |names: Vec<Lexeme>| match names.as_slice() {
             [_, second, ..] => Err(Failure {
-                message: Message::RepeatedModifier,
-                rule: Rule::Current,
-                at: second.at,
+                reason: Reason::Failed(Proposition {
+                    message: Message::RepeatedModifier,
+                    rule: Rule::Current,
+                    at: second.at,
+                    split: None,
+                }),
                 committed: false,
             }),
             _ => Ok(names.len()),
         };
         let premature = super::super::PREMATURE_EOF;
-        let cases: [Case; 43] = [
+        let cases: [Case; 51] = [
             (
                 "a",
                 &|i| {
@@ -889,12 +1018,90 @@ mod tests {
                 },
                 Ok(("10", 1)),
             ),
+            (
+                "x",
+                &|i| {
+                    AT.run(i)
+                        .map(|(o, r)| (text("x", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((0, "@ expected")),
+            ),
+            (
+                "x",
+                &|i| {
+                    LEFT_BRACKET
+                        .run(i)
+                        .map(|(o, r)| (text("x", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((0, "'[' expected")),
+            ),
+            (
+                "x",
+                &|i| {
+                    RIGHT_BRACKET
+                        .run(i)
+                        .map(|(o, r)| (text("x", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((0, "']' expected")),
+            ),
+            (
+                "a",
+                &|i| Peek(Name).run(i).map(|(_, r)| ("peeked".to_owned(), r.pos)),
+                Ok(("peeked", 0)),
+            ),
+            (
+                ";",
+                &|i| Peek(Name).run(i).map(|(_, r)| ("peeked".to_owned(), r.pos)),
+                Err((0, "declined")),
+            ),
+            (
+                "@A x",
+                &|i| {
+                    Legacy(|parser| parser.annotation())
+                        .run(i)
+                        .map(|(o, r)| (format!("{}..{}", o.start, o.end), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok(("0..2", 2)),
+            ),
+            (
+                "@;",
+                &|i| {
+                    Legacy(|parser| parser.annotation())
+                        .run(i)
+                        .map(|(_, r)| (String::new(), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((1, "<identifier> expected")),
+            ),
+            (
+                ">> x",
+                &|i| {
+                    let split = Token {
+                        kind: TokenKind::Punct(Punct::Gt),
+                        start: 1,
+                        end: 2,
+                    };
+                    SEMICOLON
+                        .run(Input {
+                            split: Some(split),
+                            ..i
+                        })
+                        .map(|(_, r)| (String::new(), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((1, "';' expected")),
+            ),
         ];
         for (source, run, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let input = Input {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
+                split: None,
             };
 
             let result = run(input).map_err(|miss| match miss {

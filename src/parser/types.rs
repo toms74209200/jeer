@@ -1,8 +1,31 @@
+use super::grammar::{
+    AT, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Peek, RIGHT_BRACKET, Seq, Woven,
+};
+use super::projection::{Construct, Piece, project};
 use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
+    pub(super) fn annotations(&mut self) -> Result<Vec<Element>, ParseError> {
+        let annotations = self.read(ANNOTATIONS)?;
+        Ok(annotations
+            .into_iter()
+            .flat_map(|annotation| self.thread(Piece::Woven(annotation)))
+            .collect())
+    }
+
+    pub(super) fn dimensions(&mut self, out: &mut Vec<Element>) -> Result<Dimensions, ParseError> {
+        let dimensions = self.read(DIMENSIONS)?;
+        let shape = shape(&dimensions);
+        out.extend(
+            dimensions
+                .into_iter()
+                .map(|dimension| self.weave(project(Construct::Dimension(dimension)))),
+        );
+        Ok(shape)
+    }
+
     pub(super) fn ty(&mut self) -> Parsed {
         let ty = self.unchecked_type()?;
         self.annotations_end(ty)
@@ -10,7 +33,7 @@ impl Parser<'_> {
 
     fn annotations_end(&mut self, ty: Element) -> Parsed {
         let end = self.probe(|p| {
-            p.type_annotations()?;
+            p.annotations()?;
             Ok(p.kind(0))
         })?;
         match (self.kind(0), end) {
@@ -29,7 +52,7 @@ impl Parser<'_> {
 
     pub(super) fn type_start(&mut self) -> Result<TypeStart, ParseError> {
         let start = self.probe(|p| {
-            p.type_annotations()?;
+            p.annotations()?;
             Ok(p.kind(0))
         })?;
         match start {
@@ -39,7 +62,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn void_type(&mut self) -> Parsed {
-        let mut children = self.type_annotations()?;
+        let mut children = self.annotations()?;
         self.bump(&mut children);
         Ok(Element::Node(Node {
             kind: NodeKind::VoidType,
@@ -53,7 +76,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn type_base(&mut self) -> Parsed {
-        let annotations = self.type_annotations()?;
+        let annotations = self.annotations()?;
         match self.kind(0) {
             TokenKind::Keyword(
                 Keyword::Boolean
@@ -191,14 +214,6 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn type_annotations(&mut self) -> Result<Vec<Element>, ParseError> {
-        let mut annotations = Vec::new();
-        while self.kind(0) == TokenKind::Punct(Punct::At) {
-            annotations.push(self.annotation()?);
-        }
-        Ok(annotations)
-    }
-
     pub(super) fn primitive_type(&mut self, annotations: Vec<Element>) -> Parsed {
         let base = self.primitive(annotations);
         self.array_type(base)
@@ -287,39 +302,6 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn dimensions(&mut self, out: &mut Vec<Element>) -> Result<Dimensions, ParseError> {
-        let bracket = self.probe(|p| {
-            let mut ignored = Vec::new();
-            while p.kind(0) == TokenKind::Punct(Punct::At) {
-                p.annotation()?;
-            }
-            p.bump(&mut ignored);
-            Ok((ignored.last().cloned(), p.kind(0)))
-        });
-        match bracket {
-            Ok((Some(Element::Token(open)), TokenKind::Punct(Punct::RBracket)))
-                if open.kind == TokenKind::Punct(Punct::LBracket) =>
-            {
-                let mut dimension = Vec::new();
-                while self.kind(0) == TokenKind::Punct(Punct::At) {
-                    dimension.push(self.annotation()?);
-                }
-                let shape = match dimension.is_empty() {
-                    true => Dimensions::Plain,
-                    false => Dimensions::Annotated,
-                };
-                self.bump(&mut dimension);
-                self.bump(&mut dimension);
-                out.push(Element::Node(Node {
-                    kind: NodeKind::Dimension,
-                    children: dimension,
-                }));
-                Ok(shape.max(self.dimensions(out)?))
-            }
-            _ => Ok(Dimensions::Absent),
-        }
-    }
-
     pub(super) fn creator_type_arguments(&mut self) -> Parsed {
         match self.kind(1) {
             TokenKind::Punct(Punct::Gt) => {
@@ -394,7 +376,7 @@ pub(super) enum Shape {
     Annotated(Token),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Dimensions {
     Absent,
     Plain,
@@ -417,4 +399,137 @@ pub(super) const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "
 pub(super) enum TypeStart {
     Void,
     Other,
+}
+
+pub(super) struct Dimension {
+    pub(super) annotations: Vec<Woven>,
+    pub(super) open: Lexeme,
+    pub(super) close: Lexeme,
+}
+
+fn shape(dimensions: &[Dimension]) -> Dimensions {
+    match (
+        dimensions.is_empty(),
+        dimensions
+            .iter()
+            .any(|dimension| !dimension.annotations.is_empty()),
+    ) {
+        (true, _) => Dimensions::Absent,
+        (false, false) => Dimensions::Plain,
+        (false, true) => Dimensions::Annotated,
+    }
+}
+
+type AnnotationsGrammar = Many<Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Woven>>;
+
+const ANNOTATIONS: AnnotationsGrammar = Many(Map(
+    Seq(Peek(AT), Legacy(|parser| parser.annotation())),
+    |((), woven)| woven,
+));
+
+type DimensionGrammar =
+    Map<Seq<AnnotationsGrammar, Seq<Is, Is>>, fn((Vec<Woven>, (Lexeme, Lexeme))) -> Dimension>;
+
+const DIMENSION: DimensionGrammar = Map(
+    Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET)),
+    |(annotations, (open, close))| Dimension {
+        annotations,
+        open,
+        close,
+    },
+);
+
+type DimensionsGrammar =
+    Many<Map<Seq<Peek<DimensionGrammar>, DimensionGrammar>, fn(((), Dimension)) -> Dimension>>;
+
+const DIMENSIONS: DimensionsGrammar =
+    Many(Map(Seq(Peek(DIMENSION), DIMENSION), |((), dimension)| {
+        dimension
+    }));
+
+#[cfg(test)]
+mod tests {
+    use super::Dimensions;
+    use crate::parser::syntax::Element;
+    use crate::parser::{Parser, Scanned};
+
+    #[test]
+    fn when_annotations_with_each_source_then_returns_the_annotations_read() {
+        let cases = [
+            (
+                "@A @B(1) x",
+                "(Annotation (QualifiedName))(Annotation (QualifiedName) (AnnotationArguments (Literal)))",
+                "@A @B(1)",
+            ),
+            ("@A x", "(Annotation (QualifiedName))", "@A"),
+            ("x", "", ""),
+        ];
+        for (source, trees, text) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let annotations = parser.annotations().expect("the annotations read");
+
+            let shown: String = annotations
+                .iter()
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .collect();
+            let read: String = annotations
+                .iter()
+                .flat_map(Element::tokens)
+                .map(|token| &source[token.start..token.end])
+                .collect();
+            assert_eq!((shown.as_str(), read.as_str()), (trees, text), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_dimensions_with_each_shape_then_returns_the_dimensions_read_and_their_shape() {
+        let cases = [
+            (
+                "[] [] x",
+                "(Dimension)(Dimension)",
+                "[] []",
+                Dimensions::Plain,
+            ),
+            (
+                "[] @A [] x",
+                "(Dimension)(Dimension (Annotation (QualifiedName)))",
+                "[] @A []",
+                Dimensions::Annotated,
+            ),
+            ("@A x", "", "", Dimensions::Absent),
+            ("[ x", "", "", Dimensions::Absent),
+        ];
+        for (source, trees, text, shape) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+            let mut dimensions = Vec::new();
+
+            let read_shape = parser
+                .dimensions(&mut dimensions)
+                .expect("the dimensions read");
+
+            let shown: String = dimensions
+                .iter()
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .collect();
+            let read: String = dimensions
+                .iter()
+                .flat_map(Element::tokens)
+                .map(|token| &source[token.start..token.end])
+                .collect();
+            assert_eq!(
+                (shown.as_str(), read.as_str(), read_shape),
+                (trees, text, shape),
+                "{source}"
+            );
+        }
+    }
 }

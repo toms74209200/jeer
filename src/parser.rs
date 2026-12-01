@@ -76,6 +76,22 @@ pub fn parse(source: &str) -> Result<Unit, ParseError> {
     Ok(Unit { tree, text })
 }
 
+fn lead(trivia: Vec<Element>, element: Element) -> Vec<Element> {
+    match element {
+        Element::Node(Node { kind, children }) => {
+            let mut rest = children.into_iter();
+            let children = match rest.next() {
+                Some(first @ Element::Node(_)) => {
+                    lead(trivia, first).into_iter().chain(rest).collect()
+                }
+                first => trivia.into_iter().chain(first).chain(rest).collect(),
+            };
+            vec![Element::Node(Node { kind, children })]
+        }
+        token @ Element::Token(_) => trivia.into_iter().chain([token]).collect(),
+    }
+}
+
 impl<'a> From<&'a Scanned<'a>> for Parser<'a> {
     fn from(scanned: &'a Scanned<'a>) -> Self {
         Parser {
@@ -209,10 +225,12 @@ impl Parser<'_> {
         let input = Input {
             scan: self.scan,
             pos: self.pos,
+            split: self.split,
         };
         match grammar.run(input) {
             Ok((output, rest)) => {
                 self.pos = rest.pos;
+                self.split = rest.split;
                 Ok(output)
             }
             Err(failure) => Err(self.scan.error(failure)),
@@ -245,6 +263,15 @@ impl Parser<'_> {
                 woven
             }
             Piece::Tree(tree) => vec![self.weave(tree)],
+            Piece::Woven(woven) => {
+                let before = self.scan.tokens[self.raw..woven.start]
+                    .iter()
+                    .copied()
+                    .map(Element::Token)
+                    .collect();
+                self.raw = woven.end;
+                lead(before, woven.element)
+            }
             Piece::Element(element) => vec![element],
         }
     }
@@ -1037,6 +1064,55 @@ mod tests {
             let decision = parser.analyze_pattern(0, 0, 0, CaseLabel::Expression);
 
             assert_eq!(decision, expected, "{label}");
+        }
+    }
+
+    #[test]
+    fn when_lead_with_trivia_then_returns_it_before_the_first_token_inside_the_innermost_node() {
+        let token = |start: usize| Token {
+            kind: TokenKind::Identifier,
+            start,
+            end: start + 1,
+        };
+        let space = Element::Token(Token {
+            kind: TokenKind::Whitespace,
+            start: 0,
+            end: 1,
+        });
+        let node = |kind: NodeKind, children: Vec<Element>| Element::Node(Node { kind, children });
+        let cases = [
+            (
+                node(NodeKind::Annotation, vec![Element::Token(token(1))]),
+                vec![node(
+                    NodeKind::Annotation,
+                    vec![space.clone(), Element::Token(token(1))],
+                )],
+            ),
+            (
+                node(
+                    NodeKind::Annotation,
+                    vec![node(
+                        NodeKind::QualifiedName,
+                        vec![Element::Token(token(1))],
+                    )],
+                ),
+                vec![node(
+                    NodeKind::Annotation,
+                    vec![node(
+                        NodeKind::QualifiedName,
+                        vec![space.clone(), Element::Token(token(1))],
+                    )],
+                )],
+            ),
+            (
+                Element::Token(token(1)),
+                vec![space.clone(), Element::Token(token(1))],
+            ),
+        ];
+        for (element, expected) in cases {
+            let led = lead(vec![space.clone()], element);
+
+            assert_eq!(led, expected);
         }
     }
 
