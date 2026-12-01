@@ -218,9 +218,9 @@ Trees: a lossless untyped CST (Roslyn's red-green trees[34], rowan[35]) keeps th
 ### 8.6 Open, and how each is settled
 Each open question is checked on the oracle's rejected fixtures before the code that depends on it; the last item is decided:
 - Whether javac's messages are a function of the failed proposition and the position (javac places some errors at the end of the previous token, others at the current one; its parser recovers and can report several, of which GJF's rejection shows the first). Settled in task 161, before the diagnostic type it shapes.
-- Whether a cover refined after it is read reports javac's position and its first error where javac rejects in the middle of a term.
-- How a lookahead classifier whose decision changes the diagnostic (`(` and case labels) is a proof rather than a bare decision.
-- Recursion depth on long operator chains and deep nesting, which javac reads with loops and explicit stacks, and the cost of typed trees on the parse-scaling check.
+- Whether a cover refined after it is read reports javac's position and its first error where javac rejects in the middle of a term. Settled in task 164.
+- How a lookahead classifier whose decision changes the diagnostic (`(` and case labels) is a proof rather than a bare decision. Settled in task 164.
+- Recursion depth on long operator chains and deep nesting, which javac reads with loops and explicit stacks, and the cost of typed trees on the parse-scaling check. Settled in task 163 by the parse-scaling check, not on rejected fixtures.
 - What the parser hands to other contexts, decided when the typed tree replaces the projection into the CST (tasks 168 and 168e); until then these still name the lossless CST: the §7 diagram, §7.1, §10's CST node count, the structure policy, the roundtrip and diff-coverage rules.
 - The first parser is replaced piece by piece, a strangler behind `parse`: each of tasks 161 to 167 reads its constructs through the combinators and projects them into the CST the other contexts read, deleting the first parser's procedures for them.
 
