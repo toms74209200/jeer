@@ -40,6 +40,7 @@ pub(super) enum Message {
     InvalidModuleDirective,
     ExpectedWord(&'static str),
     RepeatedModifier,
+    IllegalStartOfType,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +198,7 @@ impl Scan<'_> {
             }
             (Some(_), Message::ExpectedWord(word)) => format!("'{word}' expected"),
             (Some(_), Message::RepeatedModifier) => "repeated modifier".to_owned(),
+            (Some(_), Message::IllegalStartOfType) => "illegal start of type".to_owned(),
         };
         ParseError { offset, message }
     }
@@ -505,6 +507,83 @@ impl<P: Grammar> Grammar for Peek<P> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Probe<P, Q>(pub(super) P, pub(super) Q);
+
+impl<P: Grammar, Q: Grammar> Grammar for Probe<P, Q> {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        match self.0.run(input).map_err(Fails::settle) {
+            Ok((_, rest)) => self
+                .1
+                .run(rest)
+                .map(|_| ((), input))
+                .map_err(|_| Miss::Declined),
+            Err(Some(failure)) => Err(Miss::Failed(failure)),
+            Err(None) => Err(Miss::Declined),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct OneOf(pub(super) &'static [TokenKind]);
+
+impl Grammar for OneOf {
+    type Output = Lexeme;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
+        match input.current() {
+            Some(lexeme) if self.0.contains(&lexeme.token.kind) => Ok((
+                lexeme,
+                Input {
+                    pos: input.pos + 1,
+                    split: None,
+                    ..input
+                },
+            )),
+            Some(_) | None => Err(Miss::Declined),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Cut<P>(pub(super) P);
+
+impl<P: Grammar<Failure = Failure>> Grammar for Cut<P> {
+    type Output = P::Output;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, P::Output> {
+        self.0.run(input).map_err(|failure| Failure {
+            committed: true,
+            ..failure
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Fail<T>(
+    pub(super) Message,
+    pub(super) Rule,
+    pub(super) PhantomData<fn() -> T>,
+);
+
+impl<T> Grammar for Fail<T> {
+    type Output = T;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
+        Err(Failure {
+            reason: Reason::Failed(Proposition {
+                message: self.0,
+                rule: self.1,
+                at: input.pos,
+                split: input.split,
+            }),
+            committed: false,
+        })
+    }
+}
+
 pub(super) struct Woven {
     pub(super) element: Element,
     pub(super) start: usize,
@@ -590,7 +669,7 @@ mod tests {
             _ => Ok(names.len()),
         };
         let premature = super::super::PREMATURE_EOF;
-        let cases: [Case; 51] = [
+        let cases: [Case; 60] = [
             (
                 "a",
                 &|i| {
@@ -1094,6 +1173,90 @@ mod tests {
                         .map_err(Into::into)
                 },
                 Err((1, "';' expected")),
+            ),
+            (
+                "a ;",
+                &|i| {
+                    Probe(Name, SEMICOLON)
+                        .run(i)
+                        .map(|(_, r)| ("probed".to_owned(), r.pos))
+                },
+                Ok(("probed", 0)),
+            ),
+            (
+                "a b",
+                &|i| {
+                    Probe(Name, SEMICOLON)
+                        .run(i)
+                        .map(|(_, r)| ("probed".to_owned(), r.pos))
+                },
+                Err((0, "declined")),
+            ),
+            (
+                ";",
+                &|i| {
+                    Probe(Name, SEMICOLON)
+                        .run(i)
+                        .map(|(_, r)| ("probed".to_owned(), r.pos))
+                },
+                Err((0, "declined")),
+            ),
+            (
+                "a . ;",
+                &|i| {
+                    Probe(Seq(Name, Seq(DOT, Name)), SEMICOLON)
+                        .run(i)
+                        .map(|(_, r)| ("probed".to_owned(), r.pos))
+                },
+                Err((3, "<identifier> expected")),
+            ),
+            (
+                "int",
+                &|i| {
+                    OneOf(&[TokenKind::Keyword(Keyword::Int)])
+                        .run(i)
+                        .map(|(o, r)| (text("int", o), r.pos))
+                },
+                Ok(("int", 1)),
+            ),
+            (
+                "x",
+                &|i| {
+                    OneOf(&[TokenKind::Keyword(Keyword::Int)])
+                        .run(i)
+                        .map(|(o, r)| (text("x", o), r.pos))
+                },
+                Err((0, "declined")),
+            ),
+            (
+                "; a",
+                &|i| {
+                    Alt(Cut(Name), SEMICOLON)
+                        .run(i)
+                        .map(|(o, r)| (text("; a", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((0, "<identifier> expected")),
+            ),
+            (
+                "a",
+                &|i| {
+                    Cut(Name)
+                        .run(i)
+                        .map(|(o, r)| (text("a", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok(("a", 1)),
+            ),
+            (
+                "x",
+                &|i| {
+                    Fail::<()>(Message::IllegalStartOfType, Rule::Current, PhantomData)
+                        .run(i)
+                        .map(|(_, r)| (String::new(), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((0, "illegal start of type")),
             ),
         ];
         for (source, run, expected) in cases {

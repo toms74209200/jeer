@@ -1,4 +1,5 @@
-use super::types::Dimensions;
+use super::projection::Construct;
+use super::types::{Dimensions, THROWN_TYPE, TYPE, UNCHECKED_TYPE};
 use super::{Expected, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -409,7 +410,7 @@ impl Parser<'_> {
                 self.method_rest(children, Returns::Void)
             }
             (_, _, AfterAnnotations::Constructor | AfterAnnotations::Other) => {
-                children.push(self.unannotated_type(Self::ty)?);
+                children.push(self.unannotated_type(|p| p.take(TYPE, Construct::Type))?);
                 match (self.kind(0), self.kind(1)) {
                     (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
                         self.bump(&mut children);
@@ -432,17 +433,6 @@ impl Parser<'_> {
         }
     }
 
-    fn thrown_type(&mut self) -> Parsed {
-        let annotations = self.annotations()?;
-        match self.kind(0) {
-            TokenKind::Identifier
-            | TokenKind::Keyword(
-                Keyword::Underscore | Keyword::Assert | Keyword::Enum | Keyword::This,
-            ) => self.class_type(annotations, Self::type_arguments),
-            _ => self.missing("<identifier> expected"),
-        }
-    }
-
     fn method_rest(&mut self, mut children: Vec<Element>, returns: Returns) -> Parsed {
         children.push(self.formal_parameters()?);
         let kind = match (returns, self.kind(0)) {
@@ -459,10 +449,10 @@ impl Parser<'_> {
         if self.kind(0) == TokenKind::Keyword(Keyword::Throws) {
             let mut throws = Vec::new();
             self.bump(&mut throws);
-            throws.push(self.thrown_type()?);
+            throws.push(self.take(THROWN_TYPE, Construct::Type)?);
             while self.kind(0) == TokenKind::Punct(Punct::Comma) {
                 self.bump(&mut throws);
-                throws.push(self.thrown_type()?);
+                throws.push(self.take(THROWN_TYPE, Construct::Type)?);
             }
             children.push(Element::Node(Node {
                 kind: NodeKind::ThrowsClause,
@@ -589,11 +579,13 @@ impl Parser<'_> {
         loop {
             let (clause, read): (NodeKind, fn(&mut Self) -> Parsed) =
                 match (self.kind(0), self.text(0)) {
-                    (TokenKind::Keyword(Keyword::Extends), _) => {
-                        (NodeKind::ExtendsClause, |p| p.type_or_void(Self::ty))
-                    }
+                    (TokenKind::Keyword(Keyword::Extends), _) => (NodeKind::ExtendsClause, |p| {
+                        p.type_or_void(|q| q.take(TYPE, Construct::Type))
+                    }),
                     (TokenKind::Keyword(Keyword::Implements), _) => {
-                        (NodeKind::ImplementsClause, |p| p.type_or_void(Self::ty))
+                        (NodeKind::ImplementsClause, |p| {
+                            p.type_or_void(|q| q.take(TYPE, Construct::Type))
+                        })
                     }
                     (TokenKind::Identifier, "permits") => (NodeKind::PermitsClause, |p| {
                         p.qualified_name(NodeKind::ClassType)
@@ -724,7 +716,9 @@ impl Parser<'_> {
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut component = Vec::new();
             self.modifiers(&mut component)?;
-            component.push(self.unannotated_type(|p| p.type_or_void(|q| q.unchecked_type()))?);
+            component.push(self.unannotated_type(|p| {
+                p.type_or_void(|q| q.take(UNCHECKED_TYPE, Construct::Type))
+            })?);
             let arity = self.variable_arity(&mut component)?;
             self.expect_identifier(&mut component, Self::missing)?;
             children.push(Element::Node(Node {
@@ -759,10 +753,10 @@ impl Parser<'_> {
             if self.kind(0) == TokenKind::Keyword(Keyword::Extends) {
                 let mut bound = Vec::new();
                 self.bump(&mut bound);
-                bound.push(self.type_or_void(Self::ty)?);
+                bound.push(self.type_or_void(|p| p.take(TYPE, Construct::Type))?);
                 while self.kind(0) == TokenKind::Punct(Punct::Amp) {
                     self.bump(&mut bound);
-                    bound.push(self.type_or_void(Self::ty)?);
+                    bound.push(self.type_or_void(|p| p.take(TYPE, Construct::Type))?);
                 }
                 parameter.push(Element::Node(Node {
                     kind: NodeKind::TypeBound,
@@ -813,7 +807,9 @@ impl Parser<'_> {
         while self.kind(0) != TokenKind::Punct(Punct::RParen) {
             let mut parameter = Vec::new();
             self.modifiers(&mut parameter)?;
-            parameter.push(self.unannotated_type(|p| p.type_or_void(|q| q.unchecked_type()))?);
+            parameter.push(self.unannotated_type(|p| {
+                p.type_or_void(|q| q.take(UNCHECKED_TYPE, Construct::Type))
+            })?);
             let (kind, arity) = match (self.kind(0), self.kind(1), self.kind(2)) {
                 (TokenKind::Keyword(Keyword::This), _, _) => {
                     self.bump(&mut parameter);

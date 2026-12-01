@@ -237,6 +237,15 @@ impl Parser<'_> {
         }
     }
 
+    fn take<G: Grammar<Failure = Failure>>(
+        &mut self,
+        grammar: G,
+        construct: fn(G::Output) -> Construct,
+    ) -> Parsed {
+        let output = self.read(grammar)?;
+        Ok(self.weave(project(construct(output))))
+    }
+
     fn weave(&mut self, tree: Tree) -> Element {
         let children = tree
             .children
@@ -594,7 +603,7 @@ impl Parser<'_> {
                     Declares::Method
                 }
                 _ => {
-                    ignored.push(p.ty()?);
+                    ignored.push(p.take(types::TYPE, Construct::Type)?);
                     declares
                 }
             };
@@ -684,6 +693,14 @@ mod tests {
     #[test]
     fn when_parse_with_each_construct_then_returns_its_tree_reproducing_the_source() {
         let cases = [
+            (
+                r#"class A { Object f = a<b>::new; }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (MethodReference (ClassType (TypeArguments (ClassType)))))))))"#,
+            ),
+            (
+                r#"class A { Object f = a<b>.c<d>[] @A []::new; }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (MethodReference (ArrayType (ClassType (TypeArguments (ClassType)) (TypeArguments (ClassType))) (Dimension) (Dimension (Annotation (QualifiedName))))))))))"#,
+            ),
             (
                 r#"package a.b; import java.util.List; import static a.B.c; import a.*; import module java.base; class A {}"#,
                 r#"(CompilationUnit (PackageDecl (Modifiers) (QualifiedName)) (ImportDecl) (ImportDecl) (ImportDecl) (ImportDecl) (ClassDecl (Modifiers) (ClassBody)))"#,
