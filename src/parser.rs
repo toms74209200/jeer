@@ -2,6 +2,7 @@ mod declarations;
 mod expressions;
 mod grammar;
 mod projection;
+mod selectors;
 mod statements;
 pub mod syntax;
 mod types;
@@ -313,6 +314,14 @@ impl Parser<'_> {
                 self.raw = woven.end;
                 lead(before, woven.element)
             }
+            Piece::Spread(woven) => self
+                .thread(Piece::Woven(woven))
+                .into_iter()
+                .flat_map(|element| match element {
+                    Element::Node(node) => node.children,
+                    token @ Element::Token(_) => vec![token],
+                })
+                .collect(),
             Piece::Element(element) => vec![element],
         }
     }
@@ -1249,6 +1258,45 @@ mod tests {
     }
 
     #[test]
+    fn when_weave_with_spread_pieces_then_returns_their_children_with_the_trivia_before_each() {
+        let source = " a /* c */ b";
+        let (scanned, _) = Scanned::new(source).expect("the source lexes");
+        let tokens = scanned.tokens.clone();
+        let tree = Tree {
+            kind: NodeKind::NewClass,
+            children: vec![
+                Piece::Spread(grammar::Woven {
+                    element: Element::Node(Node {
+                        kind: NodeKind::QualifiedName,
+                        children: vec![Element::Token(tokens[1])],
+                    }),
+                    start: 1,
+                    end: 2,
+                }),
+                Piece::Spread(grammar::Woven {
+                    element: Element::Token(tokens[5]),
+                    start: 5,
+                    end: 6,
+                }),
+            ],
+        };
+        let mut parser = Parser::from(&scanned);
+
+        let woven = parser.weave(tree);
+
+        assert_eq!(
+            (woven, parser.raw),
+            (
+                Element::Node(Node {
+                    kind: NodeKind::NewClass,
+                    children: tokens.iter().copied().map(Element::Token).collect(),
+                }),
+                6,
+            )
+        );
+    }
+
+    #[test]
     fn when_expect_with_each_kind_of_token_then_returns_javac_s_accept_message() {
         let cases = [
             (Expected::LParen, "'(' expected"),
@@ -1280,6 +1328,18 @@ mod tests {
     #[test]
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
+            (r#"class A { void f() { x = f().<T>g ; } }"#, 34),
+            (r#"class A { void f() { x = f().super ; } }"#, 35),
+            (r#"class A { void f() { x = A.super.<T>f ; } }"#, 38),
+            (r#"class A { void f() { x = super.<T>f ; } }"#, 36),
+            (r#"class A { void f() { x = a.<T>super .g(); } }"#, 36),
+            (r#"class A { void f() { a.<? extends T>f(); } }"#, 24),
+            (r#"class A { Object f = A::<? extends T>f; }"#, 25),
+            (r#"class A { void f() { x = f().super; } }"#, 34),
+            (r#"class A { void f() { x = A.super; } }"#, 32),
+            (r#"class A { void f() { x = a.this(); } }"#, 31),
+            (r#"class A { void f() { x = f().this; } }"#, 29),
+            (r#"class A { void f() { x = f().class; } }"#, 29),
             (
                 r#"class A { void f() { var @A [] x = null, y = null; } }"#,
                 21,
@@ -1899,6 +1959,88 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-select-type-arguments-without-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-select-type-arguments-without-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-select-super-without-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-select-super-without-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-super-select-type-arguments-without-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-super-select-type-arguments-without-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-select-type-arguments-without-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-select-type-arguments-without-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-generic-super-without-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-generic-super-without-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-wildcard-type-argument-call/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-type-argument-call/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-type-argument-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-wildcard-type-argument-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-select-super-without-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-select-super-without-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-super-without-suffix/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-super-without-suffix/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-qualified-this-call/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-qualified-this-call/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-call-select-this/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-call-select-this/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-call-select-class/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-call-select-class/expected.error"),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-case-label-array-type-argument/input.java"

@@ -133,10 +133,10 @@ pub(super) enum Argument {
     },
 }
 
-pub(super) struct TypeArguments {
+pub(super) struct TypeArguments<A = Argument> {
     pub(super) open: Lexeme,
-    pub(super) first: Box<Argument>,
-    pub(super) rest: Vec<(Lexeme, Argument)>,
+    pub(super) first: Box<A>,
+    pub(super) rest: Vec<(Lexeme, A)>,
     pub(super) close: Closing,
 }
 
@@ -427,19 +427,40 @@ type ListGrammar = Seq<Seq<ArgumentGrammar, Many<Seq<Is, ArgumentGrammar>>>, Clo
 
 const LIST: ListGrammar = Seq(Seq(ARGUMENT, Many(Seq(COMMA, ARGUMENT))), Close);
 
-type Listed = ((Argument, Vec<(Lexeme, Argument)>), Closing);
+type Listed<A = Argument> = ((A, Vec<(Lexeme, A)>), Closing);
 
-const LISTED: fn((Lexeme, Listed)) -> TypeArguments =
-    |(open, ((first, rest), close))| TypeArguments {
-        open,
-        first: Box::new(first),
-        rest,
-        close,
+macro_rules! listed {
+    () => {
+        |(open, ((first, rest), close))| TypeArguments {
+            open,
+            first: Box::new(first),
+            rest,
+            close,
+        }
     };
+}
+
+const LISTED: fn((Lexeme, Listed)) -> TypeArguments = listed!();
 
 type TypeArgumentsGrammar = Map<Seq<OneOf, ListGrammar>, fn((Lexeme, Listed)) -> TypeArguments>;
 
 pub(super) const TYPE_ARGUMENTS: TypeArgumentsGrammar = Map(Seq(LESS_THAN, LIST), LISTED);
+
+type ExpressionListGrammar =
+    Seq<Seq<TypeOrVoidGrammar<TypeGrammar>, Many<Seq<Is, TypeOrVoidGrammar<TypeGrammar>>>>, Close>;
+
+pub(super) type ExpressionArgumentsGrammar = Map<
+    Seq<OneOf, ExpressionListGrammar>,
+    fn((Lexeme, Listed<TypeOrVoid>)) -> TypeArguments<TypeOrVoid>,
+>;
+
+pub(super) const EXPRESSION_ARGUMENTS: ExpressionArgumentsGrammar = Map(
+    Seq(
+        LESS_THAN,
+        Seq(Seq(TYPE_OR_VOID, Many(Seq(COMMA, TYPE_OR_VOID))), Close),
+    ),
+    listed!(),
+);
 
 pub(super) enum Opened {
     Diamond(Lexeme),

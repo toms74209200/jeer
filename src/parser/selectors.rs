@@ -1,0 +1,668 @@
+use std::marker::PhantomData;
+
+use super::grammar::{
+    Accept, Ahead, Alt, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, Legacy, Lexeme, Many,
+    Map, Message, Name, Not, OneOf, Opt, Peek, RIGHT_BRACKET, Ran, Rule, Seq, Woven,
+};
+use super::projection::{Piece, Selecting, Term, Tree};
+use super::syntax::{Element, NodeKind};
+use super::types::{EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid};
+use super::{Parsed, Parser};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
+
+impl Parser<'_> {
+    pub(super) fn select<G: Grammar<Failure = Failure>>(
+        &mut self,
+        base: Element,
+        grammar: G,
+    ) -> Parsed
+    where
+        G::Output: Selecting,
+    {
+        let selected = self.read(grammar)?;
+        Ok(self.term(selected.on(Term::Element(base))))
+    }
+
+    pub(super) fn named(&mut self) -> Parsed {
+        let (name, selected) = self.read(NAMED)?;
+        let base = Term::Tree(Tree {
+            kind: NodeKind::Name,
+            children: vec![Piece::Token(name)],
+        });
+        Ok(self.term(selected.on(base)))
+    }
+
+    fn term(&mut self, term: Term) -> Element {
+        match term {
+            Term::Element(element) => element,
+            Term::Tree(tree) => self.weave(tree),
+        }
+    }
+}
+
+pub(super) type Explicit = TypeArguments<TypeOrVoid>;
+
+pub(super) struct Call(pub(super) Woven);
+
+pub(super) struct Invoked {
+    pub(super) arguments: Option<Explicit>,
+    pub(super) name: Lexeme,
+    pub(super) call: Call,
+}
+
+pub(super) enum Select {
+    Field(Lexeme),
+    Invoked(Invoked),
+}
+
+pub(super) struct Index {
+    pub(super) open: Lexeme,
+    pub(super) index: Woven,
+    pub(super) close: Lexeme,
+}
+
+pub(super) struct Reference {
+    pub(super) colons: Lexeme,
+    pub(super) arguments: Option<Explicit>,
+    pub(super) name: Lexeme,
+}
+
+pub(super) enum SuperSuffix {
+    Call(Call),
+    Reference(Reference),
+    Select(Lexeme, Select),
+}
+
+pub(super) enum Dotted {
+    Super(Lexeme, Call),
+    Created(Woven),
+    Select(Select),
+}
+
+pub(super) enum Rest {
+    Index(Index),
+    Reference(Reference),
+    Dotted(Lexeme, Dotted),
+}
+
+pub(super) enum Segment {
+    Field(Lexeme),
+    Typed(Explicit, Lexeme),
+}
+
+pub(super) enum Qualified {
+    Class(Lexeme),
+    This(Lexeme),
+    Super(Lexeme, SuperSuffix),
+    Created(Woven),
+    Invoked(Invoked),
+}
+
+pub(super) enum End {
+    Call(Call),
+    Index(Index),
+    Dotted(Lexeme, Qualified),
+}
+
+pub(super) struct Qualident {
+    pub(super) segments: Vec<(Lexeme, Segment)>,
+    pub(super) end: Option<End>,
+}
+
+pub(super) struct ClassLiteral {
+    pub(super) dot: Lexeme,
+    pub(super) keyword: Lexeme,
+}
+
+enum Pending {
+    Invoked(Call),
+    Continues,
+}
+
+enum Tail {
+    Super(Lexeme, Call),
+    Named(Lexeme, Pending),
+}
+
+enum After {
+    Segment(Segment),
+    Qualified(Qualified),
+}
+
+enum Step {
+    Segment(Lexeme, Segment),
+    End(End),
+}
+
+const LEFT_PAREN: Is = Is(Accept::LeftParen);
+
+const OPEN_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::LBracket)]);
+
+const COLON_COLON: OneOf = OneOf(&[TokenKind::Punct(Punct::ColonColon)]);
+
+const CLASS_KEYWORD: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Class)]);
+
+const THIS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::This)]);
+
+const SUPER: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Super)]);
+
+const NEW: OneOf = OneOf(&[TokenKind::Keyword(Keyword::New)]);
+
+const NOT_AFTER_TYPE_ARGUMENTS: OneOf = OneOf(&[
+    TokenKind::Keyword(Keyword::Class),
+    TokenKind::Keyword(Keyword::This),
+    TokenKind::Keyword(Keyword::New),
+]);
+
+const CLASS: Is = Is(Accept::Class);
+
+const CREATOR: Legacy = Legacy(|parser| parser.creator(Vec::new()));
+
+type CallGrammar = Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Call>;
+
+const CALL: CallGrammar = Map(
+    Seq(Peek(LEFT_PAREN), Legacy(|parser| parser.arguments())),
+    |((), call)| Call(call),
+);
+
+type ArgumentsGrammar = Alt<CallGrammar, Fail<Call>>;
+
+const ARGUMENTS: ArgumentsGrammar = Alt(
+    CALL,
+    Fail(
+        Message::Expected(Accept::LeftParen),
+        Rule::Current,
+        PhantomData,
+    ),
+);
+
+type IndexGrammar = Map<Seq<OneOf, Seq<Legacy, Is>>, fn((Lexeme, (Woven, Lexeme))) -> Index>;
+
+const INDEX: IndexGrammar = Map(
+    Seq(
+        OPEN_BRACKET,
+        Seq(Legacy(|parser| parser.expression()), RIGHT_BRACKET),
+    ),
+    |(open, (index, close))| Index { open, index, close },
+);
+
+type ReferenceGrammar = Map<
+    Seq<OneOf, Seq<Opt<ExpressionArgumentsGrammar>, Alt<OneOf, Name>>>,
+    fn((Lexeme, (Option<Explicit>, Lexeme))) -> Reference,
+>;
+
+const REFERENCE: ReferenceGrammar = Map(
+    Seq(COLON_COLON, Seq(Opt(EXPRESSION_ARGUMENTS), Alt(NEW, Name))),
+    |(colons, (arguments, name))| Reference {
+        colons,
+        arguments,
+        name,
+    },
+);
+
+type FieldOrCallGrammar = Map<Seq<Name, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> Select>;
+
+const FIELD_OR_CALL: FieldOrCallGrammar = Map(Seq(Name, Opt(CALL)), |(name, call)| match call {
+    Some(call) => Select::Invoked(Invoked {
+        arguments: None,
+        name,
+        call,
+    }),
+    None => Select::Field(name),
+});
+
+type SelectGrammar = Alt<
+    Map<
+        Seq<ExpressionArgumentsGrammar, Seq<Name, ArgumentsGrammar>>,
+        fn((Explicit, (Lexeme, Call))) -> Select,
+    >,
+    FieldOrCallGrammar,
+>;
+
+const SELECT: SelectGrammar = Alt(
+    Map(
+        Seq(EXPRESSION_ARGUMENTS, Seq(Name, ARGUMENTS)),
+        |(arguments, (name, call))| {
+            Select::Invoked(Invoked {
+                arguments: Some(arguments),
+                name,
+                call,
+            })
+        },
+    ),
+    FIELD_OR_CALL,
+);
+
+type SuperSuffixGrammar = Alt<
+    Map<CallGrammar, fn(Call) -> SuperSuffix>,
+    Alt<
+        Map<ReferenceGrammar, fn(Reference) -> SuperSuffix>,
+        Map<Seq<Is, SelectGrammar>, fn((Lexeme, Select)) -> SuperSuffix>,
+    >,
+>;
+
+const SUPER_SUFFIX: SuperSuffixGrammar = Alt(
+    Map(CALL, SuperSuffix::Call),
+    Alt(
+        Map(REFERENCE, SuperSuffix::Reference),
+        Map(Seq(DOT, SELECT), |(dot, select)| {
+            SuperSuffix::Select(dot, select)
+        }),
+    ),
+);
+
+type IllegalGrammar<T> = Map<Seq<Peek<OneOf>, Cut<Fail<T>>>, fn(((), T)) -> T>;
+
+type DottedGrammar = Alt<
+    Map<Seq<OneOf, ArgumentsGrammar>, fn((Lexeme, Call)) -> Dotted>,
+    Alt<
+        Map<Seq<Peek<OneOf>, Legacy>, fn(((), Woven)) -> Dotted>,
+        Alt<
+            Map<
+                Seq<
+                    ExpressionArgumentsGrammar,
+                    Alt<IllegalGrammar<(Lexeme, Call)>, Seq<Alt<OneOf, Name>, ArgumentsGrammar>>,
+                >,
+                fn((Explicit, (Lexeme, Call))) -> Dotted,
+            >,
+            Map<FieldOrCallGrammar, fn(Select) -> Dotted>,
+        >,
+    >,
+>;
+
+const DOTTED: DottedGrammar = Alt(
+    Map(Seq(SUPER, ARGUMENTS), |(keyword, call)| {
+        Dotted::Super(keyword, call)
+    }),
+    Alt(
+        Map(Seq(Peek(NEW), CREATOR), |((), created)| {
+            Dotted::Created(created)
+        }),
+        Alt(
+            Map(
+                Seq(
+                    EXPRESSION_ARGUMENTS,
+                    Alt(
+                        Map(
+                            Seq(
+                                Peek(NEW),
+                                Cut(Fail(
+                                    Message::IllegalStartOfExpression,
+                                    Rule::Current,
+                                    PhantomData,
+                                )),
+                            ),
+                            |((), illegal)| illegal,
+                        ),
+                        Seq(Alt(SUPER, Name), ARGUMENTS),
+                    ),
+                ),
+                |(arguments, (name, call))| {
+                    Dotted::Select(Select::Invoked(Invoked {
+                        arguments: Some(arguments),
+                        name,
+                        call,
+                    }))
+                },
+            ),
+            Map(FIELD_OR_CALL, Dotted::Select),
+        ),
+    ),
+);
+
+type RestGrammar = Alt<
+    Map<IndexGrammar, fn(Index) -> Rest>,
+    Alt<
+        Map<ReferenceGrammar, fn(Reference) -> Rest>,
+        Map<Seq<Is, DottedGrammar>, fn((Lexeme, Dotted)) -> Rest>,
+    >,
+>;
+
+const REST_SELECTOR: RestGrammar = Alt(
+    Map(INDEX, Rest::Index),
+    Alt(
+        Map(REFERENCE, Rest::Reference),
+        Map(Seq(DOT, DOTTED), |(dot, dotted)| Rest::Dotted(dot, dotted)),
+    ),
+);
+
+pub(super) const REST: Many<RestGrammar> = Many(REST_SELECTOR);
+
+type PendingGrammar = Alt<
+    Map<CallGrammar, fn(Call) -> Pending>,
+    Alt<
+        Map<Peek<Ahead<Is, Not>>, fn(()) -> Pending>,
+        Alt<
+            Map<Seq<Is, Fail<Pending>>, fn((Lexeme, Pending)) -> Pending>,
+            Alt<
+                Map<Seq<IndexGrammar, Fail<Pending>>, fn((Index, Pending)) -> Pending>,
+                Fail<Pending>,
+            >,
+        >,
+    >,
+>;
+
+const ILLEGAL_PENDING: Fail<Pending> = Fail(
+    Message::IllegalStartOfExpression,
+    Rule::Current,
+    PhantomData,
+);
+
+const PENDING: PendingGrammar = Alt(
+    Map(CALL, Pending::Invoked),
+    Alt(
+        Map(Peek(Ahead(DOT, Not(TokenKind::Identifier))), |()| {
+            Pending::Continues
+        }),
+        Alt(
+            Map(Seq(DOT, ILLEGAL_PENDING), |(_, illegal)| illegal),
+            Alt(
+                Map(Seq(INDEX, ILLEGAL_PENDING), |(_, illegal)| illegal),
+                ILLEGAL_PENDING,
+            ),
+        ),
+    ),
+);
+
+type TypedTailGrammar = Alt<
+    IllegalGrammar<Tail>,
+    Alt<
+        Map<Seq<OneOf, ArgumentsGrammar>, fn((Lexeme, Call)) -> Tail>,
+        Map<Seq<Name, PendingGrammar>, fn((Lexeme, Pending)) -> Tail>,
+    >,
+>;
+
+const TYPED_TAIL: TypedTailGrammar = Alt(
+    Map(
+        Seq(
+            Peek(NOT_AFTER_TYPE_ARGUMENTS),
+            Cut(Fail(
+                Message::IllegalStartOfExpression,
+                Rule::Current,
+                PhantomData,
+            )),
+        ),
+        |((), illegal)| illegal,
+    ),
+    Alt(
+        Map(Seq(SUPER, ARGUMENTS), |(keyword, call)| {
+            Tail::Super(keyword, call)
+        }),
+        Map(Seq(Name, PENDING), |(name, pending)| {
+            Tail::Named(name, pending)
+        }),
+    ),
+);
+
+type AfterDotGrammar = Alt<
+    Map<OneOf, fn(Lexeme) -> After>,
+    Alt<
+        Map<OneOf, fn(Lexeme) -> After>,
+        Alt<
+            Map<Seq<OneOf, SuperSuffixGrammar>, fn((Lexeme, SuperSuffix)) -> After>,
+            Alt<
+                Map<Seq<Peek<OneOf>, Legacy>, fn(((), Woven)) -> After>,
+                Alt<
+                    Map<
+                        Seq<ExpressionArgumentsGrammar, TypedTailGrammar>,
+                        fn((Explicit, Tail)) -> After,
+                    >,
+                    Map<Seq<Name, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> After>,
+                >,
+            >,
+        >,
+    >,
+>;
+
+const AFTER_DOT: AfterDotGrammar = Alt(
+    Map(CLASS_KEYWORD, |keyword| {
+        After::Qualified(Qualified::Class(keyword))
+    }),
+    Alt(
+        Map(THIS, |keyword| After::Qualified(Qualified::This(keyword))),
+        Alt(
+            Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
+                After::Qualified(Qualified::Super(keyword, suffix))
+            }),
+            Alt(
+                Map(Seq(Peek(NEW), CREATOR), |((), created)| {
+                    After::Qualified(Qualified::Created(created))
+                }),
+                Alt(
+                    Map(
+                        Seq(EXPRESSION_ARGUMENTS, TYPED_TAIL),
+                        |(arguments, tail)| match tail {
+                            Tail::Super(name, call) | Tail::Named(name, Pending::Invoked(call)) => {
+                                After::Qualified(Qualified::Invoked(Invoked {
+                                    arguments: Some(arguments),
+                                    name,
+                                    call,
+                                }))
+                            }
+                            Tail::Named(name, Pending::Continues) => {
+                                After::Segment(Segment::Typed(arguments, name))
+                            }
+                        },
+                    ),
+                    Map(Seq(Name, Opt(CALL)), |(name, call)| match call {
+                        Some(call) => After::Qualified(Qualified::Invoked(Invoked {
+                            arguments: None,
+                            name,
+                            call,
+                        })),
+                        None => After::Segment(Segment::Field(name)),
+                    }),
+                ),
+            ),
+        ),
+    ),
+);
+
+type StepGrammar = Alt<
+    Map<CallGrammar, fn(Call) -> Step>,
+    Alt<
+        Map<IndexGrammar, fn(Index) -> Step>,
+        Map<Seq<Is, AfterDotGrammar>, fn((Lexeme, After)) -> Step>,
+    >,
+>;
+
+const STEP: StepGrammar = Alt(
+    Map(CALL, |call| Step::End(End::Call(call))),
+    Alt(
+        Map(INDEX, |index| Step::End(End::Index(index))),
+        Map(Seq(DOT, AFTER_DOT), |(dot, after)| match after {
+            After::Segment(segment) => Step::Segment(dot, segment),
+            After::Qualified(qualified) => Step::End(End::Dotted(dot, qualified)),
+        }),
+    ),
+);
+
+#[derive(Clone, Copy)]
+pub(super) struct Qualify;
+
+impl Grammar for Qualify {
+    type Output = Qualident;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Qualident> {
+        self.gather(Vec::new(), input)
+    }
+}
+
+impl Qualify {
+    fn gather<'a>(
+        &self,
+        mut segments: Vec<(Lexeme, Segment)>,
+        input: Input<'a>,
+    ) -> Ran<'a, Qualident> {
+        match STEP.run(input).map_err(Fails::settle) {
+            Ok((Step::Segment(dot, segment), rest)) => {
+                segments.push((dot, segment));
+                self.gather(segments, rest)
+            }
+            Ok((Step::End(end), rest)) => Ok((
+                Qualident {
+                    segments,
+                    end: Some(end),
+                },
+                rest,
+            )),
+            Err(Some(failure)) => Err(failure),
+            Err(None) => Ok((
+                Qualident {
+                    segments,
+                    end: None,
+                },
+                input,
+            )),
+        }
+    }
+}
+
+pub(super) const QUALIFIED: Seq<Qualify, Many<RestGrammar>> = Seq(Qualify, REST);
+
+const NAMED: Seq<Name, Seq<Qualify, Many<RestGrammar>>> = Seq(Name, QUALIFIED);
+
+pub(super) const THIS_SELECTORS: Seq<Opt<CallGrammar>, Many<RestGrammar>> = Seq(Opt(CALL), REST);
+
+pub(super) const SUPER_SELECTORS: Seq<SuperSuffixGrammar, Many<RestGrammar>> =
+    Seq(SUPER_SUFFIX, REST);
+
+type ClassLiteralGrammar = Map<Seq<Is, Is>, fn((Lexeme, Lexeme)) -> ClassLiteral>;
+
+pub(super) const TYPE_SELECTORS: Seq<Opt<ClassLiteralGrammar>, Many<RestGrammar>> = Seq(
+    Opt(Map(Seq(DOT, CLASS), |(dot, keyword)| ClassLiteral {
+        dot,
+        keyword,
+    })),
+    REST,
+);
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::syntax::Element;
+    use crate::parser::{Parser, Scanned};
+
+    #[test]
+    fn when_expression_with_each_selector_then_returns_its_tree_or_javac_s_error() {
+        let cases = [
+            ("a", Ok("(Name)")),
+            ("a.b", Ok("(FieldAccess (Name))")),
+            ("a(1)", Ok("(MethodCall (Name) (Arguments (Literal)))")),
+            ("a.b()", Ok("(MethodCall (Name) (Arguments))")),
+            (
+                "a.<T>b()",
+                Ok("(MethodCall (Name) (TypeArguments (ClassType)) (Arguments))"),
+            ),
+            (
+                "a.<T>b.<U>c()",
+                Ok(
+                    "(MethodCall (FieldAccess (Name) (TypeArguments (ClassType))) (TypeArguments (ClassType)) (Arguments))",
+                ),
+            ),
+            (
+                "a.<void>b()",
+                Ok("(MethodCall (Name) (TypeArguments (VoidType)) (Arguments))"),
+            ),
+            ("a[0]", Ok("(ArrayAccess (Name) (Literal))")),
+            (
+                "a.<T>b.class",
+                Ok("(ClassLiteral (FieldAccess (Name) (TypeArguments (ClassType))))"),
+            ),
+            ("a.this", Ok("(This (Name))")),
+            ("A.super.f()", Ok("(MethodCall (Super (Name)) (Arguments))")),
+            (
+                "A.super.<T>f()",
+                Ok("(MethodCall (Super (Name)) (TypeArguments (ClassType)) (Arguments))"),
+            ),
+            ("A.super.f", Ok("(FieldAccess (Super (Name)))")),
+            ("A.super::f", Ok("(MethodReference (Super (Name)))")),
+            ("A.super()", Ok("(MethodCall (Super (Name)) (Arguments))")),
+            (
+                "A.<T>super()",
+                Ok("(MethodCall (Name) (TypeArguments (ClassType)) (Arguments))"),
+            ),
+            ("a.new B()", Ok("(NewClass (Name) (ClassType) (Arguments))")),
+            (
+                "a::<T>f",
+                Ok("(MethodReference (ClassType) (TypeArguments (ClassType)))"),
+            ),
+            ("a::new", Ok("(MethodReference (ClassType))")),
+            ("f().g", Ok("(FieldAccess (MethodCall (Name) (Arguments)))")),
+            (
+                "f().<T>g()",
+                Ok(
+                    "(MethodCall (MethodCall (Name) (Arguments)) (TypeArguments (ClassType)) (Arguments))",
+                ),
+            ),
+            (
+                "f().super()",
+                Ok("(MethodCall (Super (MethodCall (Name) (Arguments))) (Arguments))"),
+            ),
+            (
+                "f().<T>super()",
+                Ok(
+                    "(MethodCall (MethodCall (Name) (Arguments)) (TypeArguments (ClassType)) (Arguments))",
+                ),
+            ),
+            (
+                "f()[0]",
+                Ok("(ArrayAccess (MethodCall (Name) (Arguments)) (Literal))"),
+            ),
+            (
+                "f()::g",
+                Ok("(MethodReference (MethodCall (Name) (Arguments)))"),
+            ),
+            (
+                "f().new B()",
+                Ok("(NewClass (MethodCall (Name) (Arguments)) (ClassType) (Arguments))"),
+            ),
+            ("this(1)", Ok("(MethodCall (This) (Arguments (Literal)))")),
+            ("this.f", Ok("(FieldAccess (This))")),
+            ("super.f()", Ok("(MethodCall (Super) (Arguments))")),
+            ("super::f", Ok("(MethodReference (Super))")),
+            ("int.class", Ok("(ClassLiteral (PrimitiveType))")),
+            ("void.class", Ok("(ClassLiteral (VoidType))")),
+            ("int.x", Err((4, "class expected"))),
+            ("void.x", Err((5, "class expected"))),
+            ("a.<T>b;", Err((6, "illegal start of expression"))),
+            ("a.<T>b.c", Err((7, "illegal start of expression"))),
+            ("a.<T>b[0];", Err((9, "illegal start of expression"))),
+            ("a.<T>class", Err((5, "illegal start of expression"))),
+            ("a.<?>f()", Err((3, "illegal start of type"))),
+            ("a::<?>f", Err((4, "illegal start of type"))),
+            ("A.super;", Err((7, "'.' expected"))),
+            ("super;", Err((5, "'.' expected"))),
+            ("f().super;", Err((9, "'(' expected"))),
+            (
+                "f().this",
+                Err((4, crate::parser::statements::RECEIVER_THIS)),
+            ),
+            ("f().class", Err((4, "<identifier> expected"))),
+            ("f().<T>new B()", Err((7, "illegal start of expression"))),
+            ("f().<T>g;", Err((8, "'(' expected"))),
+            ("a[0;", Err((3, "']' expected"))),
+            ("f().<T>g ;", Err((9, "'(' expected"))),
+            ("f().super ;", Err((10, "'(' expected"))),
+            ("f().<T>super ;", Err((13, "'(' expected"))),
+            ("A.super.<T>f ;", Err((13, "'(' expected"))),
+            ("super.<T>f ;", Err((11, "'(' expected"))),
+            ("a.<T>super .g()", Err((11, "'(' expected"))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser.expression().map(|element| match element {
+                Element::Node(node) => node.to_string(),
+                Element::Token(_) => String::new(),
+            });
+            assert_eq!(
+                result.map_err(|error| (error.offset, error.message)),
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message): (usize, &str)| (offset, message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+}
