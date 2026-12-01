@@ -95,7 +95,7 @@ impl Parser<'_> {
             offset,
             message: format!("'{restricted}' is not allowed here"),
         };
-        match (&self.source[name.start..name.end], shape) {
+        match (&self.scan.source[name.start..name.end], shape) {
             (_, Dimensions::Annotated) => Restriction::Unrestricted,
             ("var", Dimensions::Absent) => Restriction::Var(Arrayed::No, error("var")),
             ("var", Dimensions::Plain) => Restriction::Var(Arrayed::Yes, error("var")),

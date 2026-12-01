@@ -40,12 +40,25 @@ enum Expected {
     Identifier,
 }
 
-struct Parser<'a> {
+struct Scanned<'a> {
     source: &'a str,
     tokens: Vec<Token>,
     significant: Vec<usize>,
     lexemes: Vec<Lexeme>,
     closing: Vec<Option<usize>>,
+}
+
+#[derive(Clone, Copy)]
+struct Scan<'a> {
+    source: &'a str,
+    tokens: &'a [Token],
+    significant: &'a [usize],
+    lexemes: &'a [Lexeme],
+    closing: &'a [Option<usize>],
+}
+
+struct Parser<'a> {
+    scan: Scan<'a>,
     pos: usize,
     raw: usize,
     split: Option<Token>,
@@ -57,12 +70,30 @@ pub struct Unit {
 }
 
 pub fn parse(source: &str) -> Result<Unit, ParseError> {
-    let (mut parser, text) = Parser::new(source)?;
+    let (scanned, text) = Scanned::new(source)?;
+    let mut parser = Parser::from(&scanned);
     let tree = parser.compilation_unit()?;
     Ok(Unit { tree, text })
 }
 
-impl<'a> Parser<'a> {
+impl<'a> From<&'a Scanned<'a>> for Parser<'a> {
+    fn from(scanned: &'a Scanned<'a>) -> Self {
+        Parser {
+            scan: Scan {
+                source: scanned.source,
+                tokens: &scanned.tokens,
+                significant: &scanned.significant,
+                lexemes: &scanned.lexemes,
+                closing: &scanned.closing,
+            },
+            pos: 0,
+            raw: 0,
+            split: None,
+        }
+    }
+}
+
+impl<'a> Scanned<'a> {
     fn new(source: &'a str) -> Result<(Self, Translated), ParseError> {
         let lexer::Lexed { tokens, text } = lexer::scan(source).map_err(|e| ParseError {
             offset: e.offset,
@@ -95,17 +126,14 @@ impl<'a> Parser<'a> {
                 at,
             })
             .collect();
-        let parser = Parser {
+        let scanned = Scanned {
             source,
             tokens,
             significant,
             lexemes,
             closing,
-            pos: 0,
-            raw: 0,
-            split: None,
         };
-        Ok((parser, text))
+        Ok((scanned, text))
     }
 }
 
@@ -113,7 +141,11 @@ impl Parser<'_> {
     fn token(&self, n: usize) -> Option<Token> {
         match (n, self.split) {
             (0, Some(rest)) => Some(rest),
-            _ => self.significant.get(self.pos + n).map(|&i| self.tokens[i]),
+            _ => self
+                .scan
+                .significant
+                .get(self.pos + n)
+                .map(|&i| self.scan.tokens[i]),
         }
     }
 
@@ -126,13 +158,13 @@ impl Parser<'_> {
 
     fn text(&self, n: usize) -> &str {
         match self.token(n) {
-            Some(token) => &self.source[token.start..token.end],
+            Some(token) => &self.scan.source[token.start..token.end],
             None => "",
         }
     }
 
     fn fail<T>(&self, expected: &str) -> Result<T, ParseError> {
-        let offset = self.token(0).map_or(self.source.len(), |t| t.start);
+        let offset = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         self.syntax_error(offset, expected)
     }
 
@@ -152,8 +184,8 @@ impl Parser<'_> {
             || {
                 self.pos
                     .checked_sub(1)
-                    .and_then(|previous| self.significant.get(previous))
-                    .and_then(|&index| self.tokens.get(index))
+                    .and_then(|previous| self.scan.significant.get(previous))
+                    .and_then(|&index| self.scan.tokens.get(index))
                     .map_or(0, |token| token.end)
             },
             |rest| rest.start,
@@ -163,19 +195,19 @@ impl Parser<'_> {
 
     fn trivia(&mut self, out: &mut Vec<Element>) {
         let index = self
+            .scan
             .significant
             .get(self.pos)
             .copied()
-            .unwrap_or(self.tokens.len());
-        let pending = self.tokens.get(self.raw..index).unwrap_or_default();
+            .unwrap_or(self.scan.tokens.len());
+        let pending = self.scan.tokens.get(self.raw..index).unwrap_or_default();
         out.extend(pending.iter().map(|t| Element::Token(*t)));
         self.raw = self.raw.max(index);
     }
 
     fn read<G: Grammar<Failure = Failure>>(&mut self, grammar: G) -> Result<G::Output, ParseError> {
         let input = Input {
-            lexemes: &self.lexemes,
-            source: self.source,
+            scan: self.scan,
             pos: self.pos,
         };
         match grammar.run(input) {
@@ -183,7 +215,7 @@ impl Parser<'_> {
                 self.pos = rest.pos;
                 Ok(output)
             }
-            Err(failure) => Err(input.error(failure)),
+            Err(failure) => Err(self.scan.error(failure)),
         }
     }
 
@@ -191,8 +223,8 @@ impl Parser<'_> {
         match elements.split_first() {
             None => (Vec::new(), at),
             Some((Element::Token(token), rest)) => {
-                let index = self.significant[at];
-                let trivia = self.tokens[self.raw..index].iter().copied();
+                let index = self.scan.significant[at];
+                let trivia = self.scan.tokens[self.raw..index].iter().copied();
                 let woven: Vec<Element> = trivia.chain([*token]).map(Element::Token).collect();
                 self.raw = index + 1;
                 let (more, end) = self.weave(rest, at + 1);
@@ -414,7 +446,7 @@ impl Parser<'_> {
                         p.modifiers(&mut ignored)?;
                         Ok((p.token(0), p.token(1)))
                     });
-                    let spelled = |token: Token| &self.source[token.start..token.end];
+                    let spelled = |token: Token| &self.scan.source[token.start..token.end];
                     let defined = match module {
                         Ok((
                             Some(keyword),
@@ -459,7 +491,7 @@ impl Parser<'_> {
                 message: "compact source file should not have package declaration".to_owned(),
             });
         }
-        let rest = self.tokens.get(self.raw..).unwrap_or_default();
+        let rest = self.scan.tokens.get(self.raw..).unwrap_or_default();
         children.extend(rest.iter().map(|t| Element::Token(*t)));
         Ok(Node {
             kind: NodeKind::CompilationUnit,
@@ -1001,7 +1033,8 @@ mod tests {
         ];
 
         for (label, expected) in cases {
-            let (parser, _) = Parser::new(label).expect("the label lexes");
+            let (scanned, _) = Scanned::new(label).expect("the label lexes");
+            let parser = Parser::from(&scanned);
             let decision = parser.analyze_pattern(0, 0, 0, CaseLabel::Expression);
 
             assert_eq!(decision, expected, "{label}");
@@ -1027,7 +1060,8 @@ mod tests {
         let literal_no_case_expects = "1";
 
         for (expected, message) in cases {
-            let (mut parser, _) = Parser::new(literal_no_case_expects).expect("the source lexes");
+            let (scanned, _) = Scanned::new(literal_no_case_expects).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
             let error = parser
                 .expect(expected, &mut Vec::new())
                 .expect_err("a literal is none of the expected tokens");
