@@ -1,11 +1,17 @@
 use super::declarations::{Flag, Modified, PatternModifiers, Scope, VariableType};
-use super::projection::Construct;
+use super::projection::{Construct, project};
 use super::types::{
-    CLASS_TYPE, Dimensions, RESTRICTED_TYPE_NAMES, Restriction, TYPE, TYPE_BASE, UNCHECKED_TYPE,
+    BaseKind, CLASS_TYPE, Dimensions, NameKind, Restriction, TYPE, TYPE_BASE, TYPE_OR_VOID,
+    TypeName, TypeOrVoid, UNCHECKED_TYPE, UNRESTRICTED_TYPE_OR_VOID, shape,
 };
 use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
+
+enum ElementType {
+    Plain,
+    Generic,
+}
 
 enum ArrayResource {
     Other,
@@ -158,58 +164,49 @@ impl Parser<'_> {
     }
 
     fn bare_resource(&mut self) -> Result<Option<Element>, ParseError> {
-        let ty = self.take(CLASS_TYPE, Construct::ClassType)?;
-        if let Element::Node(Node { children, .. }) = &ty
-            && let Some(Element::Node(
-                arguments @ Node {
-                    kind: NodeKind::TypeArguments,
-                    ..
-                },
-            )) = children.last()
-            && let Some(open) = arguments
-                .tokens()
-                .into_iter()
-                .find(|t| matches!(t.kind.class(), TokenClass::Significant))
-        {
-            return Err(ParseError {
-                offset: open.start,
+        let class = self.read(CLASS_TYPE)?;
+        let last = class
+            .members
+            .last()
+            .map_or(&class.arguments, |member| &member.arguments);
+        match last {
+            Some(arguments) => Err(ParseError {
+                offset: self.scan.tokens[arguments.start].start,
                 message: RESOURCE_NEEDS_VARIABLE.to_owned(),
-            });
+            }),
+            None => Ok(Some(self.weave(project(Construct::ClassType(class))))),
         }
-        Ok(Some(ty))
     }
 
     fn array_resource(&mut self) -> ArrayResource {
         let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         self.probe(|p| {
-            let base = p.take(TYPE_BASE, Construct::Base)?;
-            let generic = matches!(
-                &base,
-                Element::Node(Node { children, .. }) if children.iter().any(|child| matches!(
-                    child,
-                    Element::Node(Node {
-                        kind: NodeKind::TypeArguments,
-                        ..
-                    })
-                ))
-            );
-            if let Element::Node(Node {
-                kind: NodeKind::PrimitiveType,
-                ..
-            }) = base
-            {
-                p.annotations()?;
-            }
+            let base = match p.read(TYPE_BASE)?.kind {
+                BaseKind::Primitive(_) => {
+                    p.annotations()?;
+                    ElementType::Plain
+                }
+                BaseKind::Class(class)
+                    if class.arguments.is_some()
+                        || class
+                            .members
+                            .iter()
+                            .any(|member| member.arguments.is_some()) =>
+                {
+                    ElementType::Generic
+                }
+                BaseKind::Class(_) => ElementType::Plain,
+            };
             let at = p.token(0).map_or(p.scan.source.len(), |t| t.start);
             let mut ignored = Vec::new();
             Ok(
-                match (p.dimensions(&mut ignored)?, p.kind(0), p.kind(1), generic) {
+                match (p.dimensions(&mut ignored)?, p.kind(0), p.kind(1), base) {
                     (Dimensions::Absent, _, _, _)
                     | (
                         Dimensions::Plain | Dimensions::Annotated,
                         TokenKind::Punct(Punct::Dot),
                         TokenKind::Keyword(Keyword::Class),
-                        false,
+                        ElementType::Plain,
                     ) => ArrayResource::Other,
                     (
                         Dimensions::Plain | Dimensions::Annotated,
@@ -517,31 +514,41 @@ impl Parser<'_> {
     fn local_variable_head(&mut self) -> Result<(Vec<Element>, VariableType), ParseError> {
         let mut children = Vec::new();
         self.local_modifiers(&mut children)?;
-        let ty = self.type_or_void(|p| p.take(TYPE, Construct::Type))?;
+        let ty = self.read(TYPE_OR_VOID)?;
         let variable_type = self.variable_type_of(&ty);
-        children.push(ty);
+        children.push(self.weave(project(Construct::TypeOrVoid(ty))));
         Ok((children, variable_type))
     }
 
-    fn variable_type_of(&self, ty: &Element) -> VariableType {
-        let Some((name, dimensions)) = Self::single_name(ty) else {
-            return VariableType::Explicit;
+    fn variable_type_of(&self, ty: &TypeOrVoid) -> VariableType {
+        let named = match ty {
+            TypeOrVoid::Type(ty) => ty.named().map(|name| {
+                let first = ty
+                    .dimensions
+                    .first()
+                    .map_or(Dimensions::Absent, |dimension| {
+                        shape(std::slice::from_ref(dimension))
+                    });
+                (name, first)
+            }),
+            TypeOrVoid::Void { .. } => None,
         };
-        let array = ParseError {
-            offset: name.start,
-            message: "'var' is not allowed as an element type of an array".to_owned(),
+        let error = |name: TypeName, message: String| ParseError {
+            offset: name.lexeme.token.start,
+            message,
         };
-        match (&self.scan.source[name.start..name.end], dimensions.first()) {
-            ("var", Some((_, Dimensions::Plain))) => VariableType::Restricted(array),
-            ("var", None) => VariableType::Var(array),
-            ("var", Some(_)) => VariableType::Explicit,
-            (restricted, _) if RESTRICTED_TYPE_NAMES.contains(&restricted) => {
-                VariableType::Restricted(ParseError {
-                    offset: name.start,
-                    message: format!("'{restricted}' is not allowed here"),
-                })
+        let array = "'var' is not allowed as an element type of an array".to_owned();
+        match named.map(|(name, first)| (name, name.kind, first)) {
+            Some((name, NameKind::Var, Dimensions::Plain)) => {
+                VariableType::VarArray(error(name, array))
             }
-            _ => VariableType::Explicit,
+            Some((name, NameKind::Var, Dimensions::Absent | Dimensions::Annotated)) => {
+                VariableType::Var(error(name, array))
+            }
+            Some((name, NameKind::Restricted(word), _)) => {
+                VariableType::Restricted(error(name, format!("'{word}' is not allowed here")))
+            }
+            Some((_, NameKind::Plain, _)) | None => VariableType::Explicit,
         }
     }
 
@@ -728,8 +735,8 @@ impl Parser<'_> {
         if let Ok(TokenKind::Punct(Punct::Colon)) = each {
             let (mut variable, variable_type) = self.local_variable_head()?;
             self.expect_identifier(&mut variable, Self::missing)?;
-            let dimensions = self.dimensions(&mut variable)?;
-            variable_type.declarator(dimensions)?;
+            let shape = self.declarator_dimensions(&mut variable)?;
+            shape.declare(variable_type)?;
             children.push(Element::Node(Node {
                 kind: NodeKind::LocalVariableDecl,
                 children: variable,
@@ -826,10 +833,10 @@ impl Parser<'_> {
                     Statement::LocalVariable => {
                         let (mut resource, variable_type) = self.local_variable_head()?;
                         self.expect_identifier(&mut resource, Self::missing)?;
-                        let dimensions = self.dimensions(&mut resource)?;
+                        let shape = self.declarator_dimensions(&mut resource)?;
                         self.expect(Expected::Assign, &mut resource)?;
                         resource.push(self.expression()?);
-                        variable_type.declarator(dimensions)?;
+                        shape.declare(variable_type)?;
                         resource
                     }
                     Statement::LocalClass | Statement::SealedClass | Statement::Other => {
@@ -857,13 +864,10 @@ impl Parser<'_> {
             self.bump(&mut catch);
             self.expect(Expected::LParen, &mut catch)?;
             self.modifiers(&mut catch)?;
-            let mut types =
-                vec![self.unannotated_type(|p| p.type_or_void(|q| q.take(TYPE, Construct::Type)))?];
+            let mut types = vec![self.take(UNRESTRICTED_TYPE_OR_VOID, Construct::from)?];
             while self.kind(0) == TokenKind::Punct(Punct::Pipe) {
                 self.bump(&mut types);
-                types.push(
-                    self.unannotated_type(|p| p.type_or_void(|q| q.take(TYPE, Construct::Type)))?,
-                );
+                types.push(self.take(UNRESTRICTED_TYPE_OR_VOID, Construct::from)?);
             }
             catch.push(Element::Node(Node {
                 kind: NodeKind::CatchType,
@@ -1175,16 +1179,16 @@ impl Parser<'_> {
         let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         let mut children = Vec::new();
         let modifiers = self.pattern_modifiers(&mut children)?;
-        let ty = self.type_or_void(|p| p.take(TYPE, Construct::Type))?;
-        match (self.restriction(&ty), position) {
+        let ty = self.read(TYPE_OR_VOID)?;
+        match (ty.restriction(), position) {
             (Restriction::Unrestricted, _) | (Restriction::Var(..), PatternPosition::Component) => {
             }
-            (Restriction::Var(_, error), PatternPosition::Top)
-            | (Restriction::Restricted(error), _) => {
-                return Err(error);
+            (Restriction::Var(_, failure), PatternPosition::Top)
+            | (Restriction::Restricted(failure), _) => {
+                return Err(self.scan.error(failure));
             }
         }
-        children.push(ty);
+        children.push(self.weave(project(Construct::TypeOrVoid(ty))));
         match self.kind(0) {
             TokenKind::Punct(Punct::LParen) => {
                 self.bump(&mut children);

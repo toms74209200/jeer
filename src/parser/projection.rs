@@ -1,6 +1,6 @@
 use super::grammar::{Lexeme, Woven};
 use super::syntax::{Element, NodeKind};
-use super::types::{Base, BaseKind, ClassType, Dimension, Type};
+use super::types::{Base, BaseKind, ClassType, Dimension, Type, TypeOrVoid};
 use super::units::{Directive, Import, ImportTail, ModuleBody, PackageBody, QualifiedName};
 
 pub(super) struct Tree {
@@ -35,6 +35,7 @@ pub(super) enum Construct {
     Type(Type),
     Base(Base),
     ClassType(ClassType),
+    TypeOrVoid(TypeOrVoid),
 }
 
 pub(super) fn project(construct: Construct) -> Tree {
@@ -227,7 +228,7 @@ pub(super) fn project(construct: Construct) -> Tree {
         }
         Construct::ClassType(class) => Tree {
             kind: NodeKind::ClassType,
-            children: std::iter::once(token(class.name))
+            children: std::iter::once(token(class.name.lexeme))
                 .chain(class.arguments.map(Piece::Woven))
                 .chain(class.members.into_iter().flat_map(|member| {
                     std::iter::once(token(member.dot))
@@ -237,5 +238,17 @@ pub(super) fn project(construct: Construct) -> Tree {
                 }))
                 .collect(),
         },
+        Construct::TypeOrVoid(TypeOrVoid::Void {
+            annotations,
+            keyword,
+        }) => Tree {
+            kind: NodeKind::VoidType,
+            children: annotations
+                .into_iter()
+                .map(Piece::Woven)
+                .chain([token(keyword)])
+                .collect(),
+        },
+        Construct::TypeOrVoid(TypeOrVoid::Type(ty)) => project(Construct::Type(ty)),
     }
 }

@@ -2,8 +2,8 @@ use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_N
 use super::projection::{Construct, project};
 use super::statements::PatternPosition;
 use super::types::{
-    Arrayed, CREATED_TYPE, DIMENSIONS, Dimensions, Restriction, Shape, TYPE, TypeStart,
-    UNCHECKED_TYPE,
+    Arrayed, CREATED_TYPE, DIMENSIONS, Dimensions, Restriction, TYPE_OR_VOID, Type, TypeOrVoid,
+    UNCHECKED_TYPE, UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE_OR_VOID,
 };
 use super::{Expected, ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -190,9 +190,9 @@ impl Parser<'_> {
     ) -> Result<(Parameter, Arity), ParseError> {
         let mut parameter = Vec::new();
         let modified = self.modifiers(&mut parameter)?;
-        let (declared, varargs) = match self.type_start()? {
-            TypeStart::Void => {
-                parameter.push(self.void_type()?);
+        let (declared, varargs) = match self.read(UNCHECKED_TYPE_OR_VOID)? {
+            void @ TypeOrVoid::Void { .. } => {
+                parameter.push(self.weave(project(Construct::TypeOrVoid(void))));
                 let varargs = match self.kind(0) {
                     TokenKind::Punct(Punct::Ellipsis) => {
                         self.bump(&mut parameter);
@@ -202,10 +202,9 @@ impl Parser<'_> {
                 };
                 (Declared::Explicit, varargs)
             }
-            TypeStart::Other => {
-                let ty = self.take(UNCHECKED_TYPE, Construct::Type)?;
+            TypeOrVoid::Type(ty) => {
                 let declared = self.declared_kind(&ty)?;
-                parameter.push(ty);
+                parameter.push(self.weave(project(Construct::Type(ty))));
                 (declared, self.variable_arity(&mut parameter)?)
             }
         };
@@ -254,11 +253,11 @@ impl Parser<'_> {
         Ok((kind, varargs))
     }
 
-    fn declared_kind(&self, ty: &Element) -> Result<Declared, ParseError> {
-        match self.restriction(ty) {
+    fn declared_kind(&self, ty: &Type) -> Result<Declared, ParseError> {
+        match ty.restriction() {
             Restriction::Unrestricted => Ok(Declared::Explicit),
             Restriction::Var(arrayed, _) => Ok(Declared::Var(arrayed)),
-            Restriction::Restricted(error) => Err(error),
+            Restriction::Restricted(failure) => Err(self.scan.error(failure)),
         }
     }
 
@@ -345,7 +344,7 @@ impl Parser<'_> {
                     let pattern = self.probe(|p| {
                         let mut ignored = Vec::new();
                         p.modifiers(&mut ignored)?;
-                        p.type_or_void(|q| q.take(TYPE, Construct::Type))?;
+                        p.read(TYPE_OR_VOID)?;
                         Ok(p.kind(0))
                     });
                     match pattern {
@@ -365,9 +364,7 @@ impl Parser<'_> {
                                 PatternModifiers::None
                                 | PatternModifiers::Annotated(_, Finality::NotFinal) => {}
                             }
-                            children.push(self.unannotated_type(|p| {
-                                p.type_or_void(|q| q.take(TYPE, Construct::Type))
-                            })?);
+                            children.push(self.take(UNRESTRICTED_TYPE_OR_VOID, Construct::from)?);
                         }
                     }
                     left = Element::Node(Node {
@@ -588,10 +585,10 @@ impl Parser<'_> {
     fn cast(&mut self) -> Parsed {
         let mut children = Vec::new();
         self.bump(&mut children);
-        children.push(self.type_or_void(|p| p.take(TYPE, Construct::Type))?);
+        children.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?);
         while self.kind(0) == TokenKind::Punct(Punct::Amp) {
             self.bump(&mut children);
-            children.push(self.type_or_void(|p| p.take(TYPE, Construct::Type))?);
+            children.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?);
         }
         self.expect(Expected::RParen, &mut children)?;
         let operand = match self.lambda_start() {
@@ -1248,19 +1245,19 @@ impl Parser<'_> {
     }
 
     fn expression_type(&mut self) -> Parsed {
-        let ty = self.take(UNCHECKED_TYPE, Construct::Type)?;
+        let typed = self.read(UNCHECKED_TYPE)?;
+        let annotation = typed
+            .dimensions
+            .iter()
+            .find_map(|dimension| dimension.annotations.first())
+            .map(|annotation| self.scan.tokens[annotation.start]);
+        let ty = self.weave(project(Construct::Type(typed)));
         self.probe(|p| {
             while p.kind(0) == TokenKind::Punct(Punct::At) {
                 p.annotation()?;
             }
             Ok(())
         })?;
-        let annotation = Self::dimensions_of(&ty)
-            .into_iter()
-            .find_map(|(_, shape)| match shape {
-                Shape::Annotated(at) => Some(at),
-                Shape::Plain => None,
-            });
         match (self.kind(0), self.kind(1), annotation) {
             (TokenKind::Punct(Punct::At), _, _) => self.fail("illegal start of expression"),
             (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::Class), Some(at)) => {

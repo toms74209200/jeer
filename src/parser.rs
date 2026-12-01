@@ -694,6 +694,10 @@ mod tests {
     fn when_parse_with_each_construct_then_returns_its_tree_reproducing_the_source() {
         let cases = [
             (
+                r#"class A { void f() { var[] x @A [] = null; } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (ArrayType (ClassType) (Dimension)) (VariableDeclarator (Dimension (Annotation (QualifiedName))) (Literal))))))))"#,
+            ),
+            (
                 r#"class A { Object f = a<b>::new; }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (MethodReference (ClassType (TypeArguments (ClassType)))))))))"#,
             ),
@@ -1085,6 +1089,40 @@ mod tests {
     }
 
     #[test]
+    fn when_parse_with_a_var_declaration_javac_restricts_then_returns_javac_s_error() {
+        let array = "'var' is not allowed as an element type of an array";
+        let compound = "'var' is not allowed in a compound declaration";
+        let cases = [
+            (
+                "class A { void f() { var @A [] x = null, y = null; } }",
+                compound,
+            ),
+            (
+                "class A { void f() { var[] x @A [] = null, y = null; } }",
+                compound,
+            ),
+            ("class A { void f() { var x = 1, y = 2; } }", compound),
+            ("class A { void f() { var[] x = null; } }", array),
+            ("class A { void f() { var[] x[] = null; } }", array),
+            ("class A { void f() { var x[] @A [] = null; } }", array),
+            (
+                "class A { void f() { var @A [] x[] @B [] = null; } }",
+                array,
+            ),
+            ("class A { void f() { for (var x[] @A [] : y) {} } }", array),
+            (
+                "class A { void f() { try (var[] x[] @A [] = a) {} } }",
+                array,
+            ),
+        ];
+        for (source, message) in cases {
+            let error = parse(source).map(|_| ()).map_err(|e| e.message);
+
+            assert_eq!(error, Err(message.to_owned()), "{source}");
+        }
+    }
+
+    #[test]
     fn when_lead_with_trivia_then_returns_it_before_the_first_token_inside_the_innermost_node() {
         let token = |start: usize| Token {
             kind: TokenKind::Identifier,
@@ -1210,6 +1248,31 @@ mod tests {
     #[test]
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
+            (
+                r#"class A { void f() { var @A [] x = null, y = null; } }"#,
+                21,
+            ),
+            (r#"class A { void f() { var @A [] x[] = null; } }"#, 21),
+            (r#"class A { void f() { var x[] @A [] = null; } }"#, 21),
+            (
+                r#"class A { void f() { var[] x @A [] = null, y = null; } }"#,
+                21,
+            ),
+            (r#"class A { void f() { var[] x[] = null; } }"#, 21),
+            (r#"class A { void f() { for (var x[] @A [] : y) {} } }"#, 26),
+            (
+                r#"class A { void f() { for (var[] x[] @A [] : y) {} } }"#,
+                26,
+            ),
+            (r#"class A { void f() { try (var x[] @A [] = a) {} } }"#, 26),
+            (
+                r#"class A { void f() { try (var[] x[] @A [] = a) {} } }"#,
+                26,
+            ),
+            (
+                r#"class A { void f() { var @A [] x[] @B [] = null; } }"#,
+                21,
+            ),
             (r#"class A { void f() { List<A>= b; } }"#, 21),
             (r#"class A { void f() { bar; } }"#, 21),
             (r#"class A { void f() { int; } }"#, 21),

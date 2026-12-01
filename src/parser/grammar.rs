@@ -41,6 +41,7 @@ pub(super) enum Message {
     ExpectedWord(&'static str),
     RepeatedModifier,
     IllegalStartOfType,
+    NotAllowedHere(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +200,7 @@ impl Scan<'_> {
             (Some(_), Message::ExpectedWord(word)) => format!("'{word}' expected"),
             (Some(_), Message::RepeatedModifier) => "repeated modifier".to_owned(),
             (Some(_), Message::IllegalStartOfType) => "illegal start of type".to_owned(),
+            (Some(_), Message::NotAllowedHere(name)) => format!("'{name}' is not allowed here"),
         };
         ParseError { offset, message }
     }
