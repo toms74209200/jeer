@@ -104,24 +104,32 @@ impl Parser<'_> {
         &mut self,
         out: &mut Vec<Element>,
     ) -> Result<Modified, super::ParseError> {
+        let (modified, node) = self.modifiers_node()?;
+        out.push(node);
+        Ok(modified)
+    }
+
+    pub(super) fn modifiers_node(&mut self) -> Result<(Modified, Element), super::ParseError> {
         let mut children = Vec::new();
         let flags = self.modifier_run(Vec::new(), &mut children)?;
         let modified = match children.is_empty() {
             true => Modified::No,
             false => Modified::Yes(flags),
         };
-        out.push(Element::Node(Node {
-            kind: NodeKind::Modifiers,
-            children,
-        }));
-        Ok(modified)
+        Ok((
+            modified,
+            Element::Node(Node {
+                kind: NodeKind::Modifiers,
+                children,
+            }),
+        ))
     }
 
     pub(super) fn pattern_modifiers(
         &mut self,
-        out: &mut Vec<Element>,
-    ) -> Result<PatternModifiers, super::ParseError> {
-        let read = match self.modifiers(out)? {
+    ) -> Result<(PatternModifiers, Element), super::ParseError> {
+        let (modified, node) = self.modifiers_node()?;
+        let read = match modified {
             Modified::No => Vec::new(),
             Modified::Yes(flags) => flags,
         };
@@ -146,12 +154,15 @@ impl Parser<'_> {
             flags.contains(&final_flag),
         ) {
             (Some((_, name)), _, _) => self.fail(&format!("modifier {name} not allowed here")),
-            (None, Some(offset), true) => Ok(PatternModifiers::Annotated(offset, Finality::Final)),
-            (None, Some(offset), false) => {
-                Ok(PatternModifiers::Annotated(offset, Finality::NotFinal))
+            (None, Some(offset), true) => {
+                Ok((PatternModifiers::Annotated(offset, Finality::Final), node))
             }
-            (None, None, true) => Ok(PatternModifiers::Final),
-            (None, None, false) => Ok(PatternModifiers::None),
+            (None, Some(offset), false) => Ok((
+                PatternModifiers::Annotated(offset, Finality::NotFinal),
+                node,
+            )),
+            (None, None, true) => Ok((PatternModifiers::Final, node)),
+            (None, None, false) => Ok((PatternModifiers::None, node)),
         }
     }
 
@@ -306,7 +317,7 @@ impl Parser<'_> {
                     children,
                 }))
             }
-            _ => self.conditional_expression(),
+            _ => self.conditional(),
         }
     }
 

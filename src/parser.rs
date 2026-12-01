@@ -2,6 +2,7 @@ mod creators;
 mod declarations;
 mod expressions;
 mod grammar;
+mod operators;
 mod projection;
 mod selectors;
 mod statements;
@@ -33,7 +34,6 @@ enum Expected {
     LBrace,
     RBrace,
     Semicolon,
-    Colon,
     Assign,
     Arrow,
     Lt,
@@ -79,18 +79,18 @@ pub fn parse(source: &str) -> Result<Unit, ParseError> {
 
 fn lead(trivia: Vec<Element>, element: Element) -> Vec<Element> {
     match element {
-        Element::Node(Node { kind, children }) => {
-            let mut rest = children.into_iter();
-            let children = match rest.next() {
-                Some(first @ Element::Node(_)) => {
-                    lead(trivia, first).into_iter().chain(rest).collect()
-                }
-                first => trivia.into_iter().chain(first).chain(rest).collect(),
-            };
-            vec![Element::Node(Node { kind, children })]
-        }
+        Element::Node(node) => vec![Element::Node(lead_node(trivia, node))],
         token @ Element::Token(_) => trivia.into_iter().chain([token]).collect(),
     }
+}
+
+fn lead_node(trivia: Vec<Element>, Node { kind, children }: Node) -> Node {
+    let mut rest = children.into_iter();
+    let children = match rest.next() {
+        Some(first @ Element::Node(_)) => lead(trivia, first).into_iter().chain(rest).collect(),
+        first => trivia.into_iter().chain(first).chain(rest).collect(),
+    };
+    Node { kind, children }
 }
 
 impl<'a> From<&'a Scanned<'a>> for Parser<'a> {
@@ -244,7 +244,7 @@ impl Parser<'_> {
         construct: fn(G::Output) -> Construct,
     ) -> Parsed {
         let output = self.read(grammar)?;
-        Ok(self.weave(project(construct(output))))
+        Ok(Element::Node(self.weave(project(construct(output)))))
     }
 
     fn take_if<G: Grammar<Failure = Miss>>(
@@ -253,7 +253,7 @@ impl Parser<'_> {
         construct: fn(G::Output) -> Construct,
     ) -> Result<Option<Element>, ParseError> {
         let read = self.read_if(grammar)?;
-        Ok(read.map(|output| self.weave(project(construct(output)))))
+        Ok(read.map(|output| Element::Node(self.weave(project(construct(output))))))
     }
 
     fn read_if<G: Grammar<Failure = Miss>>(
@@ -276,16 +276,16 @@ impl Parser<'_> {
         }
     }
 
-    fn weave(&mut self, tree: Tree) -> Element {
+    fn weave(&mut self, tree: Tree) -> Node {
         let children = tree
             .children
             .into_iter()
             .flat_map(|piece| self.thread(piece))
             .collect();
-        Element::Node(Node {
+        Node {
             kind: tree.kind,
             children,
-        })
+        }
     }
 
     fn thread(&mut self, piece: Piece) -> Vec<Element> {
@@ -312,7 +312,7 @@ impl Parser<'_> {
                 self.raw = index;
                 woven
             }
-            Piece::Tree(tree) => vec![self.weave(tree)],
+            Piece::Tree(tree) => vec![Element::Node(self.weave(tree))],
             Piece::Woven(woven) => {
                 let before = self.scan.tokens[self.raw..woven.start]
                     .iter()
@@ -343,7 +343,6 @@ impl Parser<'_> {
             Expected::LBrace => (TokenKind::Punct(Punct::LBrace), "'{' expected"),
             Expected::RBrace => (TokenKind::Punct(Punct::RBrace), "'}' expected"),
             Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
-            Expected::Colon => (TokenKind::Punct(Punct::Colon), ": expected"),
             Expected::Assign => (TokenKind::Punct(Punct::Assign), "= expected"),
             Expected::Arrow => (TokenKind::Punct(Punct::Arrow), "-> expected"),
             Expected::Lt => (TokenKind::Punct(Punct::Lt), "< expected"),
@@ -457,11 +456,11 @@ impl Parser<'_> {
                 };
                 self.pos += 1;
                 let body = self.read(units::PACKAGE_BODY)?;
-                children.push(self.weave(project(Construct::Package {
+                children.push(Element::Node(self.weave(project(Construct::Package {
                     modifiers: package,
                     keyword,
                     body,
-                })));
+                }))));
                 Package::Declared(start)
             }
             _ => Package::Absent,
@@ -484,7 +483,9 @@ impl Parser<'_> {
                     };
                     self.pos += 1;
                     let body = self.read(units::IMPORT)?;
-                    children.push(self.weave(project(Construct::Import { keyword, body })));
+                    children.push(Element::Node(
+                        self.weave(project(Construct::Import { keyword, body })),
+                    ));
                 }
                 (
                     Some(Token {
@@ -680,7 +681,7 @@ impl Parser<'_> {
             keyword,
             body,
         };
-        Ok(self.weave(project(construct)))
+        Ok(Element::Node(self.weave(project(construct))))
     }
 }
 
@@ -1230,7 +1231,7 @@ mod tests {
         let mut parser = Parser::from(&scanned);
         parser.raw = 1;
 
-        let woven = parser.weave(tree);
+        let woven = Element::Node(parser.weave(tree));
 
         assert_eq!(
             (woven, parser.raw),
@@ -1264,7 +1265,6 @@ mod tests {
             (Expected::LBrace, "'{' expected"),
             (Expected::RBrace, "'}' expected"),
             (Expected::Semicolon, "';' expected"),
-            (Expected::Colon, ": expected"),
             (Expected::Assign, "= expected"),
             (Expected::Arrow, "-> expected"),
             (Expected::Lt, "< expected"),
@@ -1287,6 +1287,28 @@ mod tests {
     #[test]
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
+            (
+                r#"class A { void g() { b = a instanceof final void.<T>x; } }"#,
+                44,
+            ),
+            (
+                r#"class A { void g() { b = a instanceof final B.<T>x; } }"#,
+                46,
+            ),
+            (
+                r#"class A { void g() { b = a instanceof final B[].x; } }"#,
+                44,
+            ),
+            (
+                r#"class A { void g() { b = a instanceof final B @A [ b; } }"#,
+                50,
+            ),
+            (r#"class A { void g() { b = a instanceof final B<; } }"#, 46),
+            (
+                r#"class A { void g() { b = a instanceof final B[ b; } }"#,
+                46,
+            ),
+            (r#"class A { void g() { b = a instanceof final B.; } }"#, 46),
             (r#"class A { void g() { x = new <@A a .B>C[1]; } }"#, 35),
             (r#"class A { void g() { x = new <a. @X B>C[1]; } }"#, 33),
             (r#"class A { void g() { x = new <B @X []>C[1]; } }"#, 32),
@@ -1955,6 +1977,62 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-void-generic-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-void-generic-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-generic-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-generic-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-array-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-array-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-annotated-malformed-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-annotated-malformed-dimension/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-malformed-type-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-malformed-type-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-malformed-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-malformed-dimension/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-malformed-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-malformed-select/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-array-creation-type-arguments-annotated-select-after-newline/input.java"

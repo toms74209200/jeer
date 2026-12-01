@@ -50,6 +50,7 @@ pub(super) enum Message {
     DimensionAndInitializer,
     ArrayWithDiamond,
     ArrayWithTypeArguments,
+    ModifierNotAllowed(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +68,7 @@ pub(super) enum Accept {
     RightBracket,
     Class,
     LeftParen,
+    Colon,
 }
 
 impl Accept {
@@ -85,6 +87,7 @@ impl Accept {
             Accept::RightBracket => TokenKind::Punct(Punct::RBracket),
             Accept::Class => TokenKind::Keyword(Keyword::Class),
             Accept::LeftParen => TokenKind::Punct(Punct::LParen),
+            Accept::Colon => TokenKind::Punct(Punct::Colon),
         }
     }
 
@@ -103,6 +106,7 @@ impl Accept {
             Accept::RightBracket => "']'",
             Accept::Class => "class",
             Accept::LeftParen => "'('",
+            Accept::Colon => ":",
         }
     }
 }
@@ -236,6 +240,9 @@ impl Scan<'_> {
                     .to_owned()
             }
             (Some(_), Message::ArrayWithDiamond) => "cannot create array with '<>'".to_owned(),
+            (Some(_), Message::ModifierNotAllowed(name)) => {
+                format!("modifier {name} not allowed here")
+            }
             (Some(_), Message::ArrayWithTypeArguments) => {
                 "cannot create array with type arguments".to_owned()
             }
@@ -775,6 +782,55 @@ impl Grammar for Legacy {
         };
         Ok((
             woven,
+            Input {
+                pos: parser.pos,
+                split: parser.split,
+                ..input
+            },
+        ))
+    }
+}
+
+pub(super) struct Bridged<T> {
+    pub(super) value: T,
+    pub(super) start: usize,
+    pub(super) end: usize,
+}
+
+pub(super) struct Bridge<T>(pub(super) for<'p> fn(&mut Parser<'p>) -> Result<T, ParseError>);
+
+impl<T> Clone for Bridge<T> {
+    fn clone(&self) -> Self {
+        Bridge(self.0)
+    }
+}
+
+impl<T> Grammar for Bridge<T> {
+    type Output = Bridged<T>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Bridged<T>> {
+        let start = input
+            .scan
+            .significant
+            .get(input.pos)
+            .copied()
+            .unwrap_or(input.scan.tokens.len());
+        let mut parser = Parser {
+            scan: input.scan,
+            pos: input.pos,
+            raw: start,
+            split: input.split,
+        };
+        let value = (self.0)(&mut parser).map_err(|error| Failure {
+            reason: Reason::Reported(error),
+            committed: true,
+        })?;
+        Ok((
+            Bridged {
+                value,
+                start,
+                end: parser.raw,
+            },
             Input {
                 pos: parser.pos,
                 split: parser.split,

@@ -1,10 +1,11 @@
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
-use super::grammar::{Closing, Lexeme, Woven};
+use super::grammar::{Bridged, Closing, Lexeme, Woven};
+use super::operators::{Assigned, Conditioned, Operand, Operation, Target};
 use super::selectors::{
     self, Call, ClassLiteral, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest,
     Segment, Select, SuperSuffix,
 };
-use super::syntax::{Element, NodeKind};
+use super::syntax::{Element, Node, NodeKind};
 use super::types::{
     Argument, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type, TypeArguments,
     TypeOrVoid,
@@ -25,15 +26,21 @@ pub(super) enum Piece {
 }
 
 pub(super) enum Term {
-    Element(Element),
+    Node(Node),
     Tree(Tree),
+    Leaf(Bridged<Node>),
 }
 
 impl From<Term> for Piece {
     fn from(term: Term) -> Self {
         match term {
-            Term::Element(element) => Piece::Element(element),
+            Term::Node(node) => Piece::Element(Element::Node(node)),
             Term::Tree(tree) => Piece::Tree(tree),
+            Term::Leaf(leaf) => Piece::Woven(Woven {
+                element: Element::Node(leaf.value),
+                start: leaf.start,
+                end: leaf.end,
+            }),
         }
     }
 }
@@ -709,6 +716,86 @@ impl Projected for ArrayInitializer {
                 .chain(elements)
                 .chain([Piece::Token(self.close)])
                 .collect(),
+        }
+    }
+}
+
+impl From<Operand> for Term {
+    fn from(operand: Operand) -> Self {
+        match operand {
+            Operand::Leaf(leaf) => Term::Leaf(leaf),
+            Operand::Prefix(operator, operand) => Term::Tree(Tree {
+                kind: NodeKind::Unary,
+                children: vec![Piece::Token(operator), Term::from(*operand).into()],
+            }),
+            Operand::Postfix(operand, operator) => Term::Tree(Tree {
+                kind: NodeKind::Postfix,
+                children: vec![Term::from(*operand).into(), Piece::Token(operator)],
+            }),
+        }
+    }
+}
+
+impl From<Operation> for Term {
+    fn from(operation: Operation) -> Self {
+        match operation {
+            Operation::Operand(operand) => Term::from(operand),
+            Operation::Binary(left, operator, right) => Term::Tree(Tree {
+                kind: NodeKind::Binary,
+                children: vec![
+                    Term::from(*left).into(),
+                    Piece::Token(operator),
+                    Term::from(*right).into(),
+                ],
+            }),
+            Operation::TypeTest(operand, keyword, target) => {
+                let target = match target {
+                    Target::Pattern(pattern) => vec![Piece::Woven(pattern)],
+                    Target::Type(modifiers, ty) => vec![
+                        Piece::Woven(modifiers),
+                        Piece::Tree(project(Construct::from(*ty))),
+                    ],
+                };
+                Term::Tree(Tree {
+                    kind: NodeKind::InstanceOf,
+                    children: [Term::from(*operand).into(), Piece::Token(keyword)]
+                        .into_iter()
+                        .chain(target)
+                        .collect(),
+                })
+            }
+        }
+    }
+}
+
+impl From<Conditioned> for Term {
+    fn from(conditioned: Conditioned) -> Self {
+        let condition = Term::from(conditioned.condition);
+        match conditioned.branches {
+            Some(branches) => Term::Tree(Tree {
+                kind: NodeKind::Conditional,
+                children: vec![
+                    condition.into(),
+                    Piece::Token(branches.question),
+                    Piece::Woven(branches.then),
+                    Piece::Token(branches.colon),
+                    Piece::Woven(branches.otherwise),
+                ],
+            }),
+            None => condition,
+        }
+    }
+}
+
+impl From<Assigned> for Term {
+    fn from(assigned: Assigned) -> Self {
+        let target = Term::from(assigned.target);
+        match assigned.value {
+            Some((operator, value)) => Term::Tree(Tree {
+                kind: NodeKind::Assignment,
+                children: vec![target.into(), Piece::Token(operator), Piece::Woven(value)],
+            }),
+            None => target,
         }
     }
 }

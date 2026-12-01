@@ -174,7 +174,9 @@ impl Parser<'_> {
                 offset: arguments.open.token.start,
                 message: RESOURCE_NEEDS_VARIABLE.to_owned(),
             }),
-            None => Ok(Some(self.weave(project(Construct::ClassType(class))))),
+            None => Ok(Some(Element::Node(
+                self.weave(project(Construct::ClassType(class))),
+            ))),
         }
     }
 
@@ -516,7 +518,9 @@ impl Parser<'_> {
         self.local_modifiers(&mut children)?;
         let ty = self.read(TYPE_OR_VOID)?;
         let variable_type = self.variable_type_of(&ty);
-        children.push(self.weave(project(Construct::TypeOrVoid(ty))));
+        children.push(Element::Node(
+            self.weave(project(Construct::TypeOrVoid(ty))),
+        ));
         Ok((children, variable_type))
     }
 
@@ -1053,7 +1057,7 @@ impl Parser<'_> {
         };
         match label {
             CaseLabel::Pattern => self.pattern(PatternPosition::Top),
-            CaseLabel::Expression => self.conditional_expression(),
+            CaseLabel::Expression => self.conditional(),
         }
     }
 
@@ -1178,7 +1182,8 @@ impl Parser<'_> {
         }
         let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
         let mut children = Vec::new();
-        let modifiers = self.pattern_modifiers(&mut children)?;
+        let (modifiers, modifiers_node) = self.pattern_modifiers()?;
+        children.push(modifiers_node);
         let ty = self.read(TYPE_OR_VOID)?;
         match (ty.restriction(), position) {
             (Restriction::Unrestricted, _) | (Restriction::Var(..), PatternPosition::Component) => {
@@ -1188,7 +1193,9 @@ impl Parser<'_> {
                 return Err(self.scan.error(failure));
             }
         }
-        children.push(self.weave(project(Construct::TypeOrVoid(ty))));
+        children.push(Element::Node(
+            self.weave(project(Construct::TypeOrVoid(ty))),
+        ));
         match self.kind(0) {
             TokenKind::Punct(Punct::LParen) => {
                 self.bump(&mut children);

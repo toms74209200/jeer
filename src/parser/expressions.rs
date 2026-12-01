@@ -1,40 +1,15 @@
 use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_NOT_LAST};
 use super::projection::{Construct, project};
-use super::selectors::{QUALIFIED, REST, TYPE_SELECTORS};
-use super::statements::PatternPosition;
+use super::selectors::{REST, TYPE_SELECTORS};
 use super::types::{
     Arrayed, DIMENSIONS, Dimensions, Restriction, TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeOrVoid,
-    UNCHECKED_TYPE, UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE_OR_VOID,
+    UNCHECKED_TYPE, UNCHECKED_TYPE_OR_VOID,
 };
 use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
 const CLASS_LITERAL_ANNOTATED: &str = "no annotations are allowed in the type of a class literal";
-
-const BINARY: [(Punct, u8); 19] = [
-    (Punct::PipePipe, 1),
-    (Punct::AmpAmp, 2),
-    (Punct::Pipe, 3),
-    (Punct::Caret, 4),
-    (Punct::Amp, 5),
-    (Punct::EqEq, 6),
-    (Punct::BangEq, 6),
-    (Punct::Lt, 7),
-    (Punct::Gt, 7),
-    (Punct::LtEq, 7),
-    (Punct::GtEq, 7),
-    (Punct::LtLt, 8),
-    (Punct::GtGt, 8),
-    (Punct::GtGtGt, 8),
-    (Punct::Plus, 9),
-    (Punct::Minus, 9),
-    (Punct::Star, 10),
-    (Punct::Slash, 10),
-    (Punct::Percent, 10),
-];
-
-const INSTANCEOF_PRECEDENCE: u8 = 7;
 
 impl Parser<'_> {
     fn lambda_start(&self) -> LambdaStart {
@@ -58,38 +33,36 @@ impl Parser<'_> {
     pub(super) fn expression(&mut self) -> Parsed {
         match self.lambda_start() {
             LambdaStart::Lambda(lambda) => self.lambda(lambda),
-            LambdaStart::Other => {
-                let target = self.conditional_expression()?;
-                self.assignment_rest(target)
-            }
+            LambdaStart::Other => self.assignment(),
         }
     }
 
-    fn assignment_rest(&mut self, target: Element) -> Parsed {
-        match self.kind(0) {
-            TokenKind::Punct(
-                Punct::Assign
-                | Punct::PlusEq
-                | Punct::MinusEq
-                | Punct::StarEq
-                | Punct::SlashEq
-                | Punct::PercentEq
-                | Punct::AmpEq
-                | Punct::PipeEq
-                | Punct::CaretEq
-                | Punct::LtLtEq
-                | Punct::GtGtEq
-                | Punct::GtGtGtEq,
-            ) => {
-                let mut children = vec![target];
-                self.bump(&mut children);
-                children.push(self.expression()?);
-                Ok(Element::Node(Node {
-                    kind: NodeKind::Assignment,
-                    children,
-                }))
+    pub(super) fn conditional_operand(&mut self) -> Parsed {
+        match self.lambda_start() {
+            LambdaStart::Lambda(lambda) => self.lambda(lambda),
+            LambdaStart::Other => self.conditional(),
+        }
+    }
+
+    pub(super) fn cast_or_primary(&mut self) -> Result<Node, ParseError> {
+        match (
+            self.kind(0),
+            self.analyze_parens(0, 0, false, Parens::Other),
+        ) {
+            (TokenKind::Punct(Punct::LParen), Parens::Cast) => self.cast(),
+            _ => self.primary(),
+        }
+    }
+
+    pub(super) fn type_test_modifiers(&mut self) -> Result<(Finality, Element), ParseError> {
+        let (read, modifiers) = self.pattern_modifiers()?;
+        match read {
+            PatternModifiers::Final | PatternModifiers::Annotated(_, Finality::Final) => {
+                Ok((Finality::Final, modifiers))
             }
-            _ => Ok(target),
+            PatternModifiers::None | PatternModifiers::Annotated(_, Finality::NotFinal) => {
+                Ok((Finality::NotFinal, modifiers))
+            }
         }
     }
 
@@ -193,7 +166,9 @@ impl Parser<'_> {
         let modified = self.modifiers(&mut parameter)?;
         let (declared, varargs) = match self.read(UNCHECKED_TYPE_OR_VOID)? {
             void @ TypeOrVoid::Void { .. } => {
-                parameter.push(self.weave(project(Construct::TypeOrVoid(void))));
+                parameter.push(Element::Node(
+                    self.weave(project(Construct::TypeOrVoid(void))),
+                ));
                 let varargs = match self.kind(0) {
                     TokenKind::Punct(Punct::Ellipsis) => {
                         self.bump(&mut parameter);
@@ -205,7 +180,7 @@ impl Parser<'_> {
             }
             TypeOrVoid::Type(ty) => {
                 let declared = self.declared_kind(&ty)?;
-                parameter.push(self.weave(project(Construct::Type(ty))));
+                parameter.push(Element::Node(self.weave(project(Construct::Type(ty)))));
                 (declared, self.variable_arity(&mut parameter)?)
             }
         };
@@ -298,124 +273,6 @@ impl Parser<'_> {
             _ => {}
         }
         Ok(())
-    }
-
-    pub(super) fn conditional_expression(&mut self) -> Parsed {
-        let operand = self.unary()?;
-        let condition = self.binary(1, operand)?;
-        self.conditional_rest(condition)
-    }
-
-    fn conditional_rest(&mut self, condition: Element) -> Parsed {
-        match self.kind(0) {
-            TokenKind::Punct(Punct::Question) => {
-                let mut children = vec![condition];
-                self.bump(&mut children);
-                children.push(self.expression()?);
-                self.expect(Expected::Colon, &mut children)?;
-                match self.lambda_start() {
-                    LambdaStart::Lambda(lambda) => children.push(self.lambda(lambda)?),
-                    LambdaStart::Other => children.push(self.conditional_expression()?),
-                }
-                Ok(Element::Node(Node {
-                    kind: NodeKind::Conditional,
-                    children,
-                }))
-            }
-            _ => Ok(condition),
-        }
-    }
-
-    fn binary(&mut self, minimum: u8, mut left: Element) -> Parsed {
-        loop {
-            let operator = match self.kind(0) {
-                TokenKind::Keyword(Keyword::Instanceof) => Some(INSTANCEOF_PRECEDENCE),
-                TokenKind::Punct(punct) => BINARY
-                    .iter()
-                    .find(|(p, _)| *p == punct)
-                    .map(|(_, precedence)| *precedence),
-                _ => None,
-            };
-            match (operator, self.kind(0)) {
-                (Some(precedence), TokenKind::Keyword(Keyword::Instanceof))
-                    if precedence >= minimum =>
-                {
-                    let mut children = vec![left];
-                    self.bump(&mut children);
-                    let pattern = self.probe(|p| {
-                        let mut ignored = Vec::new();
-                        p.modifiers(&mut ignored)?;
-                        p.read(TYPE_OR_VOID)?;
-                        Ok(p.kind(0))
-                    });
-                    match pattern {
-                        Ok(
-                            TokenKind::Identifier
-                            | TokenKind::Keyword(Keyword::Underscore)
-                            | TokenKind::Punct(Punct::LParen),
-                        ) => {
-                            children.push(self.pattern(PatternPosition::Top)?);
-                        }
-                        _ => {
-                            match self.pattern_modifiers(&mut children)? {
-                                PatternModifiers::Final
-                                | PatternModifiers::Annotated(_, Finality::Final) => {
-                                    return self.fail("modifier final not allowed here");
-                                }
-                                PatternModifiers::None
-                                | PatternModifiers::Annotated(_, Finality::NotFinal) => {}
-                            }
-                            children.push(self.take(UNRESTRICTED_TYPE_OR_VOID, Construct::from)?);
-                        }
-                    }
-                    left = Element::Node(Node {
-                        kind: NodeKind::InstanceOf,
-                        children,
-                    });
-                }
-                (Some(precedence), _) if precedence >= minimum => {
-                    let mut children = vec![left];
-                    self.bump(&mut children);
-                    let operand = self.unary()?;
-                    children.push(self.binary(precedence + 1, operand)?);
-                    left = Element::Node(Node {
-                        kind: NodeKind::Binary,
-                        children,
-                    });
-                }
-                _ => return Ok(left),
-            }
-        }
-    }
-
-    fn unary(&mut self) -> Parsed {
-        match self.kind(0) {
-            TokenKind::Punct(
-                Punct::Plus
-                | Punct::Minus
-                | Punct::PlusPlus
-                | Punct::MinusMinus
-                | Punct::Bang
-                | Punct::Tilde,
-            ) => {
-                let mut children = Vec::new();
-                self.bump(&mut children);
-                children.push(self.unary()?);
-                Ok(Element::Node(Node {
-                    kind: NodeKind::Unary,
-                    children,
-                }))
-            }
-            TokenKind::Punct(Punct::LParen) => {
-                match self.analyze_parens(0, 0, false, Parens::Other) {
-                    Parens::Cast => self.cast(),
-                    Parens::ExplicitLambda | Parens::ImplicitLambda | Parens::Other => {
-                        self.postfix()
-                    }
-                }
-            }
-            _ => self.postfix(),
-        }
     }
 
     fn analyze_parens(&self, at: usize, depth: isize, typed: bool, default: Parens) -> Parens {
@@ -583,7 +440,7 @@ impl Parser<'_> {
         }
     }
 
-    fn cast(&mut self) -> Parsed {
+    fn cast(&mut self) -> Result<Node, ParseError> {
         let mut children = Vec::new();
         self.bump(&mut children);
         children.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?);
@@ -594,28 +451,19 @@ impl Parser<'_> {
         self.expect(Expected::RParen, &mut children)?;
         let operand = match self.lambda_start() {
             LambdaStart::Lambda(lambda) => self.lambda(lambda)?,
-            LambdaStart::Other => self.unary()?,
+            LambdaStart::Other => self.operand()?,
         };
         children.push(operand);
-        Ok(Element::Node(Node {
+        Ok(Node {
             kind: NodeKind::Cast,
             children,
-        }))
+        })
     }
 
     pub(super) fn expression_in_statement(&mut self) -> Parsed {
         match self.kind(0) == TokenKind::Identifier {
             true => match self.head_select(1) {
-                HeadSelect::Annotated => {
-                    let mut children = Vec::new();
-                    self.name(&mut children)?;
-                    let head = self.annotated_head(children)?;
-                    let operand = self.select(head, QUALIFIED)?;
-                    let operand = self.increments(operand)?;
-                    let left = self.binary(1, operand)?;
-                    let condition = self.conditional_rest(left)?;
-                    self.assignment_rest(condition)
-                }
+                HeadSelect::Annotated => self.annotated_assignment(),
                 HeadSelect::Plain => self.expression(),
             },
             false => self.expression(),
@@ -634,7 +482,10 @@ impl Parser<'_> {
         }
     }
 
-    fn annotated_head(&mut self, mut children: Vec<Element>) -> Parsed {
+    pub(super) fn annotated_head(
+        &mut self,
+        mut children: Vec<Element>,
+    ) -> Result<Node, ParseError> {
         match self.head_select(0) {
             HeadSelect::Annotated => {
                 self.bump(&mut children);
@@ -642,28 +493,11 @@ impl Parser<'_> {
                 self.name(&mut children)?;
                 self.annotated_head(children)
             }
-            HeadSelect::Plain => Ok(Element::Node(Node {
+            HeadSelect::Plain => Ok(Node {
                 kind: NodeKind::ClassType,
                 children,
-            })),
+            }),
         }
-    }
-
-    fn postfix(&mut self) -> Parsed {
-        let operand = self.primary()?;
-        self.increments(operand)
-    }
-
-    fn increments(&mut self, mut operand: Element) -> Parsed {
-        while let TokenKind::Punct(Punct::PlusPlus | Punct::MinusMinus) = self.kind(0) {
-            let mut children = vec![operand];
-            self.bump(&mut children);
-            operand = Element::Node(Node {
-                kind: NodeKind::Postfix,
-                children,
-            });
-        }
-        Ok(operand)
     }
 
     pub(super) fn arguments(&mut self) -> Parsed {
@@ -686,7 +520,7 @@ impl Parser<'_> {
         }))
     }
 
-    fn primary(&mut self) -> Parsed {
+    fn primary(&mut self) -> Result<Node, ParseError> {
         let mut children = Vec::new();
         let base = match self.head()? {
             Some(term) => return Ok(term),
@@ -695,10 +529,10 @@ impl Parser<'_> {
                     self.bump(&mut children);
                     children.push(self.expression()?);
                     self.expect(Expected::RParen, &mut children)?;
-                    Element::Node(Node {
+                    Node {
                         kind: NodeKind::Parenthesized,
                         children,
-                    })
+                    }
                 }
                 TokenKind::Punct(Punct::At) => {
                     let first = self.fail("illegal start of expression");
@@ -706,14 +540,14 @@ impl Parser<'_> {
                         (self.kind(0) == TokenKind::Punct(Punct::At)).then(|| self.annotation())
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                    match self.unary()? {
+                    match self.operand()? {
                         Element::Node(Node {
                             kind: NodeKind::MethodReference,
                             children,
-                        }) => Element::Node(Node {
+                        }) => Node {
                             kind: NodeKind::MethodReference,
                             children: Self::annotated_reference(&children, &annotations),
-                        }),
+                        },
                         Element::Node(Node {
                             kind: NodeKind::ClassLiteral,
                             ..
@@ -839,18 +673,18 @@ impl Parser<'_> {
                     children.push(self.expression()?);
                     self.expect(Expected::RParen, &mut children)?;
                     children.push(self.switch_block(Self::expression_rule)?);
-                    Element::Node(Node {
+                    Node {
                         kind: NodeKind::SwitchExpr,
                         children,
-                    })
+                    }
                 }
                 TokenKind::Keyword(Keyword::Void) => match self.kind(1) {
                     TokenKind::Punct(Punct::Dot) => {
                         self.bump(&mut children);
-                        let void = Element::Node(Node {
+                        let void = Node {
                             kind: NodeKind::VoidType,
                             children,
-                        });
+                        };
                         return self.select(void, TYPE_SELECTORS);
                     }
                     _ => return self.fail("illegal start of expression"),
@@ -1153,7 +987,7 @@ impl Parser<'_> {
         }
     }
 
-    fn member_ref_type(&mut self, illegal: &str) -> Parsed {
+    fn member_ref_type(&mut self, illegal: &str) -> Result<Node, ParseError> {
         let mut children = Vec::new();
         self.name(&mut children)?;
         while self.kind(0) == TokenKind::Punct(Punct::Dot) {
@@ -1166,22 +1000,20 @@ impl Parser<'_> {
             self.name(&mut children)?;
             children.extend(self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)?);
         }
-        let class = Element::Node(Node {
+        let class = Node {
             kind: NodeKind::ClassType,
             children,
-        });
+        };
         let ty = match self.read(DIMENSIONS)? {
             dimensions if dimensions.is_empty() => class,
-            dimensions => Element::Node(Node {
+            dimensions => Node {
                 kind: NodeKind::ArrayType,
-                children: std::iter::once(class)
-                    .chain(
-                        dimensions
-                            .into_iter()
-                            .map(|dimension| self.weave(project(Construct::Dimension(dimension)))),
-                    )
+                children: std::iter::once(Element::Node(class))
+                    .chain(dimensions.into_iter().map(|dimension| {
+                        Element::Node(self.weave(project(Construct::Dimension(dimension))))
+                    }))
                     .collect(),
-            }),
+            },
         };
         let bracket = self.probe(|p| {
             p.annotations()?;
@@ -1198,7 +1030,7 @@ impl Parser<'_> {
         }
     }
 
-    fn expression_type(&mut self) -> Parsed {
+    fn expression_type(&mut self) -> Result<Node, ParseError> {
         let typed = self.read(UNCHECKED_TYPE)?;
         let annotation = typed
             .dimensions
