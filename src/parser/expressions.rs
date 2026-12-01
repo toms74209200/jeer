@@ -1347,13 +1347,28 @@ impl Parser<'_> {
                     _ => None,
                 };
                 let saved = arguments.as_ref().map(|_| chain);
-                if let (Some(Chain::Qualident), TokenKind::Keyword(Keyword::This)) =
-                    (saved, self.kind(0))
-                {
-                    return self.fail("illegal start of expression");
+                match (saved, self.kind(0), self.kind(1)) {
+                    (
+                        Some(Chain::Qualident),
+                        TokenKind::Keyword(Keyword::This | Keyword::New | Keyword::Class),
+                        _,
+                    )
+                    | (Some(Chain::Rest), TokenKind::Keyword(Keyword::New), _) => {
+                        return self.fail("illegal start of expression");
+                    }
+                    (Some(Chain::Qualident), TokenKind::Keyword(Keyword::Super), next)
+                        if next != TokenKind::Punct(Punct::LParen) =>
+                    {
+                        self.bump(&mut children);
+                        return self.fail("'(' expected");
+                    }
+                    _ => {}
                 }
                 children.extend(arguments);
-                self.name(&mut children)?;
+                match (saved, self.kind(0)) {
+                    (Some(_), TokenKind::Keyword(Keyword::Super)) => self.bump(&mut children),
+                    _ => self.name(&mut children)?,
+                }
                 match (self.kind(0), self.kind(1), saved) {
                     (TokenKind::Punct(Punct::LParen), _, _) => {
                         children.push(self.arguments()?);

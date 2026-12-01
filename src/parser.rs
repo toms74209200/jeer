@@ -598,6 +598,14 @@ mod tests {
                 r#"(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName) (QualifiedName) (QualifiedName)) (ModuleDirective (QualifiedName) (QualifiedName)) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName) (QualifiedName) (QualifiedName))))"#,
             ),
             (
+                r#"class A { void f() { a.<T>super(); } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (MethodCall (Name) (TypeArguments (ClassType)) (Arguments))))))))"#,
+            ),
+            (
+                r#"class A { void f() { f().<T>super(); } }"#,
+                r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (MethodCall (MethodCall (Name) (Arguments)) (TypeArguments (ClassType)) (Arguments))))))))"#,
+            ),
+            (
                 r#"open module m {}"#,
                 r#"(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))"#,
             ),
@@ -1044,6 +1052,11 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"class A { void f() { x = a.<T>new B(); } }"#, 30),
+            (r#"class A { void f() { x = a.<T>class; } }"#, 30),
+            (r#"class A { void f() { x = f().<T>new B(); } }"#, 32),
+            (r#"class A { void f() { x = a.<T>super.g(); } }"#, 35),
+            (r#"class A { void f() { x = f().<T>super.g(); } }"#, 37),
             (r#"class A { void f() { x = a.<T>b.c; } }"#, 32),
             (r#"class A { void f() { x = a.<T>b; } }"#, 31),
             (r#"class A { void f() { x = a.<T>b[0]; } }"#, 34),
@@ -1547,6 +1560,86 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-field-after-selector-type-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-class-after-selector-type-arguments-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-class-after-selector-type-arguments-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-class-after-selector-type-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-class-after-selector-type-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-new-after-call-selector-type-arguments-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-new-after-call-selector-type-arguments-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-new-after-call-selector-type-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-new-after-call-selector-type-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-new-after-selector-type-arguments-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-new-after-selector-type-arguments-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-new-after-selector-type-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-new-after-selector-type-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-field-after-call-selector-type-arguments-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-field-after-call-selector-type-arguments-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-field-after-call-selector-type-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-field-after-call-selector-type-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-field-after-selector-type-arguments-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-field-after-selector-type-arguments-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-field-after-selector-type-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-field-after-selector-type-arguments-after-newline/expected.error"
                 ),
             ),
             (
