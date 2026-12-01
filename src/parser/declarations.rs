@@ -658,6 +658,9 @@ impl Parser<'_> {
                     let mut constant = Vec::new();
                     let unannotated = self.pos;
                     self.modifiers(&mut constant)?;
+                    if self.kind(0) == TokenKind::Punct(Punct::Lt) {
+                        return self.fail("illegal start of type");
+                    }
                     let absent = match self.pos == unannotated {
                         true => Self::fail,
                         false => Self::missing,
