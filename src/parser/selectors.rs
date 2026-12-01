@@ -7,7 +7,7 @@ use super::grammar::{
 use super::projection::{Piece, Selecting, Term, Tree};
 use super::syntax::{Element, NodeKind};
 use super::types::{EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid};
-use super::{Parsed, Parser};
+use super::{ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 impl Parser<'_> {
@@ -30,6 +30,11 @@ impl Parser<'_> {
             children: vec![Piece::Token(name)],
         });
         Ok(self.term(selected.on(base)))
+    }
+
+    pub(super) fn head(&mut self) -> Result<Option<Element>, ParseError> {
+        let read = self.read_if(PRIMARY)?;
+        Ok(read.map(|(head, rest)| self.term(rest.on(Term::from(head)))))
     }
 
     fn term(&mut self, term: Term) -> Element {
@@ -107,6 +112,17 @@ pub(super) enum End {
 pub(super) struct Qualident {
     pub(super) segments: Vec<(Lexeme, Segment)>,
     pub(super) end: Option<End>,
+}
+
+pub(super) enum Head {
+    Literal(Lexeme),
+    This(Lexeme, Option<Call>),
+    Super(Lexeme, SuperSuffix),
+    Invocation {
+        arguments: Explicit,
+        keyword: Lexeme,
+        call: Call,
+    },
 }
 
 pub(super) struct ClassLiteral {
@@ -522,11 +538,6 @@ pub(super) const QUALIFIED: Seq<Qualify, Many<RestGrammar>> = Seq(Qualify, REST)
 
 const NAMED: Seq<Name, Seq<Qualify, Many<RestGrammar>>> = Seq(Name, QUALIFIED);
 
-pub(super) const THIS_SELECTORS: Seq<Opt<CallGrammar>, Many<RestGrammar>> = Seq(Opt(CALL), REST);
-
-pub(super) const SUPER_SELECTORS: Seq<SuperSuffixGrammar, Many<RestGrammar>> =
-    Seq(SUPER_SUFFIX, REST);
-
 type ClassLiteralGrammar = Map<Seq<Is, Is>, fn((Lexeme, Lexeme)) -> ClassLiteral>;
 
 pub(super) const TYPE_SELECTORS: Seq<Opt<ClassLiteralGrammar>, Many<RestGrammar>> = Seq(
@@ -536,6 +547,75 @@ pub(super) const TYPE_SELECTORS: Seq<Opt<ClassLiteralGrammar>, Many<RestGrammar>
     })),
     REST,
 );
+
+const LITERAL: OneOf = OneOf(&[
+    TokenKind::IntegerLiteral,
+    TokenKind::FloatingLiteral,
+    TokenKind::CharLiteral,
+    TokenKind::StringLiteral,
+    TokenKind::TextBlock,
+    TokenKind::True,
+    TokenKind::False,
+    TokenKind::Null,
+]);
+
+const THIS_OR_SUPER: OneOf = OneOf(&[
+    TokenKind::Keyword(Keyword::This),
+    TokenKind::Keyword(Keyword::Super),
+]);
+
+type InvocationGrammar = Map<
+    Seq<ExpressionArgumentsGrammar, Seq<Alt<OneOf, Fail<Lexeme>>, ArgumentsGrammar>>,
+    fn((Explicit, (Lexeme, Call))) -> Head,
+>;
+
+type HeadGrammar = Alt<
+    Map<OneOf, fn(Lexeme) -> Head>,
+    Alt<
+        Map<Seq<OneOf, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> Head>,
+        Alt<
+            Map<Seq<OneOf, SuperSuffixGrammar>, fn((Lexeme, SuperSuffix)) -> Head>,
+            InvocationGrammar,
+        >,
+    >,
+>;
+
+const HEAD: HeadGrammar = Alt(
+    Map(LITERAL, Head::Literal),
+    Alt(
+        Map(Seq(THIS, Opt(CALL)), |(keyword, call)| {
+            Head::This(keyword, call)
+        }),
+        Alt(
+            Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
+                Head::Super(keyword, suffix)
+            }),
+            Map(
+                Seq(
+                    EXPRESSION_ARGUMENTS,
+                    Seq(
+                        Alt(
+                            THIS_OR_SUPER,
+                            Fail(
+                                Message::IllegalStartOfExpression,
+                                Rule::Current,
+                                PhantomData,
+                            ),
+                        ),
+                        ARGUMENTS,
+                    ),
+                ),
+                |(arguments, (keyword, call))| Head::Invocation {
+                    arguments,
+                    keyword,
+                    call,
+                },
+            ),
+        ),
+    ),
+);
+
+const PRIMARY: Seq<HeadGrammar, Many<RestGrammar>> = Seq(HEAD, REST);
 
 #[cfg(test)]
 mod tests {
@@ -617,6 +697,20 @@ mod tests {
                 Ok("(NewClass (MethodCall (Name) (Arguments)) (ClassType) (Arguments))"),
             ),
             ("this(1)", Ok("(MethodCall (This) (Arguments (Literal)))")),
+            ("1", Ok("(Literal)")),
+            ("\"s\".length()", Ok("(MethodCall (Literal) (Arguments))")),
+            ("this", Ok("(This)")),
+            (
+                "<T>this(1)",
+                Ok("(MethodCall (TypeArguments (ClassType)) (Arguments (Literal)))"),
+            ),
+            (
+                "<T>super().f",
+                Ok("(FieldAccess (MethodCall (TypeArguments (ClassType)) (Arguments)))"),
+            ),
+            ("<T>a()", Err((3, "illegal start of expression"))),
+            ("<?>this()", Err((1, "illegal start of type"))),
+            ("<T>this .x()", Err((8, "'(' expected"))),
             ("this.f", Ok("(FieldAccess (This))")),
             ("super.f()", Ok("(MethodCall (Super) (Arguments))")),
             ("super::f", Ok("(MethodReference (Super))")),

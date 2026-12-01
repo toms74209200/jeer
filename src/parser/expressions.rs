@@ -1,6 +1,6 @@
 use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_NOT_LAST};
 use super::projection::{Construct, project};
-use super::selectors::{QUALIFIED, REST, SUPER_SELECTORS, THIS_SELECTORS, TYPE_SELECTORS};
+use super::selectors::{QUALIFIED, REST, TYPE_SELECTORS};
 use super::statements::PatternPosition;
 use super::types::{
     Arrayed, CREATED_TYPE, DIMENSIONS, Dimensions, Restriction, TYPE_ARGUMENTS, TYPE_OR_VOID, Type,
@@ -688,34 +688,9 @@ impl Parser<'_> {
 
     fn primary(&mut self) -> Parsed {
         let mut children = Vec::new();
-        let base = match self.take_if(TYPE_ARGUMENTS, Construct::TypeArguments)? {
-            Some(arguments) => {
-                children.push(arguments);
-                match self.kind(0) {
-                    TokenKind::Keyword(Keyword::This | Keyword::Super) => self.bump(&mut children),
-                    _ => return self.fail("illegal start of expression"),
-                }
-                children.push(self.arguments()?);
-                Element::Node(Node {
-                    kind: NodeKind::MethodCall,
-                    children,
-                })
-            }
+        let base = match self.head()? {
+            Some(term) => return Ok(term),
             None => match self.kind(0) {
-                TokenKind::IntegerLiteral
-                | TokenKind::FloatingLiteral
-                | TokenKind::CharLiteral
-                | TokenKind::StringLiteral
-                | TokenKind::TextBlock
-                | TokenKind::True
-                | TokenKind::False
-                | TokenKind::Null => {
-                    self.bump(&mut children);
-                    Element::Node(Node {
-                        kind: NodeKind::Literal,
-                        children,
-                    })
-                }
                 TokenKind::Punct(Punct::LParen) => {
                     self.bump(&mut children);
                     children.push(self.expression()?);
@@ -724,22 +699,6 @@ impl Parser<'_> {
                         kind: NodeKind::Parenthesized,
                         children,
                     })
-                }
-                TokenKind::Keyword(Keyword::This) => {
-                    self.bump(&mut children);
-                    let this = Element::Node(Node {
-                        kind: NodeKind::This,
-                        children,
-                    });
-                    return self.select(this, THIS_SELECTORS);
-                }
-                TokenKind::Keyword(Keyword::Super) => {
-                    self.bump(&mut children);
-                    let super_ = Element::Node(Node {
-                        kind: NodeKind::Super,
-                        children,
-                    });
-                    return self.select(super_, SUPER_SELECTORS);
                 }
                 TokenKind::Keyword(Keyword::New) => self.creator(Vec::new())?,
                 TokenKind::Punct(Punct::At) => {

@@ -1,7 +1,7 @@
 use super::grammar::{Closing, Lexeme, Woven};
 use super::selectors::{
-    self, Call, ClassLiteral, End, Index, Invoked, Qualident, Qualified, Reference, Rest, Segment,
-    Select, SuperSuffix,
+    self, Call, ClassLiteral, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest,
+    Segment, Select, SuperSuffix,
 };
 use super::syntax::{Element, NodeKind};
 use super::types::{
@@ -558,6 +558,34 @@ impl Dotted for Qualified {
             Qualified::Super(super_, suffix) => suffix.on(keyword(base, NodeKind::Super, super_)),
             Qualified::Created(created) => selectors::Dotted::Created(created).after(base, dot),
             Qualified::Invoked(invoked) => invoked.after(base, dot),
+        }
+    }
+}
+
+impl From<Head> for Term {
+    fn from(head: Head) -> Self {
+        let leaf = |kind, lexeme| {
+            Term::Tree(Tree {
+                kind,
+                children: vec![Piece::Token(lexeme)],
+            })
+        };
+        match head {
+            Head::Literal(literal) => leaf(NodeKind::Literal, literal),
+            Head::This(this, call) => call.on(leaf(NodeKind::This, this)),
+            Head::Super(super_, suffix) => suffix.on(leaf(NodeKind::Super, super_)),
+            Head::Invocation {
+                arguments,
+                keyword,
+                call,
+            } => Term::Tree(Tree {
+                kind: NodeKind::MethodCall,
+                children: vec![
+                    Piece::Tree(arguments.tree()),
+                    Piece::Token(keyword),
+                    Piece::Woven(call.0),
+                ],
+            }),
         }
     }
 }
