@@ -247,6 +247,7 @@ Purpose: locating bottlenecks — which phase, on which input. Judging whether a
 
 ### To decide
 - [ ] Configuration approach (§6.4): decide before building the CLI
+- [ ] Whether the first parser is replaced piece by piece or at once (§8.6)
 
 ---
 
