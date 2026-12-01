@@ -1,13 +1,18 @@
 mod declarations;
 mod expressions;
+mod grammar;
+mod projection;
 mod statements;
 pub mod syntax;
 mod types;
+mod units;
 
 use crate::lexer;
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node, NodeKind};
+use grammar::{Failure, Grammar, Input, Lexeme};
+use projection::{Construct, project};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ParseError {
@@ -39,6 +44,7 @@ struct Parser<'a> {
     source: &'a str,
     tokens: Vec<Token>,
     significant: Vec<usize>,
+    lexemes: Vec<Lexeme>,
     closing: Vec<Option<usize>>,
     pos: usize,
     raw: usize,
@@ -81,10 +87,19 @@ impl<'a> Parser<'a> {
                 _ => {}
             }
         }
+        let lexemes = significant
+            .iter()
+            .enumerate()
+            .map(|(at, &index)| Lexeme {
+                token: tokens[index],
+                at,
+            })
+            .collect();
         let parser = Parser {
             source,
             tokens,
             significant,
+            lexemes,
             closing,
             pos: 0,
             raw: 0,
@@ -155,6 +170,44 @@ impl Parser<'_> {
         let pending = self.tokens.get(self.raw..index).unwrap_or_default();
         out.extend(pending.iter().map(|t| Element::Token(*t)));
         self.raw = self.raw.max(index);
+    }
+
+    fn read<G: Grammar<Failure = Failure>>(&mut self, grammar: G) -> Result<G::Output, ParseError> {
+        let input = Input {
+            lexemes: &self.lexemes,
+            source: self.source,
+            pos: self.pos,
+        };
+        match grammar.run(input) {
+            Ok((output, rest)) => {
+                self.pos = rest.pos;
+                Ok(output)
+            }
+            Err(failure) => Err(input.error(failure)),
+        }
+    }
+
+    fn weave(&mut self, elements: &[Element], at: usize) -> (Vec<Element>, usize) {
+        match elements.split_first() {
+            None => (Vec::new(), at),
+            Some((Element::Token(token), rest)) => {
+                let index = self.significant[at];
+                let trivia = self.tokens[self.raw..index].iter().copied();
+                let woven: Vec<Element> = trivia.chain([*token]).map(Element::Token).collect();
+                self.raw = index + 1;
+                let (more, end) = self.weave(rest, at + 1);
+                (woven.into_iter().chain(more).collect(), end)
+            }
+            Some((Element::Node(node), rest)) => {
+                let (children, next) = self.weave(&node.children, at);
+                let (more, end) = self.weave(rest, next);
+                let woven = Element::Node(Node {
+                    kind: node.kind,
+                    children,
+                });
+                (std::iter::once(woven).chain(more).collect(), end)
+            }
+        }
     }
 
     fn bump(&mut self, out: &mut Vec<Element>) {
@@ -274,16 +327,24 @@ impl Parser<'_> {
             Ok(p.token(0))
         });
         let declared = match package {
-            Ok(Some(Token {
-                kind: TokenKind::Keyword(Keyword::Package),
-                start,
-                ..
-            })) => {
+            Ok(Some(
+                token @ Token {
+                    kind: TokenKind::Keyword(Keyword::Package),
+                    start,
+                    ..
+                },
+            )) => {
                 let mut package = Vec::new();
                 self.modifiers(&mut package)?;
-                self.bump(&mut package);
-                package.push(self.qualified_name(NodeKind::QualifiedName)?);
-                self.expect(Expected::Semicolon, &mut package)?;
+                let keyword = Lexeme {
+                    token,
+                    at: self.pos,
+                };
+                self.pos += 1;
+                let body = self.read(units::PACKAGE_BODY)?;
+                let (woven, _) =
+                    self.weave(&project(Construct::Package { keyword, body }), keyword.at);
+                package.extend(woven);
                 children.push(Element::Node(Node {
                     kind: NodeKind::PackageDecl,
                     children: package,
@@ -294,17 +355,51 @@ impl Parser<'_> {
         };
         let mut section = Section::Imports;
         loop {
-            match (self.kind(0), &section) {
-                (TokenKind::Keyword(Keyword::Import), Section::Imports) => {
-                    children.push(self.import()?)
+            match (self.token(0), &section) {
+                (
+                    Some(
+                        token @ Token {
+                            kind: TokenKind::Keyword(Keyword::Import),
+                            ..
+                        },
+                    ),
+                    Section::Imports,
+                ) => {
+                    let keyword = Lexeme {
+                        token,
+                        at: self.pos,
+                    };
+                    self.pos += 1;
+                    let body = self.read(units::IMPORT)?;
+                    let (woven, _) =
+                        self.weave(&project(Construct::Import { keyword, body }), keyword.at);
+                    children.extend(woven);
                 }
-                (TokenKind::Keyword(Keyword::Import), Section::Declarations) => {
+                (
+                    Some(Token {
+                        kind: TokenKind::Keyword(Keyword::Import),
+                        ..
+                    }),
+                    Section::Declarations,
+                ) => {
                     return self.fail("class, interface, enum, or record expected");
                 }
-                (TokenKind::Keyword(Keyword::Import), Section::Members) => {
+                (
+                    Some(Token {
+                        kind: TokenKind::Keyword(Keyword::Import),
+                        ..
+                    }),
+                    Section::Members,
+                ) => {
                     return self.fail(DECLARATION_EXPECTED);
                 }
-                (TokenKind::Punct(Punct::Semicolon), _) => {
+                (
+                    Some(Token {
+                        kind: TokenKind::Punct(Punct::Semicolon),
+                        ..
+                    }),
+                    _,
+                ) => {
                     let mut empty = Vec::new();
                     self.bump(&mut empty);
                     children.push(Element::Node(Node {
@@ -312,22 +407,35 @@ impl Parser<'_> {
                         children: empty,
                     }));
                 }
-                (TokenKind::Eof, _) => break,
+                (None, _) => break,
                 _ => {
                     let module = self.probe(|p| {
                         let mut ignored = Vec::new();
                         p.modifiers(&mut ignored)?;
-                        Ok((p.text(0).to_owned(), p.kind(1), p.text(1).to_owned()))
+                        Ok((p.token(0), p.token(1)))
                     });
+                    let spelled = |token: Token| &self.source[token.start..token.end];
                     let defined = match module {
-                        Ok((first, TokenKind::Identifier, _)) if first == "module" => {
-                            children.push(self.module()?);
+                        Ok((
+                            Some(keyword),
+                            Some(Token {
+                                kind: TokenKind::Identifier,
+                                ..
+                            }),
+                        )) if spelled(keyword) == "module" => {
+                            children.push(self.module(None, keyword)?);
                             Defined::Declaration
                         }
-                        Ok((first, TokenKind::Identifier, second))
-                            if first == "open" && second == "module" =>
-                        {
-                            children.push(self.module()?);
+                        Ok((
+                            Some(open),
+                            Some(
+                                keyword @ Token {
+                                    kind: TokenKind::Identifier,
+                                    ..
+                                },
+                            ),
+                        )) if spelled(open) == "open" && spelled(keyword) == "module" => {
+                            children.push(self.module(Some(open), keyword)?);
                             Defined::Declaration
                         }
                         _ => {
@@ -444,100 +552,24 @@ impl Parser<'_> {
         }
     }
 
-    fn import(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.bump(&mut children);
-        match (self.kind(0), self.text(0), self.kind(1)) {
-            (TokenKind::Keyword(Keyword::Static), _, _) => self.bump(&mut children),
-            (TokenKind::Identifier, "module", TokenKind::Identifier) => self.bump(&mut children),
-            _ => {}
-        }
-        self.name(&mut children)?;
-        loop {
-            match (self.kind(0), self.kind(1)) {
-                (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::Star)) => {
-                    self.bump(&mut children);
-                    self.bump(&mut children);
-                    break;
-                }
-                (TokenKind::Punct(Punct::Dot), _) => {
-                    self.bump(&mut children);
-                    self.name(&mut children)?;
-                }
-                _ => break,
-            }
-        }
-        self.expect(Expected::Semicolon, &mut children)?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::ImportDecl,
-            children,
-        }))
-    }
-
-    fn module(&mut self) -> Parsed {
+    fn module(&mut self, open: Option<Token>, keyword: Token) -> Parsed {
         let mut children = Vec::new();
         self.modifiers(&mut children)?;
-        if self.text(0) == "open" {
-            self.bump(&mut children);
-        }
-        self.bump(&mut children);
-        children.push(self.qualified_name(NodeKind::QualifiedName)?);
-        self.expect(Expected::LBrace, &mut children)?;
-        while self.kind(0) != TokenKind::Punct(Punct::RBrace) {
-            let mut directive = Vec::new();
-            match (self.kind(0), self.text(0)) {
-                (TokenKind::Identifier, "requires") => {
-                    self.bump(&mut directive);
-                    while let (
-                        "transitive" | "static",
-                        TokenKind::Identifier | TokenKind::Keyword(Keyword::Static),
-                    ) = (self.text(0), self.kind(1))
-                    {
-                        self.bump(&mut directive);
-                    }
-                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
-                }
-                (TokenKind::Identifier, "exports" | "opens") => {
-                    self.bump(&mut directive);
-                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
-                    if self.text(0) == "to" {
-                        self.bump(&mut directive);
-                        directive.push(self.qualified_name(NodeKind::QualifiedName)?);
-                        while self.kind(0) == TokenKind::Punct(Punct::Comma) {
-                            self.bump(&mut directive);
-                            directive.push(self.qualified_name(NodeKind::QualifiedName)?);
-                        }
-                    }
-                }
-                (TokenKind::Identifier, "uses") => {
-                    self.bump(&mut directive);
-                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
-                }
-                (TokenKind::Identifier, "provides") => {
-                    self.bump(&mut directive);
-                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
-                    match self.text(0) {
-                        "with" => self.bump(&mut directive),
-                        _ => return self.fail("'with' expected"),
-                    }
-                    directive.push(self.qualified_name(NodeKind::QualifiedName)?);
-                    while self.kind(0) == TokenKind::Punct(Punct::Comma) {
-                        self.bump(&mut directive);
-                        directive.push(self.qualified_name(NodeKind::QualifiedName)?);
-                    }
-                }
-                (TokenKind::Identifier, _) => {
-                    return self.fail("module directive keyword or '}' expected");
-                }
-                _ => return self.missing("'}' expected"),
-            }
-            self.expect(Expected::Semicolon, &mut directive)?;
-            children.push(Element::Node(Node {
-                kind: NodeKind::ModuleDirective,
-                children: directive,
-            }));
-        }
-        self.bump(&mut children);
+        let start = self.pos;
+        let open = open.map(|token| Lexeme { token, at: start });
+        let keyword = Lexeme {
+            token: keyword,
+            at: open.map_or(start, |open| open.at + 1),
+        };
+        self.pos = keyword.at + 1;
+        let body = self.read(units::MODULE_BODY)?;
+        let construct = Construct::Module {
+            open,
+            keyword,
+            body,
+        };
+        let (woven, _) = self.weave(&project(construct), start);
+        children.extend(woven);
         Ok(Element::Node(Node {
             kind: NodeKind::ModuleDecl,
             children,
@@ -1539,6 +1571,40 @@ import a.B;"#,
             let error = parse(source).map_err(|e| e.offset);
 
             assert_eq!(error.map(|_| ()), Err(offset), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_top_level_declaration_javac_rejects_then_returns_javac_s_error() {
+        let cases = [
+            ("import a;\nclass A {}\n", 8, "'.' expected"),
+            (
+                "import module a.*;\nclass A {}\n",
+                16,
+                "<identifier> expected",
+            ),
+            ("module m {}\nclass A {}\n", 11, "<end of input> expected"),
+            (
+                "module m { requires transitive transitive a; }\n",
+                31,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires static static a; }\n",
+                27,
+                "repeated modifier",
+            ),
+            ("module m { provides a b; }\n", 22, "'with' expected"),
+            (
+                "module m { x; }\n",
+                11,
+                "module directive keyword or '}' expected",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ()).map_err(|e| (e.offset, e.message));
+
+            assert_eq!(error, Err((offset, message.to_owned())), "{source}");
         }
     }
 
