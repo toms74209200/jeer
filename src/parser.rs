@@ -1052,6 +1052,8 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"enum E { 1 }"#, 9),
+            (r#"enum E { record R() {} }"#, 9),
             (r#"class A { void f() { x = a.<T>new B(); } }"#, 30),
             (r#"class A { void f() { x = a.<T>class; } }"#, 30),
             (r#"class A { void f() { x = f().<T>new B(); } }"#, 32),
@@ -1640,6 +1642,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-super-field-after-selector-type-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-without-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-without-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-without-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-without-name-after-newline/expected.error"
                 ),
             ),
             (
