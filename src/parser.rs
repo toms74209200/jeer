@@ -1064,6 +1064,7 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"enum E { A,, B }"#, 11),
             (r#"enum E { A; B; }"#, 12),
             (r#"enum E { A; _(1); }"#, 12),
             (r#"enum E { A; B, C; }"#, 12),
@@ -1756,6 +1757,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-enum-constant-with-body-after-semicolon-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constants-double-comma-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constants-double-comma-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constants-double-comma-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constants-double-comma-after-newline/expected.error"
                 ),
             ),
             (
