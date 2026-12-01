@@ -1041,7 +1041,7 @@ impl Parser<'_> {
             Ok(Modified::No) => self.analyze_pattern(0, 0, 0, CaseLabel::Expression),
         };
         match label {
-            CaseLabel::Pattern => self.pattern(Self::fail, PatternPosition::Top),
+            CaseLabel::Pattern => self.pattern(PatternPosition::Top),
             CaseLabel::Expression => self.conditional_expression(),
         }
     }
@@ -1152,11 +1152,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn pattern(
-        &mut self,
-        absent: fn(&Self, &str) -> Result<(), ParseError>,
-        position: PatternPosition,
-    ) -> Parsed {
+    pub(super) fn pattern(&mut self, position: PatternPosition) -> Parsed {
         if let (
             TokenKind::Keyword(Keyword::Underscore),
             TokenKind::Punct(Punct::Comma | Punct::RParen),
@@ -1186,7 +1182,7 @@ impl Parser<'_> {
             TokenKind::Punct(Punct::LParen) => {
                 self.bump(&mut children);
                 while self.kind(0) != TokenKind::Punct(Punct::RParen) {
-                    children.push(self.pattern(absent, PatternPosition::Component)?);
+                    children.push(self.pattern(PatternPosition::Component)?);
                     match self.kind(0) {
                         TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
                         _ => break,
@@ -1209,7 +1205,7 @@ impl Parser<'_> {
                 }
             }
             _ => {
-                self.expect_identifier(&mut children, absent)?;
+                self.expect_identifier(&mut children, Self::missing)?;
                 Ok(Element::Node(Node {
                     kind: NodeKind::TypePattern,
                     children,

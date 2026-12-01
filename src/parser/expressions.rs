@@ -350,7 +350,7 @@ impl Parser<'_> {
                             | TokenKind::Keyword(Keyword::Underscore)
                             | TokenKind::Punct(Punct::LParen),
                         ) => {
-                            children.push(self.pattern(Self::missing, PatternPosition::Top)?);
+                            children.push(self.pattern(PatternPosition::Top)?);
                         }
                         _ => {
                             match self.pattern_modifiers(&mut children)? {
