@@ -1,6 +1,10 @@
 use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_NOT_LAST};
+use super::projection::{Construct, project};
 use super::statements::PatternPosition;
-use super::types::{Arrayed, Dimensions, Restriction, Shape, TypeStart};
+use super::types::{
+    Arrayed, CREATED_TYPE, DIMENSIONS, Dimensions, Restriction, Shape, TYPE, TypeStart,
+    UNCHECKED_TYPE,
+};
 use super::{Expected, ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -199,7 +203,7 @@ impl Parser<'_> {
                 (Declared::Explicit, varargs)
             }
             TypeStart::Other => {
-                let ty = self.unchecked_type()?;
+                let ty = self.take(UNCHECKED_TYPE, Construct::Type)?;
                 let declared = self.declared_kind(&ty)?;
                 parameter.push(ty);
                 (declared, self.variable_arity(&mut parameter)?)
@@ -341,7 +345,7 @@ impl Parser<'_> {
                     let pattern = self.probe(|p| {
                         let mut ignored = Vec::new();
                         p.modifiers(&mut ignored)?;
-                        p.type_or_void(Self::ty)?;
+                        p.type_or_void(|q| q.take(TYPE, Construct::Type))?;
                         Ok(p.kind(0))
                     });
                     match pattern {
@@ -361,7 +365,9 @@ impl Parser<'_> {
                                 PatternModifiers::None
                                 | PatternModifiers::Annotated(_, Finality::NotFinal) => {}
                             }
-                            children.push(self.unannotated_type(|p| p.type_or_void(Self::ty))?);
+                            children.push(self.unannotated_type(|p| {
+                                p.type_or_void(|q| q.take(TYPE, Construct::Type))
+                            })?);
                         }
                     }
                     left = Element::Node(Node {
@@ -582,10 +588,10 @@ impl Parser<'_> {
     fn cast(&mut self) -> Parsed {
         let mut children = Vec::new();
         self.bump(&mut children);
-        children.push(self.type_or_void(Self::ty)?);
+        children.push(self.type_or_void(|p| p.take(TYPE, Construct::Type))?);
         while self.kind(0) == TokenKind::Punct(Punct::Amp) {
             self.bump(&mut children);
-            children.push(self.type_or_void(Self::ty)?);
+            children.push(self.type_or_void(|p| p.take(TYPE, Construct::Type))?);
         }
         self.expect(Expected::RParen, &mut children)?;
         let operand = match self.lambda_start() {
@@ -929,7 +935,7 @@ impl Parser<'_> {
                     },
                     (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::At)) => NameRead::Name,
                     (bracket, closing) => match self.probe(|p| {
-                        p.unchecked_type()?;
+                        p.read(UNCHECKED_TYPE)?;
                         Ok((p.kind(0), p.kind(1)))
                     }) {
                         Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
@@ -949,7 +955,7 @@ impl Parser<'_> {
                     NameRead::MemberRef(illegal) => self.member_ref_type(illegal)?,
                     NameRead::ExpressionType => self.expression_type()?,
                     NameRead::ArrayType => {
-                        self.unchecked_type()?;
+                        self.read(UNCHECKED_TYPE)?;
                         return match self.kind(0) {
                             TokenKind::Punct(Punct::Dot) => {
                                 self.bump(&mut children);
@@ -1209,10 +1215,23 @@ impl Parser<'_> {
                 children.push(self.type_arguments()?);
             }
         }
-        let ty = self.array_type(Element::Node(Node {
+        let class = Element::Node(Node {
             kind: NodeKind::ClassType,
             children,
-        }))?;
+        });
+        let ty = match self.read(DIMENSIONS)? {
+            dimensions if dimensions.is_empty() => class,
+            dimensions => Element::Node(Node {
+                kind: NodeKind::ArrayType,
+                children: std::iter::once(class)
+                    .chain(
+                        dimensions
+                            .into_iter()
+                            .map(|dimension| self.weave(project(Construct::Dimension(dimension)))),
+                    )
+                    .collect(),
+            }),
+        };
         let bracket = self.probe(|p| {
             p.annotations()?;
             Ok(p.kind(0))
@@ -1229,7 +1248,7 @@ impl Parser<'_> {
     }
 
     fn expression_type(&mut self) -> Parsed {
-        let ty = self.unchecked_type()?;
+        let ty = self.take(UNCHECKED_TYPE, Construct::Type)?;
         self.probe(|p| {
             while p.kind(0) == TokenKind::Punct(Punct::At) {
                 p.annotation()?;
@@ -1260,8 +1279,11 @@ impl Parser<'_> {
         if typed {
             children.push(self.type_arguments()?);
         }
-        let annotations = self.annotations()?;
-        let created = match (self.kind(0), typed) {
+        let start = self.probe(|p| {
+            p.annotations()?;
+            Ok(p.kind(0))
+        })?;
+        let created = match (start, typed) {
             (
                 TokenKind::Keyword(
                     Keyword::Boolean
@@ -1273,14 +1295,12 @@ impl Parser<'_> {
                     | Keyword::Float
                     | Keyword::Double,
                 ),
-                false,
-            ) => self.primitive_type(annotations)?,
-            (
-                TokenKind::Identifier
-                | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
-                _,
-            ) => self.class_type(annotations, Self::creator_type_arguments)?,
-            _ => return self.missing("<identifier> expected"),
+                true,
+            ) => {
+                self.annotations()?;
+                return self.missing("<identifier> expected");
+            }
+            _ => self.take(CREATED_TYPE, Construct::Type)?,
         };
         let array = matches!(&created, Element::Node(node) if node.kind == NodeKind::ArrayType);
         children.push(created);

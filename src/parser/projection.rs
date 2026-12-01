@@ -1,6 +1,6 @@
 use super::grammar::{Lexeme, Woven};
 use super::syntax::{Element, NodeKind};
-use super::types::Dimension;
+use super::types::{Base, BaseKind, ClassType, Dimension, Type};
 use super::units::{Directive, Import, ImportTail, ModuleBody, PackageBody, QualifiedName};
 
 pub(super) struct Tree {
@@ -32,6 +32,9 @@ pub(super) enum Construct {
         body: ModuleBody,
     },
     Dimension(Dimension),
+    Type(Type),
+    Base(Base),
+    ClassType(ClassType),
 }
 
 pub(super) fn project(construct: Construct) -> Tree {
@@ -179,6 +182,59 @@ pub(super) fn project(construct: Construct) -> Tree {
                 .into_iter()
                 .map(Piece::Woven)
                 .chain([token(dimension.open), token(dimension.close)])
+                .collect(),
+        },
+        Construct::Type(ty) => {
+            let base = project(Construct::Base(ty.base));
+            match ty.dimensions.is_empty() {
+                true => base,
+                false => {
+                    Tree {
+                        kind: NodeKind::ArrayType,
+                        children: std::iter::once(Piece::Tree(base))
+                            .chain(ty.dimensions.into_iter().map(|dimension| {
+                                Piece::Tree(project(Construct::Dimension(dimension)))
+                            }))
+                            .collect(),
+                    }
+                }
+            }
+        }
+        Construct::Base(Base {
+            annotations,
+            kind: BaseKind::Primitive(keyword),
+        }) => Tree {
+            kind: NodeKind::PrimitiveType,
+            children: annotations
+                .into_iter()
+                .map(Piece::Woven)
+                .chain([token(keyword)])
+                .collect(),
+        },
+        Construct::Base(Base {
+            annotations,
+            kind: BaseKind::Class(class),
+        }) => {
+            let class = project(Construct::ClassType(class));
+            Tree {
+                kind: class.kind,
+                children: annotations
+                    .into_iter()
+                    .map(Piece::Woven)
+                    .chain(class.children)
+                    .collect(),
+            }
+        }
+        Construct::ClassType(class) => Tree {
+            kind: NodeKind::ClassType,
+            children: std::iter::once(token(class.name))
+                .chain(class.arguments.map(Piece::Woven))
+                .chain(class.members.into_iter().flat_map(|member| {
+                    std::iter::once(token(member.dot))
+                        .chain(member.annotations.into_iter().map(Piece::Woven))
+                        .chain([token(member.name)])
+                        .chain(member.arguments.map(Piece::Woven))
+                }))
                 .collect(),
         },
     }
