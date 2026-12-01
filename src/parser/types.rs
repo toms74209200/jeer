@@ -4,7 +4,7 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
     pub(super) fn ty(&mut self) -> Parsed {
-        let ty = self.unchecked_type(Self::type_arguments)?;
+        let ty = self.unchecked_type()?;
         self.annotations_end(ty)
     }
 
@@ -47,12 +47,12 @@ impl Parser<'_> {
         }))
     }
 
-    pub(super) fn unchecked_type(&mut self, arguments: fn(&mut Self) -> Parsed) -> Parsed {
-        let base = self.type_base(arguments)?;
+    pub(super) fn unchecked_type(&mut self) -> Parsed {
+        let base = self.type_base()?;
         self.array_type(base)
     }
 
-    pub(super) fn type_base(&mut self, arguments: fn(&mut Self) -> Parsed) -> Parsed {
+    pub(super) fn type_base(&mut self) -> Parsed {
         let annotations = self.type_annotations()?;
         match self.kind(0) {
             TokenKind::Keyword(
@@ -67,7 +67,7 @@ impl Parser<'_> {
             ) => Ok(self.primitive(annotations)),
             TokenKind::Identifier
             | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
-                self.class_type_name(annotations, arguments)
+                self.class_type_name(annotations, Self::type_arguments)
             }
             _ => self.fail("illegal start of type"),
         }

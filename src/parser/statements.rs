@@ -176,7 +176,7 @@ impl Parser<'_> {
     fn array_resource(&mut self) -> ArrayResource {
         let start = self.token(0).map_or(self.source.len(), |t| t.start);
         self.probe(|p| {
-            let base = p.type_base(Self::type_arguments)?;
+            let base = p.type_base()?;
             let generic = matches!(
                 &base,
                 Element::Node(Node { children, .. }) if children.iter().any(|child| matches!(

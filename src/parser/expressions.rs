@@ -199,7 +199,7 @@ impl Parser<'_> {
                 (Declared::Explicit, varargs)
             }
             TypeStart::Other => {
-                let ty = self.unchecked_type(Self::type_arguments)?;
+                let ty = self.unchecked_type()?;
                 let declared = self.declared_kind(&ty)?;
                 parameter.push(ty);
                 (declared, self.variable_arity(&mut parameter)?)
@@ -915,7 +915,7 @@ impl Parser<'_> {
                     },
                     (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::At)) => NameRead::Name,
                     _ => match self.probe(|p| {
-                        p.unchecked_type(Self::type_arguments)?;
+                        p.unchecked_type()?;
                         Ok((p.kind(0), p.kind(1)))
                     }) {
                         Ok((TokenKind::Punct(Punct::ColonColon | Punct::At), _))
@@ -1199,7 +1199,7 @@ impl Parser<'_> {
     }
 
     fn expression_type(&mut self) -> Parsed {
-        let ty = self.unchecked_type(Self::type_arguments)?;
+        let ty = self.unchecked_type()?;
         self.probe(|p| {
             while p.kind(0) == TokenKind::Punct(Punct::At) {
                 p.annotation()?;
