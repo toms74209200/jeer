@@ -214,6 +214,7 @@ Trees: a lossless untyped CST (Roslyn's red-green trees, rowan) keeps the surfac
 - An ambiguity point of §8.2 is a type of its own: a cover reading of what the alternatives share, refined to one alternative by a function `Cover -> Result<Alternative, Diagnostic>` once the context decides.
 - A restricted or contextual name at a site is a type whose constructor is the check, so the sites are the type's uses.
 - A diagnostic is the proposition that failed and its position; if javac's messages are a function of these (§8.6), javac's message is data keyed by them.
+- Comments, blank lines and layout, which javac's tree drops and a formatter needs, stay in the lexer's token stream, as GJF rebuilds its own token stream beside javac's tree; how a tree is joined to that stream is part of what the parser hands to other contexts (§8.6).
 ### 8.6 Open
 Each of these is checked on the oracle's rejected fixtures before the code that depends on it:
 - Whether javac's messages are a function of the failed proposition and the position (javac places some errors at the end of the previous token, others at the current one, and reports only the first).
