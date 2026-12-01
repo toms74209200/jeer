@@ -871,6 +871,22 @@ mod tests {
         let cases = [
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-this-after-field-type-arguments-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-this-after-field-type-arguments-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-this-after-field-type-arguments-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-this-after-field-type-arguments-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-var-annotated-array-local-after-newline/input.java"
                 ),
                 include_str!(
