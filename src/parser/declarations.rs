@@ -647,7 +647,6 @@ impl Parser<'_> {
         }
         loop {
             match self.kind(0) {
-                TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
                 TokenKind::Punct(Punct::Semicolon | Punct::RBrace) => break,
                 _ => {
                     match (self.kind(0), self.text(0), self.kind(1)) {
@@ -685,8 +684,8 @@ impl Parser<'_> {
                         children: constant,
                     }));
                     match self.kind(0) {
-                        TokenKind::Punct(Punct::Comma | Punct::Semicolon | Punct::RBrace)
-                        | TokenKind::Eof => {}
+                        TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
+                        TokenKind::Punct(Punct::Semicolon | Punct::RBrace) | TokenKind::Eof => {}
                         _ => return self.missing("',', '}', or ';' expected"),
                     }
                 }
