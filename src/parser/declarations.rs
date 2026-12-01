@@ -577,6 +577,7 @@ impl Parser<'_> {
             }
         };
         self.bump(&mut children);
+        let name = self.text(0).to_owned();
         self.expect_identifier(&mut children, Self::missing)?;
         if self.kind(0) == TokenKind::Punct(Punct::Lt) {
             children.push(self.type_parameters()?);
@@ -611,7 +612,7 @@ impl Parser<'_> {
             }));
         }
         match kind {
-            NodeKind::EnumDecl => children.push(self.enum_body()?),
+            NodeKind::EnumDecl => children.push(self.enum_body(&name)?),
             _ => children.push(self.class_body(context)?),
         }
         Ok(Element::Node(Node { kind, children }))
@@ -634,7 +635,7 @@ impl Parser<'_> {
         }))
     }
 
-    fn enum_body(&mut self) -> Parsed {
+    fn enum_body(&mut self, name: &str) -> Parsed {
         let mut children = Vec::new();
         self.expect(Expected::LBrace, &mut children)?;
         if self.kind(0) == TokenKind::Punct(Punct::Comma) {
@@ -697,6 +698,17 @@ impl Parser<'_> {
                 match self.kind(0) {
                     TokenKind::Punct(Punct::RBrace) => break,
                     TokenKind::Eof => return self.missing("'}' expected"),
+                    TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore)
+                        if self.text(0) != name
+                            && matches!(
+                                self.kind(1),
+                                TokenKind::Punct(
+                                    Punct::LParen | Punct::LBrace | Punct::Comma | Punct::Semicolon
+                                )
+                            ) =>
+                    {
+                        return self.fail("enum constant not expected here");
+                    }
                     _ => children.push(self.member(TypeContext::Other)?),
                 }
             }

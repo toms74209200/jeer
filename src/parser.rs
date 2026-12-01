@@ -614,6 +614,10 @@ mod tests {
                 r#"(CompilationUnit (EnumDecl (Modifiers) (EnumBody (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))))"#,
             ),
             (
+                r#"enum E { A; B x; }"#,
+                r#"(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers)) (FieldDecl (Modifiers) (ClassType) (VariableDeclarator)))))"#,
+            ),
+            (
                 r#"open module m {}"#,
                 r#"(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))"#,
             ),
@@ -1060,6 +1064,9 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"enum E { A; B; }"#, 12),
+            (r#"enum E { A; _(1); }"#, 12),
+            (r#"enum E { A; B, C; }"#, 12),
             (r#"enum E { , x }"#, 10),
             (r#"enum E { <T> void f() {} }"#, 9),
             (r#"enum E { A, @X <T> B }"#, 15),
@@ -1701,6 +1708,54 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-constant-after-enum-body-leading-comma-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-after-semicolon-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-after-semicolon-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-after-semicolon-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-after-semicolon-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-with-arguments-after-semicolon-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-with-arguments-after-semicolon-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-with-arguments-after-semicolon-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-with-arguments-after-semicolon-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-with-body-after-semicolon-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-with-body-after-semicolon-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-with-body-after-semicolon-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-enum-constant-with-body-after-semicolon-after-newline/expected.error"
                 ),
             ),
             (
