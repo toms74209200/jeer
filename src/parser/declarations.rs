@@ -11,6 +11,8 @@ pub(super) enum Arity {
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
 
+const ENUM_CONSTANT_EXPECTED: &str = "enum constant expected here";
+
 enum AfterAnnotations {
     Constructor,
     Void,
@@ -640,6 +642,19 @@ impl Parser<'_> {
                 TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
                 TokenKind::Punct(Punct::Semicolon | Punct::RBrace) => break,
                 _ => {
+                    match (self.kind(0), self.text(0), self.kind(1)) {
+                        (TokenKind::Identifier, "record", TokenKind::Identifier) => {
+                            return self.fail(ENUM_CONSTANT_EXPECTED);
+                        }
+                        (
+                            TokenKind::Identifier
+                            | TokenKind::Punct(Punct::At | Punct::Lt)
+                            | TokenKind::Keyword(Keyword::Underscore),
+                            _,
+                            _,
+                        ) => {}
+                        _ => return self.fail(ENUM_CONSTANT_EXPECTED),
+                    }
                     let mut constant = Vec::new();
                     let unannotated = self.pos;
                     self.modifiers(&mut constant)?;
