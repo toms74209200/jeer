@@ -606,6 +606,14 @@ mod tests {
                 r#"(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ExpressionStmt (MethodCall (MethodCall (Name) (Arguments)) (TypeArguments (ClassType)) (Arguments))))))))"#,
             ),
             (
+                r#"enum E { , }"#,
+                r#"(CompilationUnit (EnumDecl (Modifiers) (EnumBody)))"#,
+            ),
+            (
+                r#"enum E { , ; int x; }"#,
+                r#"(CompilationUnit (EnumDecl (Modifiers) (EnumBody (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))))"#,
+            ),
+            (
                 r#"open module m {}"#,
                 r#"(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))"#,
             ),
@@ -1052,6 +1060,7 @@ import a.B;"#,
             (r#"class A { yield m() {} }"#, 10),
             (r#"class A { void f(permits[] x) {} }"#, 24),
             (r#"record R(var x) {}"#, 9),
+            (r#"enum E { , x }"#, 10),
             (r#"enum E { <T> void f() {} }"#, 9),
             (r#"enum E { A, @X <T> B }"#, 15),
             (r#"enum E { 1 }"#, 9),
@@ -1676,6 +1685,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-generic-member-among-enum-constants-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-constant-after-enum-body-leading-comma-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-constant-after-enum-body-leading-comma-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-constant-after-enum-body-leading-comma-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-constant-after-enum-body-leading-comma-after-newline/expected.error"
                 ),
             ),
             (
