@@ -10,4 +10,4 @@ Until task 167 the two parsers meet at one bridge, sized here: a combinator read
 - The combinators and their run interpreter exist with small tests over grammars of their own, including committed choice and both of javac's error positions (the end of the previous token, the current token)
 - `parse` reads a compilation unit's package, imports and module declaration through the combinators into types of their own, projected into the current tree, and the first parser's procedures for them are gone
 - Every fixture and the dev corpus pass as before
-- Before the diagnostic type is fixed, docs/design.md §8.6's first question is answered on the oracle's rejected fixtures: whether javac's messages are a function of the failed proposition and the position, with the fixtures that settle it
+- Before the diagnostic type is fixed, docs/design.md §8.6's first question is answered on the oracle's rejected fixtures, whether javac's messages are a function of the failed proposition and the position, and the answer is recorded in §8.6 with the fixtures that settle it
