@@ -21,21 +21,30 @@ impl Parser<'_> {
     }
 
     pub(super) fn type_or_void(&mut self, other: fn(&mut Self) -> Parsed) -> Parsed {
+        match self.type_start()? {
+            TypeStart::Void => self.void_type(),
+            TypeStart::Other => other(self),
+        }
+    }
+
+    pub(super) fn type_start(&mut self) -> Result<TypeStart, ParseError> {
         let start = self.probe(|p| {
             p.type_annotations()?;
             Ok(p.kind(0))
         })?;
         match start {
-            TokenKind::Keyword(Keyword::Void) => {
-                let mut children = self.type_annotations()?;
-                self.bump(&mut children);
-                Ok(Element::Node(Node {
-                    kind: NodeKind::VoidType,
-                    children,
-                }))
-            }
-            _ => other(self),
+            TokenKind::Keyword(Keyword::Void) => Ok(TypeStart::Void),
+            _ => Ok(TypeStart::Other),
         }
+    }
+
+    pub(super) fn void_type(&mut self) -> Parsed {
+        let mut children = self.type_annotations()?;
+        self.bump(&mut children);
+        Ok(Element::Node(Node {
+            kind: NodeKind::VoidType,
+            children,
+        }))
     }
 
     pub(super) fn unchecked_type(&mut self, argument: fn(&mut Self) -> Parsed) -> Parsed {
@@ -397,3 +406,8 @@ pub(super) enum Arrayed {
 }
 
 pub(super) const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
+
+pub(super) enum TypeStart {
+    Void,
+    Other,
+}

@@ -786,7 +786,10 @@ impl Parser<'_> {
         }))
     }
 
-    fn variable_arity(&mut self, out: &mut Vec<Element>) -> Result<Arity, super::ParseError> {
+    pub(super) fn variable_arity(
+        &mut self,
+        out: &mut Vec<Element>,
+    ) -> Result<Arity, super::ParseError> {
         let without_ellipsis = match self.kind(0) == TokenKind::Punct(Punct::At) {
             true => self.fail("illegal start of type"),
             false => Ok(Arity::Fixed),
