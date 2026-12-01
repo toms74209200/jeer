@@ -6,25 +6,25 @@ use super::grammar::{
     Map, Message, Name, Not, OneOf, Opt, Peek, RIGHT_BRACKET, Ran, Rule, Seq, Woven,
 };
 use super::projection::{Piece, Selecting, Term, Tree};
-use super::syntax::{Element, NodeKind};
+use super::syntax::{Element, Node, NodeKind};
 use super::types::{EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid};
-use super::{ParseError, Parsed, Parser};
+use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 impl Parser<'_> {
     pub(super) fn select<G: Grammar<Failure = Failure>>(
         &mut self,
-        base: Element,
+        base: Node,
         grammar: G,
-    ) -> Parsed
+    ) -> Result<Node, ParseError>
     where
         G::Output: Selecting,
     {
         let selected = self.read(grammar)?;
-        Ok(self.term(selected.on(Term::Element(base))))
+        Ok(self.term(selected.on(Term::Node(base))))
     }
 
-    pub(super) fn named(&mut self) -> Parsed {
+    pub(super) fn named(&mut self) -> Result<Node, ParseError> {
         let (name, selected) = self.read(NAMED)?;
         let base = Term::Tree(Tree {
             kind: NodeKind::Name,
@@ -33,15 +33,24 @@ impl Parser<'_> {
         Ok(self.term(selected.on(base)))
     }
 
-    pub(super) fn head(&mut self) -> Result<Option<Element>, ParseError> {
+    pub(super) fn head(&mut self) -> Result<Option<Node>, ParseError> {
         let read = self.read_if(PRIMARY)?;
         Ok(read.map(|(head, rest)| self.term(rest.on(Term::from(head)))))
     }
 
-    fn term(&mut self, term: Term) -> Element {
+    pub(super) fn term(&mut self, term: Term) -> Node {
         match term {
-            Term::Element(element) => element,
+            Term::Node(node) => node,
             Term::Tree(tree) => self.weave(tree),
+            Term::Leaf(leaf) => {
+                let before = self.scan.tokens[self.raw..leaf.start]
+                    .iter()
+                    .copied()
+                    .map(Element::Token)
+                    .collect();
+                self.raw = leaf.end;
+                super::lead_node(before, leaf.value)
+            }
         }
     }
 }

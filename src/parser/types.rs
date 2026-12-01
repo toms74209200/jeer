@@ -29,9 +29,9 @@ impl Parser<'_> {
             shape(std::slice::from_ref(first))
         });
         out.extend(
-            dimensions
-                .into_iter()
-                .map(|dimension| self.weave(project(Construct::Dimension(dimension)))),
+            dimensions.into_iter().map(|dimension| {
+                Element::Node(self.weave(project(Construct::Dimension(dimension))))
+            }),
         );
         Ok(DeclaratorShape(first))
     }
@@ -40,9 +40,9 @@ impl Parser<'_> {
         let dimensions = self.read(DIMENSIONS)?;
         let shape = shape(&dimensions);
         out.extend(
-            dimensions
-                .into_iter()
-                .map(|dimension| self.weave(project(Construct::Dimension(dimension)))),
+            dimensions.into_iter().map(|dimension| {
+                Element::Node(self.weave(project(Construct::Dimension(dimension))))
+            }),
         );
         Ok(shape)
     }
@@ -634,7 +634,7 @@ pub(super) const THROWN_TYPE: ThrownGrammar = Map(
     },
 );
 
-type TypeGrammar = Map<
+pub(super) type TypeGrammar = Map<
     Seq<UncheckedGrammar, Opt<Seq<Peek<Is>, Alt<Probe<AnnotationsGrammar, Is>, Cut<Fail<()>>>>>>,
     fn((Type, Option<((), ())>)) -> Type,
 >;
@@ -673,7 +673,7 @@ const ANNOTATED: fn((Vec<Woven>, TypeOrVoid)) -> TypeOrVoid = |(annotations, rea
     }),
 };
 
-type TypeOrVoidGrammar<G> = Map<
+pub(super) type TypeOrVoidGrammar<G> = Map<
     Seq<
         AnnotationsGrammar,
         Alt<Map<OneOf, fn(Lexeme) -> TypeOrVoid>, Map<G, fn(Type) -> TypeOrVoid>>,
@@ -704,7 +704,7 @@ pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = type_or_void!(TY
 pub(super) const UNCHECKED_TYPE_OR_VOID: TypeOrVoidGrammar<UncheckedGrammar> =
     type_or_void!(UNCHECKED_TYPE);
 
-type UnrestrictedGrammar<G, T> = Check<G, fn(T) -> Result<Unrestricted<T>, Failure>>;
+pub(super) type UnrestrictedGrammar<G, T> = Check<G, fn(T) -> Result<Unrestricted<T>, Failure>>;
 
 pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<TypeGrammar, Type> =
     Check(TYPE, |ty| match ty.restriction() {

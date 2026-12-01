@@ -18,7 +18,10 @@ javac's parseCompilationUnit decides which construct comes next, and these entry
 
 javac's formalParameter sets permitTypeAnnotationsPushBack while it reads a parameter's type, and bracketsOpt then pushes annotations without a `[` back instead of rejecting them, also inside a creator in an annotation's argument (task 163b's review, checked on the oracle): `void f(List<@A(new int[] @B {}) String> y)` gives `illegal start of type` and `void f(String @A(x = new int[] @B {}) ... y)` passes javac's parser (GJF: `expected token: '@'; generated { instead`), where jeer reports `illegal start of expression` at the `@B` for both; oracle fixtures first.
 
+javac's modifiersOpt reads `@interface` as the interface modifier, so `a instanceof @interface x;` (with or without `final`) gives `modifier interface not allowed here` on the oracle, where jeer's modifier_run stops at `@interface` and reports `<identifier> expected` (task 163c's review); an oracle fixture first.
+
 ## Done when
+- An oracle fixture for `a instanceof @interface x;` is added in a fixtures commit first, and it passes with javac's message and line
 - Oracle fixtures for the two pushBack cases above are added in a fixtures commit first, and they pass with javac's message and line
 - Oracle fixtures for the cases above, across a newline and a comment, are added in a fixtures task first
 - `parse` reads these constructs through the combinators into types of their own, projected into the current tree as task 161 does, with small tests per construct, and the first parser's procedures for them are gone
