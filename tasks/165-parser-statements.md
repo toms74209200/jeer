@@ -10,6 +10,8 @@ javac's SWITCH arm of term3 reads a switch expression and drops type arguments b
 
 The case-label forms of task 155h's fixtures (#265), which the first parser matches since #266; parseCaseLabel's analyzePattern decides them (task 164's review), and they settle task 164's case-label question.
 
+javac's parseGuard also rejects a guard after `default` (parseGuard(defaultPattern), JavacParser.java 3322, and the switch-expression path, 1779): `switch (x) { default when b -> {} }` and `int y = switch (o) { default when b -> 2; };` give `guards are only allowed for case with a pattern` at `when`, where jeer reports `: or -> expected` (task 164a's review); oracle fixtures, across a newline and a comment, first.
+
 The first parser's tasks recorded this case with no fixture yet, oracle against the first parser (task 155i, from task 155's review):
 - `return o instanceof final String` then `;` on the next line: `L3 ... modifier final not allowed here`, which the first parser formats
 
@@ -20,5 +22,6 @@ The first parser's tasks recorded this case with no fixture yet, oracle against 
 - Oracle fixtures for the case above, across a newline and a comment, are added in a fixtures task first
 - `parse` reads these constructs through the combinators into types of their own, projected into the current tree as task 161 does, with small tests per construct, and the first parser's procedures for them are gone
 - The fixtures of the case above pass with javac's message and line, their skip markers deleted, each with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
+- The fixtures for a guard after `default` pass with javac's message and line, each with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
 - Every fixture and the dev corpus pass
 - The parse-scaling check passes on deep nesting of these constructs, and docs/design.md §8.6's recursion item records how nesting is read
