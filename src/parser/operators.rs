@@ -1,14 +1,15 @@
+use super::annotated::{AnnotatedHead, AnnotatedName, Monkeys};
 use super::grammar::{
     Accept, Alt, Bridge, Bridged, Failure, Grammar, Input, Is, Lexeme, Many, Map, Miss, OneOf, Opt,
-    Ran, Seq,
+    Ran, Seq, Woven,
 };
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
 use super::lambdas::SingleLambda;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
-use super::projection::Term;
-use super::selectors::{QUALIFIED, Rest};
+use super::projection::{Term, Tree};
+use super::selectors::{HEAD, Head, Rest, RestSelector};
 use super::syntax::{Element, Node};
 use super::{Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -19,8 +20,8 @@ impl Parser<'_> {
         Ok(Element::Node(self.term(Term::from(read))))
     }
 
-    pub(super) fn annotated_assignment(&mut self) -> Parsed {
-        let read = self.read(Assignment(ANNOTATED_OPERAND, UNARY))?;
+    pub(super) fn expression_in_statement(&mut self) -> Parsed {
+        let read = self.read(Assignment(STATEMENT_OPERAND, UNARY))?;
         Ok(Element::Node(self.term(Term::from(read))))
     }
 
@@ -38,11 +39,6 @@ impl Parser<'_> {
         let read = self.read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))?;
         Ok(Element::Node(self.term(Term::from(read))))
     }
-
-    pub(super) fn operand(&mut self) -> Parsed {
-        let read = self.read(UNARY)?;
-        Ok(Element::Node(self.term(Term::from(read))))
-    }
 }
 
 pub(super) enum Operand {
@@ -52,6 +48,9 @@ pub(super) enum Operand {
     Named(Box<Named>),
     Basic(Box<BasicTerm>),
     Parenthesized(Box<Parenthesized>, Vec<Rest>),
+    Headed(Box<Head>, Vec<Rest>),
+    Annotated(Vec<Woven>, Box<Tree>),
+    AnnotatedName(Box<AnnotatedName>),
     Prefix(Lexeme, Box<Operand>),
     Postfix(Box<Operand>, Lexeme),
 }
@@ -177,18 +176,6 @@ const QUESTION: OneOf = OneOf(&[TokenKind::Punct(Punct::Question)]);
 
 const COLON: Is = Is(Accept::Colon);
 
-type LeafGrammar = Map<Bridge<Node>, fn(Bridged<Node>) -> Operand>;
-
-const ANNOTATED_TERM: LeafGrammar = Map(
-    Bridge(|parser| {
-        let mut children = Vec::new();
-        parser.name(&mut children)?;
-        let head = parser.annotated_head(children)?;
-        parser.select(head, QUALIFIED)
-    }),
-    Operand::Leaf,
-);
-
 type Fixed = (Vec<Lexeme>, (Operand, Vec<Lexeme>));
 
 const FIX: fn(Fixed) -> Operand = |(prefixes, (leaf, postfixes))| {
@@ -219,12 +206,20 @@ impl Grammar for Term3 {
         let rest = Alt(
             Parenthesis(self.0),
             Alt(
-                Map(NameTerm(self.0), |named| Operand::Named(Box::new(named))),
+                Monkeys(self.0),
                 Alt(
-                    Map(BasicTermGrammar(self.0), |basic| {
-                        Operand::Basic(Box::new(basic))
-                    }),
-                    Map(Bridge(|parser| parser.primary()), Operand::Leaf),
+                    Map(NameTerm(self.0), |named| Operand::Named(Box::new(named))),
+                    Alt(
+                        Map(BasicTermGrammar(self.0), |basic| {
+                            Operand::Basic(Box::new(basic))
+                        }),
+                        Alt(
+                            Map(Seq(HEAD, Many(RestSelector(self.0))), |(head, rest)| {
+                                Operand::Headed(Box::new(head), rest)
+                            }),
+                            Map(Bridge(|parser| parser.primary()), Operand::Leaf),
+                        ),
+                    ),
                 ),
             ),
         );
@@ -254,13 +249,21 @@ pub(super) const UNARY: Unary = Unary(Mode::Lambdas);
 
 const NO_LAMBDA_UNARY: Unary = Unary(Mode::NoLambda);
 
-type AnnotatedOperandGrammar =
-    Map<Seq<LeafGrammar, Many<OneOf>>, fn((Operand, Vec<Lexeme>)) -> Operand>;
+type StatementOperandGrammar =
+    Alt<Map<Seq<AnnotatedHead, Many<OneOf>>, fn((AnnotatedName, Vec<Lexeme>)) -> Operand>, Unary>;
 
-const ANNOTATED_OPERAND: AnnotatedOperandGrammar =
-    Map(Seq(ANNOTATED_TERM, Many(POSTFIX)), |(leaf, postfixes)| {
-        FIX((Vec::new(), (leaf, postfixes)))
-    });
+const STATEMENT_OPERAND: StatementOperandGrammar = Alt(
+    Map(
+        Seq(AnnotatedHead(Mode::Lambdas), Many(POSTFIX)),
+        |(head, postfixes)| {
+            FIX((
+                Vec::new(),
+                (Operand::AnnotatedName(Box::new(head)), postfixes),
+            ))
+        },
+    ),
+    UNARY,
+);
 
 #[derive(Clone, Copy)]
 struct Step<M>(M);

@@ -1,15 +1,19 @@
 use std::marker::PhantomData;
 
+use super::annotated::AnnotatedAfterArguments;
 use super::creators::{CREATOR, Creator, CreatorGrammar, INNER, Inner, InnerGrammar};
 use super::grammar::{
     Accept, Ahead, Alt, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, LEFT_BRACKET, Legacy,
-    Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, RIGHT_BRACKET, Ran, Rule, Seq, Woven,
+    Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
+    Reason, Rule, Seq, Woven,
 };
 use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Mode, Unary};
 use super::projection::{Selecting, Term};
 use super::syntax::{Element, Node};
-use super::types::{EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid};
+use super::types::{
+    ANNOTATIONS, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid,
+};
 use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -24,11 +28,6 @@ impl Parser<'_> {
     {
         let selected = self.read(grammar)?;
         Ok(self.term(selected.on(Term::Node(base))))
-    }
-
-    pub(super) fn head(&mut self) -> Result<Option<Node>, ParseError> {
-        let read = self.read_if(PRIMARY)?;
-        Ok(read.map(|(head, rest)| self.term(rest.on(Term::from(head)))))
     }
 
     pub(super) fn term(&mut self, term: Term) -> Node {
@@ -355,14 +354,26 @@ impl Grammar for RestSelector {
     type Output = Rest;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Rest> {
-        Alt(
+        let selector = Alt(
             Map(Indexed(self.0), Rest::Index),
             Alt(
                 Map(REFERENCE, Rest::Reference),
                 Map(Seq(DOT, DOTTED), |(dot, dotted)| Rest::Dotted(dot, dotted)),
             ),
-        )
-        .run(input)
+        );
+        let (annotations, _) = ANNOTATIONS.run(input)?;
+        match annotations.is_empty() {
+            true => selector.run(input),
+            false => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::IllegalStartOfExpression,
+                    rule: Rule::Current,
+                    at: input.pos,
+                    split: input.split,
+                }),
+                committed: true,
+            }),
+        }
     }
 }
 
@@ -572,8 +583,6 @@ impl Qualify {
     }
 }
 
-pub(super) const QUALIFIED: Seq<Qualify, Many<RestSelector>> = Seq(Qualify(Mode::Lambdas), REST);
-
 const LITERAL: OneOf = OneOf(&[
     TokenKind::IntegerLiteral,
     TokenKind::FloatingLiteral,
@@ -591,11 +600,14 @@ const THIS_OR_SUPER: OneOf = OneOf(&[
 ]);
 
 type InvocationGrammar = Map<
-    Seq<ExpressionArgumentsGrammar, Seq<Alt<OneOf, Fail<Lexeme>>, ArgumentsGrammar>>,
+    Seq<
+        ExpressionArgumentsGrammar,
+        Seq<Alt<OneOf, Alt<AnnotatedAfterArguments, Fail<Lexeme>>>, ArgumentsGrammar>,
+    >,
     fn((Explicit, (Lexeme, Call))) -> Head,
 >;
 
-type HeadGrammar = Alt<
+pub(super) type HeadGrammar = Alt<
     Map<OneOf, fn(Lexeme) -> Head>,
     Alt<
         Map<Seq<OneOf, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> Head>,
@@ -606,7 +618,7 @@ type HeadGrammar = Alt<
     >,
 >;
 
-const HEAD: HeadGrammar = Alt(
+pub(super) const HEAD: HeadGrammar = Alt(
     Map(LITERAL, Head::Literal),
     Alt(
         Map(Seq(THIS, Opt(CALL)), |(keyword, call)| {
@@ -624,10 +636,13 @@ const HEAD: HeadGrammar = Alt(
                         Seq(
                             Alt(
                                 THIS_OR_SUPER,
-                                Fail(
-                                    Message::IllegalStartOfExpression,
-                                    Rule::Current,
-                                    PhantomData,
+                                Alt(
+                                    AnnotatedAfterArguments,
+                                    Fail(
+                                        Message::IllegalStartOfExpression,
+                                        Rule::Current,
+                                        PhantomData,
+                                    ),
                                 ),
                             ),
                             ARGUMENTS,
@@ -643,8 +658,6 @@ const HEAD: HeadGrammar = Alt(
         ),
     ),
 );
-
-const PRIMARY: Seq<HeadGrammar, Many<RestSelector>> = Seq(HEAD, REST);
 
 #[cfg(test)]
 mod tests {

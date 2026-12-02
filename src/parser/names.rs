@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET, Lexeme,
-    Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran, Reason,
-    Rule, Seq,
+    AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
+    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
+    Reason, Rule, Seq,
 };
 use super::operators::Mode;
 use super::selectors::{
@@ -350,6 +350,34 @@ impl Grammar for GenericEnd {
 }
 
 #[derive(Clone, Copy)]
+pub(super) struct LoopAnnotations(pub(super) Mode);
+
+impl Grammar for LoopAnnotations {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        let commit = |failure: Failure| {
+            Miss::Failed(Failure {
+                committed: true,
+                ..failure
+            })
+        };
+        let ((), annotated) = Peek(AT).run(input)?;
+        let (_, indexed) = ANNOTATIONS.run(annotated).map_err(commit)?;
+        Opt(OpenIndex(self.0)).run(indexed).map_err(commit)?;
+        Err(Miss::Failed(Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::IllegalStartOfExpression,
+                rule: Rule::Current,
+                at: input.pos,
+                split: input.split,
+            }),
+            committed: true,
+        }))
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct NameTerm(pub(super) Mode);
 
 impl Grammar for NameTerm {
@@ -417,13 +445,13 @@ impl Grammar for NameTerm {
                 rest,
             ),
         };
-        let rest = match rest.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Punct(Punct::At)) => {
-                let ((at, _), after) = Seq(Here, ANNOTATIONS).run(rest).map_err(commit)?;
-                Opt(OpenIndex(self.0)).run(after).map_err(commit)?;
-                return Err(illegal(at.0, at.1));
-            }
-            _ => rest,
+        let looping = matches!(
+            reading,
+            Reading::Plain { .. } | Reading::Decided(Read::Qualified(Qualident { end: None, .. }))
+        );
+        let rest = match looping {
+            true => Opt(LoopAnnotations(self.0)).run(rest).map_err(commit)?.1,
+            false => rest,
         };
         let (rest_selectors, rest) = Many(RestSelector(self.0)).run(rest).map_err(commit)?;
         let read = match (reading, rest_selectors.first()) {

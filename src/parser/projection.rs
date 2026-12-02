@@ -1,3 +1,4 @@
+use super::annotated::AnnotatedName;
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
 use super::instanceof::{Components, Target, Tested, TestedType};
@@ -727,6 +728,42 @@ impl From<Operand> for Term {
         match operand {
             Operand::Leaf(leaf) => Term::Leaf(leaf),
             Operand::Named(named) => Term::from(*named),
+            Operand::Headed(head, rest) => rest
+                .into_iter()
+                .fold(Term::from(*head), |term, rest| rest.on(term)),
+            Operand::AnnotatedName(head) => {
+                let AnnotatedName {
+                    name,
+                    class,
+                    qualident,
+                    rest,
+                } = *head;
+                let base = Term::Tree(Tree {
+                    kind: NodeKind::ClassType,
+                    children: std::iter::once(Piece::Token(name))
+                        .chain(class.into_iter().flat_map(|(dot, (annotations, name))| {
+                            std::iter::once(Piece::Token(dot))
+                                .chain(annotations.into_iter().map(Piece::Woven))
+                                .chain([Piece::Token(name)])
+                        }))
+                        .collect(),
+                });
+                rest.into_iter()
+                    .fold(qualident.on(base), |term, rest| rest.on(term))
+            }
+            Operand::Annotated(annotations, reference) => {
+                let Tree { kind, children } = *reference;
+                let mut children = children.into_iter();
+                let first = children
+                    .next()
+                    .map(|first| annotated(first, annotations))
+                    .into_iter()
+                    .flatten();
+                Term::Tree(Tree {
+                    kind,
+                    children: first.chain(children).collect(),
+                })
+            }
             Operand::Basic(basic) => Term::from(*basic),
             Operand::Cast(cast) => {
                 let Cast {
@@ -1135,5 +1172,41 @@ impl Tested {
                 }
             };
         (Piece::Woven(modifiers), ty)
+    }
+}
+
+fn annotated(piece: Piece, annotations: Vec<Woven>) -> Vec<Piece> {
+    match piece {
+        Piece::Tree(Tree {
+            kind: kind @ (NodeKind::ClassType | NodeKind::PrimitiveType),
+            children,
+        }) => vec![Piece::Tree(Tree {
+            kind,
+            children: annotations
+                .into_iter()
+                .map(Piece::Woven)
+                .chain(children)
+                .collect(),
+        })],
+        Piece::Tree(Tree {
+            kind: NodeKind::ArrayType,
+            children,
+        }) => {
+            let mut children = children.into_iter();
+            let first = children
+                .next()
+                .map(|first| annotated(first, annotations))
+                .into_iter()
+                .flatten();
+            vec![Piece::Tree(Tree {
+                kind: NodeKind::ArrayType,
+                children: first.chain(children).collect(),
+            })]
+        }
+        piece => annotations
+            .into_iter()
+            .map(Piece::Woven)
+            .chain([piece])
+            .collect(),
     }
 }

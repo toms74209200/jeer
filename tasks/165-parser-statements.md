@@ -14,6 +14,7 @@ javac's parseGuard also rejects a guard after `default` (parseGuard(defaultPatte
 
 The first parser's tasks recorded this case with no fixture yet, oracle against the first parser (task 155i, from task 155's review):
 - `return o instanceof final String` then `;` on the next line: `L3 ... modifier final not allowed here`, which the first parser formats
+- an annotated head in a for-init and a resource (task 164d's review, checked on the oracle): javac reads both with term(EXPR | TYPE) (JavacParser.java 3509 and 3985), whose ident loop reads `.@A b`, so the oracle formats `for (a.@A b = 1; ; ) {}` and `for (a.@A b.c(); ; ) {}`, and rejects `try (a.@A b) {}` with `the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable`, where jeer reports `<identifier> expected`; task 164d's AnnotatedHead reads it for a statement; oracle fixtures first
 
 ## Done when
 - The case-label forms' fixtures of task 155h (#265) pass, each rejected one with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
