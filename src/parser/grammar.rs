@@ -59,6 +59,10 @@ pub(super) enum Message {
     DotClassExpected,
     NoAnnotationsOnDotClass,
     RecordPatternAnnotations,
+    NotAStatement,
+    VariableNotAllowed,
+    ClassNotAllowed,
+    SealedLocalClass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,6 +286,16 @@ impl Scan<'_> {
             }
             (Some(_), Message::ArrayWithTypeArguments) => {
                 "cannot create array with type arguments".to_owned()
+            }
+            (Some(_), Message::NotAStatement) => "not a statement".to_owned(),
+            (Some(_), Message::VariableNotAllowed) => {
+                "variable declaration not allowed here".to_owned()
+            }
+            (Some(_), Message::ClassNotAllowed) => {
+                "class, interface or enum declaration not allowed here".to_owned()
+            }
+            (Some(_), Message::SealedLocalClass) => {
+                "sealed or non-sealed local classes are not allowed".to_owned()
             }
         };
         ParseError { offset, message }
@@ -846,35 +860,42 @@ impl<T> Grammar for Bridge<T> {
     type Output = Bridged<T>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Bridged<T>> {
-        let start = input
-            .scan
-            .significant
-            .get(input.pos)
-            .copied()
-            .unwrap_or(input.scan.tokens.len());
-        let mut parser = Parser {
-            scan: input.scan,
-            pos: input.pos,
-            raw: start,
-            split: input.split,
-        };
-        let value = (self.0)(&mut parser).map_err(|error| Failure {
-            reason: Reason::Reported(error),
-            committed: true,
-        })?;
-        Ok((
-            Bridged {
-                value,
-                start,
-                end: parser.raw,
-            },
-            Input {
-                pos: parser.pos,
-                split: parser.split,
-                ..input
-            },
-        ))
+        bridged(input, self.0)
     }
+}
+
+pub(super) fn bridged<'a, T>(
+    input: Input<'a>,
+    read: impl FnOnce(&mut Parser<'a>) -> Result<T, ParseError>,
+) -> Ran<'a, Bridged<T>> {
+    let start = input
+        .scan
+        .significant
+        .get(input.pos)
+        .copied()
+        .unwrap_or(input.scan.tokens.len());
+    let mut parser = Parser {
+        scan: input.scan,
+        pos: input.pos,
+        raw: start,
+        split: input.split,
+    };
+    let value = read(&mut parser).map_err(|error| Failure {
+        reason: Reason::Reported(error),
+        committed: true,
+    })?;
+    Ok((
+        Bridged {
+            value,
+            start,
+            end: parser.raw,
+        },
+        Input {
+            pos: parser.pos,
+            split: parser.split,
+            ..input
+        },
+    ))
 }
 
 pub(super) const IDENTIFIER: Is = Is(Accept::Identifier);

@@ -55,7 +55,7 @@ pub(super) enum Target {
 }
 
 #[derive(Clone, Copy)]
-struct TypeRestGrammar;
+pub(super) struct TypeRestGrammar;
 
 impl Grammar for TypeRestGrammar {
     type Output = TypeRest;

@@ -1,10 +1,10 @@
 use super::creators::ARRAY_INITIALIZER;
 use super::projection::Construct;
 use super::types::{
-    DeclaratorShape, THROWN_TYPE, TYPE_OR_VOID, UNRESTRICTED_TYPE,
-    UNRESTRICTED_UNCHECKED_TYPE_OR_VOID,
+    DeclaratorShape, Dimensions, NameKind, THROWN_TYPE, TYPE_OR_VOID, TypeName, TypeOrVoid,
+    UNRESTRICTED_TYPE, UNRESTRICTED_UNCHECKED_TYPE_OR_VOID, shape,
 };
-use super::{Expected, Parsed, Parser, TypeContext};
+use super::{Expected, ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
@@ -29,6 +29,40 @@ pub(super) enum VariableType {
     Var(super::ParseError),
     VarArray(super::ParseError),
     Restricted(super::ParseError),
+}
+
+impl From<&TypeOrVoid> for VariableType {
+    fn from(ty: &TypeOrVoid) -> Self {
+        let named = match ty {
+            TypeOrVoid::Type(ty) => ty.named().map(|name| {
+                let first = ty
+                    .dimensions
+                    .first()
+                    .map_or(Dimensions::Absent, |dimension| {
+                        shape(std::slice::from_ref(dimension))
+                    });
+                (name, first)
+            }),
+            TypeOrVoid::Void { .. } => None,
+        };
+        let error = |name: TypeName, message: String| ParseError {
+            offset: name.lexeme.token.start,
+            message,
+        };
+        let array = "'var' is not allowed as an element type of an array".to_owned();
+        match named.map(|(name, first)| (name, name.kind, first)) {
+            Some((name, NameKind::Var, Dimensions::Plain)) => {
+                VariableType::VarArray(error(name, array))
+            }
+            Some((name, NameKind::Var, Dimensions::Absent | Dimensions::Annotated)) => {
+                VariableType::Var(error(name, array))
+            }
+            Some((name, NameKind::Restricted(word), _)) => {
+                VariableType::Restricted(error(name, format!("'{word}' is not allowed here")))
+            }
+            Some((_, NameKind::Plain, _)) | None => VariableType::Explicit,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

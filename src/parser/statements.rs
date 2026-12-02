@@ -1,8 +1,8 @@
 use super::declarations::{Flag, Modified, PatternModifiers, Scope, VariableType};
 use super::projection::{Construct, project};
 use super::types::{
-    BaseKind, CLASS_TYPE, Dimensions, NameKind, Restriction, TYPE, TYPE_BASE, TYPE_OR_VOID,
-    TypeName, TypeOrVoid, UNCHECKED_TYPE, UNRESTRICTED_TYPE_OR_VOID, shape,
+    BaseKind, CLASS_TYPE, Dimensions, Restriction, TYPE, TYPE_BASE, TYPE_OR_VOID, UNCHECKED_TYPE,
+    UNRESTRICTED_TYPE_OR_VOID,
 };
 use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
@@ -48,7 +48,6 @@ pub(super) enum PatternPosition {
 pub(super) const RECEIVER_THIS: &str =
     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)";
 
-const SEALED_LOCAL_CLASS: &str = "sealed or non-sealed local classes are not allowed";
 const RESOURCE_NEEDS_VARIABLE: &str = "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable";
 
 enum Statement {
@@ -59,22 +58,6 @@ enum Statement {
 }
 
 impl Parser<'_> {
-    pub(super) fn block(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.expect(Expected::LBrace, &mut children)?;
-        loop {
-            match self.kind(0) {
-                TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => break,
-                _ => children.push(self.block_statement()?),
-            }
-        }
-        self.expect(Expected::RBrace, &mut children)?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::Block,
-            children,
-        }))
-    }
-
     fn statement_kind(&mut self) -> Statement {
         let sealed = self
             .sealed_modifier()
@@ -453,53 +436,6 @@ impl Parser<'_> {
         self.expect(Expected::Lt, &mut ignored)
     }
 
-    pub(super) fn block_statement(&mut self) -> Parsed {
-        match self.statement_kind() {
-            Statement::LocalClass => {
-                let mut children = Vec::new();
-                self.modifiers(&mut children)?;
-                let declaration = self.type_declaration(children)?;
-                Ok(Element::Node(Node {
-                    kind: NodeKind::LocalClassDecl,
-                    children: vec![declaration],
-                }))
-            }
-            Statement::LocalVariable => {
-                let (mut children, variable_type) = self.local_variable_head()?;
-                self.variable_declarators(&mut children, variable_type, Scope::Local)?;
-                self.expect(Expected::Semicolon, &mut children)?;
-                Ok(Element::Node(Node {
-                    kind: NodeKind::LocalVariableDecl,
-                    children,
-                }))
-            }
-            Statement::SealedClass => self.fail(SEALED_LOCAL_CLASS),
-            Statement::Other => self.statement(),
-        }
-    }
-
-    fn embedded(&mut self, other: fn(&mut Self) -> Parsed) -> Parsed {
-        match self.statement_kind() {
-            Statement::LocalVariable => {
-                let (mut ignored, variable_type) = self.local_variable_head()?;
-                let declaration = self.fail("variable declaration not allowed here");
-                self.variable_declarators(&mut ignored, variable_type, Scope::Local)?;
-                self.expect(Expected::Semicolon, &mut ignored)?;
-                declaration
-            }
-            Statement::LocalClass => {
-                let mut ignored = Vec::new();
-                self.modifiers(&mut ignored)?;
-                let declaration =
-                    self.fail("class, interface or enum declaration not allowed here");
-                self.type_declaration(ignored)?;
-                declaration
-            }
-            Statement::SealedClass => self.fail(SEALED_LOCAL_CLASS),
-            Statement::Other => other(self),
-        }
-    }
-
     fn local_modifiers(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
         match self.kind(0) {
             TokenKind::Identifier => {
@@ -517,43 +453,11 @@ impl Parser<'_> {
         let mut children = Vec::new();
         self.local_modifiers(&mut children)?;
         let ty = self.read(TYPE_OR_VOID)?;
-        let variable_type = self.variable_type_of(&ty);
+        let variable_type = VariableType::from(&ty);
         children.push(Element::Node(
             self.weave(project(Construct::TypeOrVoid(ty))),
         ));
         Ok((children, variable_type))
-    }
-
-    fn variable_type_of(&self, ty: &TypeOrVoid) -> VariableType {
-        let named = match ty {
-            TypeOrVoid::Type(ty) => ty.named().map(|name| {
-                let first = ty
-                    .dimensions
-                    .first()
-                    .map_or(Dimensions::Absent, |dimension| {
-                        shape(std::slice::from_ref(dimension))
-                    });
-                (name, first)
-            }),
-            TypeOrVoid::Void { .. } => None,
-        };
-        let error = |name: TypeName, message: String| ParseError {
-            offset: name.lexeme.token.start,
-            message,
-        };
-        let array = "'var' is not allowed as an element type of an array".to_owned();
-        match named.map(|(name, first)| (name, name.kind, first)) {
-            Some((name, NameKind::Var, Dimensions::Plain)) => {
-                VariableType::VarArray(error(name, array))
-            }
-            Some((name, NameKind::Var, Dimensions::Absent | Dimensions::Annotated)) => {
-                VariableType::Var(error(name, array))
-            }
-            Some((name, NameKind::Restricted(word), _)) => {
-                VariableType::Restricted(error(name, format!("'{word}' is not allowed here")))
-            }
-            Some((_, NameKind::Plain, _)) | None => VariableType::Explicit,
-        }
     }
 
     fn parenthesized(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
@@ -609,22 +513,22 @@ impl Parser<'_> {
             (TokenKind::Keyword(Keyword::If), _, _) => {
                 self.bump(&mut children);
                 self.parenthesized(&mut children)?;
-                children.push(self.embedded(Self::statement)?);
+                children.extend(self.embedded()?);
                 if self.kind(0) == TokenKind::Keyword(Keyword::Else) {
                     self.bump(&mut children);
-                    children.push(self.embedded(Self::statement)?);
+                    children.extend(self.embedded()?);
                 }
                 NodeKind::IfStmt
             }
             (TokenKind::Keyword(Keyword::While), _, _) => {
                 self.bump(&mut children);
                 self.parenthesized(&mut children)?;
-                children.push(self.embedded(Self::statement)?);
+                children.extend(self.embedded()?);
                 NodeKind::WhileStmt
             }
             (TokenKind::Keyword(Keyword::Do), _, _) => {
                 self.bump(&mut children);
-                children.push(self.embedded(Self::statement)?);
+                children.extend(self.embedded()?);
                 self.expect(Expected::While, &mut children)?;
                 self.parenthesized(&mut children)?;
                 self.expect(Expected::Semicolon, &mut children)?;
@@ -635,7 +539,7 @@ impl Parser<'_> {
             (TokenKind::Keyword(Keyword::Switch), _, _) => {
                 self.bump(&mut children);
                 self.parenthesized(&mut children)?;
-                children.push(self.switch_block(|p| p.embedded(Self::expression_statement))?);
+                children.push(self.switch_block(Self::rule_body)?);
                 NodeKind::SwitchStmt
             }
             (TokenKind::Keyword(Keyword::Return), _, _) => {
@@ -684,12 +588,6 @@ impl Parser<'_> {
                 return self.fail("orphaned case");
             }
             (TokenKind::Keyword(Keyword::Else), _, _) => return self.fail("'else' without 'if'"),
-            (TokenKind::Identifier, _, TokenKind::Punct(Punct::Colon)) => {
-                self.bump(&mut children);
-                self.bump(&mut children);
-                children.push(self.embedded(Self::statement)?);
-                NodeKind::LabeledStmt
-            }
             (TokenKind::Identifier, "yield", next)
                 if !matches!(
                     next,
@@ -721,7 +619,7 @@ impl Parser<'_> {
                 self.expect(Expected::Semicolon, &mut children)?;
                 NodeKind::YieldStmt
             }
-            _ => return self.expression_statement(),
+            _ => return self.local_statement(),
         };
         Ok(Element::Node(Node { kind, children }))
     }
@@ -748,7 +646,7 @@ impl Parser<'_> {
             self.bump(&mut children);
             children.push(self.expression()?);
             self.expect(Expected::RParen, &mut children)?;
-            children.push(self.embedded(Self::statement)?);
+            children.extend(self.embedded()?);
             return Ok(Element::Node(Node {
                 kind: NodeKind::ForEachStmt,
                 children,
@@ -807,7 +705,7 @@ impl Parser<'_> {
             children: update,
         }));
         self.expect(Expected::RParen, &mut children)?;
-        children.push(self.embedded(Self::statement)?);
+        children.extend(self.embedded()?);
         Ok(Element::Node(Node {
             kind: NodeKind::ForStmt,
             children,
@@ -900,37 +798,6 @@ impl Parser<'_> {
         }))
     }
 
-    fn expression_statement(&mut self) -> Parsed {
-        if let Ok(Some(next)) = self.probe(|p| match p.kind(0) {
-            TokenKind::Keyword(
-                Keyword::Boolean
-                | Keyword::Byte
-                | Keyword::Short
-                | Keyword::Int
-                | Keyword::Long
-                | Keyword::Char
-                | Keyword::Float
-                | Keyword::Double,
-            ) => {
-                p.read(UNCHECKED_TYPE)?;
-                Ok(Some(p.kind(0)))
-            }
-            _ => Ok(None),
-        }) && !matches!(next, TokenKind::Punct(Punct::Dot | Punct::At))
-        {
-            return self.fail(NOT_A_STATEMENT);
-        }
-        self.bare_type(|p| p.fail(NOT_A_STATEMENT), NOT_A_STATEMENT)?;
-        let expression = self.expression_in_statement()?;
-        Self::statement_expression(&expression)?;
-        let mut children = vec![expression];
-        self.expect(Expected::Semicolon, &mut children)?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::ExpressionStmt,
-            children,
-        }))
-    }
-
     pub(super) fn expression_rule(&mut self) -> Parsed {
         let mut children = vec![self.expression()?];
         self.expect(Expected::Semicolon, &mut children)?;
@@ -978,7 +845,7 @@ impl Parser<'_> {
                             {
                                 break;
                             }
-                            _ => entry.push(self.block_statement()?),
+                            _ => entry.extend(self.block_statement()?),
                         }
                     }
                     children.push(Element::Node(Node {
