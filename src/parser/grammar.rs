@@ -71,6 +71,10 @@ pub(super) enum Message {
     CatchWithoutTry,
     TryWithoutCatch,
     Orphaned(&'static str),
+    GuardNotAllowed,
+    UnexpectedCaseStatement,
+    CaseDefaultOrBrace,
+    InvalidYield,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +97,7 @@ pub(super) enum Accept {
     Greater,
     Colon,
     While,
+    ColonOrArrow,
 }
 
 impl Accept {
@@ -116,6 +121,7 @@ impl Accept {
             Accept::Greater => TokenKind::Punct(Punct::Gt),
             Accept::Colon => TokenKind::Punct(Punct::Colon),
             Accept::While => TokenKind::Keyword(Keyword::While),
+            Accept::ColonOrArrow => TokenKind::Punct(Punct::Colon),
         }
     }
 
@@ -139,6 +145,7 @@ impl Accept {
             Accept::Greater => ">",
             Accept::Colon => ":",
             Accept::While => "while",
+            Accept::ColonOrArrow => ": or ->",
         }
     }
 }
@@ -317,6 +324,14 @@ impl Scan<'_> {
                 "'try' without 'catch', 'finally' or resource declarations".to_owned()
             }
             (Some(_), Message::Orphaned(keyword)) => format!("orphaned {keyword}"),
+            (Some(_), Message::GuardNotAllowed) => {
+                "guards are only allowed for case with a pattern".to_owned()
+            }
+            (Some(_), Message::UnexpectedCaseStatement) => "unexpected statement in case, expected is an expression, a block or a throw statement".to_owned(),
+            (Some(_), Message::CaseDefaultOrBrace) => "case, default, or '}' expected".to_owned(),
+            (Some(_), Message::InvalidYield) => {
+                "invalid use of a restricted identifier 'yield' (...)".to_owned()
+            }
             (Some(_), Message::ResourceNeedsVariable) => "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable".to_owned(),
         };
         ParseError { offset, message }

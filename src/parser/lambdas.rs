@@ -552,7 +552,7 @@ impl Grammar for LambdaTerm {
 mod tests {
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::syntax::Element;
-    use crate::parser::{ParseError, Parsed, Parser, Scanned};
+    use crate::parser::{ParseError, Parser, Scanned};
 
     type Tree = Result<String, (usize, String)>;
 
@@ -703,42 +703,24 @@ mod tests {
     }
 
     #[test]
-    fn when_case_constant_or_guard_with_a_name_before_an_arrow_then_returns_the_term_before_the_arrow()
-     {
-        type Reader = for<'p> fn(&mut Parser<'p>) -> Parsed;
-        let cases: [(&str, Reader, &str); 6] = [
-            (
-                "a ? b : c -> 1",
-                |parser: &mut Parser| parser.case_constant(),
-                "(Conditional (Name) (Name) (Name))",
-            ),
-            (
-                "a + b -> 1",
-                |parser: &mut Parser| parser.case_constant(),
-                "(Binary (Name) (Name))",
-            ),
-            ("b -> 1", |parser: &mut Parser| parser.guard(), "(Name)"),
-            (
-                "a = b -> 1",
-                |parser: &mut Parser| parser.case_constant(),
-                "(Assignment (Name) (Name))",
-            ),
-            (
-                "a += b -> 1",
-                |parser: &mut Parser| parser.case_constant(),
-                "(Assignment (Name) (Name))",
-            ),
+    fn when_case_constant_with_a_name_before_an_arrow_then_returns_the_term_before_the_arrow() {
+        let cases: [(&str, &str); 6] = [
+            ("a ? b : c -> 1", "(Conditional (Name) (Name) (Name))"),
+            ("a + b -> 1", "(Binary (Name) (Name))"),
+            ("b -> 1", "(Name)"),
+            ("a = b -> 1", "(Assignment (Name) (Name))"),
+            ("a += b -> 1", "(Assignment (Name) (Name))"),
             (
                 "a = b ? c : d -> 1",
-                |parser: &mut Parser| parser.guard(),
                 "(Assignment (Name) (Conditional (Name) (Name) (Name)))",
             ),
         ];
-        for (source, read, expected) in cases {
+        for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let read: Tree = read(&mut parser)
+            let read: Tree = parser
+                .case_constant()
                 .map(|element| match element {
                     Element::Node(node) => node.to_string(),
                     Element::Token(_) => String::new(),

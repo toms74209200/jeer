@@ -2,14 +2,15 @@ use super::control::{Simple, SimpleStatement};
 use super::declarations::{Flag, Scope, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, Bridged, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER,
-    Input, Is, LEFT_BRACE, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not,
-    OneOf, Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq,
-    Word, Woven, bridged,
+    Input, Is, LEFT_BRACE, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
+    Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+    Woven, bridged,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Construct, Piece, Term, Tree, project};
+use super::switch::{Yielding, yielding};
 use super::syntax::{Element, Node, NodeKind};
 use super::types::{
     ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
@@ -109,12 +110,6 @@ pub(super) struct Block {
     pub(super) open: Lexeme,
     pub(super) statements: Vec<BlockStatement>,
     pub(super) close: Lexeme,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Embedding {
-    Block,
-    Rule,
 }
 
 enum Decision {
@@ -506,7 +501,7 @@ fn class(input: Input<'_>) -> Ran<'_, Statement> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct LocalStatement(pub(super) Embedding);
+pub(super) struct LocalStatement;
 
 impl Grammar for LocalStatement {
     type Output = Statement;
@@ -530,22 +525,13 @@ impl Grammar for LocalStatement {
         };
         match (
             sealing(input),
-            self.0,
             parser.kind(0),
             parser.text(0),
             parser.kind(1),
         ) {
-            (Sealing::Local, _, _, _, _) => Err(refused(Message::SealedLocalClass, here)),
+            (Sealing::Local, _, _, _) => Err(refused(Message::SealedLocalClass, here)),
             (
                 Sealing::Other,
-                Embedding::Rule,
-                TokenKind::Identifier,
-                "yield",
-                TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
-            ) => ExpressionStatement.run(input),
-            (
-                Sealing::Other,
-                _,
                 TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At),
                 _,
                 _,
@@ -568,7 +554,6 @@ impl Grammar for LocalStatement {
             }
             (
                 Sealing::Other,
-                _,
                 TokenKind::Keyword(
                     Keyword::Abstract
                     | Keyword::Strictfp
@@ -579,11 +564,11 @@ impl Grammar for LocalStatement {
                 _,
                 _,
             )
-            | (Sealing::Other, _, TokenKind::Identifier, "record", TokenKind::Identifier) => {
+            | (Sealing::Other, TokenKind::Identifier, "record", TokenKind::Identifier) => {
                 class(input)
             }
-            (Sealing::Other, embedding, _, _, _) => match (Classify.run(input)?.0, embedding) {
-                (Decision::Type, _) => {
+            (Sealing::Other, _, _, _) => match Classify.run(input)?.0 {
+                Decision::Type => {
                     let (ty, rest) = TYPE.run(input)?;
                     let tree = type_position(&ty);
                     match Peek(LAX_IDENTIFIER).run(rest) {
@@ -599,7 +584,7 @@ impl Grammar for LocalStatement {
                         }),
                     }
                 }
-                (Decision::Label, Embedding::Block) => {
+                Decision::Label => {
                     let ((label, (colon, statement)), rest) =
                         Seq(Name, Seq(Is(Accept::Colon), Embedded)).run(input)?;
                     Ok((
@@ -611,8 +596,7 @@ impl Grammar for LocalStatement {
                         rest,
                     ))
                 }
-                (Decision::Label, Embedding::Rule)
-                | (Decision::Select | Decision::Expression, _) => ExpressionStatement.run(input),
+                Decision::Select | Decision::Expression => ExpressionStatement.run(input),
             },
         }
     }
@@ -840,16 +824,16 @@ impl Grammar for BlockStatementGrammar {
     type Output = BlockStatement;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, BlockStatement> {
-        let simple = Alt(
-            Peek(SIMPLE_START),
-            Peek(Ahead(Word("yield"), Not(TokenKind::Punct(Punct::Lt)))),
-        );
-        match simple.run(input) {
-            Ok(_) => Map(SimpleStatement, |simple| {
+        match (
+            Peek(SIMPLE_START).run(input),
+            Peek(Word("yield")).run(input),
+            yielding(input),
+        ) {
+            (Ok(_), _, _) | (_, Ok(_), Yielding::Statement) => Map(SimpleStatement, |simple| {
                 BlockStatement::Simple(Box::new(simple))
             })
             .run(input),
-            Err(_) => Map(LocalStatement(Embedding::Block), BlockStatement::Read).run(input),
+            (Err(_), _, _) => Map(LocalStatement, BlockStatement::Read).run(input),
         }
     }
 }
@@ -902,19 +886,7 @@ impl Grammar for Embedded {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct RuleBody;
-
-impl Grammar for RuleBody {
-    type Output = Executable;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Executable> {
-        let (statement, rest) = LocalStatement(Embedding::Rule).run(input)?;
-        Ok((embeddable(statement)?, rest))
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Unclosed;
+pub(super) struct Unclosed;
 
 impl Grammar for Unclosed {
     type Output = ();
@@ -991,16 +963,6 @@ impl Parser<'_> {
     pub(super) fn block_statement(&mut self) -> Result<Vec<Element>, ParseError> {
         let statement = self.read(Cut(BlockStatementGrammar))?;
         Ok(self.thread(statement.into()))
-    }
-
-    pub(super) fn rule_body(&mut self) -> Parsed {
-        let statement = self.read(Cut(RuleBody))?;
-        Ok(Element::Node(self.weave(Tree::from(statement))))
-    }
-
-    pub(super) fn local_statement(&mut self) -> Parsed {
-        let statement = self.read(Cut(LocalStatement(Embedding::Block)))?;
-        Ok(Element::Node(self.weave(Tree::from(statement))))
     }
 }
 
@@ -1125,11 +1087,17 @@ mod tests {
             ),
             (
                 "{ switch (x) { case 1 -> yield y; } }",
-                Err((25, "not a statement")),
+                Err((
+                    25,
+                    "unexpected statement in case, expected is an expression, a block or a throw statement",
+                )),
             ),
             (
                 "{ switch (x) { case 1 -> a: b(); } }",
-                Err((25, "not a statement")),
+                Err((
+                    25,
+                    "unexpected statement in case, expected is an expression, a block or a throw statement",
+                )),
             ),
             (
                 "{ switch (x) { case 1 -> int y = 1; } }",

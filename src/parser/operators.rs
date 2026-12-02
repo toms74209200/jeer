@@ -29,11 +29,6 @@ impl Parser<'_> {
         let read = self.read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))?;
         Ok(Element::Node(self.term(Term::from(read))))
     }
-
-    pub(super) fn guard(&mut self) -> Parsed {
-        let read = self.read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))?;
-        Ok(Element::Node(self.term(Term::from(read))))
-    }
 }
 
 pub(super) enum Operand {
@@ -242,7 +237,7 @@ impl Grammar for Unary {
 
 pub(super) const UNARY: Unary = Unary(Mode::Lambdas);
 
-const NO_LAMBDA_UNARY: Unary = Unary(Mode::NoLambda);
+pub(super) const NO_LAMBDA_UNARY: Unary = Unary(Mode::NoLambda);
 
 pub(super) type StatementOperandGrammar =
     Alt<Map<Seq<AnnotatedHead, Many<OneOf>>, fn((AnnotatedName, Vec<Lexeme>)) -> Operand>, Unary>;

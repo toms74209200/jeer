@@ -1,13 +1,11 @@
-use super::control::{ParExpression, SimpleStatement};
 use super::declarations::{Modified, PatternModifiers};
-use super::grammar::Cut;
 use super::projection::{Construct, project};
 use super::types::{Restriction, TYPE_OR_VOID};
 use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
-enum DefaultLabel {
+pub(super) enum DefaultLabel {
     Allowed,
     NotAllowed,
 }
@@ -28,151 +26,7 @@ pub(super) const RECEIVER_THIS: &str =
     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)";
 
 impl Parser<'_> {
-    pub(super) fn statement(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        let kind = match (self.kind(0), self.text(0), self.kind(1)) {
-            (TokenKind::Keyword(Keyword::Switch), _, _) => {
-                self.bump(&mut children);
-                let condition = self.read(ParExpression)?;
-                children.extend(self.thread(condition.into()));
-                children.push(self.switch_block(Self::rule_body)?);
-                NodeKind::SwitchStmt
-            }
-            (TokenKind::Identifier, "yield", next)
-                if !matches!(
-                    next,
-                    TokenKind::Punct(
-                        Punct::Assign
-                            | Punct::PlusEq
-                            | Punct::MinusEq
-                            | Punct::StarEq
-                            | Punct::SlashEq
-                            | Punct::PercentEq
-                            | Punct::AmpEq
-                            | Punct::PipeEq
-                            | Punct::CaretEq
-                            | Punct::LtLtEq
-                            | Punct::GtGtEq
-                            | Punct::GtGtGtEq
-                            | Punct::Dot
-                            | Punct::LBracket
-                            | Punct::PlusPlus
-                            | Punct::MinusMinus
-                            | Punct::ColonColon
-                            | Punct::Semicolon
-                            | Punct::Arrow
-                    )
-                ) =>
-            {
-                self.bump(&mut children);
-                children.push(self.expression()?);
-                self.expect(Expected::Semicolon, &mut children)?;
-                NodeKind::YieldStmt
-            }
-            _ => return self.local_statement(),
-        };
-        Ok(Element::Node(Node { kind, children }))
-    }
-
-    pub(super) fn expression_rule(&mut self) -> Parsed {
-        let mut children = vec![self.expression()?];
-        self.expect(Expected::Semicolon, &mut children)?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::ExpressionStmt,
-            children,
-        }))
-    }
-
-    pub(super) fn switch_block(&mut self, rule: fn(&mut Self) -> Parsed) -> Parsed {
-        let mut children = Vec::new();
-        self.expect(Expected::LBrace, &mut children)?;
-        while !matches!(
-            self.kind(0),
-            TokenKind::Punct(Punct::RBrace) | TokenKind::Eof
-        ) {
-            let mut entry = vec![self.switch_label()?];
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Arrow) => {
-                    self.bump(&mut entry);
-                    match self.kind(0) {
-                        TokenKind::Punct(Punct::LBrace) => entry.push(self.block()?),
-                        TokenKind::Keyword(Keyword::Throw) => {
-                            let statement = self.read(Cut(SimpleStatement))?;
-                            entry.extend(self.thread(statement.into()));
-                        }
-                        _ => entry.push(rule(self)?),
-                    }
-                    children.push(Element::Node(Node {
-                        kind: NodeKind::SwitchRule,
-                        children: entry,
-                    }));
-                }
-                TokenKind::Punct(Punct::Colon) => {
-                    self.bump(&mut entry);
-                    loop {
-                        match self.kind(0) {
-                            TokenKind::Keyword(Keyword::Case)
-                            | TokenKind::Punct(Punct::RBrace)
-                            | TokenKind::Eof => {
-                                break;
-                            }
-                            TokenKind::Keyword(Keyword::Default)
-                                if matches!(
-                                    self.kind(1),
-                                    TokenKind::Punct(Punct::Colon | Punct::Arrow)
-                                ) =>
-                            {
-                                break;
-                            }
-                            _ => entry.extend(self.block_statement()?),
-                        }
-                    }
-                    children.push(Element::Node(Node {
-                        kind: NodeKind::SwitchGroup,
-                        children: entry,
-                    }));
-                }
-                _ => return self.missing(": or -> expected"),
-            }
-        }
-        self.expect(Expected::RBrace, &mut children)?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::SwitchBlock,
-            children,
-        }))
-    }
-
-    fn switch_label(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        match self.kind(0) {
-            TokenKind::Keyword(Keyword::Default) => self.bump(&mut children),
-            TokenKind::Keyword(Keyword::Case) => {
-                self.bump(&mut children);
-                let last = self.case_labels(&mut children, DefaultLabel::NotAllowed)?;
-                if self.text(0) == "when" && self.kind(0) == TokenKind::Identifier {
-                    let at = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-                    let mut guard = Vec::new();
-                    self.bump(&mut guard);
-                    guard.push(self.guard()?);
-                    if let CaseLabel::Expression = last {
-                        return self
-                            .syntax_error(at, "guards are only allowed for case with a pattern");
-                    }
-                    children.push(Element::Node(Node {
-                        kind: NodeKind::Guard,
-                        children: guard,
-                    }));
-                }
-            }
-            _ => return self.fail("case, default, or '}' expected"),
-        }
-        Ok(Element::Node(Node {
-            kind: NodeKind::SwitchLabel,
-            children,
-        }))
-    }
-
-    fn case_labels(
+    pub(super) fn case_labels(
         &mut self,
         children: &mut Vec<Element>,
         default: DefaultLabel,

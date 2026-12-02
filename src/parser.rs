@@ -13,6 +13,7 @@ mod parens;
 mod projection;
 mod selectors;
 mod statements;
+mod switch;
 pub mod syntax;
 mod types;
 mod units;
@@ -2594,6 +2595,68 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-return-instanceof-final-after-comment/input.java"
                 ),
                 64,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-yield-parenthesized-pair/input.java"),
+                78,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-yield-without-value/input.java"),
+                83,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-if/input.java"),
+                61,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-rule-if-after-newline/input.java"
+                ),
+                71,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-label/input.java"),
+                61,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-empty/input.java"),
+                61,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-return/input.java"),
+                61,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-yield/input.java"),
+                61,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-unqualified-yield-call/input.java"),
+                31,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-statement-after-newline/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-statement-after-comment/input.java"
+                ),
+                101,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-expression-after-newline/input.java"
+                ),
+                78,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-expression-after-comment/input.java"
+                ),
+                110,
             ),
         ];
         for (source, offset) in cases {
@@ -9680,6 +9743,80 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-return-instanceof-final-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-yield-parenthesized-pair/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-yield-parenthesized-pair/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-yield-without-value/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-yield-without-value/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-if/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-if/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-rule-if-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-rule-if-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-label/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-label/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-empty/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-empty/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-return/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-return/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-yield/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-switch-rule-yield/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-unqualified-yield-call/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-unqualified-yield-call/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-statement-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-statement-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-statement-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-statement-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-expression-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-expression-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-expression-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-guard-expression-after-comment/expected.error"
                 ),
             ),
         ];

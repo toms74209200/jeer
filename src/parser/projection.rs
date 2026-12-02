@@ -3,7 +3,7 @@ use super::blocks::{
     Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, LocalVariable,
     Modifiers, Resource, Statement, StatementExpressions,
 };
-use super::control::{Catch, Condition, Handled, Resources, Simple};
+use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
 use super::instanceof::{Components, Target, Tested, TestedType};
@@ -15,6 +15,7 @@ use super::selectors::{
     self, Call, ClassLiteral, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest,
     Segment, Select, SuperSuffix,
 };
+use super::switch::{Entry, Label, RuleBody, Switch, SwitchBlock};
 use super::syntax::{Element, Node, NodeKind};
 use super::types::{
     Argument, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type, TypeArguments,
@@ -383,6 +384,118 @@ impl From<Catch> for Piece {
     }
 }
 
+impl From<Thrown> for Piece {
+    fn from(thrown: Thrown) -> Self {
+        Piece::Tree(Tree {
+            kind: NodeKind::ThrowStmt,
+            children: vec![
+                Piece::Token(thrown.keyword),
+                thrown.value.into(),
+                Piece::Token(thrown.semicolon),
+            ],
+        })
+    }
+}
+
+impl From<Label> for Piece {
+    fn from(label: Label) -> Self {
+        let children = match label {
+            Label::Default(keyword) => vec![Piece::Token(keyword)],
+            Label::Case {
+                keyword,
+                labels,
+                guard,
+            } => std::iter::once(Piece::Token(keyword))
+                .chain(Vec::from(labels))
+                .chain(guard.map(|guard| {
+                    Piece::Tree(Tree {
+                        kind: NodeKind::Guard,
+                        children: vec![Piece::Token(guard.keyword), guard.condition.into()],
+                    })
+                }))
+                .collect(),
+        };
+        Piece::Tree(Tree {
+            kind: NodeKind::SwitchLabel,
+            children,
+        })
+    }
+}
+
+impl From<RuleBody> for Piece {
+    fn from(body: RuleBody) -> Self {
+        let statement = |expression: Piece, semicolon| {
+            Piece::Tree(Tree {
+                kind: NodeKind::ExpressionStmt,
+                children: vec![expression, Piece::Token(semicolon)],
+            })
+        };
+        match body {
+            RuleBody::Block(block) => Piece::Tree(project(Construct::Block(block))),
+            RuleBody::Throw(thrown) => thrown.into(),
+            RuleBody::Expression {
+                expression,
+                semicolon,
+            } => statement(expression.into(), semicolon),
+            RuleBody::Value { value, semicolon } => statement(value.into(), semicolon),
+        }
+    }
+}
+
+impl From<Entry> for Piece {
+    fn from(entry: Entry) -> Self {
+        match entry {
+            Entry::Rule { label, arrow, body } => Piece::Tree(Tree {
+                kind: NodeKind::SwitchRule,
+                children: vec![label.into(), Piece::Token(arrow), body.into()],
+            }),
+            Entry::Group {
+                label,
+                colon,
+                statements,
+            } => Piece::Tree(Tree {
+                kind: NodeKind::SwitchGroup,
+                children: [label.into(), Piece::Token(colon)]
+                    .into_iter()
+                    .chain(statements.into_iter().map(Piece::from))
+                    .collect(),
+            }),
+        }
+    }
+}
+
+impl From<SwitchBlock> for Piece {
+    fn from(block: SwitchBlock) -> Self {
+        Piece::Tree(Tree {
+            kind: NodeKind::SwitchBlock,
+            children: std::iter::once(Piece::Token(block.open))
+                .chain(block.entries.into_iter().map(Piece::from))
+                .chain([Piece::Token(block.close)])
+                .collect(),
+        })
+    }
+}
+
+impl From<Switch> for Tree {
+    fn from(switch: Switch) -> Self {
+        let Condition {
+            open,
+            expression,
+            close,
+        } = switch.selector;
+        Tree {
+            kind: NodeKind::SwitchExpr,
+            children: vec![
+                Piece::Token(switch.keyword),
+                Piece::Token(open),
+                expression.into(),
+                Piece::Token(close),
+                switch.block.into(),
+            ],
+        }
+    }
+}
+
 impl From<Simple> for Piece {
     fn from(simple: Simple) -> Self {
         let token = Piece::Token;
@@ -499,13 +612,22 @@ impl From<Simple> for Piece {
                     .chain([token(semicolon)])
                     .collect(),
             ),
-            Simple::Throw {
-                keyword,
-                value,
-                semicolon,
-            } => tree(
-                NodeKind::ThrowStmt,
-                vec![token(keyword), value.into(), token(semicolon)],
+            Simple::Throw(thrown) => thrown.into(),
+            Simple::Switch(switch) => tree(
+                NodeKind::SwitchStmt,
+                vec![
+                    token(switch.keyword),
+                    switch.selector.into(),
+                    switch.block.into(),
+                ],
+            ),
+            Simple::Yield(yielded) => tree(
+                NodeKind::YieldStmt,
+                vec![
+                    token(yielded.keyword),
+                    yielded.value.into(),
+                    token(yielded.semicolon),
+                ],
             ),
             Simple::Break {
                 keyword,
@@ -547,7 +669,6 @@ impl From<Simple> for Piece {
                     .chain([token(semicolon)])
                     .collect(),
             ),
-            Simple::Legacy(woven) => Piece::Woven(woven),
         }
     }
 }

@@ -1,0 +1,539 @@
+use super::Parser;
+use super::blocks::{
+    Block, BlockGrammar, BlockStatement, BlockStatementGrammar, Embedded, EmbeddedStatement,
+    Executable, StatementExpression, Unclosed,
+};
+use super::control::{Condition, ParExpression, Simple, ThrowStatement, Thrown};
+use super::grammar::{
+    Accept, Any, Bridge, Bridged, Cut, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map,
+    Message, Miss, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+};
+use super::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
+use super::projection::Term;
+use super::statements::{CaseLabel, DefaultLabel};
+use super::syntax::Element;
+use crate::lexer::token::{Keyword, Punct, TokenKind};
+
+pub(super) enum Yielding {
+    Statement,
+    Expression,
+}
+
+pub(super) fn yielding(input: Input) -> Yielding {
+    let parser = Parser {
+        scan: input.scan,
+        pos: input.pos,
+        raw: 0,
+        split: input.split,
+    };
+    match parser.kind(1) {
+        TokenKind::Punct(
+            Punct::Plus | Punct::Minus | Punct::Bang | Punct::Tilde | Punct::Semicolon,
+        )
+        | TokenKind::StringLiteral
+        | TokenKind::TextBlock
+        | TokenKind::CharLiteral
+        | TokenKind::IntegerLiteral
+        | TokenKind::FloatingLiteral
+        | TokenKind::Null
+        | TokenKind::Identifier
+        | TokenKind::True
+        | TokenKind::False
+        | TokenKind::Keyword(
+            Keyword::Underscore
+            | Keyword::New
+            | Keyword::Switch
+            | Keyword::This
+            | Keyword::Super
+            | Keyword::Byte
+            | Keyword::Char
+            | Keyword::Short
+            | Keyword::Int
+            | Keyword::Long
+            | Keyword::Float
+            | Keyword::Double
+            | Keyword::Void
+            | Keyword::Boolean,
+        ) => Yielding::Statement,
+        TokenKind::Punct(Punct::PlusPlus | Punct::MinusMinus) => match parser.kind(2) {
+            TokenKind::Punct(Punct::Semicolon) => Yielding::Expression,
+            _ => Yielding::Statement,
+        },
+        TokenKind::Punct(Punct::LParen) => parenthesized(&parser, 2, 1, (false, false)),
+        _ => Yielding::Expression,
+    }
+}
+
+fn parenthesized(
+    parser: &Parser,
+    lookahead: usize,
+    balance: usize,
+    (comma, arguments): (bool, bool),
+) -> Yielding {
+    match (parser.kind(lookahead), balance) {
+        (TokenKind::Eof, _) | (_, 0) => match (comma, lookahead, parser.kind(lookahead)) {
+            (false, lookahead, _) if lookahead != 3 => Yielding::Statement,
+            (_, _, TokenKind::Punct(Punct::Arrow)) => Yielding::Statement,
+            (_, _, _) => Yielding::Expression,
+        },
+        (TokenKind::Punct(Punct::LParen), _) => {
+            parenthesized(parser, lookahead + 1, balance + 1, (comma, arguments))
+        }
+        (TokenKind::Punct(Punct::RParen), _) => {
+            parenthesized(parser, lookahead + 1, balance - 1, (comma, arguments))
+        }
+        (TokenKind::Punct(Punct::Comma), 1) => parenthesized(
+            parser,
+            lookahead + 1,
+            balance,
+            (comma || !arguments, arguments),
+        ),
+        (TokenKind::Punct(Punct::Lt), _) => {
+            parenthesized(parser, lookahead + 1, balance, (comma, true))
+        }
+        (TokenKind::Punct(Punct::Gt), _) => {
+            parenthesized(parser, lookahead + 1, balance, (comma, false))
+        }
+        (_, _) => parenthesized(parser, lookahead + 1, balance, (comma, arguments)),
+    }
+}
+
+pub(super) struct Yield {
+    pub(super) keyword: Lexeme,
+    pub(super) value: Term,
+    pub(super) semicolon: Lexeme,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct YieldStatement;
+
+impl Grammar for YieldStatement {
+    type Output = Yield;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Yield> {
+        Map(
+            Seq(Any, Seq(Expression, SEMICOLON)),
+            |(keyword, (value, semicolon))| Yield {
+                keyword,
+                value: Term::from(value),
+                semicolon,
+            },
+        )
+        .run(input)
+    }
+}
+
+pub(super) struct Guard {
+    pub(super) keyword: Lexeme,
+    pub(super) condition: Term,
+}
+
+pub(super) enum Label {
+    Default(Lexeme),
+    Case {
+        keyword: Lexeme,
+        labels: Bridged<Vec<Element>>,
+        guard: Option<Guard>,
+    },
+}
+
+#[derive(Clone, Copy)]
+struct GuardGrammar;
+
+impl Grammar for GuardGrammar {
+    type Output = Guard;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Guard, Miss> {
+        Map(
+            Seq(
+                Peek(Word("when")),
+                Seq(Any, Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY)),
+            ),
+            |((), (keyword, condition))| Guard {
+                keyword,
+                condition: Term::from(condition),
+            },
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct SwitchLabel;
+
+impl Grammar for SwitchLabel {
+    type Output = Label;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Label> {
+        let refused = |guard: &Guard, after: Input<'a>| Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::GuardNotAllowed,
+                rule: Rule::Earlier(Earlier::Lexeme(guard.keyword.at)),
+                at: after.pos,
+                split: after.split,
+            }),
+            committed: true,
+        };
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Default)) => {
+                let ((keyword, guard), rest) = Seq(Any, Opt(GuardGrammar)).run(input)?;
+                match guard {
+                    Some(guard) => Err(refused(&guard, rest)),
+                    None => Ok((Label::Default(keyword), rest)),
+                }
+            }
+            _ => {
+                let ((keyword, labels), after) = Seq(
+                    Any,
+                    Bridge(|parser| {
+                        let mut labels = Vec::new();
+                        let last = parser.case_labels(&mut labels, DefaultLabel::NotAllowed)?;
+                        Ok((last, labels))
+                    }),
+                )
+                .run(input)?;
+                let Bridged {
+                    value: (last, value),
+                    start,
+                    end,
+                } = labels;
+                let (guard, rest) = Opt(GuardGrammar).run(after)?;
+                match (last, guard) {
+                    (CaseLabel::Expression, Some(guard)) => Err(refused(&guard, rest)),
+                    (_, guard) => Ok((
+                        Label::Case {
+                            keyword,
+                            labels: Bridged { value, start, end },
+                            guard,
+                        },
+                        rest,
+                    )),
+                }
+            }
+        }
+    }
+}
+
+pub(super) enum RuleBody {
+    Block(Block),
+    Throw(Thrown),
+    Expression {
+        expression: StatementExpression,
+        semicolon: Lexeme,
+    },
+    Value {
+        value: Term,
+        semicolon: Lexeme,
+    },
+}
+
+pub(super) enum Entry {
+    Rule {
+        label: Label,
+        arrow: Lexeme,
+        body: RuleBody,
+    },
+    Group {
+        label: Label,
+        colon: Lexeme,
+        statements: Vec<BlockStatement>,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Switching {
+    Statement,
+    Expression,
+}
+
+#[derive(Clone, Copy)]
+struct RuleGrammar(Switching);
+
+impl Grammar for RuleGrammar {
+    type Output = RuleBody;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, RuleBody> {
+        let unexpected = Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::UnexpectedCaseStatement,
+                rule: Rule::Current,
+                at: input.pos,
+                split: input.split,
+            }),
+            committed: true,
+        };
+        match (self.0, input.current().map(|lexeme| lexeme.token.kind)) {
+            (Switching::Expression, Some(TokenKind::Punct(Punct::LBrace))) => {
+                Map(BlockGrammar, RuleBody::Block).run(input)
+            }
+            (Switching::Expression, Some(TokenKind::Keyword(Keyword::Throw))) => {
+                Map(ThrowStatement, RuleBody::Throw).run(input)
+            }
+            (Switching::Expression, _) => Map(Seq(Expression, SEMICOLON), |(value, semicolon)| {
+                RuleBody::Value {
+                    value: Term::from(value),
+                    semicolon,
+                }
+            })
+            .run(input),
+            (Switching::Statement, _) => match Embedded.run(input)? {
+                (EmbeddedStatement::Simple(simple), rest) => match *simple {
+                    Simple::Block(block) => Ok((RuleBody::Block(block), rest)),
+                    Simple::Throw(thrown) => Ok((RuleBody::Throw(thrown), rest)),
+                    _ => Err(unexpected),
+                },
+                (
+                    EmbeddedStatement::Executable(Executable::Expression {
+                        expression,
+                        semicolon,
+                    }),
+                    rest,
+                ) => Ok((
+                    RuleBody::Expression {
+                        expression,
+                        semicolon,
+                    },
+                    rest,
+                )),
+                (EmbeddedStatement::Executable(Executable::Labeled(_)), _) => Err(unexpected),
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct SwitchEntry(Switching);
+
+impl Grammar for SwitchEntry {
+    type Output = Entry;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Entry, Miss> {
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Case | Keyword::Default)) => {
+                let (label, after) = Cut(SwitchLabel).run(input)?;
+                match after.current().map(|lexeme| lexeme.token.kind) {
+                    Some(TokenKind::Punct(Punct::Arrow)) => {
+                        let ((arrow, body), rest) =
+                            Cut(Seq(Any, RuleGrammar(self.0))).run(after)?;
+                        Ok((Entry::Rule { label, arrow, body }, rest))
+                    }
+                    _ => {
+                        let ((colon, statements), rest) = Cut(Seq(
+                            Is(Accept::ColonOrArrow),
+                            Many(Map(
+                                Seq(Unclosed, Cut(BlockStatementGrammar)),
+                                |((), statement)| statement,
+                            )),
+                        ))
+                        .run(after)?;
+                        Ok((
+                            Entry::Group {
+                                label,
+                                colon,
+                                statements,
+                            },
+                            rest,
+                        ))
+                    }
+                }
+            }
+            Some(TokenKind::Punct(Punct::RBrace)) | None => Err(Miss::Declined),
+            Some(_) => Err(Miss::Failed(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::CaseDefaultOrBrace,
+                    rule: Rule::Current,
+                    at: input.pos,
+                    split: input.split,
+                }),
+                committed: true,
+            })),
+        }
+    }
+}
+
+pub(super) struct SwitchBlock {
+    pub(super) open: Lexeme,
+    pub(super) entries: Vec<Entry>,
+    pub(super) close: Lexeme,
+}
+
+pub(super) struct Switch {
+    pub(super) keyword: Lexeme,
+    pub(super) selector: Condition,
+    pub(super) block: SwitchBlock,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SwitchGrammar(pub(super) Switching);
+
+impl Grammar for SwitchGrammar {
+    type Output = Switch;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Switch> {
+        Map(
+            Seq(
+                Any,
+                Seq(
+                    ParExpression,
+                    Seq(
+                        Is(Accept::LeftBrace),
+                        Seq(Many(SwitchEntry(self.0)), Is(Accept::RightBrace)),
+                    ),
+                ),
+            ),
+            |(keyword, (selector, (open, (entries, close))))| Switch {
+                keyword,
+                selector,
+                block: SwitchBlock {
+                    open,
+                    entries,
+                    close,
+                },
+            },
+        )
+        .run(input)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::syntax::Element;
+    use crate::parser::{Parser, Scanned};
+
+    type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    #[test]
+    fn when_block_with_a_switch_or_a_yield_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 26] = [
+            (
+                "{ switch (x) { case 1: a(); b(); case 2: default: c(); } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (Literal)) (ExpressionStmt (MethodCall (Name) (Arguments))) (ExpressionStmt (MethodCall (Name) (Arguments)))) (SwitchGroup (SwitchLabel (Literal))) (SwitchGroup (SwitchLabel) (ExpressionStmt (MethodCall (Name) (Arguments)))))))",
+                ),
+            ),
+            (
+                "{ switch (x) { case 1 -> a(); case 2 -> {} default -> throw e; } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Literal)) (ExpressionStmt (MethodCall (Name) (Arguments)))) (SwitchRule (SwitchLabel (Literal)) (Block)) (SwitchRule (SwitchLabel) (ThrowStmt (Name))))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case String s when s.isEmpty() -> a(); } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType)) (Guard (MethodCall (Name) (Arguments)))) (ExpressionStmt (MethodCall (Name) (Arguments)))))))",
+                ),
+            ),
+            (
+                "{ x = switch (y) { case 1 -> 2; case 2 -> { yield 3; } default -> throw e; }; }",
+                Ok(
+                    "(Block (ExpressionStmt (Assignment (Name) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel (Literal)) (ExpressionStmt (Literal))) (SwitchRule (SwitchLabel (Literal)) (Block (YieldStmt (Literal)))) (SwitchRule (SwitchLabel) (ThrowStmt (Name))))))))",
+                ),
+            ),
+            (
+                "{ x = switch (y) { case 1: yield 2; default: yield 3; }; }",
+                Ok(
+                    "(Block (ExpressionStmt (Assignment (Name) (SwitchExpr (Name) (SwitchBlock (SwitchGroup (SwitchLabel (Literal)) (YieldStmt (Literal))) (SwitchGroup (SwitchLabel) (YieldStmt (Literal))))))))",
+                ),
+            ),
+            (
+                "{ x = switch (y) { default -> 1; }.f(); }",
+                Ok(
+                    "(Block (ExpressionStmt (Assignment (Name) (MethodCall (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))) (Arguments)))))",
+                ),
+            ),
+            ("{ yield ++x; }", Ok("(Block (YieldStmt (Unary (Name))))")),
+            ("{ yield -1; }", Ok("(Block (YieldStmt (Unary (Literal))))")),
+            (
+                "{ yield (x); }",
+                Ok("(Block (YieldStmt (Parenthesized (Name))))"),
+            ),
+            (
+                "{ yield (int) x; }",
+                Ok("(Block (YieldStmt (Cast (PrimitiveType) (Name))))"),
+            ),
+            (
+                "{ yield (x) -> y; }",
+                Ok("(Block (YieldStmt (Lambda (LambdaParameters) (Name))))"),
+            ),
+            (
+                "{ yield (a, b) -> c; }",
+                Ok("(Block (YieldStmt (Lambda (LambdaParameters) (Name))))"),
+            ),
+            (
+                "{ yield ++; }",
+                Ok("(Block (ExpressionStmt (Postfix (Name))))"),
+            ),
+            (
+                "{ yield = 1; }",
+                Ok("(Block (ExpressionStmt (Assignment (Name) (Literal))))"),
+            ),
+            (
+                "{ yield(); }",
+                Err((2, "invalid use of a restricted identifier 'yield' (...)")),
+            ),
+            (
+                "{ yield (x, y); }",
+                Err((2, "invalid use of a restricted identifier 'yield' (...)")),
+            ),
+            (
+                "{ yield (a<b, c>) x; }",
+                Ok(
+                    "(Block (YieldStmt (Cast (ClassType (TypeArguments (ClassType) (ClassType))) (Name))))",
+                ),
+            ),
+            ("{ yield; }", Err((7, "illegal start of expression"))),
+            ("{ yield [0]; }", Err((8, "not a statement"))),
+            (
+                "{ switch (x) { case 1 x(); } }",
+                Err((21, ": or -> expected")),
+            ),
+            (
+                "{ switch (x) { x(); } }",
+                Err((15, "case, default, or '}' expected")),
+            ),
+            (
+                "{ switch (x) { default when b -> {} } }",
+                Err((23, "guards are only allowed for case with a pattern")),
+            ),
+            (
+                "{ switch (x) { case 1 when b -> {} } }",
+                Err((22, "guards are only allowed for case with a pattern")),
+            ),
+            (
+                "{ switch (x) { case 1 -> ; } }",
+                Err((
+                    25,
+                    "unexpected statement in case, expected is an expression, a block or a throw statement",
+                )),
+            ),
+            (
+                "{ switch (x) { case 1 -> int y = 1; } }",
+                Err((29, "variable declaration not allowed here")),
+            ),
+            (
+                "{ x = switch (y) { case 1 -> if (z) {} }; }",
+                Err((29, "illegal start of expression")),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser
+                .block()
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .map_err(|error| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+}
