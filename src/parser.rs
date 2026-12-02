@@ -3,6 +3,7 @@ mod declarations;
 mod expressions;
 mod grammar;
 mod lambdas;
+mod names;
 mod operators;
 mod parens;
 mod projection;
@@ -1287,6 +1288,58 @@ mod tests {
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/reject-annotated-index-unclosed/input.java"),
+                33,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-index-unclosed-after-newline/input.java"
+                ),
+                33,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-method-reference-unclosed-after-newline/input.java"
+                ),
+                34,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-array-class-literal/input.java"
+                ),
+                39,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-array-class-literal-after-newline/input.java"
+                ),
+                63,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-generic-method-reference-after-newline/input.java"
+                ),
+                49,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-index-after-newline/input.java"
+                ),
+                46,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-index-lambda-after-newline/input.java"
+                ),
+                78,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-index-lambda-after-comment/input.java"
+                ),
+                78,
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-cast-var-type/input.java"),
                 39,
             ),
@@ -1825,9 +1878,9 @@ import a.B;"#,
             (r#"class A { void f() { record[] x; } }"#, 21),
             (r#"class A { void f() { final record[] x; } }"#, 27),
             (r#"class A { void f() { yield[] x; } }"#, 21),
-            (r#"class A { void f() { x = int @A [].class; } }"#, 29),
-            (r#"class A { void f() { x = a.b @A [].class; } }"#, 29),
-            (r#"class A { void f() { x = a @A [] @B [].class; } }"#, 27),
+            (r#"class A { void f() { x = int @A [].class; } }"#, 40),
+            (r#"class A { void f() { x = a.b @A [].class; } }"#, 40),
+            (r#"class A { void f() { x = a @A [] @B [].class; } }"#, 44),
             (r#"class A { void f() { static int x; } }"#, 21),
             (r#"class A { void f() { public int x; } }"#, 21),
             (r#"class A { void f() { native int x; } }"#, 21),
@@ -2164,6 +2217,76 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/reject-annotated-index-unclosed/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-index-unclosed/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-index-unclosed-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-index-unclosed-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-method-reference-unclosed-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-generic-method-reference-unclosed-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-array-class-literal/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-array-class-literal/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-array-class-literal-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-array-class-literal-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-generic-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-generic-method-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-index-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-index-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-index-lambda-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-index-lambda-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-index-lambda-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-index-lambda-after-comment/expected.error"
+                ),
+            ),
             (
                 include_str!("../tests/fixtures/gjf/reject-cast-var-type/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-cast-var-type/expected.error"),

@@ -1,6 +1,7 @@
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
 use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
+use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
 use super::operators::{Assigned, Conditioned, Operand, Operation, Target};
 use super::parens::{Cast, Parenthesized};
 use super::selectors::{
@@ -75,7 +76,6 @@ pub(super) enum Construct {
     Type(Type),
     ClassType(ClassType<TypeArguments>),
     ArrayInitializer(ArrayInitializer),
-    TypeArguments(TypeArguments),
     TypeOrVoid(TypeOrVoid),
 }
 
@@ -229,7 +229,6 @@ pub(super) fn project(construct: Construct) -> Tree {
         Construct::Type(ty) => ty.tree(),
         Construct::ArrayInitializer(initializer) => initializer.tree(),
         Construct::ClassType(class) => class.tree(),
-        Construct::TypeArguments(arguments) => arguments.tree(),
         Construct::TypeOrVoid(ty) => ty.tree(),
     }
 }
@@ -726,6 +725,8 @@ impl From<Operand> for Term {
     fn from(operand: Operand) -> Self {
         match operand {
             Operand::Leaf(leaf) => Term::Leaf(leaf),
+            Operand::Named(named) => Term::from(*named),
+            Operand::Basic(basic) => Term::from(*basic),
             Operand::Cast(cast) => {
                 let Cast {
                     open,
@@ -933,5 +934,129 @@ impl From<Lambda> for Term {
                 body,
             ],
         })
+    }
+}
+
+impl Typed {
+    fn on(self, class: Tree) -> Term {
+        let dimension =
+            |dimension: Dimension| Piece::Tree(project(Construct::Dimension(dimension)));
+        match self {
+            Typed::Array(Arrayed {
+                first,
+                dimensions,
+                suffix,
+            }) => {
+                let array = Term::Tree(Tree {
+                    kind: NodeKind::ArrayType,
+                    children: [Piece::Tree(class), dimension(first)]
+                        .into_iter()
+                        .chain(dimensions.into_iter().map(dimension))
+                        .collect(),
+                });
+                match suffix {
+                    Some(literal) => literal.on(array),
+                    None => array,
+                }
+            }
+            Typed::Generic(Generic {
+                arguments,
+                members,
+                dimensions,
+            }) => {
+                let generic = Tree {
+                    kind: NodeKind::ClassType,
+                    children: class
+                        .children
+                        .into_iter()
+                        .chain([Piece::Tree(arguments.tree())])
+                        .chain(members.into_iter().flat_map(|(dot, (name, arguments))| {
+                            [Piece::Token(dot), Piece::Token(name)]
+                                .into_iter()
+                                .chain(arguments.map(|arguments| Piece::Tree(arguments.tree())))
+                        }))
+                        .collect(),
+                };
+                match dimensions.is_empty() {
+                    true => Term::Tree(generic),
+                    false => Term::Tree(Tree {
+                        kind: NodeKind::ArrayType,
+                        children: std::iter::once(Piece::Tree(generic))
+                            .chain(dimensions.into_iter().map(dimension))
+                            .collect(),
+                    }),
+                }
+            }
+        }
+    }
+}
+
+impl From<Named> for Term {
+    fn from(named: Named) -> Self {
+        let Named { name, read, rest } = named;
+        let class = |fields: Vec<(Lexeme, Lexeme)>| Tree {
+            kind: NodeKind::ClassType,
+            children: std::iter::once(Piece::Token(name))
+                .chain(
+                    fields
+                        .into_iter()
+                        .flat_map(|(dot, field)| [Piece::Token(dot), Piece::Token(field)]),
+                )
+                .collect(),
+        };
+        let named = Term::Tree(Tree {
+            kind: NodeKind::Name,
+            children: vec![Piece::Token(name)],
+        });
+        let base = match read {
+            Read::Typed { fields, typed } => typed.on(class(fields)),
+            Read::ClassLiteral { fields, literal } => literal.on(Term::Tree(class(fields))),
+            Read::Referenced { fields } => Term::Tree(class(fields)),
+            Read::Qualified(qualident) => qualident.on(named),
+        };
+        rest.into_iter().fold(base, |term, rest| rest.on(term))
+    }
+}
+
+impl From<BasicTerm> for Term {
+    fn from(term: BasicTerm) -> Self {
+        let keyword = |kind, keyword| {
+            Term::Tree(Tree {
+                kind,
+                children: vec![Piece::Token(keyword)],
+            })
+        };
+        let (literal, rest) = match term {
+            BasicTerm::Primitive {
+                keyword: primitive,
+                dimensions,
+                suffix,
+                rest,
+            } => {
+                let base = keyword(NodeKind::PrimitiveType, primitive);
+                let ty = match (dimensions.is_empty(), base) {
+                    (true, base) => base,
+                    (false, base) => Term::Tree(Tree {
+                        kind: NodeKind::ArrayType,
+                        children: std::iter::once(base.into())
+                            .chain(dimensions.into_iter().map(|dimension| {
+                                Piece::Tree(project(Construct::Dimension(dimension)))
+                            }))
+                            .collect(),
+                    }),
+                };
+                let literal = match suffix {
+                    Some(literal) => literal.on(ty),
+                    None => ty,
+                };
+                (literal, rest)
+            }
+            BasicTerm::Void {
+                keyword: void,
+                literal,
+                rest,
+            } => (literal.on(keyword(NodeKind::VoidType, void)), rest),
+        };
+        rest.into_iter().fold(literal, |term, rest| rest.on(term))
     }
 }

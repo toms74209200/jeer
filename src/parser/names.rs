@@ -1,0 +1,629 @@
+use std::marker::PhantomData;
+
+use super::Parser;
+use super::grammar::{
+    Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET, Lexeme,
+    Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran, Reason,
+    Rule, Seq,
+};
+use super::operators::Mode;
+use super::selectors::{
+    COLON_COLON, ClassLiteral, End, OPEN_BRACKET, OpenIndex, Qualident, Qualified, Qualify, Rest,
+    RestSelector, Segment,
+};
+use super::types::{
+    ACCEPTED_TYPE_ARGUMENTS, ANNOTATIONS, DIMENSIONS, Dimension, PRIMITIVE, TYPE_ARGUMENTS,
+    TypeArguments,
+};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
+
+type Fields = Vec<(Lexeme, Lexeme)>;
+
+pub(super) struct Arrayed {
+    pub(super) first: Dimension,
+    pub(super) dimensions: Vec<Dimension>,
+    pub(super) suffix: Option<ClassLiteral>,
+}
+
+pub(super) struct Generic {
+    pub(super) arguments: TypeArguments,
+    pub(super) members: Vec<(Lexeme, (Lexeme, Option<TypeArguments>))>,
+    pub(super) dimensions: Vec<Dimension>,
+}
+
+pub(super) enum Typed {
+    Array(Arrayed),
+    Generic(Generic),
+}
+
+pub(super) enum Read {
+    Typed {
+        fields: Fields,
+        typed: Typed,
+    },
+    ClassLiteral {
+        fields: Fields,
+        literal: ClassLiteral,
+    },
+    Referenced {
+        fields: Fields,
+    },
+    Qualified(Qualident),
+}
+
+enum Reading {
+    Decided(Read),
+    Plain {
+        segments: Vec<(Lexeme, Segment)>,
+        fields: Fields,
+    },
+}
+
+pub(super) struct Named {
+    pub(super) name: Lexeme,
+    pub(super) read: Read,
+    pub(super) rest: Vec<Rest>,
+}
+
+pub(super) enum BasicTerm {
+    Primitive {
+        keyword: Lexeme,
+        dimensions: Vec<Dimension>,
+        suffix: Option<ClassLiteral>,
+        rest: Vec<Rest>,
+    },
+    Void {
+        keyword: Lexeme,
+        literal: ClassLiteral,
+        rest: Vec<Rest>,
+    },
+}
+
+enum Unbound {
+    Member,
+    Expression,
+}
+
+fn unbound(parser: &Parser, at: usize, depth: isize) -> Unbound {
+    match parser.kind(at) {
+        TokenKind::Identifier
+        | TokenKind::Keyword(
+            Keyword::Underscore
+            | Keyword::Extends
+            | Keyword::Super
+            | Keyword::Byte
+            | Keyword::Short
+            | Keyword::Int
+            | Keyword::Long
+            | Keyword::Float
+            | Keyword::Double
+            | Keyword::Boolean
+            | Keyword::Char,
+        )
+        | TokenKind::Punct(
+            Punct::Question
+            | Punct::Dot
+            | Punct::RBracket
+            | Punct::LBracket
+            | Punct::Comma
+            | Punct::At,
+        ) => unbound(parser, at + 1, depth),
+        TokenKind::Punct(Punct::LParen) => skipped(parser, at, 0, depth),
+        TokenKind::Punct(Punct::Lt) => unbound(parser, at + 1, depth + 1),
+        TokenKind::Punct(closer @ (Punct::Gt | Punct::GtGt | Punct::GtGtGt)) => {
+            let closed = depth
+                - match closer {
+                    Punct::GtGtGt => 3,
+                    Punct::GtGt => 2,
+                    _ => 1,
+                };
+            match (closed, parser.kind(at + 1)) {
+                (0, TokenKind::Punct(Punct::Dot | Punct::LBracket | Punct::ColonColon)) => {
+                    Unbound::Member
+                }
+                (0, _) => Unbound::Expression,
+                _ => unbound(parser, at + 1, closed),
+            }
+        }
+        _ => Unbound::Expression,
+    }
+}
+
+fn skipped(parser: &Parser, at: usize, nesting: usize, depth: isize) -> Unbound {
+    match (parser.kind(at), nesting) {
+        (TokenKind::Eof, _) => Unbound::Expression,
+        (TokenKind::Punct(Punct::LParen), _) => skipped(parser, at + 1, nesting + 1, depth),
+        (TokenKind::Punct(Punct::RParen), 1) => unbound(parser, at + 1, depth),
+        (TokenKind::Punct(Punct::RParen), _) => {
+            skipped(parser, at + 1, nesting.saturating_sub(1), depth)
+        }
+        _ => skipped(parser, at + 1, nesting, depth),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct UnboundMemberRef;
+
+impl Grammar for UnboundMemberRef {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        let parser = Parser {
+            scan: input.scan,
+            pos: input.pos,
+            raw: 0,
+            split: input.split,
+        };
+        match (parser.kind(0), unbound(&parser, 0, 0)) {
+            (TokenKind::Punct(Punct::Lt), Unbound::Member) => Ok(((), input)),
+            _ => Err(Miss::Declined),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct BracketsTail(Message);
+
+impl Grammar for BracketsTail {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (annotations, rest) = ANNOTATIONS.run(input)?;
+        let refused = |message: Message, rule: Rule, at: usize| Failure {
+            reason: Reason::Failed(Proposition {
+                message,
+                rule,
+                at,
+                split: None,
+            }),
+            committed: true,
+        };
+        match (
+            rest.current().map(|lexeme| lexeme.token.kind),
+            annotations.is_empty(),
+        ) {
+            (Some(TokenKind::Punct(Punct::LBracket)), _) => Err(refused(
+                Message::Expected(Accept::RightBracket),
+                Rule::PreviousEnd,
+                rest.pos + 1,
+            )),
+            (_, false) => Err(refused(self.0, Rule::Current, input.pos)),
+            (_, true) => Ok(((), input)),
+        }
+    }
+}
+
+const CLASS: Is = Is(Accept::Class);
+
+const CLOSE_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::RBracket)]);
+
+const VOID: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Void)]);
+
+type SuffixGrammar = Alt<
+    Map<Seq<Is, Is>, fn((Lexeme, Lexeme)) -> Option<ClassLiteral>>,
+    Alt<Map<Peek<OneOf>, fn(()) -> Option<ClassLiteral>>, Fail<Option<ClassLiteral>>>,
+>;
+
+const SUFFIX: SuffixGrammar = Alt(
+    Map(Seq(DOT, CLASS), |(dot, keyword)| {
+        Some(ClassLiteral { dot, keyword })
+    }),
+    Alt(
+        Map(Peek(COLON_COLON), |()| None),
+        Fail(Message::DotClassExpected, Rule::Current, PhantomData),
+    ),
+);
+
+#[derive(Clone, Copy)]
+struct AnnotatedSuffix;
+
+impl Grammar for AnnotatedSuffix {
+    type Output = Option<ClassLiteral>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<ClassLiteral>> {
+        match Seq(SUFFIX, Here).run(input)? {
+            ((Some(_), (at, split)), _) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::NoAnnotationsOnDotClass,
+                    rule: Rule::Current,
+                    at,
+                    split,
+                }),
+                committed: true,
+            }),
+            ((None, _), rest) => Ok((None, rest)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TypedStart;
+
+impl Grammar for TypedStart {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        Alt(
+            Peek(Ahead(ANNOTATIONS, Ahead(OPEN_BRACKET, CLOSE_BRACKET))),
+            UnboundMemberRef,
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ArrayEnd;
+
+impl Grammar for ArrayEnd {
+    type Output = Typed;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Typed, Miss> {
+        let ((), input) =
+            Peek(Ahead(ANNOTATIONS, Ahead(OPEN_BRACKET, CLOSE_BRACKET))).run(input)?;
+        let commit = |failure: Failure| {
+            Miss::Failed(Failure {
+                committed: true,
+                ..failure
+            })
+        };
+        let ((annotations, (open, close)), rest) =
+            Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET))
+                .run(input)
+                .map_err(commit)?;
+        let ((dimensions, ()), rest) =
+            Seq(DIMENSIONS, BracketsTail(Message::IllegalStartOfExpression))
+                .run(rest)
+                .map_err(commit)?;
+        let first = Dimension {
+            annotations,
+            open,
+            close,
+        };
+        let annotated = std::iter::once(&first)
+            .chain(&dimensions)
+            .any(|dimension| !dimension.annotations.is_empty());
+        let (suffix, rest) = match annotated {
+            true => AnnotatedSuffix.run(rest),
+            false => SUFFIX.run(rest),
+        }
+        .map_err(commit)?;
+        Ok((
+            Typed::Array(Arrayed {
+                first,
+                dimensions,
+                suffix,
+            }),
+            rest,
+        ))
+    }
+}
+
+type Members = Vec<(Lexeme, (Lexeme, Option<TypeArguments>))>;
+
+#[derive(Clone, Copy)]
+struct GenericEnd;
+
+impl Grammar for GenericEnd {
+    type Output = Typed;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Typed, Miss> {
+        let ((), input) = UnboundMemberRef.run(input)?;
+        let commit = |failure: Failure| {
+            Miss::Failed(Failure {
+                committed: true,
+                ..failure
+            })
+        };
+        let ((arguments, members), rest): ((TypeArguments, Members), _) = Seq(
+            ACCEPTED_TYPE_ARGUMENTS,
+            Many(Seq(DOT, Seq(Name, Opt(TYPE_ARGUMENTS)))),
+        )
+        .run(input)
+        .map_err(|miss| miss.settle().map_or(Miss::Declined, commit))?;
+        let illegal = match members.is_empty() {
+            true => Message::IllegalStartOfExpression,
+            false => Message::IllegalStartOfType,
+        };
+        let ((dimensions, ()), rest) = Seq(DIMENSIONS, BracketsTail(illegal))
+            .run(rest)
+            .map_err(commit)?;
+        match rest.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::ColonColon)) => Ok((
+                Typed::Generic(Generic {
+                    arguments,
+                    members,
+                    dimensions,
+                }),
+                rest,
+            )),
+            _ => Err(commit(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: illegal,
+                    rule: Rule::Current,
+                    at: rest.pos,
+                    split: rest.split,
+                }),
+                committed: true,
+            })),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct NameTerm(pub(super) Mode);
+
+impl Grammar for NameTerm {
+    type Output = Named;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Named> {
+        let ((name, Qualident { segments, end }), rest) = Seq(Name, Qualify(self.0)).run(input)?;
+        let commit = |failure: Failure| Failure {
+            committed: true,
+            ..failure
+        };
+        let illegal = |at: usize, split| Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::IllegalStartOfExpression,
+                rule: Rule::Current,
+                at,
+                split,
+            }),
+            committed: true,
+        };
+        let fields: Option<Fields> = segments
+            .iter()
+            .map(|(dot, segment)| match segment {
+                Segment::Field(field) => Some((*dot, *field)),
+                Segment::Typed(..) => None,
+            })
+            .collect();
+        let ends = Opt(Alt(ArrayEnd, GenericEnd));
+        let (reading, rest) = match (end, fields) {
+            (None, Some(fields)) => match ends.run(rest).map_err(commit)? {
+                (Some(typed), rest) => (Reading::Decided(Read::Typed { fields, typed }), rest),
+                (None, rest) => (Reading::Plain { segments, fields }, rest),
+            },
+            (None, None) => {
+                let (_, after) = Alt(
+                    Alt(ArrayEnd, GenericEnd),
+                    Fail::<Typed>(
+                        Message::IllegalStartOfExpression,
+                        Rule::Current,
+                        PhantomData,
+                    ),
+                )
+                .run(rest)
+                .map_err(commit)?;
+                return Err(illegal(after.pos, after.split));
+            }
+            (Some(End::Dotted(dot, qualified)), Some(fields)) => match *qualified {
+                Qualified::Class(keyword) => (
+                    Reading::Decided(Read::ClassLiteral {
+                        fields,
+                        literal: ClassLiteral { dot, keyword },
+                    }),
+                    rest,
+                ),
+                qualified => (
+                    Reading::Decided(Read::Qualified(Qualident {
+                        segments,
+                        end: Some(End::Dotted(dot, Box::new(qualified))),
+                    })),
+                    rest,
+                ),
+            },
+            (end, _) => (
+                Reading::Decided(Read::Qualified(Qualident { segments, end })),
+                rest,
+            ),
+        };
+        let rest = match rest.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::At)) => {
+                let ((at, _), after) = Seq(Here, ANNOTATIONS).run(rest).map_err(commit)?;
+                Opt(OpenIndex(self.0)).run(after).map_err(commit)?;
+                return Err(illegal(at.0, at.1));
+            }
+            _ => rest,
+        };
+        let (rest_selectors, rest) = Many(RestSelector(self.0)).run(rest).map_err(commit)?;
+        let read = match (reading, rest_selectors.first()) {
+            (Reading::Plain { fields, .. }, Some(Rest::Reference(_))) => {
+                Read::Referenced { fields }
+            }
+            (Reading::Plain { segments, .. }, _) => Read::Qualified(Qualident {
+                segments,
+                end: None,
+            }),
+            (Reading::Decided(read), _) => read,
+        };
+        Ok((
+            Named {
+                name,
+                read,
+                rest: rest_selectors,
+            },
+            rest,
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BasicTermGrammar(pub(super) Mode);
+
+impl Grammar for BasicTermGrammar {
+    type Output = BasicTerm;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, BasicTerm, Miss> {
+        let commit = |failure: Failure| {
+            Miss::Failed(Failure {
+                committed: true,
+                ..failure
+            })
+        };
+        let selectors = Many(RestSelector(self.0));
+        match (PRIMITIVE.run(input), VOID.run(input)) {
+            (Ok((keyword, rest)), _) => {
+                let ((dimensions, ()), rest) =
+                    Seq(DIMENSIONS, BracketsTail(Message::IllegalStartOfExpression))
+                        .run(rest)
+                        .map_err(commit)?;
+                let (suffix, rest) = match dimensions
+                    .iter()
+                    .any(|dimension| !dimension.annotations.is_empty())
+                {
+                    true => AnnotatedSuffix.run(rest),
+                    false => SUFFIX.run(rest),
+                }
+                .map_err(commit)?;
+                let (rest_selectors, rest) = selectors.run(rest).map_err(commit)?;
+                Ok((
+                    BasicTerm::Primitive {
+                        keyword,
+                        dimensions,
+                        suffix,
+                        rest: rest_selectors,
+                    },
+                    rest,
+                ))
+            }
+            (_, Ok((keyword, rest))) => match rest.current().map(|lexeme| lexeme.token.kind) {
+                Some(TokenKind::Punct(Punct::Dot)) => {
+                    let ((dot, class), rest) = Seq(DOT, CLASS).run(rest).map_err(commit)?;
+                    let (rest_selectors, rest) = selectors.run(rest).map_err(commit)?;
+                    Ok((
+                        BasicTerm::Void {
+                            keyword,
+                            literal: ClassLiteral {
+                                dot,
+                                keyword: class,
+                            },
+                            rest: rest_selectors,
+                        },
+                        rest,
+                    ))
+                }
+                _ => Err(commit(Failure {
+                    reason: Reason::Failed(Proposition {
+                        message: Message::IllegalStartOfExpression,
+                        rule: Rule::Current,
+                        at: keyword.at,
+                        split: None,
+                    }),
+                    committed: true,
+                })),
+            },
+            _ => Err(Miss::Declined),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::syntax::Element;
+    use crate::parser::{Parser, Scanned};
+
+    type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    #[test]
+    fn when_expression_with_a_name_or_basic_type_that_starts_a_type_then_returns_its_tree_or_javac_s_error()
+     {
+        let cases: [Case; 32] = [
+            ("a.class", Ok("(ClassLiteral (ClassType))")),
+            ("a.b.class", Ok("(ClassLiteral (ClassType))")),
+            ("a.b::m", Ok("(MethodReference (ClassType))")),
+            (
+                "A::<T>f",
+                Ok("(MethodReference (ClassType) (TypeArguments (ClassType)))"),
+            ),
+            (
+                "a[].class",
+                Ok("(ClassLiteral (ArrayType (ClassType) (Dimension)))"),
+            ),
+            (
+                "a.b[][]::new",
+                Ok("(MethodReference (ArrayType (ClassType) (Dimension) (Dimension)))"),
+            ),
+            (
+                "a.B<C>.D::m",
+                Ok("(MethodReference (ClassType (TypeArguments (ClassType))))"),
+            ),
+            (
+                "A<B>[]::new",
+                Ok(
+                    "(MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension)))",
+                ),
+            ),
+            ("a < b > c", Ok("(Binary (Binary (Name) (Name)) (Name))")),
+            (
+                "int[].class",
+                Ok("(ClassLiteral (ArrayType (PrimitiveType) (Dimension)))"),
+            ),
+            (
+                "int[]::new",
+                Ok("(MethodReference (ArrayType (PrimitiveType) (Dimension)))"),
+            ),
+            ("void.class", Ok("(ClassLiteral (VoidType))")),
+            ("a.b[0]", Ok("(ArrayAccess (FieldAccess (Name)) (Literal))")),
+            ("a.this", Ok("(This (Name))")),
+            (
+                "a[].class.getName()",
+                Ok("(MethodCall (ClassLiteral (ArrayType (ClassType) (Dimension))) (Arguments))"),
+            ),
+            ("a[].x", Err((4, "class expected"))),
+            ("a[]", Err((3, "reached end of file while parsing"))),
+            ("int.x", Err((4, "class expected"))),
+            ("void[]", Err((0, "illegal start of expression"))),
+            (
+                "a @A [].class;",
+                Err((
+                    13,
+                    "no annotations are allowed in the type of a class literal",
+                )),
+            ),
+            ("a<b>.c;", Err((6, "illegal start of type"))),
+            ("a<b>[];", Err((6, "illegal start of expression"))),
+            ("int @A;", Err((4, "illegal start of expression"))),
+            ("a @A x", Err((2, "illegal start of expression"))),
+            ("A<B>[0]::m", Err((5, "']' expected"))),
+            ("a<b,>::m", Err((4, "illegal start of type"))),
+            ("a<b c>::m", Err((3, "> expected"))),
+            ("a.<T>b[];", Err((8, "'.class' expected"))),
+            ("a.<T>b[].class;", Err((14, "illegal start of expression"))),
+            ("a.<T>b<c>::m", Err((9, "illegal start of expression"))),
+            ("a @A [b c];", Err((2, "illegal start of expression"))),
+            ("a @A [b];", Err((2, "illegal start of expression"))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser
+                .expression()
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .map_err(|error| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_guard_with_a_lambda_in_an_index_after_a_name_then_returns_javac_s_error() {
+        let (scanned, _) = Scanned::new("a[(b) -> c] -> 1").expect("the source lexes");
+        let mut parser = Parser::from(&scanned);
+
+        let result = parser
+            .guard()
+            .map_err(|error| (error.offset, error.message));
+
+        assert_eq!(result.err(), Some((5, "']' expected".to_owned())));
+    }
+}

@@ -8,6 +8,7 @@ use super::grammar::{
 };
 use super::lambdas::Lambda;
 use super::lambdas::SingleLambda;
+use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
 use super::projection::Term;
 use super::selectors::{QUALIFIED, Rest};
@@ -57,6 +58,8 @@ pub(super) enum Operand {
     Leaf(Bridged<Node>),
     Lambda(Box<Lambda>, Vec<Rest>),
     Cast(Box<Cast>),
+    Named(Box<Named>),
+    Basic(Box<BasicTerm>),
     Parenthesized(Box<Parenthesized>, Vec<Rest>),
     Prefix(Lexeme, Box<Operand>),
     Postfix(Box<Operand>, Lexeme),
@@ -237,14 +240,25 @@ impl Grammar for Term3 {
     type Output = Operand;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
-        let primary = Map(Bridge(|parser| parser.primary()), Operand::Leaf);
+        let rest = Alt(
+            Parenthesis(self.0),
+            Alt(
+                Map(NameTerm(self.0), |named| Operand::Named(Box::new(named))),
+                Alt(
+                    Map(BasicTermGrammar(self.0), |basic| {
+                        Operand::Basic(Box::new(basic))
+                    }),
+                    Map(Bridge(|parser| parser.primary()), Operand::Leaf),
+                ),
+            ),
+        );
         match self.0 {
             Mode::Lambdas => Alt(
                 Map(SingleLambda, |(lambda, rest)| Operand::Lambda(lambda, rest)),
-                Alt(Parenthesis(self.0), primary),
+                rest,
             )
             .run(input),
-            Mode::NoLambda => Alt(Parenthesis(self.0), primary).run(input),
+            Mode::NoLambda => rest.run(input),
         }
     }
 }

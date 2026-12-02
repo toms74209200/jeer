@@ -56,6 +56,8 @@ pub(super) enum Message {
     VarArrayElement,
     ExpectedCommaParenOrBracket,
     VarargsLegacyArray,
+    DotClassExpected,
+    NoAnnotationsOnDotClass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +77,7 @@ pub(super) enum Accept {
     LeftParen,
     RightParen,
     Arrow,
+    Greater,
     Colon,
 }
 
@@ -96,6 +99,7 @@ impl Accept {
             Accept::LeftParen => TokenKind::Punct(Punct::LParen),
             Accept::RightParen => TokenKind::Punct(Punct::RParen),
             Accept::Arrow => TokenKind::Punct(Punct::Arrow),
+            Accept::Greater => TokenKind::Punct(Punct::Gt),
             Accept::Colon => TokenKind::Punct(Punct::Colon),
         }
     }
@@ -117,6 +121,7 @@ impl Accept {
             Accept::LeftParen => "'('",
             Accept::RightParen => "')'",
             Accept::Arrow => "->",
+            Accept::Greater => ">",
             Accept::Colon => ":",
         }
     }
@@ -266,6 +271,10 @@ impl Scan<'_> {
             }
             (Some(_), Message::VarargsLegacyArray) => {
                 "legacy array notation not allowed on variable-arity parameter".to_owned()
+            }
+            (Some(_), Message::DotClassExpected) => "'.class' expected".to_owned(),
+            (Some(_), Message::NoAnnotationsOnDotClass) => {
+                "no annotations are allowed in the type of a class literal".to_owned()
             }
             (Some(_), Message::ArrayWithTypeArguments) => {
                 "cannot create array with type arguments".to_owned()
