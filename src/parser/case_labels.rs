@@ -1,0 +1,368 @@
+use super::Parser;
+use super::declarations::PatternModifiers;
+use super::grammar::{
+    Any, COMMA, Failure, Grammar, Here, Input, Lexeme, Map, Message, Opt, Proposition, Ran, Reason,
+    Rule, Seq,
+};
+use super::operators::{Assigned, Assignment, Conditioned, NO_LAMBDA_UNARY, Operand, Operation};
+use super::patterns::{MODIFIERS, Modified, Pattern, PatternPosition, patterned};
+use super::selectors::Head;
+use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Analyzed {
+    Pattern,
+    Expression,
+}
+
+pub(super) enum CaseLabel {
+    Default(Lexeme),
+    Null(Assigned),
+    Pattern(Box<Pattern>),
+    Constant(Assigned),
+}
+
+pub(super) struct CaseLabels {
+    pub(super) first: CaseLabel,
+    pub(super) rest: Vec<(Lexeme, CaseLabel)>,
+}
+
+pub(super) enum Allowing {
+    Default,
+    NoDefault,
+}
+
+pub(super) fn labels<'a>(allowing: Allowing, input: Input<'a>) -> Ran<'a, CaseLabels> {
+    let refused = Failure {
+        reason: Reason::Failed(Proposition {
+            message: Message::DefaultLabelNotAllowed,
+            rule: Rule::Current,
+            at: input.pos,
+            split: input.split,
+        }),
+        committed: true,
+    };
+    let (label, after) = match (input.current().map(|lexeme| lexeme.token.kind), allowing) {
+        (Some(TokenKind::Keyword(Keyword::Default)), Allowing::Default) => {
+            Map(Any, CaseLabel::Default).run(input)?
+        }
+        (Some(TokenKind::Keyword(Keyword::Default)), Allowing::NoDefault) => return Err(refused),
+        (_, _) => {
+            let (modified, after): (Modified, _) = Seq(Here, MODIFIERS).run(input)?;
+            let parser = Parser {
+                scan: after.scan,
+                pos: after.pos,
+                raw: 0,
+                split: after.split,
+            };
+            match (
+                &modified.1.value.0,
+                analyze(&parser, 0, 0, 0, Analyzed::Expression),
+            ) {
+                (PatternModifiers::None, Analyzed::Expression) => {
+                    let (constant, rest) =
+                        Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY).run(after)?;
+                    match &constant {
+                        Assigned {
+                            target:
+                                Conditioned {
+                                    condition: Operation::Operand(Operand::Headed(head, selectors)),
+                                    branches: None,
+                                },
+                            value: None,
+                        } if selectors.is_empty()
+                            && matches!(
+                                **head,
+                                Head::Literal(Lexeme {
+                                    token: Token {
+                                        kind: TokenKind::Null,
+                                        ..
+                                    },
+                                    ..
+                                })
+                            ) =>
+                        {
+                            (CaseLabel::Null(constant), rest)
+                        }
+                        _ => (CaseLabel::Constant(constant), rest),
+                    }
+                }
+                (_, _) => {
+                    let (pattern, rest) = patterned(modified, PatternPosition::Top, after)?;
+                    (CaseLabel::Pattern(Box::new(pattern)), rest)
+                }
+            }
+        }
+    };
+    let next = match &label {
+        CaseLabel::Null(_) => Allowing::Default,
+        CaseLabel::Default(_) | CaseLabel::Pattern(_) | CaseLabel::Constant(_) => {
+            Allowing::NoDefault
+        }
+    };
+    match Opt(COMMA).run(after)? {
+        (Some(comma), rest) => {
+            let (more, rest) = labels(next, rest)?;
+            Ok((
+                CaseLabels {
+                    first: label,
+                    rest: std::iter::once((comma, more.first))
+                        .chain(more.rest)
+                        .collect(),
+                },
+                rest,
+            ))
+        }
+        (None, rest) => Ok((
+            CaseLabels {
+                first: label,
+                rest: Vec::new(),
+            },
+            rest,
+        )),
+    }
+}
+
+pub(super) fn analyze(
+    parser: &Parser,
+    at: usize,
+    types: i32,
+    parens: i32,
+    pending: Analyzed,
+) -> Analyzed {
+    let lax = |n: usize| {
+        matches!(
+            parser.kind(n),
+            TokenKind::Identifier
+                | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum)
+        )
+    };
+    match parser.kind(at) {
+        TokenKind::Keyword(
+            Keyword::Byte
+            | Keyword::Short
+            | Keyword::Int
+            | Keyword::Long
+            | Keyword::Float
+            | Keyword::Double
+            | Keyword::Boolean
+            | Keyword::Char
+            | Keyword::Void
+            | Keyword::Assert
+            | Keyword::Enum,
+        )
+        | TokenKind::Identifier => match (types, parens, lax(at + 1), parser.kind(at + 1)) {
+            (0, 0, true, _) => Analyzed::Pattern,
+            (0, _, true, _) => analyze(parser, at + 1, types, parens, Analyzed::Pattern),
+            (0, 0, false, TokenKind::Punct(Punct::Arrow | Punct::Comma)) => Analyzed::Expression,
+            _ => analyze(parser, at + 1, types, parens, pending),
+        },
+        TokenKind::Keyword(Keyword::Underscore) => {
+            match (types, parens, parser.kind(at + 1), lax(at + 1)) {
+                (0, _, TokenKind::Punct(Punct::RParen | Punct::Comma), _) | (0, 0, _, true) => {
+                    Analyzed::Pattern
+                }
+                (0, _, _, true) => analyze(parser, at + 1, types, parens, Analyzed::Pattern),
+                _ => analyze(parser, at + 1, types, parens, pending),
+            }
+        }
+        TokenKind::Punct(Punct::Dot | Punct::Question | Punct::Comma)
+        | TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
+            analyze(parser, at + 1, types, parens, pending)
+        }
+        TokenKind::Punct(Punct::Lt) => analyze(parser, at + 1, types + 1, parens, pending),
+        TokenKind::Punct(closing @ (Punct::Gt | Punct::GtGt | Punct::GtGtGt)) => {
+            let closed = match closing {
+                Punct::GtGtGt => 3,
+                Punct::GtGt => 2,
+                _ => 1,
+            };
+            match (types - closed, parser.kind(at + 1)) {
+                (0, TokenKind::Punct(Punct::Dot)) => analyze(parser, at + 1, 0, parens, pending),
+                (0, next) => match (lax(at + 1), next) {
+                    (true, _) | (false, TokenKind::Punct(Punct::LParen)) => Analyzed::Pattern,
+                    (false, _) => Analyzed::Expression,
+                },
+                (depth, _) if depth < 0 => Analyzed::Expression,
+                (depth, _) => analyze(parser, at + 1, depth, parens, pending),
+            }
+        }
+        TokenKind::Punct(Punct::At) => analyze(
+            parser,
+            parser.annotation_end(at + 1) + 1,
+            types,
+            parens,
+            pending,
+        ),
+        TokenKind::Punct(Punct::LBracket) => match (parser.kind(at + 1), lax(at + 2)) {
+            (TokenKind::Punct(Punct::RBracket), true) => Analyzed::Pattern,
+            (TokenKind::Punct(Punct::RBracket), false) => {
+                analyze(parser, at + 2, types, parens, pending)
+            }
+            _ => pending,
+        },
+        TokenKind::Punct(Punct::LParen) => match (parser.kind(at + 1), parser.kind(at + 2), parens)
+        {
+            (TokenKind::Punct(Punct::RParen), TokenKind::Punct(Punct::Arrow), ..=-1 | 1..) => {
+                Analyzed::Expression
+            }
+            (TokenKind::Punct(Punct::RParen), _, _) => Analyzed::Pattern,
+            _ => analyze(parser, at + 1, types, parens + 1, pending),
+        },
+        TokenKind::Punct(Punct::RParen) => {
+            match (parens - 1, types, parser.kind(at + 1), parser.text(at + 1)) {
+                (0, 0, TokenKind::Identifier, "when") => Analyzed::Pattern,
+                (depth, _, _, _) => analyze(parser, at + 1, types, depth, pending),
+            }
+        }
+        TokenKind::Punct(Punct::Arrow) => match parens {
+            1.. => Analyzed::Expression,
+            _ => pending,
+        },
+        TokenKind::Keyword(Keyword::Final) => match parens {
+            1.. => Analyzed::Pattern,
+            _ => pending,
+        },
+        _ => pending,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::syntax::Element;
+    use crate::parser::{Parser, Scanned};
+
+    type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    #[test]
+    fn when_block_with_each_case_label_or_pattern_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 21] = [
+            (
+                "{ switch (o) { case 1, 2 -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Literal) (Literal)) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case String s -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case final @A String s -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers (Annotation (QualifiedName))) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(int x, var y, _) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (PrimitiveType)) (TypePattern (Modifiers) (ClassType)) (MatchAllPattern))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(S(var a), _) when a -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType))) (MatchAllPattern)) (Guard (Name))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R() -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case _ -> {} } }",
+                Err((20, "underscore not allowed here")),
+            ),
+            (
+                "{ switch (o) { case null, default -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Literal)) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case null, default when b -> {} } }",
+                Err((34, "guards are only allowed for case with a pattern")),
+            ),
+            (
+                "{ switch (o) { case null when b -> {} } }",
+                Err((25, "guards are only allowed for case with a pattern")),
+            ),
+            (
+                "{ switch (o) { case 1, default -> {} } }",
+                Err((23, "default label not allowed here")),
+            ),
+            (
+                "{ switch (o) { case var x -> {} } }",
+                Err((20, "'var' is not allowed here")),
+            ),
+            (
+                "{ switch (o) { case @A R(int x) -> {} } }",
+                Err((20, "annotations not allowed on record patterns")),
+            ),
+            (
+                "{ switch (o) { case final R(int x) -> {} } }",
+                Err((20, "modifier final not allowed here")),
+            ),
+            (
+                "{ switch (o) { case R(B.@A C x) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType (Annotation (QualifiedName)))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case B.@A C(int x) -> {} } }",
+                Err((22, "annotations not allowed on record patterns")),
+            ),
+            (
+                "{ switch (o) { case R(final _) -> {} } }",
+                Err((28, "underscore not allowed here")),
+            ),
+            (
+                "{ switch (o) { case String -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Name)) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case yield y -> {} } }",
+                Err((20, "'yield' is not allowed here")),
+            ),
+            (
+                "{ if (o instanceof R(var x, S(int y))) {} }",
+                Ok(
+                    "(Block (IfStmt (Parenthesized (InstanceOf (Name) (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType)) (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (PrimitiveType)))))) (Block)))",
+                ),
+            ),
+            (
+                "{ if (o instanceof R(@A B b)) {} }",
+                Ok(
+                    "(Block (IfStmt (Parenthesized (InstanceOf (Name) (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers (Annotation (QualifiedName))) (ClassType))))) (Block)))",
+                ),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser
+                .block()
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .map_err(|error| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+}

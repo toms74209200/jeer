@@ -1,5 +1,6 @@
 mod annotated;
 mod blocks;
+mod case_labels;
 mod control;
 mod creators;
 mod declarations;
@@ -10,9 +11,9 @@ mod lambdas;
 mod names;
 mod operators;
 mod parens;
+mod patterns;
 mod projection;
 mod selectors;
-mod statements;
 mod switch;
 pub mod syntax;
 mod types;
@@ -377,7 +378,7 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
             TokenKind::Keyword(Keyword::Assert) => self.fail(ASSERT_KEYWORD),
             TokenKind::Keyword(Keyword::Enum) => self.fail(ENUM_KEYWORD),
-            TokenKind::Keyword(Keyword::This) => self.fail(statements::RECEIVER_THIS),
+            TokenKind::Keyword(Keyword::This) => self.fail(RECEIVER_THIS),
             _ => self.expect_identifier(out, Self::missing),
         }
     }
@@ -697,6 +698,9 @@ enum Package {
     Absent,
 }
 
+const RECEIVER_THIS: &str =
+    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)";
+
 const ASSERT_KEYWORD: &str =
     "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier";
 const ENUM_KEYWORD: &str =
@@ -729,7 +733,7 @@ enum TypeContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use statements::CaseLabel;
+    use case_labels::{Analyzed, analyze};
 
     #[test]
     fn when_parse_with_each_construct_then_returns_its_tree_reproducing_the_source() {
@@ -1095,35 +1099,35 @@ mod tests {
     #[test]
     fn when_analyze_pattern_with_each_case_label_then_returns_javac_s_decision() {
         let cases = [
-            ("R(_ x) ->", CaseLabel::Pattern),
-            ("R(_) ->", CaseLabel::Pattern),
-            ("_ x ->", CaseLabel::Pattern),
-            ("_ + 1 ->", CaseLabel::Expression),
-            ("List<String> l ->", CaseLabel::Pattern),
-            ("Map<K, List<V>> m ->", CaseLabel::Pattern),
-            ("A<B<C<D>>> x ->", CaseLabel::Pattern),
-            ("Outer<T>.Inner i ->", CaseLabel::Pattern),
-            ("A<B> ->", CaseLabel::Expression),
-            ("x > 0 ->", CaseLabel::Expression),
-            ("Map<List<A>, B> m ->", CaseLabel::Pattern),
-            ("R(@A String s) ->", CaseLabel::Pattern),
-            ("String[] a ->", CaseLabel::Pattern),
-            ("String[][] a ->", CaseLabel::Pattern),
-            ("a[0] ->", CaseLabel::Expression),
-            ("g(() -> 1) ->", CaseLabel::Expression),
-            ("R() ->", CaseLabel::Pattern),
-            ("R(int x) when x > 0 ->", CaseLabel::Pattern),
-            ("f(x -> 1) ->", CaseLabel::Expression),
-            ("final x ->", CaseLabel::Expression),
-            ("R(final Q(int y)) ->", CaseLabel::Pattern),
-            ("R(static int x) ->", CaseLabel::Expression),
-            ("A ->", CaseLabel::Expression),
+            ("R(_ x) ->", Analyzed::Pattern),
+            ("R(_) ->", Analyzed::Pattern),
+            ("_ x ->", Analyzed::Pattern),
+            ("_ + 1 ->", Analyzed::Expression),
+            ("List<String> l ->", Analyzed::Pattern),
+            ("Map<K, List<V>> m ->", Analyzed::Pattern),
+            ("A<B<C<D>>> x ->", Analyzed::Pattern),
+            ("Outer<T>.Inner i ->", Analyzed::Pattern),
+            ("A<B> ->", Analyzed::Expression),
+            ("x > 0 ->", Analyzed::Expression),
+            ("Map<List<A>, B> m ->", Analyzed::Pattern),
+            ("R(@A String s) ->", Analyzed::Pattern),
+            ("String[] a ->", Analyzed::Pattern),
+            ("String[][] a ->", Analyzed::Pattern),
+            ("a[0] ->", Analyzed::Expression),
+            ("g(() -> 1) ->", Analyzed::Expression),
+            ("R() ->", Analyzed::Pattern),
+            ("R(int x) when x > 0 ->", Analyzed::Pattern),
+            ("f(x -> 1) ->", Analyzed::Expression),
+            ("final x ->", Analyzed::Expression),
+            ("R(final Q(int y)) ->", Analyzed::Pattern),
+            ("R(static int x) ->", Analyzed::Expression),
+            ("A ->", Analyzed::Expression),
         ];
 
         for (label, expected) in cases {
             let (scanned, _) = Scanned::new(label).expect("the label lexes");
             let parser = Parser::from(&scanned);
-            let decision = parser.analyze_pattern(0, 0, 0, CaseLabel::Expression);
+            let decision = analyze(&parser, 0, 0, 0, Analyzed::Expression);
 
             assert_eq!(decision, expected, "{label}");
         }
@@ -2657,6 +2661,360 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-default-guard-expression-after-comment/input.java"
                 ),
                 110,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-case-record-pattern-after-comment/input.java"
+                ),
+                59,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-case-record-pattern-after-newline/input.java"
+                ),
+                59,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-label-after-comment/input.java"
+                ),
+                101,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-label-after-newline/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-native-pattern-after-comment/input.java"
+                ),
+                101,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-default-native-pattern-after-newline/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-type-argument/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-without-name-after-comment/input.java"
+                ),
+                99,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-array-without-name-after-newline/input.java"
+                ),
+                77,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-colon-after-comment/input.java"
+                ),
+                57,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-colon-after-newline/input.java"
+                ),
+                57,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-final-primitive-without-name-after-comment/input.java"
+                ),
+                70,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-final-primitive-without-name-after-newline/input.java"
+                ),
+                70,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-final-type-without-name-after-comment/input.java"
+                ),
+                71,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-final-type-without-name-after-newline/input.java"
+                ),
+                71,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-binding-after-comment/input.java"
+                ),
+                99,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-binding-after-newline/input.java"
+                ),
+                77,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-without-name-after-comment/input.java"
+                ),
+                99,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-without-name-after-newline/input.java"
+                ),
+                77,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-without-name-guard-after-comment/input.java"
+                ),
+                66,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-nested-primitive-without-name-guard-after-newline/input.java"
+                ),
+                66,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-after-comment/input.java"
+                ),
+                97,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-after-newline/input.java"
+                ),
+                75,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-before-pattern-after-comment/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-before-pattern-after-newline/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-before-primitive-after-comment/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-before-primitive-after-newline/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-before-second-label-after-comment/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-before-second-label-after-newline/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-before-unnamed-after-comment/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-before-unnamed-after-newline/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-colon-after-comment/input.java"
+                ),
+                97,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-colon-after-newline/input.java"
+                ),
+                75,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-guard-after-comment/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-primitive-without-name-guard-after-newline/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-second-primitive-without-name-after-comment/input.java"
+                ),
+                71,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-label-second-primitive-without-name-after-newline/input.java"
+                ),
+                71,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-nested-record-annotated-type-after-comment/input.java"
+                ),
+                111,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-nested-record-annotated-type-after-newline/input.java"
+                ),
+                79,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-nested-record-pattern-after-comment/input.java"
+                ),
+                61,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-nested-record-pattern-after-newline/input.java"
+                ),
+                61,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-record-pattern-after-comment/input.java"
+                ),
+                59,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-final-case-record-pattern-after-newline/input.java"
+                ),
+                59,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-record-pattern-after-comment/input.java"
+                ),
+                44,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-record-pattern-after-newline/input.java"
+                ),
+                44,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-void-record-pattern-after-comment/input.java"
+                ),
+                44,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-void-record-pattern-after-newline/input.java"
+                ),
+                44,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-record-pattern-after-comment/input.java"
+                ),
+                44,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-record-pattern-after-newline/input.java"
+                ),
+                44,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-sealed-pattern-after-comment/input.java"
+                ),
+                84,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-sealed-pattern-after-newline/input.java"
+                ),
+                52,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-static-pattern-after-comment/input.java"
+                ),
+                91,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-static-pattern-after-newline/input.java"
+                ),
+                59,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-public-case-label-pattern-after-comment/input.java"
+                ),
+                108,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-public-case-label-pattern-after-newline/input.java"
+                ),
+                76,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-label-pattern-after-comment/input.java"
+                ),
+                108,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-label-pattern-after-newline/input.java"
+                ),
+                76,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-nested-pattern-after-comment/input.java"
+                ),
+                61,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-case-nested-pattern-after-newline/input.java"
+                ),
+                61,
             ),
         ];
         for (source, offset) in cases {
@@ -9817,6 +10175,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-default-guard-expression-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-nested-record-annotated-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-nested-record-annotated-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-nested-record-annotated-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-nested-record-annotated-type-after-newline/expected.error"
                 ),
             ),
         ];

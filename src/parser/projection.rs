@@ -3,14 +3,16 @@ use super::blocks::{
     Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, LocalVariable,
     Modifiers, Resource, Statement, StatementExpressions,
 };
+use super::case_labels::{CaseLabel, CaseLabels};
 use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
-use super::instanceof::{Components, Target, Tested, TestedType};
+use super::instanceof::{Target, Tested, TestedType};
 use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
 use super::operators::{Assigned, Conditioned, Operand, Operation};
 use super::parens::{Cast, Parenthesized};
+use super::patterns::{Components, Pattern};
 use super::selectors::{
     self, Call, ClassLiteral, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest,
     Segment, Select, SuperSuffix,
@@ -384,6 +386,79 @@ impl From<Catch> for Piece {
     }
 }
 
+impl From<Pattern> for Piece {
+    fn from(pattern: Pattern) -> Self {
+        let (kind, children) = match pattern {
+            Pattern::Any { underscore } => {
+                (NodeKind::MatchAllPattern, vec![Piece::Token(underscore)])
+            }
+            Pattern::Binding {
+                modifiers,
+                ty,
+                name,
+            } => (
+                NodeKind::TypePattern,
+                vec![
+                    Piece::Woven(modifiers),
+                    Piece::Tree(ty.tree()),
+                    Piece::Token(name),
+                ],
+            ),
+            Pattern::Record {
+                modifiers,
+                ty,
+                components,
+            } => (
+                NodeKind::RecordPattern,
+                [Piece::Woven(modifiers), Piece::Tree(ty.tree())]
+                    .into_iter()
+                    .chain(Vec::from(*components))
+                    .collect(),
+            ),
+        };
+        Piece::Tree(Tree { kind, children })
+    }
+}
+
+impl From<Components> for Vec<Piece> {
+    fn from(components: Components) -> Self {
+        std::iter::once(Piece::Token(components.open))
+            .chain(components.listed.into_iter().flat_map(|(first, rest)| {
+                std::iter::once(Piece::from(first)).chain(
+                    rest.into_iter()
+                        .flat_map(|(comma, pattern)| [Piece::Token(comma), Piece::from(pattern)]),
+                )
+            }))
+            .chain([Piece::Token(components.close)])
+            .collect()
+    }
+}
+
+impl From<CaseLabel> for Piece {
+    fn from(label: CaseLabel) -> Self {
+        match label {
+            CaseLabel::Default(keyword) => Piece::Token(keyword),
+            CaseLabel::Pattern(pattern) => (*pattern).into(),
+            CaseLabel::Null(constant) | CaseLabel::Constant(constant) => {
+                Term::from(constant).into()
+            }
+        }
+    }
+}
+
+impl From<CaseLabels> for Vec<Piece> {
+    fn from(labels: CaseLabels) -> Self {
+        std::iter::once(Piece::from(labels.first))
+            .chain(
+                labels
+                    .rest
+                    .into_iter()
+                    .flat_map(|(comma, label)| [Piece::Token(comma), label.into()]),
+            )
+            .collect()
+    }
+}
+
 impl From<Thrown> for Piece {
     fn from(thrown: Thrown) -> Self {
         Piece::Tree(Tree {
@@ -406,7 +481,7 @@ impl From<Label> for Piece {
                 labels,
                 guard,
             } => std::iter::once(Piece::Token(keyword))
-                .chain(Vec::from(labels))
+                .chain(Vec::from(*labels))
                 .chain(guard.map(|guard| {
                     Piece::Tree(Tree {
                         kind: NodeKind::Guard,
@@ -1367,26 +1442,13 @@ impl From<Operation> for Term {
                             children: vec![modifiers, ty, Piece::Token(name)],
                         })]
                     }
-                    Target::Record(
-                        tested,
-                        Components {
-                            open,
-                            listed,
-                            close,
-                        },
-                    ) => {
+                    Target::Record(tested, components) => {
                         let (modifiers, ty) = tested.pieces();
-                        let components = listed.into_iter().flat_map(|(first, rest)| {
-                            std::iter::once(Piece::Woven(first)).chain(rest.into_iter().flat_map(
-                                |(comma, pattern)| [Piece::Token(comma), Piece::Woven(pattern)],
-                            ))
-                        });
                         vec![Piece::Tree(Tree {
                             kind: NodeKind::RecordPattern,
-                            children: [modifiers, ty, Piece::Token(open)]
+                            children: [modifiers, ty]
                                 .into_iter()
-                                .chain(components)
-                                .chain([Piece::Token(close)])
+                                .chain(Vec::from(*components))
                                 .collect(),
                         })]
                     }

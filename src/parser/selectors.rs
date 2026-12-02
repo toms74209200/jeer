@@ -769,10 +769,7 @@ mod tests {
             ("A.super;", Err((7, "'.' expected"))),
             ("super;", Err((5, "'.' expected"))),
             ("f().super;", Err((9, "'(' expected"))),
-            (
-                "f().this",
-                Err((4, crate::parser::statements::RECEIVER_THIS)),
-            ),
+            ("f().this", Err((4, crate::parser::RECEIVER_THIS))),
             ("f().class", Err((4, "<identifier> expected"))),
             ("f().<T>new B()", Err((7, "illegal start of expression"))),
             ("f().<T>g;", Err((8, "'(' expected"))),
