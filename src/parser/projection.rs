@@ -1,5 +1,8 @@
 use super::annotated::AnnotatedName;
-use super::blocks::{Block, BlockStatement, EmbeddedStatement, Executable, Modifiers, Statement};
+use super::blocks::{
+    Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, LocalVariable,
+    Modifiers, Resource, Statement, StatementExpressions,
+};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
 use super::instanceof::{Components, Target, Tested, TestedType};
@@ -77,7 +80,6 @@ pub(super) enum Construct {
     },
     Dimension(Dimension),
     Type(Type),
-    ClassType(ClassType<TypeArguments>),
     ArrayInitializer(ArrayInitializer),
     TypeOrVoid(TypeOrVoid),
     Block(Block),
@@ -232,7 +234,6 @@ pub(super) fn project(construct: Construct) -> Tree {
         },
         Construct::Type(ty) => ty.tree(),
         Construct::ArrayInitializer(initializer) => initializer.tree(),
-        Construct::ClassType(class) => class.tree(),
         Construct::TypeOrVoid(ty) => ty.tree(),
         Construct::Block(block) => Tree {
             kind: NodeKind::Block,
@@ -284,6 +285,93 @@ impl From<Executable> for Tree {
     }
 }
 
+fn declared(variable: LocalVariable) -> Vec<Piece> {
+    let modifiers = match variable.modifiers {
+        Modifiers::Absent => Piece::Tree(Tree {
+            kind: NodeKind::Modifiers,
+            children: Vec::new(),
+        }),
+        Modifiers::Read(woven) => Piece::Woven(woven),
+    };
+    let Bridged { value, start, end } = variable.declarators;
+    let mut declarators = value.into_iter();
+    let first = declarators.next().map(|element| {
+        Piece::Woven(Woven {
+            element,
+            start,
+            end,
+        })
+    });
+    [modifiers, Piece::Tree(variable.ty.tree())]
+        .into_iter()
+        .chain(first)
+        .chain(declarators.map(Piece::Element))
+        .collect()
+}
+
+impl From<StatementExpressions> for Vec<Piece> {
+    fn from(expressions: StatementExpressions) -> Self {
+        std::iter::once(expressions.first.into())
+            .chain(
+                expressions
+                    .rest
+                    .into_iter()
+                    .flat_map(|(comma, expression)| [Piece::Token(comma), expression.into()]),
+            )
+            .collect()
+    }
+}
+
+impl From<LocalVariable> for Tree {
+    fn from(variable: LocalVariable) -> Self {
+        Tree {
+            kind: NodeKind::LocalVariableDecl,
+            children: declared(variable),
+        }
+    }
+}
+
+impl From<ForInit> for Tree {
+    fn from(init: ForInit) -> Self {
+        let children = match init {
+            ForInit::Empty => Vec::new(),
+            ForInit::Variable(variable) => vec![Piece::Tree(Tree::from(*variable))],
+            ForInit::Expressions(expressions) => Vec::from(*expressions),
+        };
+        Tree {
+            kind: NodeKind::ForInit,
+            children,
+        }
+    }
+}
+
+impl From<ForUpdate> for Tree {
+    fn from(update: ForUpdate) -> Self {
+        let children = match update {
+            ForUpdate::Empty => Vec::new(),
+            ForUpdate::Expressions(expressions) => Vec::from(*expressions),
+        };
+        Tree {
+            kind: NodeKind::ForUpdate,
+            children,
+        }
+    }
+}
+
+impl From<Resource> for Tree {
+    fn from(resource: Resource) -> Self {
+        let children = match resource {
+            Resource::Variable(variable) => declared(*variable),
+            Resource::Expression(term) => vec![term.into()],
+            Resource::Type(class) => vec![Piece::Tree(class.tree())],
+        };
+        Tree {
+            kind: NodeKind::Resource,
+            children,
+        }
+    }
+}
+
 impl From<Statement> for Tree {
     fn from(statement: Statement) -> Self {
         match statement {
@@ -291,33 +379,17 @@ impl From<Statement> for Tree {
                 kind: NodeKind::LocalClassDecl,
                 children: vec![Piece::Woven(declaration)],
             },
-            Statement::Variable { variable, .. } => {
-                let modifiers = match variable.modifiers {
-                    Modifiers::Absent => Piece::Tree(Tree {
-                        kind: NodeKind::Modifiers,
-                        children: Vec::new(),
-                    }),
-                    Modifiers::Read(woven) => Piece::Woven(woven),
-                };
-                let Bridged { value, start, end } = variable.declarators;
-                let mut declarators = value.into_iter();
-                let first = declarators.next().map(|element| {
-                    Piece::Woven(Woven {
-                        element,
-                        start,
-                        end,
-                    })
-                });
-                Tree {
-                    kind: NodeKind::LocalVariableDecl,
-                    children: [modifiers, Piece::Tree(variable.ty.tree())]
-                        .into_iter()
-                        .chain(first)
-                        .chain(declarators.map(Piece::Element))
-                        .chain([Piece::Token(variable.semicolon)])
-                        .collect(),
-                }
-            }
+            Statement::Variable {
+                variable,
+                semicolon,
+                ..
+            } => Tree {
+                kind: NodeKind::LocalVariableDecl,
+                children: declared(*variable)
+                    .into_iter()
+                    .chain([Piece::Token(semicolon)])
+                    .collect(),
+            },
             Statement::Executable(executable) => Tree::from(executable),
         }
     }

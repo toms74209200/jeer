@@ -121,6 +121,7 @@ pub struct Node {
     pub children: Vec<Element>,
 }
 
+#[cfg(test)]
 impl Element {
     pub fn tokens(&self) -> Vec<Token> {
         match self {

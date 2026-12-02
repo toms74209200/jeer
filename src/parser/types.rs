@@ -1009,8 +1009,14 @@ mod tests {
         };
         let class: Take = &|p| {
             p.take(
-                super::CLASS_TYPE,
-                super::super::projection::Construct::ClassType,
+                super::Map(super::CLASS_TYPE, |class| super::Type {
+                    base: super::Base {
+                        annotations: Vec::new(),
+                        kind: super::BaseKind::Class(class),
+                    },
+                    dimensions: Vec::new(),
+                }),
+                super::super::projection::Construct::Type,
             )
         };
         let cases: [Case; 23] = [
