@@ -2,6 +2,7 @@ mod creators;
 mod declarations;
 mod expressions;
 mod grammar;
+mod instanceof;
 mod lambdas;
 mod names;
 mod operators;
@@ -1288,6 +1289,48 @@ mod tests {
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
             (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-nested-annotated-record-pattern-after-newline/input.java"
+                ),
+                60,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-argument-dimension-record-pattern-after-newline/input.java"
+                ),
+                60,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-generic-array-select/input.java"
+                ),
+                50,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-qualified-generic-array-select/input.java"
+                ),
+                52,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-member-record-pattern/input.java"
+                ),
+                50,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-dimension-record-pattern/input.java"
+                ),
+                46,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-array-select-malformed-dimension/input.java"
+                ),
+                56,
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-annotated-index-unclosed/input.java"),
                 33,
             ),
@@ -2217,6 +2260,62 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-nested-annotated-record-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-nested-annotated-record-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-argument-dimension-record-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-argument-dimension-record-pattern-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-generic-array-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-generic-array-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-qualified-generic-array-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-qualified-generic-array-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-member-record-pattern/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-member-record-pattern/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-dimension-record-pattern/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotated-dimension-record-pattern/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-array-select-malformed-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-array-select-malformed-dimension/expected.error"
+                ),
+            ),
             (
                 include_str!("../tests/fixtures/gjf/reject-annotated-index-unclosed/input.java"),
                 include_str!(

@@ -155,6 +155,126 @@ pub(super) enum TypeOrVoid {
 
 pub(super) struct Unrestricted<T>(T);
 
+pub(super) enum Ending {
+    Void(Unrestricted<TypeOrVoid>),
+    Open(Unrestricted<Type>),
+    Closed(Unrestricted<Type>),
+}
+
+impl Unrestricted<TypeOrVoid> {
+    pub(super) fn ending(self) -> Ending {
+        match self.0 {
+            void @ TypeOrVoid::Void { .. } => Ending::Void(Unrestricted(void)),
+            TypeOrVoid::Type(ty) => {
+                let generic = match &ty.base.kind {
+                    BaseKind::Class(class) => {
+                        class.arguments.is_some()
+                            || class
+                                .members
+                                .iter()
+                                .any(|member| member.arguments.is_some())
+                    }
+                    BaseKind::Primitive(_) => false,
+                };
+                match (generic, ty.dimensions.is_empty()) {
+                    (true, false) => Ending::Closed(Unrestricted(ty)),
+                    (_, _) => Ending::Open(Unrestricted(ty)),
+                }
+            }
+        }
+    }
+}
+
+pub(super) trait Annotated {
+    fn annotations(&self) -> Vec<usize>;
+}
+
+impl Annotated for Unrestricted<Type> {
+    fn annotations(&self) -> Vec<usize> {
+        self.0.annotations()
+    }
+}
+
+impl Annotated for Type {
+    fn annotations(&self) -> Vec<usize> {
+        let woven = |annotations: &Vec<Woven>| {
+            annotations
+                .iter()
+                .map(|annotation| annotation.start)
+                .collect::<Vec<_>>()
+        };
+        let arguments = |arguments: &Option<TypeArguments>| {
+            arguments
+                .iter()
+                .flat_map(|arguments| arguments.annotations())
+                .collect::<Vec<_>>()
+        };
+        let (spine, argued) = match &self.base.kind {
+            BaseKind::Class(class) => (
+                class
+                    .members
+                    .iter()
+                    .rev()
+                    .flat_map(|member| woven(&member.annotations))
+                    .chain(woven(&self.base.annotations))
+                    .collect::<Vec<_>>(),
+                arguments(&class.arguments)
+                    .into_iter()
+                    .chain(
+                        class
+                            .members
+                            .iter()
+                            .flat_map(|member| arguments(&member.arguments)),
+                    )
+                    .collect::<Vec<_>>(),
+            ),
+            BaseKind::Primitive(_) => (woven(&self.base.annotations), Vec::new()),
+        };
+        self.dimensions
+            .iter()
+            .flat_map(|dimension| woven(&dimension.annotations))
+            .chain(spine)
+            .chain(argued)
+            .collect()
+    }
+}
+
+impl Annotated for TypeArguments {
+    fn annotations(&self) -> Vec<usize> {
+        std::iter::once(self.first.as_ref())
+            .chain(self.rest.iter().map(|(_, argument)| argument))
+            .flat_map(Annotated::annotations)
+            .collect()
+    }
+}
+
+impl Annotated for Argument {
+    fn annotations(&self) -> Vec<usize> {
+        match self {
+            Argument::Type(ty) => ty.annotations(),
+            Argument::Wildcard {
+                annotations, bound, ..
+            } => annotations
+                .iter()
+                .map(|annotation| annotation.start)
+                .chain(bound.iter().flat_map(|(_, ty)| ty.annotations()))
+                .collect(),
+        }
+    }
+}
+
+impl Annotated for TypeOrVoid {
+    fn annotations(&self) -> Vec<usize> {
+        match self {
+            TypeOrVoid::Void { annotations, .. } => annotations
+                .iter()
+                .map(|annotation| annotation.start)
+                .collect(),
+            TypeOrVoid::Type(ty) => ty.annotations(),
+        }
+    }
+}
+
 const RESTRICTED_TYPE_NAMES: [&str; 5] = ["var", "yield", "record", "sealed", "permits"];
 
 impl Type {

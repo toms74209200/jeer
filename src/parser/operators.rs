@@ -1,25 +1,16 @@
-use std::marker::PhantomData;
-
-use super::declarations::Finality;
 use super::grammar::{
-    Accept, Ahead, Alt, Bridge, Bridged, Check, DOT, Fail, Failure, Grammar, Here, Input, Is,
-    LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek,
-    Proposition, Ran, Reason, Rule, Seq, Woven,
+    Accept, Alt, Bridge, Bridged, Failure, Grammar, Input, Is, Lexeme, Many, Map, Miss, OneOf, Opt,
+    Ran, Seq,
 };
+use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
 use super::lambdas::SingleLambda;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
 use super::projection::Term;
 use super::selectors::{QUALIFIED, Rest};
-use super::statements::PatternPosition;
 use super::syntax::{Element, Node};
-use super::types::{
-    ANNOTATIONS, AnnotationsGrammar, TYPE_OR_VOID, TypeGrammar, TypeOrVoid, TypeOrVoidGrammar,
-    UNRESTRICTED_TYPE_OR_VOID, Unrestricted, UnrestrictedGrammar,
-};
 use super::{Parsed, Parser};
-use crate::lexer::token::Token;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 impl Parser<'_> {
@@ -65,11 +56,6 @@ pub(super) enum Operand {
     Postfix(Box<Operand>, Lexeme),
 }
 
-pub(super) enum Target {
-    Pattern(Woven),
-    Type(Woven, Box<Unrestricted<TypeOrVoid>>),
-}
-
 pub(super) enum Operation {
     Operand(Operand),
     Binary(Box<Operation>, Lexeme, Box<Operation>),
@@ -99,8 +85,6 @@ pub(super) enum Stepped {
 }
 
 type Read = (Lexeme, (Assigned, (Lexeme, Conditioned)));
-
-type Position = (usize, Option<Token>);
 
 struct Pending {
     left: Operation,
@@ -193,14 +177,6 @@ const QUESTION: OneOf = OneOf(&[TokenKind::Punct(Punct::Question)]);
 
 const COLON: Is = Is(Accept::Colon);
 
-const PATTERN_NEXT: OneOf = OneOf(&[
-    TokenKind::Identifier,
-    TokenKind::Keyword(Keyword::Underscore),
-    TokenKind::Punct(Punct::LParen),
-]);
-
-const PATTERN: Legacy = Legacy(|parser| parser.pattern(PatternPosition::Top));
-
 type LeafGrammar = Map<Bridge<Node>, fn(Bridged<Node>) -> Operand>;
 
 const ANNOTATED_TERM: LeafGrammar = Map(
@@ -286,124 +262,6 @@ const ANNOTATED_OPERAND: AnnotatedOperandGrammar =
         FIX((Vec::new(), (leaf, postfixes)))
     });
 
-type SelectedGrammar = Alt<Seq<Ahead<Is, OneOf>, Fail<Lexeme>>, Seq<Ahead<Is, Not>, Name>>;
-
-const SELECTED: SelectedGrammar = Alt(
-    Seq(
-        Ahead(DOT, OneOf(&[TokenKind::Punct(Punct::Lt)])),
-        Fail(Message::IllegalStartOfType, Rule::Current, PhantomData),
-    ),
-    Seq(Ahead(DOT, Not(TokenKind::Identifier)), Name),
-);
-
-type BracketedGrammar = Seq<Ahead<AnnotationsGrammar, OneOf>, Seq<Is, Fail<()>>>;
-
-const BRACKETED: BracketedGrammar = Seq(
-    Ahead(ANNOTATIONS, OPEN_BRACKET),
-    Seq(
-        LEFT_BRACKET,
-        Fail(
-            Message::Expected(Accept::RightBracket),
-            Rule::PreviousEnd,
-            PhantomData,
-        ),
-    ),
-);
-
-const VOID: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Void)]);
-
-const OPEN_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::LBracket)]);
-
-type Modifiers = (Finality, Element);
-
-type Typed = (
-    Bridged<Modifiers>,
-    (Position, (Unrestricted<TypeOrVoid>, Tail)),
-);
-
-type Tail = (Option<(Lexeme, Lexeme)>, Option<(Vec<Woven>, (Lexeme, ()))>);
-
-type TargetGrammar = Alt<
-    Map<
-        Seq<Peek<Ahead<Seq<Legacy, TypeOrVoidGrammar<TypeGrammar>>, OneOf>>, Legacy>,
-        fn(((), Woven)) -> Target,
-    >,
-    Check<
-        Seq<
-            Bridge<Modifiers>,
-            Seq<
-                Here,
-                Alt<
-                    Map<
-                        Seq<
-                            Peek<OneOf>,
-                            UnrestrictedGrammar<TypeOrVoidGrammar<TypeGrammar>, TypeOrVoid>,
-                        >,
-                        fn(((), Unrestricted<TypeOrVoid>)) -> (Unrestricted<TypeOrVoid>, Tail),
-                    >,
-                    Seq<
-                        UnrestrictedGrammar<TypeOrVoidGrammar<TypeGrammar>, TypeOrVoid>,
-                        Seq<Opt<SelectedGrammar>, Opt<BracketedGrammar>>,
-                    >,
-                >,
-            >,
-        >,
-        fn(Typed) -> Result<Target, Failure>,
-    >,
->;
-
-const TARGET: TargetGrammar = Alt(
-    Map(
-        Seq(
-            Peek(Ahead(
-                Seq(
-                    Legacy(|parser| parser.modifiers_node().map(|(_, node)| node)),
-                    TYPE_OR_VOID,
-                ),
-                PATTERN_NEXT,
-            )),
-            PATTERN,
-        ),
-        |((), pattern)| Target::Pattern(pattern),
-    ),
-    Check(
-        Seq(
-            Bridge(|parser| parser.type_test_modifiers()),
-            Seq(
-                Here,
-                Alt(
-                    Map(Seq(Peek(VOID), UNRESTRICTED_TYPE_OR_VOID), |((), ty)| {
-                        (ty, (None, None))
-                    }),
-                    Seq(
-                        UNRESTRICTED_TYPE_OR_VOID,
-                        Seq(Opt(SELECTED), Opt(BRACKETED)),
-                    ),
-                ),
-            ),
-        ),
-        |(modifiers, ((at, split), (ty, _)))| match modifiers.value.0 {
-            Finality::Final => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::ModifierNotAllowed("final"),
-                    rule: Rule::Current,
-                    at,
-                    split,
-                }),
-                committed: true,
-            }),
-            Finality::NotFinal => Ok(Target::Type(
-                Woven {
-                    element: modifiers.value.1,
-                    start: modifiers.start,
-                    end: modifiers.end,
-                },
-                Box::new(ty),
-            )),
-        },
-    ),
-);
-
 #[derive(Clone, Copy)]
 struct Step<M>(M);
 
@@ -412,7 +270,7 @@ impl<M: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Step<M
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Stepped, Miss> {
         Alt(
-            Map(Seq(INSTANCEOF, TARGET), |(keyword, target)| {
+            Map(Seq(INSTANCEOF, TypeTestTarget), |(keyword, target)| {
                 Stepped::TypeTest(keyword, target)
             }),
             Map(Seq(Operator, self.0.clone()), |(operator, operand)| {
