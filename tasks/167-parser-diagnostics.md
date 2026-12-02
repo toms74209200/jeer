@@ -10,6 +10,7 @@ Every rejected gjf fixture whose error is javac's gets javac's message at javac'
 - a `-` before a decimal integer literal with a comment between them (task 163c's review, checked on the oracle): javac's term3 reads `-` and the literal as one negative literal, so `long x = - /*c*/ 3;` fails GJF's token check (`expected token: '3'; generated /*c*/ 3 instead`), where jeer formats it
 - javac's literal() range errors, which jeer accepts (task 163aa's review): `2147483648` and `9223372036854775808L` (`integer number too large`), `1e999f` (`floating-point number too large`), `1e-999` (`floating-point number too small`), with `-2147483648` accepted through the SUB case's literal(names.hyphen)
 - A type argument's type that stops at `.` or `[` (task 164c's review, checked on the oracle): javac reports the unfinished select or bracket (`List<b.` then `> x;`: `<identifier> expected` on line 3; `List<b[` then `> x;`: `']' expected`), where jeer's type-argument list reports `> or ',' expected`; the same through `x = a.<b.` then `>c();` and `x = a<b.` then `>::m;`; oracle fixtures first
+- `::` after a type test's array select (task 164cb): javac's term3Rest in TYPE mode continues in EXPR mode after `[` `]` when `::` follows, so `a instanceof B[].x[]::m` reads a method reference, where jeer stops at the `::`; an oracle fixture first
 
 ## Done when
 - An oracle fixture for `long x = - /*c*/ 3;` is added in a fixtures commit first, and it passes with GJF's message and line
