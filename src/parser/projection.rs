@@ -1,5 +1,6 @@
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
+use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
 use super::operators::{Assigned, Conditioned, Operand, Operation, Target};
 use super::selectors::{
     self, Call, ClassLiteral, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest,
@@ -724,6 +725,9 @@ impl From<Operand> for Term {
     fn from(operand: Operand) -> Self {
         match operand {
             Operand::Leaf(leaf) => Term::Leaf(leaf),
+            Operand::Lambda(lambda, rest) => rest
+                .into_iter()
+                .fold(Term::from(*lambda), |term, rest| rest.on(term)),
             Operand::Prefix(operator, operand) => Term::Tree(Tree {
                 kind: NodeKind::Unary,
                 children: vec![Piece::Token(operator), Term::from(*operand).into()],
@@ -777,9 +781,9 @@ impl From<Conditioned> for Term {
                 children: vec![
                     condition.into(),
                     Piece::Token(branches.question),
-                    Piece::Woven(branches.then),
+                    Term::from(*branches.then).into(),
                     Piece::Token(branches.colon),
-                    Piece::Woven(branches.otherwise),
+                    Term::from(*branches.otherwise).into(),
                 ],
             }),
             None => condition,
@@ -793,9 +797,102 @@ impl From<Assigned> for Term {
         match assigned.value {
             Some((operator, value)) => Term::Tree(Tree {
                 kind: NodeKind::Assignment,
-                children: vec![target.into(), Piece::Token(operator), Piece::Woven(value)],
+                children: vec![
+                    target.into(),
+                    Piece::Token(operator),
+                    Term::from(*value).into(),
+                ],
             }),
             None => target,
         }
+    }
+}
+
+impl From<Implicit> for Vec<Piece> {
+    fn from(parameter: Implicit) -> Self {
+        parameter.name.map(Piece::Token).into_iter().collect()
+    }
+}
+
+impl From<Explicit> for Vec<Piece> {
+    fn from(parameter: Explicit) -> Self {
+        let (annotations, ellipsis) = parameter
+            .varargs
+            .map_or((Vec::new(), None), |(annotations, ellipsis)| {
+                (annotations, Some(ellipsis))
+            });
+        let children = [
+            Piece::Woven(parameter.modifiers),
+            Piece::Tree(project(Construct::TypeOrVoid(parameter.declared))),
+        ]
+        .into_iter()
+        .chain(annotations.into_iter().map(Piece::Woven))
+        .chain(ellipsis.map(Piece::Token))
+        .chain(parameter.name.map(Piece::Token))
+        .chain(
+            parameter
+                .dimensions
+                .into_iter()
+                .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+        )
+        .collect();
+        vec![Piece::Tree(Tree {
+            kind: NodeKind::FormalParameter,
+            children,
+        })]
+    }
+}
+
+impl<P: Into<Vec<Piece>>> From<Enclosed<Listed<P>>> for Vec<Piece> {
+    fn from(enclosed: Enclosed<Listed<P>>) -> Self {
+        let (first, rest) = enclosed.listed;
+        std::iter::once(Piece::Token(enclosed.open))
+            .chain(first.into())
+            .chain(rest.into_iter().flat_map(|(comma, parameter)| {
+                std::iter::once(Piece::Token(comma)).chain(parameter.into())
+            }))
+            .chain([Piece::Token(enclosed.close)])
+            .collect()
+    }
+}
+
+impl From<Lambda> for Term {
+    fn from(lambda: Lambda) -> Self {
+        let parameters = match lambda.parameters {
+            Parameters::Single(name) => vec![Piece::Token(name)],
+            Parameters::Implicit(enclosed) => enclosed.into(),
+            Parameters::Explicit(enclosed) => match *enclosed {
+                Enclosed {
+                    open,
+                    listed: None,
+                    close,
+                } => vec![Piece::Token(open), Piece::Token(close)],
+                Enclosed {
+                    open,
+                    listed: Some(listed),
+                    close,
+                } => Enclosed {
+                    open,
+                    listed,
+                    close,
+                }
+                .into(),
+            },
+        };
+        let body = match lambda.body {
+            Body::Block(block) => Piece::Woven(block),
+            Body::Expression(expression) => Term::from(*expression).into(),
+        };
+        Term::Tree(Tree {
+            kind: NodeKind::Lambda,
+            children: vec![
+                Piece::Tree(Tree {
+                    kind: NodeKind::LambdaParameters,
+                    children: parameters,
+                }),
+                Piece::Token(lambda.arrow),
+                body,
+            ],
+        })
     }
 }

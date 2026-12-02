@@ -51,6 +51,11 @@ pub(super) enum Message {
     ArrayWithDiamond,
     ArrayWithTypeArguments,
     ModifierNotAllowed(&'static str),
+    VarargsNotLast,
+    InvalidLambdaParameters,
+    VarArrayElement,
+    ExpectedCommaParenOrBracket,
+    VarargsLegacyArray,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +73,8 @@ pub(super) enum Accept {
     RightBracket,
     Class,
     LeftParen,
+    RightParen,
+    Arrow,
     Colon,
 }
 
@@ -87,6 +94,8 @@ impl Accept {
             Accept::RightBracket => TokenKind::Punct(Punct::RBracket),
             Accept::Class => TokenKind::Keyword(Keyword::Class),
             Accept::LeftParen => TokenKind::Punct(Punct::LParen),
+            Accept::RightParen => TokenKind::Punct(Punct::RParen),
+            Accept::Arrow => TokenKind::Punct(Punct::Arrow),
             Accept::Colon => TokenKind::Punct(Punct::Colon),
         }
     }
@@ -106,6 +115,8 @@ impl Accept {
             Accept::RightBracket => "']'",
             Accept::Class => "class",
             Accept::LeftParen => "'('",
+            Accept::RightParen => "')'",
+            Accept::Arrow => "->",
             Accept::Colon => ":",
         }
     }
@@ -242,6 +253,19 @@ impl Scan<'_> {
             (Some(_), Message::ArrayWithDiamond) => "cannot create array with '<>'".to_owned(),
             (Some(_), Message::ModifierNotAllowed(name)) => {
                 format!("modifier {name} not allowed here")
+            }
+            (Some(_), Message::VarargsNotLast) => super::declarations::VARARGS_NOT_LAST.to_owned(),
+            (Some(_), Message::InvalidLambdaParameters) => {
+                "invalid lambda parameter declaration (...)".to_owned()
+            }
+            (Some(_), Message::VarArrayElement) => {
+                "'var' is not allowed as an element type of an array".to_owned()
+            }
+            (Some(_), Message::ExpectedCommaParenOrBracket) => {
+                "',', ')', or '[' expected".to_owned()
+            }
+            (Some(_), Message::VarargsLegacyArray) => {
+                "legacy array notation not allowed on variable-arity parameter".to_owned()
             }
             (Some(_), Message::ArrayWithTypeArguments) => {
                 "cannot create array with type arguments".to_owned()

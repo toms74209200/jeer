@@ -1,10 +1,7 @@
-use super::declarations::{Arity, Finality, Modified, PatternModifiers, VARARGS_NOT_LAST};
+use super::declarations::{Finality, PatternModifiers};
 use super::projection::{Construct, project};
 use super::selectors::{REST, TYPE_SELECTORS};
-use super::types::{
-    Arrayed, DIMENSIONS, Dimensions, Restriction, TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeOrVoid,
-    UNCHECKED_TYPE, UNCHECKED_TYPE_OR_VOID,
-};
+use super::types::{DIMENSIONS, TYPE_ARGUMENTS, TYPE_OR_VOID, UNCHECKED_TYPE};
 use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -12,38 +9,6 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 const CLASS_LITERAL_ANNOTATED: &str = "no annotations are allowed in the type of a class literal";
 
 impl Parser<'_> {
-    fn lambda_start(&self) -> LambdaStart {
-        match (self.kind(0), self.kind(1), self.split) {
-            (
-                TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
-                TokenKind::Punct(Punct::Arrow),
-                _,
-            ) => LambdaStart::Lambda(Lambda::Single),
-            (TokenKind::Punct(Punct::LParen), _, None) => {
-                match self.analyze_parens(0, 0, false, Parens::Other) {
-                    Parens::ExplicitLambda => LambdaStart::Lambda(Lambda::Explicit),
-                    Parens::ImplicitLambda => LambdaStart::Lambda(Lambda::Implicit),
-                    Parens::Cast | Parens::Other => LambdaStart::Other,
-                }
-            }
-            _ => LambdaStart::Other,
-        }
-    }
-
-    pub(super) fn expression(&mut self) -> Parsed {
-        match self.lambda_start() {
-            LambdaStart::Lambda(lambda) => self.lambda(lambda),
-            LambdaStart::Other => self.assignment(),
-        }
-    }
-
-    pub(super) fn conditional_operand(&mut self) -> Parsed {
-        match self.lambda_start() {
-            LambdaStart::Lambda(lambda) => self.lambda(lambda),
-            LambdaStart::Other => self.conditional(),
-        }
-    }
-
     pub(super) fn cast_or_primary(&mut self) -> Result<Node, ParseError> {
         match (
             self.kind(0),
@@ -66,216 +31,13 @@ impl Parser<'_> {
         }
     }
 
-    fn lambda(&mut self, lambda: Lambda) -> Parsed {
-        let mut children = Vec::new();
-        let parameters = match lambda {
-            Lambda::Explicit => self.explicit_parameters()?,
-            Lambda::Implicit => self.implicit_parameters()?,
-            Lambda::Single => {
-                let mut parameter = Vec::new();
-                self.bump(&mut parameter);
-                parameter
-            }
-        };
-        children.push(Element::Node(Node {
-            kind: NodeKind::LambdaParameters,
-            children: parameters,
-        }));
-        self.expect(Expected::Arrow, &mut children)?;
-        match self.kind(0) {
-            TokenKind::Punct(Punct::LBrace) => children.push(self.block()?),
-            _ => children.push(self.expression()?),
-        }
-        Ok(Element::Node(Node {
-            kind: NodeKind::Lambda,
-            children,
-        }))
-    }
-
-    fn explicit_parameters(&mut self) -> Result<Vec<Element>, ParseError> {
-        let open = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-        let mut parameters = Vec::new();
-        self.bump(&mut parameters);
-        let classified = match self.kind(0) == TokenKind::Punct(Punct::RParen) {
-            true => Parameters::Empty,
-            false => {
-                let (first, arity) = self.explicit_parameter(&mut parameters)?;
-                self.explicit_rest(
-                    &mut parameters,
-                    Self::classify(Parameters::Empty, first),
-                    arity,
-                )?
-            }
-        };
-        match self.kind(0) == TokenKind::Punct(Punct::RParen) {
-            true => self.bump(&mut parameters),
-            false => self.missing("',', ')', or '[' expected")?,
-        }
-        match classified {
-            Parameters::Empty | Parameters::Uniform(_) => Ok(parameters),
-            Parameters::Mixed => Err(ParseError {
-                offset: open,
-                message: "invalid lambda parameter declaration (...)".to_owned(),
-            }),
-            Parameters::VarArray(offset) => Err(ParseError {
-                offset,
-                message: "'var' is not allowed as an element type of an array".to_owned(),
-            }),
-        }
-    }
-
-    fn explicit_rest(
-        &mut self,
-        parameters: &mut Vec<Element>,
-        classified: Parameters,
-        arity: Arity,
-    ) -> Result<Parameters, ParseError> {
-        match (self.kind(0), arity) {
-            (TokenKind::Punct(Punct::Comma), Arity::Variable(name)) => Err(ParseError {
-                offset: name,
-                message: VARARGS_NOT_LAST.to_owned(),
-            }),
-            (TokenKind::Punct(Punct::Comma), Arity::Fixed) => {
-                self.bump(parameters);
-                let (next, arity) = self.explicit_parameter(parameters)?;
-                self.explicit_rest(parameters, Self::classify(classified, next), arity)
-            }
-            (_, Arity::Fixed | Arity::Variable(_)) => Ok(classified),
-        }
-    }
-
-    fn classify(classified: Parameters, next: Parameter) -> Parameters {
-        match (classified, next) {
-            (Parameters::Empty | Parameters::Uniform(_), Parameter::VarArray(offset)) => {
-                Parameters::VarArray(offset)
-            }
-            (Parameters::Empty, Parameter::Kind(kind)) => Parameters::Uniform(kind),
-            (Parameters::Uniform(kind), Parameter::Kind(next)) if kind == next => {
-                Parameters::Uniform(kind)
-            }
-            (Parameters::Uniform(_), Parameter::Kind(_)) => Parameters::Mixed,
-            (settled @ (Parameters::Mixed | Parameters::VarArray(_)), _) => settled,
-        }
-    }
-
-    fn explicit_parameter(
-        &mut self,
-        parameters: &mut Vec<Element>,
-    ) -> Result<(Parameter, Arity), ParseError> {
-        let mut parameter = Vec::new();
-        let modified = self.modifiers(&mut parameter)?;
-        let (declared, varargs) = match self.read(UNCHECKED_TYPE_OR_VOID)? {
-            void @ TypeOrVoid::Void { .. } => {
-                parameter.push(Element::Node(
-                    self.weave(project(Construct::TypeOrVoid(void))),
-                ));
-                let varargs = match self.kind(0) {
-                    TokenKind::Punct(Punct::Ellipsis) => {
-                        self.bump(&mut parameter);
-                        Arity::Variable(self.token(0).map_or(self.scan.source.len(), |t| t.start))
-                    }
-                    _ => Arity::Fixed,
-                };
-                (Declared::Explicit, varargs)
-            }
-            TypeOrVoid::Type(ty) => {
-                let declared = self.declared_kind(&ty)?;
-                parameter.push(Element::Node(self.weave(project(Construct::Type(ty)))));
-                (declared, self.variable_arity(&mut parameter)?)
-            }
-        };
-        let at = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-        let named = match (self.kind(0), modified) {
-            (TokenKind::Keyword(Keyword::Underscore), _) => {
-                self.bump(&mut parameter);
-                Named::Yes
-            }
-            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Assert | Keyword::Enum), _)
-            | (_, Modified::Yes(_)) => {
-                self.name(&mut parameter)?;
-                Named::Yes
-            }
-            (_, Modified::No) => Named::No,
-        };
-        let trailing = self.dimensions(&mut parameter)?;
-        if self.kind(0) == TokenKind::Punct(Punct::At) {
-            self.probe(Self::annotations)?;
-            return self.fail("illegal start of expression");
-        }
-        let kind = match (declared, varargs, trailing, named) {
-            (Declared::Var(_), _, Dimensions::Annotated, Named::Yes) => {
-                Parameter::Kind(LambdaParameter::Explicit)
-            }
-            (Declared::Var(Arrayed::Yes), _, Dimensions::Absent | Dimensions::Plain, _)
-            | (
-                Declared::Var(Arrayed::No),
-                Arity::Variable(_),
-                Dimensions::Absent | Dimensions::Plain,
-                _,
-            )
-            | (Declared::Var(Arrayed::No), Arity::Fixed, Dimensions::Plain, _) => {
-                Parameter::VarArray(at)
-            }
-            (_, _, _, Named::No) => Parameter::Kind(LambdaParameter::Implicit),
-            (Declared::Var(Arrayed::No), Arity::Fixed, Dimensions::Absent, Named::Yes) => {
-                Parameter::Kind(LambdaParameter::Var)
-            }
-            (Declared::Explicit, _, _, Named::Yes) => Parameter::Kind(LambdaParameter::Explicit),
-        };
-        parameters.push(Element::Node(Node {
-            kind: NodeKind::FormalParameter,
-            children: parameter,
-        }));
-        Ok((kind, varargs))
-    }
-
-    fn declared_kind(&self, ty: &Type) -> Result<Declared, ParseError> {
-        match ty.restriction() {
-            Restriction::Unrestricted => Ok(Declared::Explicit),
-            Restriction::Var(arrayed, _) => Ok(Declared::Var(arrayed)),
-            Restriction::Restricted(failure) => Err(self.scan.error(failure)),
-        }
-    }
-
-    fn implicit_parameters(&mut self) -> Result<Vec<Element>, ParseError> {
-        let mut parameters = Vec::new();
-        self.bump(&mut parameters);
-        self.implicit_parameter(&mut parameters)?;
-        while self.kind(0) == TokenKind::Punct(Punct::Comma) {
-            self.bump(&mut parameters);
-            self.implicit_parameter(&mut parameters)?;
-        }
-        match self.kind(0) == TokenKind::Punct(Punct::RParen) {
-            true => self.bump(&mut parameters),
-            false => self.missing("')' expected")?,
-        }
-        Ok(parameters)
-    }
-
-    fn implicit_parameter(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-        match self.kind(0) {
-            TokenKind::Keyword(Keyword::Underscore) => self.bump(out),
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Assert | Keyword::Enum) => {
-                self.name(out)?;
-                if self.kind(0) == TokenKind::Punct(Punct::Dot) {
-                    let mut ignored = Vec::new();
-                    while self.kind(0) == TokenKind::Punct(Punct::Dot) {
-                        self.bump(&mut ignored);
-                        self.name(&mut ignored)?;
-                    }
-                    return Err(ParseError {
-                        offset: start,
-                        message: "<identifier> expected".to_owned(),
-                    });
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn analyze_parens(&self, at: usize, depth: isize, typed: bool, default: Parens) -> Parens {
+    pub(super) fn analyze_parens(
+        &self,
+        at: usize,
+        depth: isize,
+        typed: bool,
+        default: Parens,
+    ) -> Parens {
         match self.kind(at) {
             TokenKind::Punct(Punct::Comma) => self.analyze_parens(at + 1, depth, true, default),
             TokenKind::Keyword(Keyword::Extends | Keyword::Super)
@@ -449,11 +211,7 @@ impl Parser<'_> {
             children.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?);
         }
         self.expect(Expected::RParen, &mut children)?;
-        let operand = match self.lambda_start() {
-            LambdaStart::Lambda(lambda) => self.lambda(lambda)?,
-            LambdaStart::Other => self.operand()?,
-        };
-        children.push(operand);
+        children.push(self.operand()?);
         Ok(Node {
             kind: NodeKind::Cast,
             children,
@@ -1074,48 +832,8 @@ enum MemberRef {
     Expression,
 }
 
-enum LambdaStart {
-    Lambda(Lambda),
-    Other,
-}
-
-enum Lambda {
-    Explicit,
-    Implicit,
-    Single,
-}
-
-#[derive(PartialEq)]
-enum LambdaParameter {
-    Var,
-    Explicit,
-    Implicit,
-}
-
-enum Parameter {
-    Kind(LambdaParameter),
-    VarArray(usize),
-}
-
-enum Parameters {
-    Empty,
-    Uniform(LambdaParameter),
-    Mixed,
-    VarArray(usize),
-}
-
-enum Declared {
-    Var(Arrayed),
-    Explicit,
-}
-
-enum Named {
-    Yes,
-    No,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Parens {
+pub(super) enum Parens {
     Cast,
     ExplicitLambda,
     ImplicitLambda,

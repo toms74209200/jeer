@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)

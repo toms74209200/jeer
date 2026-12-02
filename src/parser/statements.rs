@@ -1002,11 +1002,16 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::Default) => self.bump(&mut children),
             TokenKind::Keyword(Keyword::Case) => {
                 self.bump(&mut children);
-                self.case_labels(&mut children, DefaultLabel::NotAllowed)?;
+                let last = self.case_labels(&mut children, DefaultLabel::NotAllowed)?;
                 if self.text(0) == "when" && self.kind(0) == TokenKind::Identifier {
+                    let at = self.token(0).map_or(self.scan.source.len(), |t| t.start);
                     let mut guard = Vec::new();
                     self.bump(&mut guard);
-                    guard.push(self.expression()?);
+                    guard.push(self.guard()?);
+                    if let CaseLabel::Expression = last {
+                        return self
+                            .syntax_error(at, "guards are only allowed for case with a pattern");
+                    }
                     children.push(Element::Node(Node {
                         kind: NodeKind::Guard,
                         children: guard,
@@ -1025,28 +1030,35 @@ impl Parser<'_> {
         &mut self,
         children: &mut Vec<Element>,
         default: DefaultLabel,
-    ) -> Result<(), ParseError> {
+    ) -> Result<CaseLabel, ParseError> {
         let next = match (self.kind(0), self.kind(1)) {
             (TokenKind::Null, TokenKind::Punct(Punct::Comma)) => DefaultLabel::Allowed,
             _ => DefaultLabel::NotAllowed,
         };
-        match (self.kind(0), default) {
-            (TokenKind::Keyword(Keyword::Default), DefaultLabel::Allowed) => self.bump(children),
+        let label = match (self.kind(0), default) {
+            (TokenKind::Keyword(Keyword::Default), DefaultLabel::Allowed) => {
+                self.bump(children);
+                CaseLabel::Expression
+            }
             (TokenKind::Keyword(Keyword::Default), DefaultLabel::NotAllowed) => {
                 return self.fail("default label not allowed here");
             }
-            _ => children.push(self.case_element()?),
-        }
+            _ => {
+                let (label, element) = self.case_element()?;
+                children.push(element);
+                label
+            }
+        };
         match self.kind(0) {
             TokenKind::Punct(Punct::Comma) => {
                 self.bump(children);
                 self.case_labels(children, next)
             }
-            _ => Ok(()),
+            _ => Ok(label),
         }
     }
 
-    fn case_element(&mut self) -> Parsed {
+    fn case_element(&mut self) -> Result<(CaseLabel, Element), ParseError> {
         let modified = self.probe(|p| {
             let mut ignored = Vec::new();
             p.modifiers(&mut ignored)
@@ -1056,8 +1068,8 @@ impl Parser<'_> {
             Ok(Modified::No) => self.analyze_pattern(0, 0, 0, CaseLabel::Expression),
         };
         match label {
-            CaseLabel::Pattern => self.pattern(PatternPosition::Top),
-            CaseLabel::Expression => self.conditional(),
+            CaseLabel::Pattern => Ok((label, self.pattern(PatternPosition::Top)?)),
+            CaseLabel::Expression => Ok((label, self.case_constant()?)),
         }
     }
 

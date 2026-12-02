@@ -6,8 +6,9 @@ use super::grammar::{
     LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek,
     Proposition, Ran, Reason, Rule, Seq, Woven,
 };
+use super::lambdas::{Lambda, LambdaTerm};
 use super::projection::Term;
-use super::selectors::QUALIFIED;
+use super::selectors::{QUALIFIED, Rest};
 use super::statements::PatternPosition;
 use super::syntax::{Element, Node};
 use super::types::{
@@ -19,18 +20,28 @@ use crate::lexer::token::Token;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 impl Parser<'_> {
-    pub(super) fn assignment(&mut self) -> Parsed {
-        let read = self.read(Assignment(UNARY))?;
+    pub(super) fn expression(&mut self) -> Parsed {
+        let read = self.read(Expression)?;
         Ok(Element::Node(self.term(Term::from(read))))
     }
 
     pub(super) fn annotated_assignment(&mut self) -> Parsed {
-        let read = self.read(Assignment(ANNOTATED_OPERAND))?;
+        let read = self.read(Assignment(ANNOTATED_OPERAND, UNARY))?;
         Ok(Element::Node(self.term(Term::from(read))))
     }
 
     pub(super) fn conditional(&mut self) -> Parsed {
-        let read = self.read(Conditional(UNARY))?;
+        let read = self.read(Conditional(UNARY, UNARY))?;
+        Ok(Element::Node(self.term(Term::from(read))))
+    }
+
+    pub(super) fn case_constant(&mut self) -> Parsed {
+        let read = self.read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))?;
+        Ok(Element::Node(self.term(Term::from(read))))
+    }
+
+    pub(super) fn guard(&mut self) -> Parsed {
+        let read = self.read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))?;
         Ok(Element::Node(self.term(Term::from(read))))
     }
 
@@ -42,6 +53,7 @@ impl Parser<'_> {
 
 pub(super) enum Operand {
     Leaf(Bridged<Node>),
+    Lambda(Box<Lambda>, Vec<Rest>),
     Prefix(Lexeme, Box<Operand>),
     Postfix(Box<Operand>, Lexeme),
 }
@@ -59,9 +71,9 @@ pub(super) enum Operation {
 
 pub(super) struct Branches {
     pub(super) question: Lexeme,
-    pub(super) then: Woven,
+    pub(super) then: Box<Assigned>,
     pub(super) colon: Lexeme,
-    pub(super) otherwise: Woven,
+    pub(super) otherwise: Box<Conditioned>,
 }
 
 pub(super) struct Conditioned {
@@ -71,15 +83,15 @@ pub(super) struct Conditioned {
 
 pub(super) struct Assigned {
     pub(super) target: Conditioned,
-    pub(super) value: Option<(Lexeme, Woven)>,
+    pub(super) value: Option<(Lexeme, Box<Assigned>)>,
 }
 
-pub(super) enum Step {
+pub(super) enum Stepped {
     Binary((Lexeme, u8), Operand),
     TypeTest(Lexeme, Target),
 }
 
-type Read = (Lexeme, (Woven, (Lexeme, Woven)));
+type Read = (Lexeme, (Assigned, (Lexeme, Conditioned)));
 
 type Position = (usize, Option<Token>);
 
@@ -180,31 +192,37 @@ const PATTERN_NEXT: OneOf = OneOf(&[
     TokenKind::Punct(Punct::LParen),
 ]);
 
-const EXPRESSION: Legacy = Legacy(|parser| parser.expression());
-
 const PATTERN: Legacy = Legacy(|parser| parser.pattern(PatternPosition::Top));
 
-type LeafGrammar = Bridge<Node>;
+type LeafGrammar = Map<Bridge<Node>, fn(Bridged<Node>) -> Operand>;
 
-const TERM: LeafGrammar = Bridge(|parser| parser.cast_or_primary());
+const TERM: LeafGrammar = Map(Bridge(|parser| parser.cast_or_primary()), Operand::Leaf);
 
-const ANNOTATED_TERM: LeafGrammar = Bridge(|parser| {
-    let mut children = Vec::new();
-    parser.name(&mut children)?;
-    let head = parser.annotated_head(children)?;
-    parser.select(head, QUALIFIED)
-});
+type LambdaLeafGrammar = Alt<Map<LambdaTerm, fn((Box<Lambda>, Vec<Rest>)) -> Operand>, LeafGrammar>;
 
-type Fixed = (Vec<Lexeme>, (Bridged<Node>, Vec<Lexeme>));
+const LAMBDA_TERM: LambdaLeafGrammar = Alt(
+    Map(LambdaTerm, |(lambda, rest)| Operand::Lambda(lambda, rest)),
+    TERM,
+);
 
-type OperandGrammar = Map<Seq<Many<OneOf>, Seq<LeafGrammar, Many<OneOf>>>, fn(Fixed) -> Operand>;
+const ANNOTATED_TERM: LeafGrammar = Map(
+    Bridge(|parser| {
+        let mut children = Vec::new();
+        parser.name(&mut children)?;
+        let head = parser.annotated_head(children)?;
+        parser.select(head, QUALIFIED)
+    }),
+    Operand::Leaf,
+);
+
+type Fixed = (Vec<Lexeme>, (Operand, Vec<Lexeme>));
+
+type OperandGrammar<L> = Map<Seq<Many<OneOf>, Seq<L, Many<OneOf>>>, fn(Fixed) -> Operand>;
 
 const FIX: fn(Fixed) -> Operand = |(prefixes, (leaf, postfixes))| {
-    let postfixed = postfixes
-        .into_iter()
-        .fold(Operand::Leaf(leaf), |operand, operator| {
-            Operand::Postfix(Box::new(operand), operator)
-        });
+    let postfixed = postfixes.into_iter().fold(leaf, |operand, operator| {
+        Operand::Postfix(Box::new(operand), operator)
+    });
     prefixes
         .into_iter()
         .rev()
@@ -213,10 +231,14 @@ const FIX: fn(Fixed) -> Operand = |(prefixes, (leaf, postfixes))| {
         })
 };
 
-pub(super) const UNARY: OperandGrammar = Map(Seq(Many(PREFIX), Seq(TERM, Many(POSTFIX))), FIX);
+pub(super) const UNARY: OperandGrammar<LambdaLeafGrammar> =
+    Map(Seq(Many(PREFIX), Seq(LAMBDA_TERM, Many(POSTFIX))), FIX);
+
+const NO_LAMBDA_UNARY: OperandGrammar<LeafGrammar> =
+    Map(Seq(Many(PREFIX), Seq(TERM, Many(POSTFIX))), FIX);
 
 type AnnotatedOperandGrammar =
-    Map<Seq<LeafGrammar, Many<OneOf>>, fn((Bridged<Node>, Vec<Lexeme>)) -> Operand>;
+    Map<Seq<LeafGrammar, Many<OneOf>>, fn((Operand, Vec<Lexeme>)) -> Operand>;
 
 const ANNOTATED_OPERAND: AnnotatedOperandGrammar =
     Map(Seq(ANNOTATED_TERM, Many(POSTFIX)), |(leaf, postfixes)| {
@@ -341,19 +363,24 @@ const TARGET: TargetGrammar = Alt(
     ),
 );
 
-type StepGrammar = Alt<
-    Map<Seq<OneOf, TargetGrammar>, fn((Lexeme, Target)) -> Step>,
-    Map<Seq<Operator, OperandGrammar>, fn(((Lexeme, u8), Operand)) -> Step>,
->;
+#[derive(Clone, Copy)]
+struct Step<M>(M);
 
-const STEP: StepGrammar = Alt(
-    Map(Seq(INSTANCEOF, TARGET), |(keyword, target)| {
-        Step::TypeTest(keyword, target)
-    }),
-    Map(Seq(Operator, UNARY), |(operator, operand)| {
-        Step::Binary(operator, operand)
-    }),
-);
+impl<M: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Step<M> {
+    type Output = Stepped;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Stepped, Miss> {
+        Alt(
+            Map(Seq(INSTANCEOF, TARGET), |(keyword, target)| {
+                Stepped::TypeTest(keyword, target)
+            }),
+            Map(Seq(Operator, self.0.clone()), |(operator, operand)| {
+                Stepped::Binary(operator, operand)
+            }),
+        )
+        .run(input)
+    }
+}
 
 fn reduce(current: Operation, mut pending: Vec<Pending>, floor: u8) -> (Operation, Vec<Pending>) {
     match pending.pop_if(|top| top.precedence >= floor) {
@@ -366,18 +393,18 @@ fn reduce(current: Operation, mut pending: Vec<Pending>, floor: u8) -> (Operatio
     }
 }
 
-fn resolve((first, steps): (Operand, Vec<Step>)) -> Operation {
+fn resolve((first, steps): (Operand, Vec<Stepped>)) -> Operation {
     let (current, pending) = steps.into_iter().fold(
         (Operation::Operand(first), Vec::new()),
         |(current, pending), step| match step {
-            Step::TypeTest(keyword, target) => {
+            Stepped::TypeTest(keyword, target) => {
                 let (current, pending) = reduce(current, pending, INSTANCEOF_PRECEDENCE);
                 (
                     Operation::TypeTest(Box::new(current), keyword, target),
                     pending,
                 )
             }
-            Step::Binary((operator, level), operand) => {
+            Stepped::Binary((operator, level), operand) => {
                 let (left, pending) = reduce(current, pending, level);
                 let pending = pending
                     .into_iter()
@@ -395,31 +422,39 @@ fn resolve((first, steps): (Operand, Vec<Step>)) -> Operation {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Operators<F>(pub(super) F);
+pub(super) struct Operators<F, M>(pub(super) F, pub(super) M);
 
-impl<F: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Operators<F> {
+impl<F, M> Grammar for Operators<F, M>
+where
+    F: Grammar<Output = Operand, Failure = Failure> + Clone,
+    M: Grammar<Output = Operand, Failure = Failure> + Clone,
+{
     type Output = Operation;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operation> {
-        Map(Seq(self.0.clone(), Many(STEP)), resolve).run(input)
+        Map(Seq(self.0.clone(), Many(Step(self.1.clone()))), resolve).run(input)
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Conditional<F>(pub(super) F);
+pub(super) struct Conditional<F, M>(pub(super) F, pub(super) M);
 
-impl<F: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Conditional<F> {
+impl<F, M> Grammar for Conditional<F, M>
+where
+    F: Grammar<Output = Operand, Failure = Failure> + Clone,
+    M: Grammar<Output = Operand, Failure = Failure> + Clone,
+{
     type Output = Conditioned;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Conditioned> {
         Map(
             Seq(
-                Operators(self.0.clone()),
+                Operators(self.0.clone(), self.1.clone()),
                 Opt(Seq(
                     QUESTION,
                     Seq(
-                        EXPRESSION,
-                        Seq(COLON, Legacy(|parser| parser.conditional_operand())),
+                        Assignment(self.1.clone(), self.1.clone()),
+                        Seq(COLON, Conditional(self.1.clone(), self.1.clone())),
                     ),
                 )),
             ),
@@ -427,9 +462,9 @@ impl<F: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Condit
                 condition,
                 branches: branches.map(|(question, (then, (colon, otherwise)))| Branches {
                     question,
-                    then,
+                    then: Box::new(then),
                     colon,
-                    otherwise,
+                    otherwise: Box::new(otherwise),
                 }),
             },
         )
@@ -438,17 +473,38 @@ impl<F: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Condit
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Assignment<F>(pub(super) F);
+pub(super) struct Assignment<F, M>(pub(super) F, pub(super) M);
 
-impl<F: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Assignment<F> {
+impl<F, M> Grammar for Assignment<F, M>
+where
+    F: Grammar<Output = Operand, Failure = Failure> + Clone,
+    M: Grammar<Output = Operand, Failure = Failure> + Clone,
+{
     type Output = Assigned;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Assigned> {
         Map(
-            Seq(Conditional(self.0.clone()), Opt(Seq(ASSIGN, EXPRESSION))),
-            |(target, value)| Assigned { target, value },
+            Seq(
+                Conditional(self.0.clone(), self.1.clone()),
+                Opt(Seq(ASSIGN, Assignment(self.1.clone(), self.1.clone()))),
+            ),
+            |(target, value): (Conditioned, Option<(Lexeme, Assigned)>)| Assigned {
+                target,
+                value: value.map(|(operator, value)| (operator, Box::new(value))),
+            },
         )
         .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Expression;
+
+impl Grammar for Expression {
+    type Output = Assigned;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Assigned> {
+        Assignment(UNARY, UNARY).run(input)
     }
 }
 
