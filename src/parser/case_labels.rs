@@ -1,9 +1,9 @@
 use super::Parser;
-use super::declarations::PatternModifiers;
 use super::grammar::{
     Any, COMMA, Failure, Grammar, Here, Input, Lexeme, Map, Message, Opt, Proposition, Ran, Reason,
     Rule, Seq,
 };
+use super::modifiers::PatternModifiers;
 use super::operators::{Assigned, Assignment, Conditioned, NO_LAMBDA_UNARY, Operand, Operation};
 use super::patterns::{MODIFIERS, Modified, Pattern, PatternPosition, patterned};
 use super::selectors::Head;

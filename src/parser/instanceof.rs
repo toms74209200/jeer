@@ -1,10 +1,10 @@
 use super::ParseError;
-use super::declarations::{Finality, PatternModifiers};
 use super::grammar::Earlier;
 use super::grammar::{
     Accept, Bridge, Bridged, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Message,
     Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq, Woven,
 };
+use super::modifiers::{Finality, PatternModifiers};
 use super::names::BracketsTail;
 use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::types::{

@@ -13,7 +13,6 @@ src/gjf/visitor/expressions.rs	dot	3
 src/gjf/visitor/expressions.rs	tabular	8
 src/lexer/unicode_escapes.rs	translate	7
 src/parser.rs	compilation_unit	6
-src/parser/declarations.rs	annotation	3
 src/parser/declarations.rs	method_rest	3
 src/parser/declarations.rs	type_parameters	3
 src/steps/import_order.rs	apply	9

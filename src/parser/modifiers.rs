@@ -1,0 +1,687 @@
+use super::grammar::{
+    Accept, Ahead, Alt, Any, COMMA, DOT, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map,
+    Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
+};
+use super::operators::{Conditional, UNARY};
+use super::projection::{Piece, Term, Tree};
+use super::syntax::{Element, NodeKind};
+use super::{ParseError, Parsed, Parser};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
+
+pub(super) enum Modified {
+    No,
+    Yes,
+}
+
+pub(super) enum PatternModifiers {
+    None,
+    Final,
+    Annotated(usize, Finality),
+}
+
+pub(super) enum Finality {
+    Final,
+    NotFinal,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Flag {
+    Keyword(Keyword),
+    Sealed,
+    NonSealed,
+    Enum,
+    Interface,
+    Annotation(usize),
+}
+
+const JAVAC_FLAG_ORDER: [(Flag, &str); 16] = [
+    (Flag::Keyword(Keyword::Public), "public"),
+    (Flag::Keyword(Keyword::Private), "private"),
+    (Flag::Keyword(Keyword::Protected), "protected"),
+    (Flag::Keyword(Keyword::Static), "static"),
+    (Flag::Keyword(Keyword::Final), "final"),
+    (Flag::Keyword(Keyword::Synchronized), "synchronized"),
+    (Flag::Keyword(Keyword::Volatile), "volatile"),
+    (Flag::Keyword(Keyword::Transient), "transient"),
+    (Flag::Keyword(Keyword::Native), "native"),
+    (Flag::Interface, "interface"),
+    (Flag::Keyword(Keyword::Abstract), "abstract"),
+    (Flag::Keyword(Keyword::Strictfp), "strictfp"),
+    (Flag::Enum, "enum"),
+    (Flag::Keyword(Keyword::Default), "default"),
+    (Flag::Sealed, "sealed"),
+    (Flag::NonSealed, "non-sealed"),
+];
+
+pub(super) struct QualifiedName {
+    first: Lexeme,
+    rest: Vec<(Lexeme, Lexeme)>,
+}
+
+pub(super) enum ElementValue {
+    Annotation(Box<Annotation>),
+    Array {
+        open: Lexeme,
+        values: Vec<Piece>,
+        close: Lexeme,
+    },
+    Expression(Term),
+}
+
+pub(super) enum Argument {
+    Pair {
+        name: Lexeme,
+        assign: Lexeme,
+        value: ElementValue,
+    },
+    Value(ElementValue),
+}
+
+pub(super) struct Arguments {
+    open: Lexeme,
+    listed: Option<(Argument, Vec<(Lexeme, Argument)>)>,
+    close: Lexeme,
+}
+
+pub(super) struct Annotation {
+    at: Lexeme,
+    name: QualifiedName,
+    arguments: Option<Arguments>,
+}
+
+pub(super) enum Modifier {
+    Keyword(Lexeme),
+    Annotation(Box<Annotation>),
+}
+
+pub(super) struct Modifiers {
+    modifiers: Vec<Modifier>,
+    flags: Vec<Flag>,
+}
+
+const LAX_IDENTIFIER: OneOf = OneOf(&[
+    TokenKind::Identifier,
+    TokenKind::Keyword(Keyword::Underscore),
+    TokenKind::Keyword(Keyword::Assert),
+    TokenKind::Keyword(Keyword::Enum),
+]);
+
+const ASSIGN: OneOf = OneOf(&[TokenKind::Punct(Punct::Assign)]);
+
+#[derive(Clone, Copy)]
+pub(super) struct AnnotationGrammar;
+
+impl Grammar for AnnotationGrammar {
+    type Output = Annotation;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Annotation> {
+        let ((at, (first, rest)), after) = Seq(
+            Any,
+            Seq(
+                Name,
+                Many(Map(Seq(Peek(DOT), Seq(DOT, Name)), |((), segment)| segment)),
+            ),
+        )
+        .run(input)?;
+        let (arguments, rest_input) = Opt(Map(
+            Seq(
+                Peek(Is(Accept::LeftParen)),
+                Seq(
+                    Is(Accept::LeftParen),
+                    Seq(
+                        Alt(
+                            Map(Peek(Is(Accept::RightParen)), |()| None),
+                            Map(
+                                Seq(ArgumentGrammar, Many(Seq(COMMA, ArgumentGrammar))),
+                                Some,
+                            ),
+                        ),
+                        Is(Accept::RightParen),
+                    ),
+                ),
+            ),
+            |((), (open, (listed, close)))| Arguments {
+                open,
+                listed,
+                close,
+            },
+        ))
+        .run(after)?;
+        Ok((
+            Annotation {
+                at,
+                name: QualifiedName { first, rest },
+                arguments,
+            },
+            rest_input,
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ArgumentGrammar;
+
+impl Grammar for ArgumentGrammar {
+    type Output = Argument;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Argument> {
+        Alt(
+            Map(
+                Seq(
+                    Peek(Ahead(LAX_IDENTIFIER, ASSIGN)),
+                    Seq(Name, Seq(Any, ElementValueGrammar)),
+                ),
+                |((), (name, (assign, value)))| Argument::Pair {
+                    name,
+                    assign,
+                    value,
+                },
+            ),
+            Map(ElementValueGrammar, Argument::Value),
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ElementValueGrammar;
+
+impl Grammar for ElementValueGrammar {
+    type Output = ElementValue;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ElementValue> {
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::At)) => Map(AnnotationGrammar, |annotation| {
+                ElementValue::Annotation(Box::new(annotation))
+            })
+            .run(input),
+            Some(TokenKind::Punct(Punct::LBrace)) => {
+                let (open, after) = Any.run(input)?;
+                let (values, after) = elements(Vec::new(), after)?;
+                let (close, rest) = Is(Accept::RightBrace).run(after)?;
+                Ok((
+                    ElementValue::Array {
+                        open,
+                        values,
+                        close,
+                    },
+                    rest,
+                ))
+            }
+            _ => Map(Conditional(UNARY, UNARY), |value| {
+                ElementValue::Expression(Term::from(value))
+            })
+            .run(input),
+        }
+    }
+}
+
+fn elements(mut read: Vec<Piece>, input: Input<'_>) -> Ran<'_, Vec<Piece>> {
+    match (
+        input.current().map(|lexeme| lexeme.token.kind),
+        read.is_empty(),
+    ) {
+        (Some(TokenKind::Punct(Punct::RBrace)), _) => Ok((read, input)),
+        (Some(TokenKind::Punct(Punct::Comma)), true) => {
+            let (comma, rest) = Any.run(input)?;
+            read.push(Piece::Token(comma));
+            Ok((read, rest))
+        }
+        (_, _) => {
+            let (value, rest) = ElementValueGrammar.run(input)?;
+            read.push(value.into());
+            match Opt(COMMA).run(rest)? {
+                (Some(comma), rest) => {
+                    read.push(Piece::Token(comma));
+                    elements(read, rest)
+                }
+                (None, rest) => Ok((read, rest)),
+            }
+        }
+    }
+}
+
+pub(super) enum Sealed {
+    Sealed,
+    NonSealed,
+}
+
+pub(super) fn sealed_modifier(parser: &Parser) -> Option<(Sealed, usize)> {
+    match (
+        parser.kind(0),
+        parser.text(0),
+        parser.token(0),
+        parser.token(1),
+        parser.token(2),
+    ) {
+        (TokenKind::Identifier, "sealed", _, _, _) => Some((Sealed::Sealed, 1)),
+        (TokenKind::Identifier, "non", Some(non), Some(minus), Some(sealed))
+            if non.end == minus.start
+                && minus.end == sealed.start
+                && parser.text(1) == "-"
+                && parser.text(2) == "sealed" =>
+        {
+            Some((Sealed::NonSealed, 3))
+        }
+        _ => None,
+    }
+}
+
+fn sealing(parser: &Parser) -> Option<Sealed> {
+    let continues = |at: usize| {
+        matches!(
+            parser.kind(at),
+            TokenKind::Keyword(
+                Keyword::Class
+                    | Keyword::Interface
+                    | Keyword::Abstract
+                    | Keyword::Final
+                    | Keyword::Static
+                    | Keyword::Strictfp
+                    | Keyword::Public
+                    | Keyword::Protected
+                    | Keyword::Private
+            ) | TokenKind::Punct(Punct::At)
+        ) || (parser.kind(at) == TokenKind::Identifier
+            && matches!(parser.text(at), "sealed" | "non" | "record"))
+    };
+    match sealed_modifier(parser) {
+        Some((sealed, next)) if continues(next) => Some(sealed),
+        Some(_) | None => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ModifiersGrammar;
+
+impl Grammar for ModifiersGrammar {
+    type Output = Modifiers;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Modifiers> {
+        gathered(
+            Modifiers {
+                modifiers: Vec::new(),
+                flags: Vec::new(),
+            },
+            input,
+        )
+    }
+}
+
+fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
+    let parser = Parser {
+        scan: input.scan,
+        pos: input.pos,
+        raw: 0,
+        split: input.split,
+    };
+    let (flag, lexemes, rest) = match (parser.kind(0), parser.kind(1), sealing(&parser)) {
+        (TokenKind::Punct(Punct::At), TokenKind::Keyword(Keyword::Interface), _) => {
+            return Ok((read, input));
+        }
+        (TokenKind::Punct(Punct::At), _, _) => {
+            let start = input
+                .current()
+                .map_or(input.scan.source.len(), |at| at.token.start);
+            let (annotation, rest) = AnnotationGrammar.run(input)?;
+            read.modifiers
+                .push(Modifier::Annotation(Box::new(annotation)));
+            read.flags.push(Flag::Annotation(start));
+            return gathered(read, rest);
+        }
+        (
+            TokenKind::Keyword(
+                keyword @ (Keyword::Public
+                | Keyword::Protected
+                | Keyword::Private
+                | Keyword::Static
+                | Keyword::Abstract
+                | Keyword::Final
+                | Keyword::Native
+                | Keyword::Synchronized
+                | Keyword::Transient
+                | Keyword::Volatile
+                | Keyword::Strictfp),
+            ),
+            _,
+            _,
+        ) => {
+            let (lexeme, rest) = Any.run(input)?;
+            (Flag::Keyword(keyword), vec![lexeme], rest)
+        }
+        (TokenKind::Keyword(Keyword::Default), next, _)
+            if !matches!(next, TokenKind::Punct(Punct::Colon | Punct::Arrow)) =>
+        {
+            let (lexeme, rest) = Any.run(input)?;
+            (Flag::Keyword(Keyword::Default), vec![lexeme], rest)
+        }
+        (TokenKind::Identifier, _, Some(Sealed::Sealed)) => {
+            let (lexeme, rest) = Any.run(input)?;
+            (Flag::Sealed, vec![lexeme], rest)
+        }
+        (TokenKind::Identifier, _, Some(Sealed::NonSealed)) => {
+            let ((non, (minus, sealed)), rest) = Seq(Any, Seq(Any, Any)).run(input)?;
+            (Flag::NonSealed, vec![non, minus, sealed], rest)
+        }
+        (_, _, _) => return Ok((read, input)),
+    };
+    match read.flags.contains(&flag) {
+        true => Err(Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::RepeatedModifier,
+                rule: Rule::Current,
+                at: input.pos,
+                split: input.split,
+            }),
+            committed: true,
+        }),
+        false => {
+            read.modifiers
+                .extend(lexemes.into_iter().map(Modifier::Keyword));
+            read.flags.push(flag);
+            gathered(read, rest)
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PatternModifiersGrammar;
+
+impl Grammar for PatternModifiersGrammar {
+    type Output = (PatternModifiers, Modifiers);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (PatternModifiers, Modifiers)> {
+        let (modifiers, after) = ModifiersGrammar.run(input)?;
+        let (marked, refused_at) = match after.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Enum)) => (vec![Flag::Enum], after.pos),
+            Some(TokenKind::Keyword(Keyword::Interface)) => (vec![Flag::Interface], after.pos),
+            Some(TokenKind::Punct(Punct::At)) => (vec![Flag::Interface], after.pos + 1),
+            _ => (Vec::new(), after.pos),
+        };
+        let flags = [modifiers.flags.clone(), marked].concat();
+        let final_flag = Flag::Keyword(Keyword::Final);
+        let annotation = flags.iter().find_map(|flag| match flag {
+            Flag::Annotation(offset) => Some(*offset),
+            Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed | Flag::Enum | Flag::Interface => {
+                None
+            }
+        });
+        match (
+            JAVAC_FLAG_ORDER
+                .iter()
+                .find(|(flag, _)| *flag != final_flag && flags.contains(flag)),
+            annotation,
+            flags.contains(&final_flag),
+        ) {
+            (Some((_, name)), _, _) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::ModifierNotAllowed(name),
+                    rule: Rule::Earlier(Earlier::Lexeme(refused_at)),
+                    at: after.pos,
+                    split: after.split,
+                }),
+                committed: true,
+            }),
+            (None, Some(offset), final_read) => {
+                let finality = match final_read {
+                    true => Finality::Final,
+                    false => Finality::NotFinal,
+                };
+                Ok((
+                    (PatternModifiers::Annotated(offset, finality), modifiers),
+                    after,
+                ))
+            }
+            (None, None, true) => Ok(((PatternModifiers::Final, modifiers), after)),
+            (None, None, false) => Ok(((PatternModifiers::None, modifiers), after)),
+        }
+    }
+}
+
+impl Parser<'_> {
+    pub(super) fn modifiers(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
+        let (_, node) = self.modifiers_node()?;
+        out.push(node);
+        Ok(())
+    }
+
+    pub(super) fn modifiers_node(&mut self) -> Result<(Modified, Element), ParseError> {
+        let modifiers = self.read(ModifiersGrammar)?;
+        let modified = match modifiers.modifiers.is_empty() {
+            true => Modified::No,
+            false => Modified::Yes,
+        };
+        Ok((modified, Element::Node(self.weave(Tree::from(modifiers)))))
+    }
+
+    pub(super) fn pattern_modifiers(&mut self) -> Result<(PatternModifiers, Element), ParseError> {
+        let (pattern, modifiers) = self.read(PatternModifiersGrammar)?;
+        Ok((pattern, Element::Node(self.weave(Tree::from(modifiers)))))
+    }
+
+    pub(super) fn annotation(&mut self) -> Parsed {
+        let annotation = self.read(AnnotationGrammar)?;
+        Ok(Element::Node(self.weave(Tree::from(annotation))))
+    }
+
+    pub(super) fn element_value(&mut self) -> Parsed {
+        let value = self.read(ElementValueGrammar)?;
+        Ok(Element::Node(self.term(Term::from(value))))
+    }
+}
+
+impl From<QualifiedName> for Piece {
+    fn from(name: QualifiedName) -> Self {
+        Piece::Tree(Tree {
+            kind: NodeKind::QualifiedName,
+            children: std::iter::once(Piece::Token(name.first))
+                .chain(
+                    name.rest
+                        .into_iter()
+                        .flat_map(|(dot, part)| [Piece::Token(dot), Piece::Token(part)]),
+                )
+                .collect(),
+        })
+    }
+}
+
+impl From<ElementValue> for Term {
+    fn from(value: ElementValue) -> Self {
+        match value {
+            ElementValue::Annotation(annotation) => Term::Tree(Tree::from(*annotation)),
+            ElementValue::Array {
+                open,
+                values,
+                close,
+            } => Term::Tree(Tree {
+                kind: NodeKind::ElementValueArray,
+                children: std::iter::once(Piece::Token(open))
+                    .chain(values)
+                    .chain([Piece::Token(close)])
+                    .collect(),
+            }),
+            ElementValue::Expression(term) => term,
+        }
+    }
+}
+
+impl From<ElementValue> for Piece {
+    fn from(value: ElementValue) -> Self {
+        Term::from(value).into()
+    }
+}
+
+impl From<Argument> for Piece {
+    fn from(argument: Argument) -> Self {
+        match argument {
+            Argument::Pair {
+                name,
+                assign,
+                value,
+            } => Piece::Tree(Tree {
+                kind: NodeKind::ElementValuePair,
+                children: vec![Piece::Token(name), Piece::Token(assign), value.into()],
+            }),
+            Argument::Value(value) => value.into(),
+        }
+    }
+}
+
+impl From<Annotation> for Tree {
+    fn from(annotation: Annotation) -> Self {
+        let arguments =
+            annotation.arguments.map(|arguments| {
+                Piece::Tree(Tree {
+                    kind: NodeKind::AnnotationArguments,
+                    children: std::iter::once(Piece::Token(arguments.open))
+                        .chain(arguments.listed.into_iter().flat_map(|(first, rest)| {
+                            std::iter::once(Piece::from(first)).chain(rest.into_iter().flat_map(
+                                |(comma, argument)| [Piece::Token(comma), argument.into()],
+                            ))
+                        }))
+                        .chain([Piece::Token(arguments.close)])
+                        .collect(),
+                })
+            });
+        Tree {
+            kind: NodeKind::Annotation,
+            children: [Piece::Token(annotation.at), annotation.name.into()]
+                .into_iter()
+                .chain(arguments)
+                .collect(),
+        }
+    }
+}
+
+impl From<Modifiers> for Tree {
+    fn from(modifiers: Modifiers) -> Self {
+        Tree {
+            kind: NodeKind::Modifiers,
+            children: modifiers
+                .modifiers
+                .into_iter()
+                .map(|modifier| match modifier {
+                    Modifier::Keyword(keyword) => Piece::Token(keyword),
+                    Modifier::Annotation(annotation) => Piece::Tree(Tree::from(*annotation)),
+                })
+                .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::syntax::Element;
+    use crate::parser::{Parser, Scanned};
+
+    type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    #[test]
+    fn when_block_with_modifiers_or_annotations_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 17] = [
+            (
+                "{ @A int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "{ @A() int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName) (AnnotationArguments))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "{ @a.B(1) int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName) (AnnotationArguments (Literal)))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "{ @A(x = 1, y = {}) int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName) (AnnotationArguments (ElementValuePair (Literal)) (ElementValuePair (ElementValueArray))))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "{ @A({,}) int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName) (AnnotationArguments (ElementValueArray)))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "{ @A({a, b,}) int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName) (AnnotationArguments (ElementValueArray (Name) (Name))))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "{ @A(@B(c)) int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName) (AnnotationArguments (Annotation (QualifiedName) (AnnotationArguments (Name)))))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "{ @A(x = @B, y = {@C, @D}) int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName) (AnnotationArguments (ElementValuePair (Annotation (QualifiedName))) (ElementValuePair (ElementValueArray (Annotation (QualifiedName)) (Annotation (QualifiedName))))))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            ("{ final @A final int x; }", Err((11, "repeated modifier"))),
+            (
+                "{ @A @A int x; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers (Annotation (QualifiedName)) (Annotation (QualifiedName))) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "{ if (a instanceof @interface x) {} }",
+                Err((20, "modifier interface not allowed here")),
+            ),
+            (
+                "{ if (a instanceof final @interface x) {} }",
+                Err((26, "modifier interface not allowed here")),
+            ),
+            (
+                "{ if (a instanceof static String s) {} }",
+                Err((26, "modifier static not allowed here")),
+            ),
+            ("{ @A(,) int x; }", Err((5, "illegal start of expression"))),
+            (
+                "{ @A(x =) int x; }",
+                Err((8, "illegal start of expression")),
+            ),
+            (
+                "{ @A(_ = 1) int x; }",
+                Err((5, "underscore not allowed here")),
+            ),
+            (
+                "{ @this int x; }",
+                Err((
+                    3,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser
+                .block()
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .map_err(|error| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+}

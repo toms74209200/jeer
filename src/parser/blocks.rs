@@ -1,5 +1,5 @@
 use super::control::{Simple, SimpleStatement};
-use super::declarations::{Flag, Scope, VariableType};
+use super::declarations::{Scope, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, Bridged, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER,
     Input, Is, LEFT_BRACE, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
@@ -7,6 +7,7 @@ use super::grammar::{
     Woven, bridged,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
+use super::modifiers::{Sealed, sealed_modifier};
 use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Construct, Piece, Term, Tree, project};
@@ -182,12 +183,12 @@ fn sealing(input: Input) -> Sealing {
         raw: 0,
         split: input.split,
     };
-    let sealed = parser
-        .sealed_modifier()
-        .map(|(next, flag)| (parser.kind(next), parser.kind(next + 1), flag));
+    let sealed = sealed_modifier(&parser)
+        .map(|(sealed, next)| (parser.kind(next), parser.kind(next + 1), sealed));
     match sealed {
         Some((TokenKind::Punct(Punct::At), after, flag))
-            if flag == Flag::NonSealed || after != TokenKind::Keyword(Keyword::Interface) =>
+            if matches!(flag, Sealed::NonSealed)
+                || after != TokenKind::Keyword(Keyword::Interface) =>
         {
             Sealing::Local
         }
