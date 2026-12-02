@@ -1,14 +1,13 @@
 use std::marker::PhantomData;
 
-use super::Parser;
 use super::declarations::Modified;
-use super::expressions::Parens;
 use super::grammar::{
     AT, Accept, Alt, Bridge, Bridged, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input,
     Is, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition,
     Ran, Reason, Refuse, Rule, Seq, Woven,
 };
 use super::operators::{Assigned, Expression};
+use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
 use super::types::{
     ANNOTATIONS, Arrayed, DIMENSIONS, Dimension, Dimensions, Restriction, TypeOrVoid,
@@ -90,38 +89,6 @@ enum Declared {
 enum Requirement {
     Required,
     Optional,
-}
-
-#[derive(Clone, Copy)]
-struct Started;
-
-impl Grammar for Started {
-    type Output = Start;
-    type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Start, Miss> {
-        let parser = Parser {
-            scan: input.scan,
-            pos: input.pos,
-            raw: 0,
-            split: input.split,
-        };
-        match (parser.kind(0), parser.kind(1), input.split) {
-            (
-                TokenKind::Identifier
-                | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
-                TokenKind::Punct(Punct::Arrow),
-                None,
-            ) => Ok((Start::Single, input)),
-            (TokenKind::Punct(Punct::LParen), _, None) => {
-                match parser.analyze_parens(0, 0, false, Parens::Other) {
-                    Parens::ExplicitLambda => Ok((Start::Explicit, input)),
-                    Parens::ImplicitLambda => Ok((Start::Implicit, input)),
-                    Parens::Cast | Parens::Other => Err(Miss::Declined),
-                }
-            }
-            _ => Err(Miss::Declined),
-        }
-    }
 }
 
 const UNDERSCORE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Underscore)]);
@@ -506,22 +473,64 @@ const BODY: BodyGrammar = Alt(
 );
 
 #[derive(Clone, Copy)]
-pub(super) struct LambdaTerm;
+pub(super) struct LambdaTerm(Start);
 
-impl Grammar for LambdaTerm {
+impl From<Explicitly> for LambdaTerm {
+    fn from(_: Explicitly) -> Self {
+        LambdaTerm(Start::Explicit)
+    }
+}
+
+impl From<Implicitly> for LambdaTerm {
+    fn from(_: Implicitly) -> Self {
+        LambdaTerm(Start::Implicit)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SingleLambda;
+
+impl Grammar for SingleLambda {
     type Output = (Box<Lambda>, Vec<Rest>);
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Box<Lambda>, Vec<Rest>), Miss> {
-        let (start, input) = Started.run(input)?;
-        let (parameters, rest) = match start {
+        let next = input
+            .scan
+            .lexemes
+            .get(input.pos + 1)
+            .map(|lexeme| lexeme.token.kind);
+        match (
+            input.current().map(|lexeme| lexeme.token.kind),
+            next,
+            input.split,
+        ) {
+            (
+                Some(
+                    TokenKind::Identifier
+                    | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                ),
+                Some(TokenKind::Punct(Punct::Arrow)),
+                None,
+            ) => LambdaTerm(Start::Single).run(input).map_err(|failure| {
+                Miss::Failed(Failure {
+                    committed: true,
+                    ..failure
+                })
+            }),
+            _ => Err(Miss::Declined),
+        }
+    }
+}
+
+impl Grammar for LambdaTerm {
+    type Output = (Box<Lambda>, Vec<Rest>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Box<Lambda>, Vec<Rest>)> {
+        let (parameters, rest) = match self.0 {
             Start::Single => Map(SINGLE, Parameters::Single).run(input),
             Start::Implicit => ImplicitParameters.run(input),
             Start::Explicit => ExplicitParameters.run(input),
-        }
-        .map_err(|failure| Failure {
-            committed: true,
-            ..failure
-        })?;
+        }?;
         let ((arrow, body), rest) = Seq(ARROW, BODY).run(rest).map_err(|failure| Failure {
             committed: true,
             ..failure

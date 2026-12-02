@@ -6,7 +6,9 @@ use super::grammar::{
     LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek,
     Proposition, Ran, Reason, Rule, Seq, Woven,
 };
-use super::lambdas::{Lambda, LambdaTerm};
+use super::lambdas::Lambda;
+use super::lambdas::SingleLambda;
+use super::parens::{Cast, Parenthesis, Parenthesized};
 use super::projection::Term;
 use super::selectors::{QUALIFIED, Rest};
 use super::statements::PatternPosition;
@@ -54,6 +56,8 @@ impl Parser<'_> {
 pub(super) enum Operand {
     Leaf(Bridged<Node>),
     Lambda(Box<Lambda>, Vec<Rest>),
+    Cast(Box<Cast>),
+    Parenthesized(Box<Parenthesized>, Vec<Rest>),
     Prefix(Lexeme, Box<Operand>),
     Postfix(Box<Operand>, Lexeme),
 }
@@ -196,15 +200,6 @@ const PATTERN: Legacy = Legacy(|parser| parser.pattern(PatternPosition::Top));
 
 type LeafGrammar = Map<Bridge<Node>, fn(Bridged<Node>) -> Operand>;
 
-const TERM: LeafGrammar = Map(Bridge(|parser| parser.cast_or_primary()), Operand::Leaf);
-
-type LambdaLeafGrammar = Alt<Map<LambdaTerm, fn((Box<Lambda>, Vec<Rest>)) -> Operand>, LeafGrammar>;
-
-const LAMBDA_TERM: LambdaLeafGrammar = Alt(
-    Map(LambdaTerm, |(lambda, rest)| Operand::Lambda(lambda, rest)),
-    TERM,
-);
-
 const ANNOTATED_TERM: LeafGrammar = Map(
     Bridge(|parser| {
         let mut children = Vec::new();
@@ -216,8 +211,6 @@ const ANNOTATED_TERM: LeafGrammar = Map(
 );
 
 type Fixed = (Vec<Lexeme>, (Operand, Vec<Lexeme>));
-
-type OperandGrammar<L> = Map<Seq<Many<OneOf>, Seq<L, Many<OneOf>>>, fn(Fixed) -> Operand>;
 
 const FIX: fn(Fixed) -> Operand = |(prefixes, (leaf, postfixes))| {
     let postfixed = postfixes.into_iter().fold(leaf, |operand, operator| {
@@ -231,11 +224,45 @@ const FIX: fn(Fixed) -> Operand = |(prefixes, (leaf, postfixes))| {
         })
 };
 
-pub(super) const UNARY: OperandGrammar<LambdaLeafGrammar> =
-    Map(Seq(Many(PREFIX), Seq(LAMBDA_TERM, Many(POSTFIX))), FIX);
+#[derive(Clone, Copy)]
+pub(super) enum Mode {
+    Lambdas,
+    NoLambda,
+}
 
-const NO_LAMBDA_UNARY: OperandGrammar<LeafGrammar> =
-    Map(Seq(Many(PREFIX), Seq(TERM, Many(POSTFIX))), FIX);
+#[derive(Clone, Copy)]
+struct Term3(Mode);
+
+impl Grammar for Term3 {
+    type Output = Operand;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
+        let primary = Map(Bridge(|parser| parser.primary()), Operand::Leaf);
+        match self.0 {
+            Mode::Lambdas => Alt(
+                Map(SingleLambda, |(lambda, rest)| Operand::Lambda(lambda, rest)),
+                Alt(Parenthesis(self.0), primary),
+            )
+            .run(input),
+            Mode::NoLambda => Alt(Parenthesis(self.0), primary).run(input),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Unary(pub(super) Mode);
+
+impl Grammar for Unary {
+    type Output = Operand;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
+        Map(Seq(Many(PREFIX), Seq(Term3(self.0), Many(POSTFIX))), FIX).run(input)
+    }
+}
+
+pub(super) const UNARY: Unary = Unary(Mode::Lambdas);
+
+const NO_LAMBDA_UNARY: Unary = Unary(Mode::NoLambda);
 
 type AnnotatedOperandGrammar =
     Map<Seq<LeafGrammar, Many<OneOf>>, fn((Operand, Vec<Lexeme>)) -> Operand>;

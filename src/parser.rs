@@ -4,6 +4,7 @@ mod expressions;
 mod grammar;
 mod lambdas;
 mod operators;
+mod parens;
 mod projection;
 mod selectors;
 mod statements;
@@ -1286,6 +1287,44 @@ mod tests {
     fn when_parse_with_invalid_input_then_returns_an_error_at_its_offset() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/reject-cast-var-type/input.java"),
+                39,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-cast-record-type/input.java"),
+                39,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-cast-yield-type/input.java"),
+                39,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-cast-var-bound/input.java"),
+                43,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-parenthesized-index-lambda/input.java"
+                ),
+                80,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-parenthesized-names-plus/input.java"),
+                33,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-names-statement/input.java"
+                ),
+                33,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-qualified-names-plus/input.java"
+                ),
+                28,
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/reject-lambda-varargs-legacy-array-after-newline/input.java"
                 ),
@@ -2125,6 +2164,52 @@ import a.B;"#,
     #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/reject-cast-var-type/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-cast-var-type/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-cast-record-type/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-cast-record-type/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-cast-yield-type/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-cast-yield-type/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-cast-var-bound/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-cast-var-bound/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-parenthesized-index-lambda/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-guard-parenthesized-index-lambda/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-parenthesized-names-plus/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-names-plus/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-names-statement/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-names-statement/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-qualified-names-plus/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parenthesized-qualified-names-plus/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-lambda-varargs-legacy-array-after-newline/input.java"

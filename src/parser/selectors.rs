@@ -3,8 +3,9 @@ use std::marker::PhantomData;
 use super::creators::{CREATOR, Creator, CreatorGrammar, INNER, Inner, InnerGrammar};
 use super::grammar::{
     Accept, Ahead, Alt, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, Legacy, Lexeme, Many,
-    Map, Message, Name, Not, OneOf, Opt, Peek, RIGHT_BRACKET, Ran, Rule, Seq, Woven,
+    Map, Message, Miss, Name, Not, OneOf, Opt, Peek, RIGHT_BRACKET, Ran, Rule, Seq, Woven,
 };
+use super::operators::{Assigned, Assignment, Mode, Unary};
 use super::projection::{Piece, Selecting, Term, Tree};
 use super::syntax::{Element, Node, NodeKind};
 use super::types::{EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid};
@@ -72,7 +73,7 @@ pub(super) enum Select {
 
 pub(super) struct Index {
     pub(super) open: Lexeme,
-    pub(super) index: Woven,
+    pub(super) index: Box<Assigned>,
     pub(super) close: Lexeme,
 }
 
@@ -116,7 +117,7 @@ pub(super) enum Qualified {
 pub(super) enum End {
     Call(Call),
     Index(Index),
-    Dotted(Lexeme, Qualified),
+    Dotted(Lexeme, Box<Qualified>),
 }
 
 pub(super) struct Qualident {
@@ -201,15 +202,31 @@ pub(super) const ARGUMENTS: ArgumentsGrammar = Alt(
     ),
 );
 
-type IndexGrammar = Map<Seq<OneOf, Seq<Legacy, Is>>, fn((Lexeme, (Woven, Lexeme))) -> Index>;
+#[derive(Clone, Copy)]
+pub(super) struct Indexed(pub(super) Mode);
 
-const INDEX: IndexGrammar = Map(
-    Seq(
-        OPEN_BRACKET,
-        Seq(Legacy(|parser| parser.expression()), RIGHT_BRACKET),
-    ),
-    |(open, (index, close))| Index { open, index, close },
-);
+impl Grammar for Indexed {
+    type Output = Index;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Index, Miss> {
+        Map(
+            Seq(
+                OPEN_BRACKET,
+                Seq(Assignment(Unary(self.0), Unary(self.0)), RIGHT_BRACKET),
+            ),
+            |(open, (index, close))| Index {
+                open,
+                index: Box::new(index),
+                close,
+            },
+        )
+        .run(input)
+    }
+}
+
+type IndexGrammar = Indexed;
+
+const INDEX: IndexGrammar = Indexed(Mode::Lambdas);
 
 type ReferenceGrammar = Map<
     Seq<OneOf, Seq<Opt<ExpressionArgumentsGrammar>, Alt<OneOf, Name>>>,
@@ -333,23 +350,25 @@ const DOTTED: DottedGrammar = Alt(
     ),
 );
 
-type RestGrammar = Alt<
-    Map<IndexGrammar, fn(Index) -> Rest>,
-    Alt<
-        Map<ReferenceGrammar, fn(Reference) -> Rest>,
-        Map<Seq<Is, DottedGrammar>, fn((Lexeme, Dotted)) -> Rest>,
-    >,
->;
+#[derive(Clone, Copy)]
+pub(super) struct RestSelector(pub(super) Mode);
 
-const REST_SELECTOR: RestGrammar = Alt(
-    Map(INDEX, Rest::Index),
-    Alt(
-        Map(REFERENCE, Rest::Reference),
-        Map(Seq(DOT, DOTTED), |(dot, dotted)| Rest::Dotted(dot, dotted)),
-    ),
-);
+impl Grammar for RestSelector {
+    type Output = Rest;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Rest> {
+        Alt(
+            Map(Indexed(self.0), Rest::Index),
+            Alt(
+                Map(REFERENCE, Rest::Reference),
+                Map(Seq(DOT, DOTTED), |(dot, dotted)| Rest::Dotted(dot, dotted)),
+            ),
+        )
+        .run(input)
+    }
+}
 
-pub(super) const REST: Many<RestGrammar> = Many(REST_SELECTOR);
+pub(super) const REST: Many<RestSelector> = Many(RestSelector(Mode::Lambdas));
 
 type PendingGrammar = Alt<
     Map<CallGrammar, fn(Call) -> Pending>,
@@ -495,7 +514,7 @@ const STEP: StepGrammar = Alt(
         Map(INDEX, |index| Step::End(End::Index(index))),
         Map(Seq(DOT, AFTER_DOT), |(dot, after)| match after {
             After::Segment(segment) => Step::Segment(dot, segment),
-            After::Qualified(qualified) => Step::End(End::Dotted(dot, qualified)),
+            After::Qualified(qualified) => Step::End(End::Dotted(dot, Box::new(qualified))),
         }),
     ),
 );
@@ -541,13 +560,13 @@ impl Qualify {
     }
 }
 
-pub(super) const QUALIFIED: Seq<Qualify, Many<RestGrammar>> = Seq(Qualify, REST);
+pub(super) const QUALIFIED: Seq<Qualify, Many<RestSelector>> = Seq(Qualify, REST);
 
-const NAMED: Seq<Name, Seq<Qualify, Many<RestGrammar>>> = Seq(Name, QUALIFIED);
+const NAMED: Seq<Name, Seq<Qualify, Many<RestSelector>>> = Seq(Name, QUALIFIED);
 
 type ClassLiteralGrammar = Map<Seq<Is, Is>, fn((Lexeme, Lexeme)) -> ClassLiteral>;
 
-pub(super) const TYPE_SELECTORS: Seq<Opt<ClassLiteralGrammar>, Many<RestGrammar>> = Seq(
+pub(super) const TYPE_SELECTORS: Seq<Opt<ClassLiteralGrammar>, Many<RestSelector>> = Seq(
     Opt(Map(Seq(DOT, CLASS), |(dot, keyword)| ClassLiteral {
         dot,
         keyword,
@@ -625,7 +644,7 @@ const HEAD: HeadGrammar = Alt(
     ),
 );
 
-const PRIMARY: Seq<HeadGrammar, Many<RestGrammar>> = Seq(HEAD, REST);
+const PRIMARY: Seq<HeadGrammar, Many<RestSelector>> = Seq(HEAD, REST);
 
 #[cfg(test)]
 mod tests {
