@@ -1,0 +1,18 @@
+# Read switch statements and expressions with their labels
+
+Bounded context: `parser` (`src/parser.rs`, `src/parser/`).
+
+`switch` statements and expressions (javac's SWITCH arm of term3 and the switch statement of parseSimpleStatement) with their blocks, rules and groups, read through tasks 165a and 165b's statements, and their labels: parseCaseLabel with optFinal and analyzePattern (patterns, record patterns, constants read with term(EXPR | NOLAMBDA)), parseGuard (`when`, task 164a's GuardNotAllowed after a constant), `default` and `case null, default`; parsePattern's components and their annotated-type scan; and the `yield` statement with javac's reading of an unqualified `yield(...)` call (isInvalidUnqualifiedMethodIdentifier). Cut from task 165; after tasks 165a and 165b, through whose statements its bodies are read. The first parser's `switch_block`, `switch_label`, `case_labels`, `case_element`, `analyze_pattern`, `pattern`, `expression_rule`, `statement_kind`'s `yield` check, `statement`'s switch and `yield` arms and `primary`'s switch arm go.
+
+The cases the first parser's tasks named, with their fixtures:
+- the case-label forms of task 155h's fixtures (#265), which the first parser matches since #266; parseCaseLabel's analyzePattern decides them (task 164's answer, docs/design.md §8.6)
+- a guard after `default` (parseGuard(defaultPattern), JavacParser.java 3322, and the switch-expression path, 1779): `guards are only allowed for case with a pattern` at `when`, where jeer reports `: or -> expected`; reject-default-guard-{statement,expression}-after-{newline,comment}
+- an unqualified call of `yield` in an expression (`x = yield(1);`: `invalid use of a restricted identifier 'yield'`), which jeer accepts; reject-unqualified-yield-call, with its offset row at `yield`
+- a nested record pattern's annotated type (task 164cb's review, checked on the oracle): parsePattern's TreeScanner over a component's type reports `annotations not allowed on record patterns` at the outermost annotated type, where jeer, reading components through the first parser's `pattern`, accepts it; reject-{instanceof,case}-nested-record-annotated-type-after-{newline,comment}
+- javac's SWITCH arm drops type arguments before a switch expression (`return <T>switch (x) { ... };`), which javac's parser accepts and GJF's token check rejects (`did not generate token "<"`), where jeer reports `illegal start of expression`; until task 168b's visitor reports the token check, the parser keeps rejecting type arguments before a switch expression (`illegal start of expression`, on the oracle's line, as task 168b's term3Rest case keeps it), and reject-type-arguments-switch-expression-after-newline keeps passing by that rejection; it takes no row in the parser tables, and task 168b makes the parser drop the type arguments and the visitor report GJF's message
+
+## Done when
+- `parse` reads these constructs through the combinators into types of their own, projected into the current tree as task 161 does, with small tests per construct, and the first parser's procedures named above are gone
+- The fixtures above, but for reject-type-arguments-switch-expression-after-newline (task 168b's), pass with javac's message and line, their skip markers deleted, each rejected one, the already-passing ones included, with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
+- Every fixture and the dev corpus pass
+- The parse-scaling check passes on deep nesting of switch statements and expressions
