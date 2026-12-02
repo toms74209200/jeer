@@ -1,0 +1,747 @@
+use std::marker::PhantomData;
+
+use super::Parser;
+use super::declarations::Modified;
+use super::expressions::Parens;
+use super::grammar::{
+    AT, Accept, Alt, Bridge, Bridged, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input,
+    Is, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition,
+    Ran, Reason, Refuse, Rule, Seq, Woven,
+};
+use super::operators::{Assigned, Expression};
+use super::selectors::{REST, Rest};
+use super::types::{
+    ANNOTATIONS, Arrayed, DIMENSIONS, Dimension, Dimensions, Restriction, TypeOrVoid,
+    UNCHECKED_TYPE_OR_VOID, shape,
+};
+use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+
+pub(super) struct Lambda {
+    pub(super) parameters: Parameters,
+    pub(super) arrow: Lexeme,
+    pub(super) body: Body,
+}
+
+pub(super) enum Body {
+    Block(Woven),
+    Expression(Box<Assigned>),
+}
+
+pub(super) type Listed<P> = (P, Vec<(Lexeme, P)>);
+
+pub(super) enum Parameters {
+    Single(Lexeme),
+    Implicit(Enclosed<Listed<Implicit>>),
+    Explicit(Box<Enclosed<Option<Listed<Explicit>>>>),
+}
+
+pub(super) struct Enclosed<L> {
+    pub(super) open: Lexeme,
+    pub(super) listed: L,
+    pub(super) close: Lexeme,
+}
+
+pub(super) struct Implicit {
+    pub(super) name: Option<Lexeme>,
+}
+
+pub(super) struct Explicit {
+    pub(super) modifiers: Woven,
+    pub(super) declared: TypeOrVoid,
+    pub(super) varargs: Option<(Vec<Woven>, Lexeme)>,
+    pub(super) name: Option<Lexeme>,
+    pub(super) dimensions: Vec<Dimension>,
+}
+
+type Position = (usize, Option<Token>);
+
+#[derive(Clone, Copy)]
+enum Start {
+    Single,
+    Implicit,
+    Explicit,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Var,
+    Explicit,
+    Implicit,
+}
+
+enum Parameter {
+    Kind(Kind),
+    VarArray(Position),
+}
+
+enum Classified {
+    Empty,
+    Uniform(Kind),
+    Mixed,
+    VarArray(Position),
+}
+
+enum Declared {
+    Var(Arrayed),
+    Explicit,
+}
+
+#[derive(Clone, Copy)]
+enum Requirement {
+    Required,
+    Optional,
+}
+
+#[derive(Clone, Copy)]
+struct Started;
+
+impl Grammar for Started {
+    type Output = Start;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Start, Miss> {
+        let parser = Parser {
+            scan: input.scan,
+            pos: input.pos,
+            raw: 0,
+            split: input.split,
+        };
+        match (parser.kind(0), parser.kind(1), input.split) {
+            (
+                TokenKind::Identifier
+                | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
+                TokenKind::Punct(Punct::Arrow),
+                None,
+            ) => Ok((Start::Single, input)),
+            (TokenKind::Punct(Punct::LParen), _, None) => {
+                match parser.analyze_parens(0, 0, false, Parens::Other) {
+                    Parens::ExplicitLambda => Ok((Start::Explicit, input)),
+                    Parens::ImplicitLambda => Ok((Start::Implicit, input)),
+                    Parens::Cast | Parens::Other => Err(Miss::Declined),
+                }
+            }
+            _ => Err(Miss::Declined),
+        }
+    }
+}
+
+const UNDERSCORE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Underscore)]);
+
+const LAX: OneOf = OneOf(&[
+    TokenKind::Identifier,
+    TokenKind::Keyword(Keyword::Assert),
+    TokenKind::Keyword(Keyword::Enum),
+]);
+
+const ELLIPSIS: OneOf = OneOf(&[TokenKind::Punct(Punct::Ellipsis)]);
+
+const ARROW: Is = Is(Accept::Arrow);
+
+const LEFT_PAREN: Is = Is(Accept::LeftParen);
+
+const RIGHT_PAREN: Is = Is(Accept::RightParen);
+
+type SingleGrammar = Alt<OneOf, Name>;
+
+const SINGLE: SingleGrammar = Alt(UNDERSCORE, Name);
+
+type IllegalAnnotationsGrammar = Map<
+    Opt<Seq<Probe<Seq<Peek<Is>, super::types::AnnotationsGrammar>, Here>, Cut<Fail<()>>>>,
+    fn(Option<((), ())>),
+>;
+
+const ILLEGAL_ANNOTATIONS: IllegalAnnotationsGrammar = Map(
+    Opt(Seq(
+        Probe(Seq(Peek(AT), ANNOTATIONS), Here),
+        Cut(Fail(
+            Message::IllegalStartOfExpression,
+            Rule::Current,
+            PhantomData,
+        )),
+    )),
+    |_| (),
+);
+
+type QualifiedName = (Position, (Lexeme, Vec<(Lexeme, Lexeme)>));
+
+#[derive(Clone, Copy)]
+struct ImplicitName;
+
+impl Grammar for ImplicitName {
+    type Output = Option<Lexeme>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
+        Alt(
+            Map(UNDERSCORE, Some),
+            Alt(
+                Map(
+                    Seq(
+                        Peek(LAX),
+                        Cut(Check(
+                            Seq(Here, Seq(Name, Many(Seq(DOT, Name)))),
+                            |(at, (name, rest)): QualifiedName| match rest.is_empty() {
+                                true => Ok(Some(name)),
+                                false => Err(Failure {
+                                    reason: Reason::Failed(Proposition {
+                                        message: Message::Expected(Accept::Identifier),
+                                        rule: Rule::Current,
+                                        at: at.0,
+                                        split: at.1,
+                                    }),
+                                    committed: true,
+                                }),
+                            },
+                        )),
+                    ),
+                    |((), name)| name,
+                ),
+                Map(Here, |_| None),
+            ),
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ImplicitParameter;
+
+impl Grammar for ImplicitParameter {
+    type Output = Implicit;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Implicit> {
+        let ((name, ()), rest) = Seq(ImplicitName, ILLEGAL_ANNOTATIONS).run(input)?;
+        Ok((Implicit { name }, rest))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ImplicitParameters;
+
+impl Grammar for ImplicitParameters {
+    type Output = Parameters;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Parameters> {
+        let ((open, ((first, rest), close)), after) = Seq(
+            LEFT_PAREN,
+            Seq(
+                Seq(ImplicitParameter, Many(Seq(COMMA, ImplicitParameter))),
+                RIGHT_PAREN,
+            ),
+        )
+        .run(input)?;
+        Ok((
+            Parameters::Implicit(Enclosed {
+                open,
+                listed: (first, rest),
+                close,
+            }),
+            after,
+        ))
+    }
+}
+
+type VariableArity = Option<(Vec<Woven>, Lexeme)>;
+
+type VariableArityGrammar = Check<
+    Seq<Here, Seq<super::types::AnnotationsGrammar, Opt<OneOf>>>,
+    fn((Position, (Vec<Woven>, Option<Lexeme>))) -> Result<VariableArity, Failure>,
+>;
+
+const VARIABLE_ARITY: VariableArityGrammar = Check(
+    Seq(Here, Seq(ANNOTATIONS, Opt(ELLIPSIS))),
+    |(at, (annotations, ellipsis))| match (annotations.is_empty(), ellipsis) {
+        (_, Some(ellipsis)) => Ok(Some((annotations, ellipsis))),
+        (true, None) => Ok(None),
+        (false, None) => Err(Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::IllegalStartOfType,
+                rule: Rule::Current,
+                at: at.0,
+                split: at.1,
+            }),
+            committed: true,
+        }),
+    },
+);
+
+#[derive(Clone, Copy)]
+struct ParameterName(Requirement);
+
+impl Grammar for ParameterName {
+    type Output = Option<Lexeme>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
+        match self.0 {
+            Requirement::Required => Alt(Map(UNDERSCORE, Some), Map(Name, Some)).run(input),
+            Requirement::Optional => Alt(
+                Map(UNDERSCORE, Some),
+                Alt(
+                    Map(Seq(Peek(LAX), Cut(Name)), |((), name)| Some(name)),
+                    Map(Here, |_| None),
+                ),
+            )
+            .run(input),
+        }
+    }
+}
+
+fn kind(declared: &Declared, varargs: bool, trailing: Dimensions, named: bool) -> Option<Kind> {
+    match (declared, varargs, trailing, named) {
+        (Declared::Var(_), _, Dimensions::Annotated, true) => Some(Kind::Explicit),
+        (Declared::Var(Arrayed::Yes), _, Dimensions::Absent | Dimensions::Plain, _)
+        | (Declared::Var(Arrayed::No), true, Dimensions::Absent | Dimensions::Plain, _)
+        | (Declared::Var(Arrayed::No), false, Dimensions::Plain, _) => None,
+        (_, _, _, false) => Some(Kind::Implicit),
+        (Declared::Var(Arrayed::No), false, Dimensions::Absent, true) => Some(Kind::Var),
+        (Declared::Explicit, _, _, true) => Some(Kind::Explicit),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ExplicitParameter;
+
+impl Grammar for ExplicitParameter {
+    type Output = (Explicit, Parameter);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
+        let ((modifiers, ty), rest) = Seq(
+            Bridge(|parser| parser.modifiers_node()),
+            UNCHECKED_TYPE_OR_VOID,
+        )
+        .run(input)?;
+        let Bridged {
+            value: (modified, element),
+            start,
+            end,
+        } = modifiers;
+        let modifiers = Woven {
+            element,
+            start,
+            end,
+        };
+        let declared = match ty.restriction() {
+            Restriction::Unrestricted => Declared::Explicit,
+            Restriction::Var(arrayed, _) => Declared::Var(arrayed),
+            Restriction::Restricted(failure) => return Err(failure),
+        };
+        let (varargs, rest) = match &ty {
+            TypeOrVoid::Void { .. } => Map(Opt(ELLIPSIS), |ellipsis: Option<Lexeme>| {
+                ellipsis.map(|ellipsis| (Vec::new(), ellipsis))
+            })
+            .run(rest),
+            TypeOrVoid::Type(_) => VARIABLE_ARITY.run(rest),
+        }
+        .map_err(|failure| Failure {
+            committed: true,
+            ..failure
+        })?;
+        let requirement = match (&modified, &varargs) {
+            (Modified::Yes(_), _) | (_, Some(_)) => Requirement::Required,
+            (Modified::No, None) => Requirement::Optional,
+        };
+        let ((at, name), rest) =
+            Seq(Here, ParameterName(requirement))
+                .run(rest)
+                .map_err(|failure| Failure {
+                    committed: true,
+                    ..failure
+                })?;
+        let ((), rest) = match &varargs {
+            Some(_) => Map(
+                Opt(Refuse::<()>(
+                    TokenKind::Punct(Punct::LBracket),
+                    Message::VarargsLegacyArray,
+                    Rule::Current,
+                    PhantomData,
+                )),
+                |_| (),
+            )
+            .run(rest),
+            None => Ok(((), rest)),
+        }?;
+        let ((dimensions, ((), next)), rest) =
+            Seq(DIMENSIONS, Seq(ILLEGAL_ANNOTATIONS, Opt(Peek(COMMA))))
+                .run(rest)
+                .map_err(|failure| Failure {
+                    committed: true,
+                    ..failure
+                })?;
+        if let (Some(_), Some(())) = (&varargs, next) {
+            return Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::VarargsNotLast,
+                    rule: Rule::Current,
+                    at: at.0,
+                    split: at.1,
+                }),
+                committed: true,
+            });
+        }
+        let parameter = match kind(
+            &declared,
+            varargs.is_some(),
+            shape(&dimensions),
+            name.is_some(),
+        ) {
+            Some(kind) => Parameter::Kind(kind),
+            None => Parameter::VarArray(at),
+        };
+        Ok((
+            (
+                Explicit {
+                    modifiers,
+                    declared: ty,
+                    varargs,
+                    name,
+                    dimensions,
+                },
+                parameter,
+            ),
+            rest,
+        ))
+    }
+}
+
+fn classify(classified: Classified, next: Parameter) -> Classified {
+    match (classified, next) {
+        (Classified::Empty | Classified::Uniform(_), Parameter::VarArray(at)) => {
+            Classified::VarArray(at)
+        }
+        (Classified::Empty, Parameter::Kind(kind)) => Classified::Uniform(kind),
+        (Classified::Uniform(kind), Parameter::Kind(next)) if kind == next => {
+            Classified::Uniform(kind)
+        }
+        (Classified::Uniform(_), Parameter::Kind(_)) => Classified::Mixed,
+        (settled @ (Classified::Mixed | Classified::VarArray(_)), _) => settled,
+    }
+}
+
+type Read = Option<Listed<(Explicit, Parameter)>>;
+
+#[derive(Clone, Copy)]
+struct ExplicitParameters;
+
+impl Grammar for ExplicitParameters {
+    type Output = Parameters;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Parameters> {
+        let ((open, (listed, close)), rest): ((Lexeme, (Read, Lexeme)), _) = Seq(
+            LEFT_PAREN,
+            Seq(
+                Opt(Seq(
+                    Not(TokenKind::Punct(Punct::RParen)),
+                    Cut(Seq(ExplicitParameter, Many(Seq(COMMA, ExplicitParameter)))),
+                )),
+                Alt(
+                    RIGHT_PAREN,
+                    Fail(
+                        Message::ExpectedCommaParenOrBracket,
+                        Rule::PreviousEnd,
+                        PhantomData,
+                    ),
+                ),
+            ),
+        )
+        .run(input)
+        .map(|((open, (listed, close)), rest)| {
+            ((open, (listed.map(|((), listed)| listed), close)), rest)
+        })?;
+        let (classified, listed) = match listed {
+            None => (Classified::Empty, None),
+            Some(((first, kind), more)) => {
+                let (classified, more) = more.into_iter().fold(
+                    (classify(Classified::Empty, kind), Vec::new()),
+                    |(classified, mut more), (comma, (parameter, kind))| {
+                        more.push((comma, parameter));
+                        (classify(classified, kind), more)
+                    },
+                );
+                (classified, Some((first, more)))
+            }
+        };
+        match classified {
+            Classified::Empty | Classified::Uniform(_) => Ok((
+                Parameters::Explicit(Box::new(Enclosed {
+                    open,
+                    listed,
+                    close,
+                })),
+                rest,
+            )),
+            Classified::Mixed => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::InvalidLambdaParameters,
+                    rule: Rule::Current,
+                    at: open.at,
+                    split: None,
+                }),
+                committed: true,
+            }),
+            Classified::VarArray(at) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::VarArrayElement,
+                    rule: Rule::Current,
+                    at: at.0,
+                    split: at.1,
+                }),
+                committed: true,
+            }),
+        }
+    }
+}
+
+type BodyGrammar =
+    Alt<Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Body>, Map<Expression, fn(Assigned) -> Body>>;
+
+const BODY: BodyGrammar = Alt(
+    Map(
+        Seq(
+            Peek(super::grammar::LEFT_BRACE),
+            Legacy(|parser| parser.block()),
+        ),
+        |((), block)| Body::Block(block),
+    ),
+    Map(Expression, |expression| {
+        Body::Expression(Box::new(expression))
+    }),
+);
+
+#[derive(Clone, Copy)]
+pub(super) struct LambdaTerm;
+
+impl Grammar for LambdaTerm {
+    type Output = (Box<Lambda>, Vec<Rest>);
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Box<Lambda>, Vec<Rest>), Miss> {
+        let (start, input) = Started.run(input)?;
+        let (parameters, rest) = match start {
+            Start::Single => Map(SINGLE, Parameters::Single).run(input),
+            Start::Implicit => ImplicitParameters.run(input),
+            Start::Explicit => ExplicitParameters.run(input),
+        }
+        .map_err(|failure| Failure {
+            committed: true,
+            ..failure
+        })?;
+        let ((arrow, body), rest) = Seq(ARROW, BODY).run(rest).map_err(|failure| Failure {
+            committed: true,
+            ..failure
+        })?;
+        let lambda = Box::new(Lambda {
+            parameters,
+            arrow,
+            body,
+        });
+        let (selectors, rest) = REST.run(rest).map_err(|failure| Failure {
+            committed: true,
+            ..failure
+        })?;
+        Ok(((lambda, selectors), rest))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lexer::token::{Punct, TokenKind};
+    use crate::parser::syntax::Element;
+    use crate::parser::{ParseError, Parsed, Parser, Scanned};
+
+    type Tree = Result<String, (usize, String)>;
+
+    type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    #[test]
+    fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 35] = [
+            ("x -> y", Ok("(Lambda (LambdaParameters) (Name))")),
+            ("_ -> 1", Ok("(Lambda (LambdaParameters) (Literal))")),
+            ("(a, b) -> a", Ok("(Lambda (LambdaParameters) (Name))")),
+            ("(_, b) -> {}", Ok("(Lambda (LambdaParameters) (Block))")),
+            ("() -> {}", Ok("(Lambda (LambdaParameters) (Block))")),
+            (
+                "(int a, String b) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType)) (FormalParameter (Modifiers) (ClassType))) (Name))",
+                ),
+            ),
+            (
+                "(var a, var b) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType)) (FormalParameter (Modifiers) (ClassType))) (Name))",
+                ),
+            ),
+            (
+                "(final int a) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType))) (Name))",
+                ),
+            ),
+            (
+                "(int... a) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType))) (Name))",
+                ),
+            ),
+            (
+                "(String @A ... a) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType) (Annotation (QualifiedName)))) (Name))",
+                ),
+            ),
+            (
+                "(int a[]) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType) (Dimension))) (Name))",
+                ),
+            ),
+            (
+                "a > x -> y",
+                Ok("(Binary (Name) (Lambda (LambdaParameters) (Name)))"),
+            ),
+            ("-x -> y", Ok("(Unary (Lambda (LambdaParameters) (Name)))")),
+            (
+                "x -> y = z",
+                Ok("(Lambda (LambdaParameters) (Assignment (Name) (Name)))"),
+            ),
+            (
+                "x -> (a) -> b",
+                Ok("(Lambda (LambdaParameters) (Lambda (LambdaParameters) (Name)))"),
+            ),
+            (
+                "(int a, b) -> a",
+                Err((0, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "(var a, int b) -> a",
+                Err((0, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "(var[] a) -> a",
+                Err((7, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "(var a[]) -> a",
+                Err((5, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "(int... a, int b) -> a",
+                Err((8, "varargs parameter must be the last parameter")),
+            ),
+            ("(B...) -> 1", Err((5, "<identifier> expected"))),
+            (
+                "(int... a[]) -> 1",
+                Err((
+                    9,
+                    "legacy array notation not allowed on variable-arity parameter",
+                )),
+            ),
+            (
+                "x -> {}.toString()",
+                Ok("(MethodCall (Lambda (LambdaParameters) (Block)) (Arguments))"),
+            ),
+            ("x -> {}.;", Err((8, "<identifier> expected"))),
+            (
+                "x -> {}[0]",
+                Ok("(ArrayAccess (Lambda (LambdaParameters) (Block)) (Literal))"),
+            ),
+            (
+                "x -> {}::m",
+                Ok("(MethodReference (Lambda (LambdaParameters) (Block)))"),
+            ),
+            (
+                "(int x) -> {}.toString()",
+                Ok(
+                    "(MethodCall (Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType))) (Block)) (Arguments))",
+                ),
+            ),
+            ("(final int) -> 1", Err((10, "<identifier> expected"))),
+            ("(a @A x) -> 1", Err((3, "illegal start of expression"))),
+            (
+                "(int a, String @A b) -> 1",
+                Err((15, "illegal start of type")),
+            ),
+            ("(a.b) -> 1", Err((1, "<identifier> expected"))),
+            (
+                "assert -> 1",
+                Err((
+                    0,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            ("(int a) 1", Err((7, "-> expected"))),
+            ("x -> ", Err((5, "reached end of file while parsing"))),
+            ("(record a) -> 1", Err((1, "'record' is not allowed here"))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let result: Tree = parser
+                .expression()
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .map_err(|error: ParseError| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_case_constant_or_guard_with_a_name_before_an_arrow_then_returns_the_term_before_the_arrow()
+     {
+        type Reader = for<'p> fn(&mut Parser<'p>) -> Parsed;
+        let cases: [(&str, Reader, &str); 6] = [
+            (
+                "a ? b : c -> 1",
+                |parser: &mut Parser| parser.case_constant(),
+                "(Conditional (Name) (Name) (Name))",
+            ),
+            (
+                "a + b -> 1",
+                |parser: &mut Parser| parser.case_constant(),
+                "(Binary (Name) (Name))",
+            ),
+            ("b -> 1", |parser: &mut Parser| parser.guard(), "(Name)"),
+            (
+                "a = b -> 1",
+                |parser: &mut Parser| parser.case_constant(),
+                "(Assignment (Name) (Name))",
+            ),
+            (
+                "a += b -> 1",
+                |parser: &mut Parser| parser.case_constant(),
+                "(Assignment (Name) (Name))",
+            ),
+            (
+                "a = b ? c : d -> 1",
+                |parser: &mut Parser| parser.guard(),
+                "(Assignment (Name) (Conditional (Name) (Name) (Name)))",
+            ),
+        ];
+        for (source, read, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read: Tree = read(&mut parser)
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .map_err(|error: ParseError| (error.offset, error.message));
+            let result = read.map(|tree| (tree, parser.kind(0)));
+
+            assert_eq!(
+                result,
+                Ok((expected.to_owned(), TokenKind::Punct(Punct::Arrow))),
+                "{source}"
+            );
+        }
+    }
+}
