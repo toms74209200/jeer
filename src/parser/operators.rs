@@ -20,11 +20,6 @@ impl Parser<'_> {
         Ok(Element::Node(self.term(Term::from(read))))
     }
 
-    pub(super) fn expression_in_statement(&mut self) -> Parsed {
-        let read = self.read(Assignment(STATEMENT_OPERAND, UNARY))?;
-        Ok(Element::Node(self.term(Term::from(read))))
-    }
-
     pub(super) fn conditional(&mut self) -> Parsed {
         let read = self.read(Conditional(UNARY, UNARY))?;
         Ok(Element::Node(self.term(Term::from(read))))
@@ -249,10 +244,10 @@ pub(super) const UNARY: Unary = Unary(Mode::Lambdas);
 
 const NO_LAMBDA_UNARY: Unary = Unary(Mode::NoLambda);
 
-type StatementOperandGrammar =
+pub(super) type StatementOperandGrammar =
     Alt<Map<Seq<AnnotatedHead, Many<OneOf>>, fn((AnnotatedName, Vec<Lexeme>)) -> Operand>, Unary>;
 
-const STATEMENT_OPERAND: StatementOperandGrammar = Alt(
+pub(super) const STATEMENT_OPERAND: StatementOperandGrammar = Alt(
     Map(
         Seq(AnnotatedHead(Mode::Lambdas), Many(POSTFIX)),
         |(head, postfixes)| {

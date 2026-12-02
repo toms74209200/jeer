@@ -1,4 +1,5 @@
 use super::annotated::AnnotatedName;
+use super::blocks::{Block, BlockStatement, EmbeddedStatement, Executable, Modifiers, Statement};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
 use super::instanceof::{Components, Target, Tested, TestedType};
@@ -79,6 +80,7 @@ pub(super) enum Construct {
     ClassType(ClassType<TypeArguments>),
     ArrayInitializer(ArrayInitializer),
     TypeOrVoid(TypeOrVoid),
+    Block(Block),
 }
 
 pub(super) fn project(construct: Construct) -> Tree {
@@ -232,6 +234,92 @@ pub(super) fn project(construct: Construct) -> Tree {
         Construct::ArrayInitializer(initializer) => initializer.tree(),
         Construct::ClassType(class) => class.tree(),
         Construct::TypeOrVoid(ty) => ty.tree(),
+        Construct::Block(block) => Tree {
+            kind: NodeKind::Block,
+            children: std::iter::once(token(block.open))
+                .chain(block.statements.into_iter().map(Piece::from))
+                .chain([token(block.close)])
+                .collect(),
+        },
+    }
+}
+
+impl From<BlockStatement> for Piece {
+    fn from(statement: BlockStatement) -> Self {
+        match statement {
+            BlockStatement::Simple(woven) => Piece::Woven(woven),
+            BlockStatement::Read(statement) => Piece::Tree(Tree::from(statement)),
+        }
+    }
+}
+
+impl From<EmbeddedStatement> for Piece {
+    fn from(statement: EmbeddedStatement) -> Self {
+        match statement {
+            EmbeddedStatement::Simple(woven) => Piece::Woven(woven),
+            EmbeddedStatement::Executable(executable) => Piece::Tree(Tree::from(executable)),
+        }
+    }
+}
+
+impl From<Executable> for Tree {
+    fn from(executable: Executable) -> Self {
+        match executable {
+            Executable::Labeled(labeled) => Tree {
+                kind: NodeKind::LabeledStmt,
+                children: vec![
+                    Piece::Token(labeled.label),
+                    Piece::Token(labeled.colon),
+                    Piece::from(labeled.statement),
+                ],
+            },
+            Executable::Expression {
+                expression,
+                semicolon,
+            } => Tree {
+                kind: NodeKind::ExpressionStmt,
+                children: vec![expression.into(), Piece::Token(semicolon)],
+            },
+        }
+    }
+}
+
+impl From<Statement> for Tree {
+    fn from(statement: Statement) -> Self {
+        match statement {
+            Statement::Class { declaration, .. } => Tree {
+                kind: NodeKind::LocalClassDecl,
+                children: vec![Piece::Woven(declaration)],
+            },
+            Statement::Variable { variable, .. } => {
+                let modifiers = match variable.modifiers {
+                    Modifiers::Absent => Piece::Tree(Tree {
+                        kind: NodeKind::Modifiers,
+                        children: Vec::new(),
+                    }),
+                    Modifiers::Read(woven) => Piece::Woven(woven),
+                };
+                let Bridged { value, start, end } = variable.declarators;
+                let mut declarators = value.into_iter();
+                let first = declarators.next().map(|element| {
+                    Piece::Woven(Woven {
+                        element,
+                        start,
+                        end,
+                    })
+                });
+                Tree {
+                    kind: NodeKind::LocalVariableDecl,
+                    children: [modifiers, Piece::Tree(variable.ty.tree())]
+                        .into_iter()
+                        .chain(first)
+                        .chain(declarators.map(Piece::Element))
+                        .chain([Piece::Token(variable.semicolon)])
+                        .collect(),
+                }
+            }
+            Statement::Executable(executable) => Tree::from(executable),
+        }
     }
 }
 

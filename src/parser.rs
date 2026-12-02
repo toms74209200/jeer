@@ -1,4 +1,5 @@
 mod annotated;
+mod blocks;
 mod creators;
 mod declarations;
 mod expressions;
@@ -1795,7 +1796,7 @@ mod tests {
             ),
             (r#"class A { Object f = -@A x; }"#, 22),
             (r#"class A { Object f = -@A(; }"#, 25),
-            (r#"class A { void f() { List<A>= b; } }"#, 21),
+            (r#"class A { void f() { List<A>= b; } }"#, 25),
             (r#"class A { void f() { bar; } }"#, 21),
             (r#"class A { void f() { int; } }"#, 21),
             (r#"class A { void f() { x -> 1; } }"#, 21),
@@ -2129,15 +2130,15 @@ import a.B;"#,
             ("class A { void f() { abstract @\n1 class B {} } }", 31),
             ("class A { void f() { a.b<? super _> x; } }", 33),
             ("class A { void f() { a < 1; } }", 25),
-            ("class A { void f() { a<b>::_; } }", 21),
-            ("class A { void f() { a<b>.c::_; } }", 21),
+            ("class A { void f() { a<b>::_; } }", 22),
+            ("class A { void f() { a<b>.c::_; } }", 25),
             ("class A { void f() { a.@B b<? extends _> x; } }", 38),
             ("class A { void f() { for (a<b>::_;;) {} } }", 26),
-            ("class A { void f() { x: a<b>::_; } }", 24),
-            ("class A { void f() { if (x) a<b>::_; } }", 28),
+            ("class A { void f() { x: a<b>::_; } }", 25),
+            ("class A { void f() { if (x) a<b>::_; } }", 29),
             (
                 "class A { void f() { switch (x) { case 1 -> a<b>::_; } } }",
-                44,
+                45,
             ),
             ("class A { void f() { for (;; a<b>::_) {} } }", 35),
             ("class A { void f() { a<b>[]::_; } }", 29),
@@ -2322,6 +2323,66 @@ import a.B;"#,
             ("class A { void f() { x = int.length; } }", 29),
             ("class A { void f() { f(int); } }", 26),
             ("class A { void f() { for (int; ;) {} } }", 26),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-after-newline/input.java"
+                ),
+                40,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-after-comment/input.java"
+                ),
+                72,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-member-type-after-newline/input.java"
+                ),
+                40,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-member-type-after-comment/input.java"
+                ),
+                72,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-primitive-array-type-after-newline/input.java"
+                ),
+                39,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-primitive-array-type-after-comment/input.java"
+                ),
+                71,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-type-after-newline/input.java"
+                ),
+                37,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-type-after-comment/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-reference-after-newline/input.java"
+                ),
+                37,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-reference-after-comment/input.java"
+                ),
+                69,
+            ),
         ];
         for (source, offset) in cases {
             let error = parse(source).map_err(|e| e.offset);
@@ -9047,6 +9108,86 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-wildcard-then-enum-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-member-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-member-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-member-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-member-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-primitive-array-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-primitive-array-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-primitive-array-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-primitive-array-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-reference-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-generic-type-reference-after-comment/expected.error"
                 ),
             ),
         ];
