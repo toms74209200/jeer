@@ -10,6 +10,7 @@ The cases the first parser's visitor tasks held, oracle against it, with their f
 - annotations after type parameters (annosAfterParams): `<T>` then `@Q int m()`, annotated-generic-void-method-after-newline, and `<T>` then `@Q B() {}` in `class Ma` (`expected token: 'Q'; generated ( instead`) (157j); at top level, the same three forms (`<T> @Q B() {}` in an implicit class, `<T> @A void f() {}` and `<T> @A int f() {}`) are task 168aa's, as the parser rejects them until it reads them
 - an implicit var with annotated dimensions: the twenty-one reject-*var-annotated-array-* fixtures, reject-var-annotated-array-after-{brace,final,for}-line among them, GJF's token check at its last sync; `final var x @A [] = null;` (`L2 ... expected token: '@'; generated = instead`, no fixture yet) (157d)
 - a try resource's declarator dimensions: `try (A` then `x[] = null) {}` joins to one line (157k, no fixture yet)
+- a catch parameter's declarator dimensions (task 165b's parser reads them, as javac's variableDeclaratorId does): `try {} catch (E e[]) {}` breaks its blocks as GJF does, where the visitor, finding a dimension after the name, leaves the statement as written; try-catch-array-parameter
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first
