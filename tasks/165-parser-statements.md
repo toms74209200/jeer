@@ -10,13 +10,10 @@ javac's SWITCH arm of term3 reads a switch expression and drops type arguments b
 
 The case-label forms of task 155h's fixtures (#265), which the first parser matches since #266; parseCaseLabel's analyzePattern decides them (task 164's review), and they settle task 164's case-label question.
 
-javac's parseGuard rejects a guard after a case constant (GuardNotAllowed, JavacParser.java 3387): `case 1 when b -> 1;` gives `guards are only allowed for case with a pattern` on the oracle, which jeer does not report (task 164's review); its fixture comes from task 164-fixtures.
-
 The first parser's tasks recorded this case with no fixture yet, oracle against the first parser (task 155i, from task 155's review):
 - `return o instanceof final String` then `;` on the next line: `L3 ... modifier final not allowed here`, which the first parser formats
 
 ## Done when
-- The fixture for `case 1 when b -> 1;` (task 164-fixtures) passes with javac's message and line, its skip marker deleted, with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
 - The case-label forms' fixtures of task 155h (#265) pass, each rejected one with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
 - An oracle fixture for `<T>switch` is added in a fixtures commit first, and it passes with GJF's message and line
 - An oracle fixture for `x = yield(1);` is added in a fixtures commit first, and it passes with javac's message and line, its skip marker deleted, with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row (at `yield`) in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
