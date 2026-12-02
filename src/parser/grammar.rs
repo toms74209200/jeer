@@ -58,6 +58,7 @@ pub(super) enum Message {
     VarargsLegacyArray,
     DotClassExpected,
     NoAnnotationsOnDotClass,
+    RecordPatternAnnotations,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,6 +274,9 @@ impl Scan<'_> {
                 "legacy array notation not allowed on variable-arity parameter".to_owned()
             }
             (Some(_), Message::DotClassExpected) => "'.class' expected".to_owned(),
+            (Some(_), Message::RecordPatternAnnotations) => {
+                "annotations not allowed on record patterns".to_owned()
+            }
             (Some(_), Message::NoAnnotationsOnDotClass) => {
                 "no annotations are allowed in the type of a class literal".to_owned()
             }

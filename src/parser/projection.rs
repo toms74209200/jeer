@@ -1,8 +1,9 @@
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
+use super::instanceof::{Components, Target, Tested, TestedType};
 use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
-use super::operators::{Assigned, Conditioned, Operand, Operation, Target};
+use super::operators::{Assigned, Conditioned, Operand, Operation};
 use super::parens::{Cast, Parenthesized};
 use super::selectors::{
     self, Call, ClassLiteral, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest,
@@ -794,11 +795,40 @@ impl From<Operation> for Term {
             }),
             Operation::TypeTest(operand, keyword, target) => {
                 let target = match target {
-                    Target::Pattern(pattern) => vec![Piece::Woven(pattern)],
-                    Target::Type(modifiers, ty) => vec![
-                        Piece::Woven(modifiers),
-                        Piece::Tree(project(Construct::from(*ty))),
-                    ],
+                    Target::Type(tested) => {
+                        let (modifiers, ty) = tested.pieces();
+                        vec![modifiers, ty]
+                    }
+                    Target::Binding(tested, name) => {
+                        let (modifiers, ty) = tested.pieces();
+                        vec![Piece::Tree(Tree {
+                            kind: NodeKind::TypePattern,
+                            children: vec![modifiers, ty, Piece::Token(name)],
+                        })]
+                    }
+                    Target::Record(
+                        tested,
+                        Components {
+                            open,
+                            listed,
+                            close,
+                        },
+                    ) => {
+                        let (modifiers, ty) = tested.pieces();
+                        let components = listed.into_iter().flat_map(|(first, rest)| {
+                            std::iter::once(Piece::Woven(first)).chain(rest.into_iter().flat_map(
+                                |(comma, pattern)| [Piece::Token(comma), Piece::Woven(pattern)],
+                            ))
+                        });
+                        vec![Piece::Tree(Tree {
+                            kind: NodeKind::RecordPattern,
+                            children: [modifiers, ty, Piece::Token(open)]
+                                .into_iter()
+                                .chain(components)
+                                .chain([Piece::Token(close)])
+                                .collect(),
+                        })]
+                    }
                 };
                 Term::Tree(Tree {
                     kind: NodeKind::InstanceOf,
@@ -1058,5 +1088,52 @@ impl From<BasicTerm> for Term {
             } => (literal.on(keyword(NodeKind::VoidType, void)), rest),
         };
         rest.into_iter().fold(literal, |term, rest| rest.on(term))
+    }
+}
+
+impl Tested {
+    fn pieces(self) -> (Piece, Piece) {
+        let Tested { modifiers, ty } = self;
+        let ty =
+            match ty {
+                TestedType::Void(void) => Piece::Tree(project(Construct::from(void))),
+                TestedType::Type(ty, rest) => {
+                    let selected = rest.selected.into_iter().fold(
+                        Piece::Tree(project(Construct::from(ty))),
+                        |base, selected| {
+                            Piece::Tree(Tree {
+                                kind: NodeKind::ClassType,
+                                children: std::iter::once(base)
+                                    .chain(selected.annotations.into_iter().map(Piece::Woven))
+                                    .chain([Piece::Token(selected.dot)])
+                                    .chain(selected.type_annotations.into_iter().map(Piece::Woven))
+                                    .chain([Piece::Token(selected.name)])
+                                    .chain(
+                                        selected
+                                            .arguments
+                                            .map(|arguments| Piece::Tree(arguments.tree())),
+                                    )
+                                    .collect(),
+                            })
+                        },
+                    );
+                    match rest.bracketed {
+                        Some(bracketed) => Piece::Tree(Tree {
+                            kind: NodeKind::ArrayType,
+                            children: [
+                                selected,
+                                Piece::Tree(project(Construct::Dimension(bracketed.first))),
+                            ]
+                            .into_iter()
+                            .chain(bracketed.dimensions.into_iter().map(|dimension| {
+                                Piece::Tree(project(Construct::Dimension(dimension)))
+                            }))
+                            .collect(),
+                        }),
+                        None => selected,
+                    }
+                }
+            };
+        (Piece::Woven(modifiers), ty)
     }
 }

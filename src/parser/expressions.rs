@@ -1,4 +1,3 @@
-use super::declarations::{Finality, PatternModifiers};
 use super::selectors::REST;
 use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -7,18 +6,6 @@ use crate::parser::syntax::{Element, Node, NodeKind};
 const CLASS_LITERAL_ANNOTATED: &str = "no annotations are allowed in the type of a class literal";
 
 impl Parser<'_> {
-    pub(super) fn type_test_modifiers(&mut self) -> Result<(Finality, Element), ParseError> {
-        let (read, modifiers) = self.pattern_modifiers()?;
-        match read {
-            PatternModifiers::Final | PatternModifiers::Annotated(_, Finality::Final) => {
-                Ok((Finality::Final, modifiers))
-            }
-            PatternModifiers::None | PatternModifiers::Annotated(_, Finality::NotFinal) => {
-                Ok((Finality::NotFinal, modifiers))
-            }
-        }
-    }
-
     pub(super) fn annotation_end(&self, at: usize) -> usize {
         match self.kind(at + 1) {
             TokenKind::Punct(Punct::Dot) => self.annotation_end(at + 2),

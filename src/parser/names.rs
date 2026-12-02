@@ -162,7 +162,7 @@ impl Grammar for UnboundMemberRef {
 }
 
 #[derive(Clone, Copy)]
-struct BracketsTail(Message);
+pub(super) struct BracketsTail(pub(super) Message);
 
 impl Grammar for BracketsTail {
     type Output = ();
