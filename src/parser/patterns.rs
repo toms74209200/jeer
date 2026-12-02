@@ -1,9 +1,9 @@
 use super::ParseError;
-use super::declarations::PatternModifiers;
 use super::grammar::{
     Accept, Alt, Any, Bridge, Bridged, COMMA, Earlier, Failure, Grammar, Here, Input, Is, Lexeme,
     Many, Map, Message, Name, OneOf, Peek, Proposition, Ran, Reason, Rule, Seq, Woven,
 };
+use super::modifiers::PatternModifiers;
 use super::types::{Annotated, Restriction, TYPE_OR_VOID, TypeOrVoid};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 

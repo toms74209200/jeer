@@ -1,11 +1,11 @@
 use std::marker::PhantomData;
 
-use super::declarations::Modified;
 use super::grammar::{
     AT, Accept, Alt, Bridge, Bridged, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input,
     Is, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition,
     Ran, Reason, Refuse, Rule, Seq, Woven,
 };
+use super::modifiers::Modified;
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
@@ -302,7 +302,7 @@ impl Grammar for ExplicitParameter {
             ..failure
         })?;
         let requirement = match (&modified, &varargs) {
-            (Modified::Yes(_), _) | (_, Some(_)) => Requirement::Required,
+            (Modified::Yes, _) | (_, Some(_)) => Requirement::Required,
             (Modified::No, None) => Requirement::Optional,
         };
         let ((at, name), rest) =

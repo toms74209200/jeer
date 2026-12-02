@@ -19,11 +19,6 @@ impl Parser<'_> {
         let read = self.read(Expression)?;
         Ok(Element::Node(self.term(Term::from(read))))
     }
-
-    pub(super) fn conditional(&mut self) -> Parsed {
-        let read = self.read(Conditional(UNARY, UNARY))?;
-        Ok(Element::Node(self.term(Term::from(read))))
-    }
 }
 
 pub(super) enum Operand {

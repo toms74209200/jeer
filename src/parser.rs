@@ -8,6 +8,7 @@ mod expressions;
 mod grammar;
 mod instanceof;
 mod lambdas;
+mod modifiers;
 mod names;
 mod operators;
 mod parens;
@@ -3015,6 +3016,18 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-static-case-nested-pattern-after-newline/input.java"
                 ),
                 61,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-interface-modifier/input.java"
+                ),
+                41,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-annotation-interface-modifier/input.java"
+                ),
+                47,
             ),
         ];
         for (source, offset) in cases {
@@ -10191,6 +10204,22 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-case-nested-record-annotated-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-interface-modifier/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-interface-modifier/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-annotation-interface-modifier/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-final-annotation-interface-modifier/expected.error"
                 ),
             ),
         ];
