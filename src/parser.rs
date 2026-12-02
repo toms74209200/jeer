@@ -1,5 +1,6 @@
 mod annotated;
 mod blocks;
+mod control;
 mod creators;
 mod declarations;
 mod expressions;
@@ -41,7 +42,6 @@ enum Expected {
     RBrace,
     Semicolon,
     Assign,
-    While,
 }
 
 struct Scanned<'a> {
@@ -347,7 +347,6 @@ impl Parser<'_> {
             Expected::RBrace => (TokenKind::Punct(Punct::RBrace), "'}' expected"),
             Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
             Expected::Assign => (TokenKind::Punct(Punct::Assign), "= expected"),
-            Expected::While => (TokenKind::Keyword(Keyword::While), "while expected"),
         };
         match self.kind(0) == kind {
             true => {
@@ -1266,7 +1265,6 @@ mod tests {
             (Expected::RBrace, "'}' expected"),
             (Expected::Semicolon, "';' expected"),
             (Expected::Assign, "= expected"),
-            (Expected::While, "while expected"),
         ];
         let literal_no_case_expects = "1";
 
@@ -2524,6 +2522,78 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-resource-annotated-head-after-comment/input.java"
                 ),
                 75,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-try-without-catch/input.java"),
+                27,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-try-without-catch-after-newline/input.java"
+                ),
+                27,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-finally-without-try/input.java"),
+                27,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-catch-without-try/input.java"),
+                27,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-orphaned-default/input.java"),
+                27,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-break-underscore-label/input.java"),
+                33,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-break-underscore-label-after-newline/input.java"
+                ),
+                41,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-continue-enum-label/input.java"),
+                36,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-continue-enum-label-after-newline/input.java"
+                ),
+                44,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-else-before-brace/input.java"),
+                44,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-for-before-brace/input.java"),
+                38,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-catch-static-parameter/input.java"),
+                54,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-static-parameter-after-newline/input.java"
+                ),
+                62,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-return-instanceof-final-after-newline/input.java"
+                ),
+                64,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-return-instanceof-final-after-comment/input.java"
+                ),
+                64,
             ),
         ];
         for (source, offset) in cases {
@@ -9526,6 +9596,90 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-resource-annotated-head-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-try-without-catch/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-try-without-catch/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-try-without-catch-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-try-without-catch-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-finally-without-try/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-finally-without-try/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-catch-without-try/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-catch-without-try/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-orphaned-default/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-orphaned-default/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-break-underscore-label/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-break-underscore-label/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-break-underscore-label-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-break-underscore-label-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-continue-enum-label/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-continue-enum-label/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-continue-enum-label-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-continue-enum-label-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-else-before-brace/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-else-before-brace/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-for-before-brace/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-for-before-brace/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-catch-static-parameter/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-catch-static-parameter/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-static-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-static-parameter-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-return-instanceof-final-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-return-instanceof-final-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-return-instanceof-final-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-return-instanceof-final-after-comment/expected.error"
                 ),
             ),
         ];

@@ -1,8 +1,8 @@
-use super::blocks::{ForInitGrammar, ForStart, ForUpdateGrammar, ResourceGrammar};
+use super::control::{ParExpression, SimpleStatement};
 use super::declarations::{Modified, PatternModifiers};
 use super::grammar::Cut;
-use super::projection::{Construct, Tree, project};
-use super::types::{Restriction, TYPE_OR_VOID, UNRESTRICTED_TYPE_OR_VOID};
+use super::projection::{Construct, project};
+use super::types::{Restriction, TYPE_OR_VOID};
 use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -28,104 +28,16 @@ pub(super) const RECEIVER_THIS: &str =
     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)";
 
 impl Parser<'_> {
-    fn parenthesized(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        let mut children = Vec::new();
-        self.expect(Expected::LParen, &mut children)?;
-        children.push(self.expression()?);
-        self.expect(Expected::RParen, &mut children)?;
-        out.push(Element::Node(Node {
-            kind: NodeKind::Parenthesized,
-            children,
-        }));
-        Ok(())
-    }
-
     pub(super) fn statement(&mut self) -> Parsed {
         let mut children = Vec::new();
         let kind = match (self.kind(0), self.text(0), self.kind(1)) {
-            (TokenKind::Punct(Punct::LBrace), _, _) => return self.block(),
-            (TokenKind::Punct(Punct::Semicolon), _, _) => {
-                self.bump(&mut children);
-                NodeKind::EmptyStmt
-            }
-            (TokenKind::Keyword(Keyword::If), _, _) => {
-                self.bump(&mut children);
-                self.parenthesized(&mut children)?;
-                children.extend(self.embedded()?);
-                if self.kind(0) == TokenKind::Keyword(Keyword::Else) {
-                    self.bump(&mut children);
-                    children.extend(self.embedded()?);
-                }
-                NodeKind::IfStmt
-            }
-            (TokenKind::Keyword(Keyword::While), _, _) => {
-                self.bump(&mut children);
-                self.parenthesized(&mut children)?;
-                children.extend(self.embedded()?);
-                NodeKind::WhileStmt
-            }
-            (TokenKind::Keyword(Keyword::Do), _, _) => {
-                self.bump(&mut children);
-                children.extend(self.embedded()?);
-                self.expect(Expected::While, &mut children)?;
-                self.parenthesized(&mut children)?;
-                self.expect(Expected::Semicolon, &mut children)?;
-                NodeKind::DoStmt
-            }
-            (TokenKind::Keyword(Keyword::For), _, _) => return self.for_statement(),
-            (TokenKind::Keyword(Keyword::Try), _, _) => return self.try_statement(),
             (TokenKind::Keyword(Keyword::Switch), _, _) => {
                 self.bump(&mut children);
-                self.parenthesized(&mut children)?;
+                let condition = self.read(ParExpression)?;
+                children.extend(self.thread(condition.into()));
                 children.push(self.switch_block(Self::rule_body)?);
                 NodeKind::SwitchStmt
             }
-            (TokenKind::Keyword(Keyword::Return), _, _) => {
-                self.bump(&mut children);
-                if self.kind(0) != TokenKind::Punct(Punct::Semicolon) {
-                    children.push(self.expression()?);
-                }
-                self.expect(Expected::Semicolon, &mut children)?;
-                NodeKind::ReturnStmt
-            }
-            (TokenKind::Keyword(Keyword::Break | Keyword::Continue), _, _) => {
-                let kind = match self.kind(0) {
-                    TokenKind::Keyword(Keyword::Break) => NodeKind::BreakStmt,
-                    _ => NodeKind::ContinueStmt,
-                };
-                self.bump(&mut children);
-                if self.kind(0) == TokenKind::Identifier {
-                    self.bump(&mut children);
-                }
-                self.expect(Expected::Semicolon, &mut children)?;
-                kind
-            }
-            (TokenKind::Keyword(Keyword::Throw), _, _) => {
-                self.bump(&mut children);
-                children.push(self.expression()?);
-                self.expect(Expected::Semicolon, &mut children)?;
-                NodeKind::ThrowStmt
-            }
-            (TokenKind::Keyword(Keyword::Synchronized), _, _) => {
-                self.bump(&mut children);
-                self.parenthesized(&mut children)?;
-                children.push(self.block()?);
-                NodeKind::SynchronizedStmt
-            }
-            (TokenKind::Keyword(Keyword::Assert), _, _) => {
-                self.bump(&mut children);
-                children.push(self.expression()?);
-                if self.kind(0) == TokenKind::Punct(Punct::Colon) {
-                    self.bump(&mut children);
-                    children.push(self.expression()?);
-                }
-                self.expect(Expected::Semicolon, &mut children)?;
-                NodeKind::AssertStmt
-            }
-            (TokenKind::Keyword(Keyword::Case | Keyword::Default), _, _) => {
-                return self.fail("orphaned case");
-            }
-            (TokenKind::Keyword(Keyword::Else), _, _) => return self.fail("'else' without 'if'"),
             (TokenKind::Identifier, "yield", next)
                 if !matches!(
                     next,
@@ -162,97 +74,6 @@ impl Parser<'_> {
         Ok(Element::Node(Node { kind, children }))
     }
 
-    fn for_statement(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.bump(&mut children);
-        self.expect(Expected::LParen, &mut children)?;
-        match self.read(Cut(ForInitGrammar))? {
-            ForStart::Each(variable) => {
-                children.push(Element::Node(self.weave(Tree::from(*variable))));
-                self.bump(&mut children);
-                children.push(self.expression()?);
-                self.expect(Expected::RParen, &mut children)?;
-                children.extend(self.embedded()?);
-                return Ok(Element::Node(Node {
-                    kind: NodeKind::ForEachStmt,
-                    children,
-                }));
-            }
-            ForStart::Init(init) => children.push(Element::Node(self.weave(Tree::from(init)))),
-        }
-        self.expect(Expected::Semicolon, &mut children)?;
-        if self.kind(0) != TokenKind::Punct(Punct::Semicolon) {
-            children.push(self.expression()?);
-        }
-        self.expect(Expected::Semicolon, &mut children)?;
-        let update = self.read(Cut(ForUpdateGrammar))?;
-        children.push(Element::Node(self.weave(Tree::from(update))));
-        self.expect(Expected::RParen, &mut children)?;
-        children.extend(self.embedded()?);
-        Ok(Element::Node(Node {
-            kind: NodeKind::ForStmt,
-            children,
-        }))
-    }
-
-    fn try_statement(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.bump(&mut children);
-        if self.kind(0) == TokenKind::Punct(Punct::LParen) {
-            let mut resources = Vec::new();
-            self.bump(&mut resources);
-            while self.kind(0) != TokenKind::Punct(Punct::RParen) {
-                let resource = self.read(Cut(ResourceGrammar))?;
-                resources.push(Element::Node(self.weave(Tree::from(resource))));
-                match self.kind(0) {
-                    TokenKind::Punct(Punct::Semicolon) => self.bump(&mut resources),
-                    _ => break,
-                }
-            }
-            self.expect(Expected::RParen, &mut resources)?;
-            children.push(Element::Node(Node {
-                kind: NodeKind::ResourceSpecification,
-                children: resources,
-            }));
-        }
-        children.push(self.block()?);
-        while self.kind(0) == TokenKind::Keyword(Keyword::Catch) {
-            let mut catch = Vec::new();
-            self.bump(&mut catch);
-            self.expect(Expected::LParen, &mut catch)?;
-            self.modifiers(&mut catch)?;
-            let mut types = vec![self.take(UNRESTRICTED_TYPE_OR_VOID, Construct::from)?];
-            while self.kind(0) == TokenKind::Punct(Punct::Pipe) {
-                self.bump(&mut types);
-                types.push(self.take(UNRESTRICTED_TYPE_OR_VOID, Construct::from)?);
-            }
-            catch.push(Element::Node(Node {
-                kind: NodeKind::CatchType,
-                children: types,
-            }));
-            self.expect_identifier(&mut catch, Self::missing)?;
-            self.expect(Expected::RParen, &mut catch)?;
-            catch.push(self.block()?);
-            children.push(Element::Node(Node {
-                kind: NodeKind::CatchClause,
-                children: catch,
-            }));
-        }
-        if self.kind(0) == TokenKind::Keyword(Keyword::Finally) {
-            let mut finally = Vec::new();
-            self.bump(&mut finally);
-            finally.push(self.block()?);
-            children.push(Element::Node(Node {
-                kind: NodeKind::FinallyClause,
-                children: finally,
-            }));
-        }
-        Ok(Element::Node(Node {
-            kind: NodeKind::TryStmt,
-            children,
-        }))
-    }
-
     pub(super) fn expression_rule(&mut self) -> Parsed {
         let mut children = vec![self.expression()?];
         self.expect(Expected::Semicolon, &mut children)?;
@@ -275,7 +96,10 @@ impl Parser<'_> {
                     self.bump(&mut entry);
                     match self.kind(0) {
                         TokenKind::Punct(Punct::LBrace) => entry.push(self.block()?),
-                        TokenKind::Keyword(Keyword::Throw) => entry.push(self.statement()?),
+                        TokenKind::Keyword(Keyword::Throw) => {
+                            let statement = self.read(Cut(SimpleStatement))?;
+                            entry.extend(self.thread(statement.into()));
+                        }
                         _ => entry.push(rule(self)?),
                     }
                     children.push(Element::Node(Node {

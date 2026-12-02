@@ -1,3 +1,4 @@
+use super::control::{Simple, SimpleStatement};
 use super::declarations::{Flag, Scope, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, Bridged, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER,
@@ -95,12 +96,12 @@ pub(super) enum Statement {
 }
 
 pub(super) enum EmbeddedStatement {
-    Simple(Woven),
+    Simple(Box<Simple>),
     Executable(Executable),
 }
 
 pub(super) enum BlockStatement {
-    Simple(Woven),
+    Simple(Box<Simple>),
     Read(Statement),
 }
 
@@ -133,7 +134,13 @@ enum Sealing {
     Other,
 }
 
-const LAX_IDENTIFIER: OneOf = OneOf(&[
+const BLOCK_END: OneOf = OneOf(&[
+    TokenKind::Punct(Punct::RBrace),
+    TokenKind::Keyword(Keyword::Case),
+    TokenKind::Keyword(Keyword::Default),
+]);
+
+pub(super) const LAX_IDENTIFIER: OneOf = OneOf(&[
     TokenKind::Identifier,
     TokenKind::Keyword(Keyword::Underscore),
     TokenKind::Keyword(Keyword::Assert),
@@ -172,8 +179,6 @@ const LOCAL_CLASS: Legacy = Legacy(|parser| {
     parser.modifiers(&mut modifiers)?;
     parser.type_declaration(modifiers)
 });
-
-const SIMPLE: Legacy = Legacy(|parser| parser.statement());
 
 fn sealing(input: Input) -> Sealing {
     let parser = Parser {
@@ -824,8 +829,8 @@ const SIMPLE_START: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Continue),
     TokenKind::Keyword(Keyword::Else),
     TokenKind::Keyword(Keyword::Assert),
-    TokenKind::Keyword(Keyword::Case),
-    TokenKind::Keyword(Keyword::Default),
+    TokenKind::Keyword(Keyword::Finally),
+    TokenKind::Keyword(Keyword::Catch),
 ]);
 
 #[derive(Clone, Copy)]
@@ -840,7 +845,10 @@ impl Grammar for BlockStatementGrammar {
             Peek(Ahead(Word("yield"), Not(TokenKind::Punct(Punct::Lt)))),
         );
         match simple.run(input) {
-            Ok(_) => Map(SIMPLE, BlockStatement::Simple).run(input),
+            Ok(_) => Map(SimpleStatement, |simple| {
+                BlockStatement::Simple(Box::new(simple))
+            })
+            .run(input),
             Err(_) => Map(LocalStatement(Embedding::Block), BlockStatement::Read).run(input),
         }
     }
@@ -870,11 +878,25 @@ impl Grammar for Embedded {
     type Output = EmbeddedStatement;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, EmbeddedStatement> {
+        match (input.current(), BLOCK_END.run(input)) {
+            (None, _) | (_, Ok(_)) => {
+                return Err(Failure {
+                    reason: Reason::Failed(Proposition {
+                        message: Message::IllegalStartOfStatement,
+                        rule: Rule::Current,
+                        at: input.pos,
+                        split: input.split,
+                    }),
+                    committed: true,
+                });
+            }
+            (Some(_), Err(_)) => {}
+        }
         match BlockStatementGrammar.run(input)? {
             (BlockStatement::Read(statement), rest) => {
                 Ok((EmbeddedStatement::Executable(embeddable(statement)?), rest))
             }
-            (BlockStatement::Simple(woven), rest) => Ok((EmbeddedStatement::Simple(woven), rest)),
+            (BlockStatement::Simple(simple), rest) => Ok((EmbeddedStatement::Simple(simple), rest)),
         }
     }
 }
@@ -898,9 +920,35 @@ impl Grammar for Unclosed {
     type Output = ();
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        match (input.current(), BLOCK_END.run(input)) {
+            (None, _) | (_, Ok(_)) => Err(Miss::Declined),
+            (Some(_), Err(_)) => Ok(((), input)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Orphaned;
+
+impl Grammar for Orphaned {
+    type Output = Lexeme;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
+        let orphaned = |keyword: &'static str| {
+            Miss::Failed(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::Orphaned(keyword),
+                    rule: Rule::Current,
+                    at: input.pos,
+                    split: input.split,
+                }),
+                committed: true,
+            })
+        };
         match input.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Punct(Punct::RBrace)) | None => Err(Miss::Declined),
-            Some(_) => Ok(((), input)),
+            Some(TokenKind::Keyword(Keyword::Case)) => Err(orphaned("case")),
+            Some(TokenKind::Keyword(Keyword::Default)) => Err(orphaned("default")),
+            Some(_) | None => Err(Miss::Declined),
         }
     }
 }
@@ -919,7 +967,7 @@ impl Grammar for BlockGrammar {
                     Seq(Unclosed, Cut(BlockStatementGrammar)),
                     |((), statement)| statement,
                 )),
-                RIGHT_BRACE,
+                Alt(Orphaned, RIGHT_BRACE),
             ),
         )
         .run(input)?;
@@ -942,11 +990,6 @@ impl Parser<'_> {
 
     pub(super) fn block_statement(&mut self) -> Result<Vec<Element>, ParseError> {
         let statement = self.read(Cut(BlockStatementGrammar))?;
-        Ok(self.thread(statement.into()))
-    }
-
-    pub(super) fn embedded(&mut self) -> Result<Vec<Element>, ParseError> {
-        let statement = self.read(Cut(Embedded))?;
         Ok(self.thread(statement.into()))
     }
 
