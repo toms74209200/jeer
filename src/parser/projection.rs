@@ -3,6 +3,7 @@ use super::blocks::{
     Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, LocalVariable,
     Modifiers, Resource, Statement, StatementExpressions,
 };
+use super::control::{Catch, Condition, Handled, Resources, Simple};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
 use super::instanceof::{Components, Target, Tested, TestedType};
@@ -248,7 +249,7 @@ pub(super) fn project(construct: Construct) -> Tree {
 impl From<BlockStatement> for Piece {
     fn from(statement: BlockStatement) -> Self {
         match statement {
-            BlockStatement::Simple(woven) => Piece::Woven(woven),
+            BlockStatement::Simple(simple) => Piece::from(*simple),
             BlockStatement::Read(statement) => Piece::Tree(Tree::from(statement)),
         }
     }
@@ -257,7 +258,7 @@ impl From<BlockStatement> for Piece {
 impl From<EmbeddedStatement> for Piece {
     fn from(statement: EmbeddedStatement) -> Self {
         match statement {
-            EmbeddedStatement::Simple(woven) => Piece::Woven(woven),
+            EmbeddedStatement::Simple(simple) => Piece::from(*simple),
             EmbeddedStatement::Executable(executable) => Piece::Tree(Tree::from(executable)),
         }
     }
@@ -293,20 +294,262 @@ fn declared(variable: LocalVariable) -> Vec<Piece> {
         }),
         Modifiers::Read(woven) => Piece::Woven(woven),
     };
-    let Bridged { value, start, end } = variable.declarators;
-    let mut declarators = value.into_iter();
-    let first = declarators.next().map(|element| {
-        Piece::Woven(Woven {
-            element,
-            start,
-            end,
-        })
-    });
     [modifiers, Piece::Tree(variable.ty.tree())]
         .into_iter()
-        .chain(first)
-        .chain(declarators.map(Piece::Element))
+        .chain(Vec::from(variable.declarators))
         .collect()
+}
+
+impl From<Bridged<Vec<Element>>> for Vec<Piece> {
+    fn from(Bridged { value, start, end }: Bridged<Vec<Element>>) -> Self {
+        let mut elements = value.into_iter();
+        let first = elements.next().map(|element| {
+            Piece::Woven(Woven {
+                element,
+                start,
+                end,
+            })
+        });
+        first
+            .into_iter()
+            .chain(elements.map(Piece::Element))
+            .collect()
+    }
+}
+
+impl From<Condition> for Piece {
+    fn from(parenthesized: Condition) -> Self {
+        Piece::Tree(Tree {
+            kind: NodeKind::Parenthesized,
+            children: vec![
+                Piece::Token(parenthesized.open),
+                parenthesized.expression.into(),
+                Piece::Token(parenthesized.close),
+            ],
+        })
+    }
+}
+
+impl From<Resources> for Piece {
+    fn from(resources: Resources) -> Self {
+        let resource = |resource: Resource| Piece::Tree(Tree::from(resource));
+        Piece::Tree(Tree {
+            kind: NodeKind::ResourceSpecification,
+            children: [Piece::Token(resources.open), resource(resources.first)]
+                .into_iter()
+                .chain(
+                    resources
+                        .rest
+                        .into_iter()
+                        .flat_map(|(semicolon, next)| [Piece::Token(semicolon), resource(next)]),
+                )
+                .chain(resources.trailing.map(Piece::Token))
+                .chain([Piece::Token(resources.close)])
+                .collect(),
+        })
+    }
+}
+
+impl From<Catch> for Piece {
+    fn from(catch: Catch) -> Self {
+        let ty = |ty| Piece::Tree(project(Construct::from(ty)));
+        let types = Tree {
+            kind: NodeKind::CatchType,
+            children: std::iter::once(ty(catch.first))
+                .chain(
+                    catch
+                        .rest
+                        .into_iter()
+                        .flat_map(|(bar, next)| [Piece::Token(bar), ty(next)]),
+                )
+                .collect(),
+        };
+        Piece::Tree(Tree {
+            kind: NodeKind::CatchClause,
+            children: [
+                Piece::Token(catch.keyword),
+                Piece::Token(catch.open),
+                Piece::Woven(catch.modifiers),
+                Piece::Tree(types),
+            ]
+            .into_iter()
+            .chain(Vec::from(catch.name))
+            .chain([
+                Piece::Token(catch.close),
+                Piece::Tree(project(Construct::Block(catch.body))),
+            ])
+            .collect(),
+        })
+    }
+}
+
+impl From<Simple> for Piece {
+    fn from(simple: Simple) -> Self {
+        let token = Piece::Token;
+        let block = |block| Piece::Tree(project(Construct::Block(block)));
+        let tree = |kind, children| Piece::Tree(Tree { kind, children });
+        match simple {
+            Simple::Block(body) => block(body),
+            Simple::If(statement) => tree(
+                NodeKind::IfStmt,
+                [
+                    token(statement.keyword),
+                    statement.condition.into(),
+                    statement.then.into(),
+                ]
+                .into_iter()
+                .chain(
+                    statement
+                        .otherwise
+                        .into_iter()
+                        .flat_map(|(keyword, otherwise)| [token(keyword), otherwise.into()]),
+                )
+                .collect(),
+            ),
+            Simple::While {
+                keyword,
+                condition,
+                body,
+            } => tree(
+                NodeKind::WhileStmt,
+                vec![token(keyword), condition.into(), body.into()],
+            ),
+            Simple::Do(statement) => tree(
+                NodeKind::DoStmt,
+                vec![
+                    token(statement.keyword),
+                    statement.body.into(),
+                    token(statement.until),
+                    statement.condition.into(),
+                    token(statement.semicolon),
+                ],
+            ),
+            Simple::For(statement) => tree(
+                NodeKind::ForStmt,
+                [
+                    token(statement.keyword),
+                    token(statement.open),
+                    Piece::Tree(Tree::from(statement.init)),
+                    token(statement.first),
+                ]
+                .into_iter()
+                .chain(statement.condition.map(Piece::from))
+                .chain([
+                    token(statement.second),
+                    Piece::Tree(Tree::from(statement.update)),
+                    token(statement.close),
+                    statement.body.into(),
+                ])
+                .collect(),
+            ),
+            Simple::ForEach(statement) => tree(
+                NodeKind::ForEachStmt,
+                vec![
+                    token(statement.keyword),
+                    token(statement.open),
+                    Piece::Tree(Tree::from(statement.variable)),
+                    token(statement.colon),
+                    statement.expression.into(),
+                    token(statement.close),
+                    statement.body.into(),
+                ],
+            ),
+            Simple::Try(statement) => {
+                let (resources, catches, finally) = match statement.handled {
+                    Handled::Resources {
+                        resources,
+                        catches,
+                        finally,
+                    } => (Some(resources), catches, finally),
+                    Handled::Caught {
+                        first,
+                        rest,
+                        finally,
+                    } => (None, std::iter::once(*first).chain(rest).collect(), finally),
+                    Handled::Finally(finally) => (None, Vec::new(), Some(finally)),
+                };
+                tree(
+                    NodeKind::TryStmt,
+                    std::iter::once(token(statement.keyword))
+                        .chain(resources.map(Piece::from))
+                        .chain([block(statement.body)])
+                        .chain(catches.into_iter().map(Piece::from))
+                        .chain(finally.map(|(keyword, body)| {
+                            tree(NodeKind::FinallyClause, vec![token(keyword), block(body)])
+                        }))
+                        .collect(),
+                )
+            }
+            Simple::Synchronized {
+                keyword,
+                lock,
+                body,
+            } => tree(
+                NodeKind::SynchronizedStmt,
+                vec![token(keyword), lock.into(), block(body)],
+            ),
+            Simple::Return {
+                keyword,
+                value,
+                semicolon,
+            } => tree(
+                NodeKind::ReturnStmt,
+                std::iter::once(token(keyword))
+                    .chain(value.map(Piece::from))
+                    .chain([token(semicolon)])
+                    .collect(),
+            ),
+            Simple::Throw {
+                keyword,
+                value,
+                semicolon,
+            } => tree(
+                NodeKind::ThrowStmt,
+                vec![token(keyword), value.into(), token(semicolon)],
+            ),
+            Simple::Break {
+                keyword,
+                label,
+                semicolon,
+            } => tree(
+                NodeKind::BreakStmt,
+                std::iter::once(token(keyword))
+                    .chain(label.map(token))
+                    .chain([token(semicolon)])
+                    .collect(),
+            ),
+            Simple::Continue {
+                keyword,
+                label,
+                semicolon,
+            } => tree(
+                NodeKind::ContinueStmt,
+                std::iter::once(token(keyword))
+                    .chain(label.map(token))
+                    .chain([token(semicolon)])
+                    .collect(),
+            ),
+            Simple::Empty(semicolon) => tree(NodeKind::EmptyStmt, vec![token(semicolon)]),
+            Simple::Assert {
+                keyword,
+                condition,
+                message,
+                semicolon,
+            } => tree(
+                NodeKind::AssertStmt,
+                [token(keyword), condition.into()]
+                    .into_iter()
+                    .chain(
+                        message
+                            .into_iter()
+                            .flat_map(|(colon, message)| [token(colon), message.into()]),
+                    )
+                    .chain([token(semicolon)])
+                    .collect(),
+            ),
+            Simple::Legacy(woven) => Piece::Woven(woven),
+        }
+    }
 }
 
 impl From<StatementExpressions> for Vec<Piece> {

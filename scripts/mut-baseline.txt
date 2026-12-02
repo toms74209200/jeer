@@ -16,7 +16,6 @@ src/parser.rs	compilation_unit	6
 src/parser/declarations.rs	annotation	3
 src/parser/declarations.rs	method_rest	3
 src/parser/declarations.rs	type_parameters	3
-src/parser/statements.rs	try_statement	5
 src/steps/import_order.rs	apply	9
 src/steps/unused_imports.rs	apply	10
 src/steps/unused_imports.rs	doc_text	4
