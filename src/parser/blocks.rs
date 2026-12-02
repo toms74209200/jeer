@@ -1,19 +1,20 @@
 use super::declarations::{Flag, Scope, VariableType};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, Bridged, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER, Input,
-    Is, LEFT_BRACE, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt,
-    Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word, Woven,
-    bridged,
+    AT, Accept, Ahead, Alt, Bridged, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER,
+    Input, Is, LEFT_BRACE, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not,
+    OneOf, Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq,
+    Word, Woven, bridged,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::names::BracketsTail;
-use super::operators::{Assignment, STATEMENT_OPERAND, UNARY};
+use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Construct, Piece, Term, Tree, project};
 use super::syntax::{Element, Node, NodeKind};
 use super::types::{
-    ANNOTATIONS, Arguments, BaseKind, DIMENSIONS, Member, PRIMITIVE, TYPE, TYPE_OR_VOID, TypeOrVoid,
+    ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
+    TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
 };
-use super::{ParseError, Parsed, Parser};
+use super::{Expected, ParseError, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 type Spot = (usize, Option<Token>);
@@ -29,7 +30,41 @@ pub(super) struct LocalVariable {
     pub(super) modifiers: Modifiers,
     pub(super) ty: TypeOrVoid,
     pub(super) declarators: Bridged<Vec<Element>>,
-    pub(super) semicolon: Lexeme,
+}
+
+pub(super) struct StatementExpression(Term);
+
+impl From<StatementExpression> for Piece {
+    fn from(expression: StatementExpression) -> Self {
+        expression.0.into()
+    }
+}
+
+pub(super) struct StatementExpressions {
+    pub(super) first: StatementExpression,
+    pub(super) rest: Vec<(Lexeme, StatementExpression)>,
+}
+
+pub(super) enum ForInit {
+    Empty,
+    Variable(Box<LocalVariable>),
+    Expressions(Box<StatementExpressions>),
+}
+
+pub(super) enum ForStart {
+    Each(Box<LocalVariable>),
+    Init(ForInit),
+}
+
+pub(super) enum ForUpdate {
+    Empty,
+    Expressions(Box<StatementExpressions>),
+}
+
+pub(super) enum Resource {
+    Variable(Box<LocalVariable>),
+    Expression(Term),
+    Type(Box<ClassType<TypeArguments>>),
 }
 
 pub(super) struct Labeled {
@@ -40,7 +75,10 @@ pub(super) struct Labeled {
 
 pub(super) enum Executable {
     Labeled(Box<Labeled>),
-    Expression { expression: Term, semicolon: Lexeme },
+    Expression {
+        expression: StatementExpression,
+        semicolon: Lexeme,
+    },
 }
 
 pub(super) enum Statement {
@@ -50,6 +88,7 @@ pub(super) enum Statement {
     },
     Variable {
         variable: Box<LocalVariable>,
+        semicolon: Lexeme,
         at: Spot,
     },
     Executable(Executable),
@@ -80,6 +119,7 @@ pub(super) enum Embedding {
 enum Decision {
     Type,
     Label,
+    Select,
     Expression,
 }
 
@@ -248,7 +288,7 @@ impl Grammar for Classify {
                 segments.is_empty(),
                 decision,
             ) {
-                (false, Decision::Label) => Decision::Expression,
+                (false, Decision::Label) => Decision::Select,
                 (_, decision) => decision,
             },
         );
@@ -265,8 +305,83 @@ impl Grammar for Classify {
     }
 }
 
-fn expressed(term: &Term) -> Expressed {
+fn type_position(ty: &Type) -> Earlier {
+    match (ty.dimensions.first(), &ty.base.kind) {
+        (Some(dimension), BaseKind::Primitive(_)) => Earlier::Lexeme(dimension.open.at),
+        (Some(dimension), BaseKind::Class(_)) => dimension
+            .annotations
+            .first()
+            .map_or(Earlier::Lexeme(dimension.open.at), |annotation| {
+                Earlier::Token(annotation.start)
+            }),
+        (None, BaseKind::Primitive(keyword)) => Earlier::Lexeme(keyword.at),
+        (None, BaseKind::Class(class)) => match class.members.last() {
+            Some(Member {
+                arguments: Some(arguments),
+                ..
+            }) => Earlier::Lexeme(arguments.open.at),
+            Some(Member {
+                annotations, dot, ..
+            }) => annotations
+                .first()
+                .map_or(Earlier::Lexeme(dot.at), |annotation| {
+                    Earlier::Token(annotation.start)
+                }),
+            None => Earlier::Lexeme(
+                class
+                    .arguments
+                    .as_ref()
+                    .map_or(class.name.lexeme, |arguments| arguments.open)
+                    .at,
+            ),
+        },
+    }
+}
+
+fn term_position(term: &Term, start: usize) -> Earlier {
     match term {
+        Term::Tree(Tree {
+            kind: NodeKind::MethodReference | NodeKind::Lambda,
+            ..
+        })
+        | Term::Node(_)
+        | Term::Leaf(_) => Earlier::Lexeme(start),
+        Term::Tree(Tree {
+            kind: NodeKind::MethodCall,
+            children,
+        }) => children
+            .iter()
+            .fold(Earlier::Lexeme(start), |at, piece| match piece {
+                Piece::Woven(arguments) => Earlier::Token(arguments.start),
+                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) | Piece::Element(_) => at,
+            }),
+        Term::Tree(Tree {
+            kind: NodeKind::ClassType,
+            children,
+        }) => children
+            .iter()
+            .rev()
+            .take_while(|piece| {
+                !matches!(piece, Piece::Token(dot) if dot.token.kind == TokenKind::Punct(Punct::Dot))
+            })
+            .filter_map(|piece| match piece {
+                Piece::Woven(annotation) => Some(Earlier::Token(annotation.start)),
+                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) | Piece::Element(_) => None,
+            })
+            .last()
+            .unwrap_or(Earlier::Lexeme(start)),
+        Term::Tree(Tree { children, .. }) => children
+            .iter()
+            .find_map(|piece| match piece {
+                Piece::Token(lexeme) | Piece::Split(lexeme) => Some(Earlier::Lexeme(lexeme.at)),
+                Piece::Tree(_) | Piece::Woven(_) | Piece::Element(_) => None,
+            })
+            .unwrap_or(Earlier::Lexeme(start)),
+    }
+}
+
+fn statement_expression(term: Term, (start, split): Spot) -> Result<StatementExpression, Failure> {
+    let expressed = match &term {
         Term::Tree(Tree {
             kind: NodeKind::Unary,
             children,
@@ -293,6 +408,33 @@ fn expressed(term: &Term) -> Expressed {
             | NodeKind::NewClass => Expressed::Statement,
             _ => Expressed::Other,
         },
+    };
+    match expressed {
+        Expressed::Statement => Ok(StatementExpression(term)),
+        Expressed::Other => Err(Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::NotAStatement,
+                rule: Rule::Earlier(term_position(&term, start)),
+                at: start,
+                split,
+            }),
+            committed: true,
+        }),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CheckedExpression;
+
+impl Grammar for CheckedExpression {
+    type Output = StatementExpression;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, StatementExpression> {
+        let (assigned, rest) = Expression.run(input)?;
+        Ok((
+            statement_expression(Term::from(assigned), (input.pos, input.split))?,
+            rest,
+        ))
     }
 }
 
@@ -303,49 +445,43 @@ impl Grammar for ExpressionStatement {
     type Output = Statement;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Statement> {
-        let refused = |message: Message, (at, split): Spot| Failure {
-            reason: Reason::Failed(Proposition {
-                message,
-                rule: Rule::Current,
-                at,
-                split,
-            }),
-            committed: true,
-        };
         let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-        let expression = Term::from(assigned);
-        match expressed(&expression) {
-            Expressed::Statement => {
-                let (semicolon, rest) = SEMICOLON.run(rest)?;
-                Ok((
-                    Statement::Executable(Executable::Expression {
-                        expression,
-                        semicolon,
-                    }),
-                    rest,
-                ))
-            }
-            Expressed::Other => Err(refused(Message::NotAStatement, (input.pos, input.split))),
-        }
+        let expression = statement_expression(Term::from(assigned), (input.pos, input.split))?;
+        let (semicolon, rest) = SEMICOLON.run(rest)?;
+        Ok((
+            Statement::Executable(Executable::Expression {
+                expression,
+                semicolon,
+            }),
+            rest,
+        ))
     }
 }
 
-fn variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, Statement> {
+fn declared(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, LocalVariable> {
     let variable_type = VariableType::from(&ty);
     let (declarators, rest) = bridged(input, |parser| {
         let mut declarators = Vec::new();
         parser.variable_declarators(&mut declarators, variable_type, Scope::Local)?;
         Ok(declarators)
     })?;
+    Ok((
+        LocalVariable {
+            modifiers,
+            ty,
+            declarators,
+        },
+        rest,
+    ))
+}
+
+fn variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, Statement> {
+    let (variable, rest) = declared(modifiers, ty, input)?;
     let (semicolon, rest) = SEMICOLON.run(rest)?;
     Ok((
         Statement::Variable {
-            variable: Box::new(LocalVariable {
-                modifiers,
-                ty,
-                declarators,
-                semicolon,
-            }),
+            variable: Box::new(variable),
+            semicolon,
             at: (input.pos, input.split),
         },
         rest,
@@ -444,29 +580,7 @@ impl Grammar for LocalStatement {
             (Sealing::Other, embedding, _, _, _) => match (Classify.run(input)?.0, embedding) {
                 (Decision::Type, _) => {
                     let (ty, rest) = TYPE.run(input)?;
-                    let tree = match (ty.dimensions.first(), &ty.base.kind) {
-                        (Some(dimension), _) => dimension
-                            .annotations
-                            .first()
-                            .map_or(Earlier::Lexeme(dimension.open.at), |annotation| {
-                                Earlier::Token(annotation.start)
-                            }),
-                        (None, BaseKind::Primitive(keyword)) => Earlier::Lexeme(keyword.at),
-                        (None, BaseKind::Class(class)) => Earlier::Lexeme(
-                            match class.members.last() {
-                                Some(Member {
-                                    arguments: Some(arguments),
-                                    ..
-                                }) => arguments.open,
-                                Some(Member { dot, .. }) => *dot,
-                                None => class
-                                    .arguments
-                                    .as_ref()
-                                    .map_or(class.name.lexeme, |arguments| arguments.open),
-                            }
-                            .at,
-                        ),
-                    };
+                    let tree = type_position(&ty);
                     match Peek(LAX_IDENTIFIER).run(rest) {
                         Ok(_) => variable(Modifiers::Absent, TypeOrVoid::Type(ty), rest),
                         Err(_) => Err(Failure {
@@ -492,8 +606,202 @@ impl Grammar for LocalStatement {
                         rest,
                     ))
                 }
-                (Decision::Label, Embedding::Rule) | (Decision::Expression, _) => {
-                    ExpressionStatement.run(input)
+                (Decision::Label, Embedding::Rule)
+                | (Decision::Select | Decision::Expression, _) => ExpressionStatement.run(input),
+            },
+        }
+    }
+}
+
+fn each(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, ForStart> {
+    match Peek(Ahead(LAX_IDENTIFIER, Ahead(DIMENSIONS, COLON))).run(input) {
+        Ok(_) => {
+            let variable_type = VariableType::from(&ty);
+            let (declarators, rest) = bridged(input, |parser| {
+                let mut variable = Vec::new();
+                parser.expect_identifier(&mut variable, Parser::missing)?;
+                let shape = parser.declarator_dimensions(&mut variable)?;
+                shape.declare(variable_type)?;
+                Ok(variable)
+            })?;
+            Ok((
+                ForStart::Each(Box::new(LocalVariable {
+                    modifiers,
+                    ty,
+                    declarators,
+                })),
+                rest,
+            ))
+        }
+        Err(_) => {
+            let (variable, rest) = declared(modifiers, ty, input)?;
+            Ok((ForStart::Init(ForInit::Variable(Box::new(variable))), rest))
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ForInitGrammar;
+
+impl Grammar for ForInitGrammar {
+    type Output = ForStart;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ForStart> {
+        let bad = Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::BadForInitializer,
+                rule: Rule::Current,
+                at: input.pos,
+                split: input.split,
+            }),
+            committed: true,
+        };
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::Semicolon)) => Ok((ForStart::Init(ForInit::Empty), input)),
+            Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
+                let ((modifiers, ty), rest) = Seq(MODIFIERS, TYPE_OR_VOID).run(input)?;
+                each(Modifiers::Read(modifiers), ty, rest)
+            }
+            _ => match Classify.run(input)?.0 {
+                Decision::Type => {
+                    let (ty, rest) = TYPE.run(input)?;
+                    match (Peek(LAX_IDENTIFIER).run(rest), Peek(COLON).run(rest)) {
+                        (Ok(_), _) => each(Modifiers::Absent, TypeOrVoid::Type(ty), rest),
+                        (Err(_), Ok(_)) => Err(bad),
+                        (Err(_), Err(_)) => Err(Failure {
+                            reason: Reason::Failed(Proposition {
+                                message: Message::NotAStatement,
+                                rule: Rule::Earlier(type_position(&ty)),
+                                at: input.pos,
+                                split: input.split,
+                            }),
+                            committed: true,
+                        }),
+                    }
+                }
+                Decision::Label | Decision::Select => Err(bad),
+                Decision::Expression => {
+                    let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
+                    let first =
+                        statement_expression(Term::from(assigned), (input.pos, input.split))?;
+                    let (rest_expressions, rest) = Many(Seq(COMMA, CheckedExpression)).run(rest)?;
+                    Ok((
+                        ForStart::Init(ForInit::Expressions(Box::new(StatementExpressions {
+                            first,
+                            rest: rest_expressions,
+                        }))),
+                        rest,
+                    ))
+                }
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ForUpdateGrammar;
+
+impl Grammar for ForUpdateGrammar {
+    type Output = ForUpdate;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ForUpdate> {
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::RParen)) => Ok((ForUpdate::Empty, input)),
+            _ => Map(
+                Seq(CheckedExpression, Many(Seq(COMMA, CheckedExpression))),
+                |(first, rest)| {
+                    ForUpdate::Expressions(Box::new(StatementExpressions { first, rest }))
+                },
+            )
+            .run(input),
+        }
+    }
+}
+
+fn resource_variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, Resource> {
+    let variable_type = VariableType::from(&ty);
+    let (declarators, rest) = bridged(input, |parser| {
+        let mut resource = Vec::new();
+        parser.expect_identifier(&mut resource, Parser::missing)?;
+        let shape = parser.declarator_dimensions(&mut resource)?;
+        parser.expect(Expected::Assign, &mut resource)?;
+        resource.push(parser.expression()?);
+        shape.declare(variable_type)?;
+        Ok(resource)
+    })?;
+    Ok((
+        Resource::Variable(Box::new(LocalVariable {
+            modifiers,
+            ty,
+            declarators,
+        })),
+        rest,
+    ))
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ResourceGrammar;
+
+impl Grammar for ResourceGrammar {
+    type Output = Resource;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Resource> {
+        let refused = |at: Earlier| Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::ResourceNeedsVariable,
+                rule: Rule::Earlier(at),
+                at: input.pos,
+                split: input.split,
+            }),
+            committed: true,
+        };
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
+                let ((modifiers, ty), rest) = Seq(MODIFIERS, TYPE_OR_VOID).run(input)?;
+                resource_variable(Modifiers::Read(modifiers), ty, rest)
+            }
+            _ => match Classify.run(input)?.0 {
+                Decision::Type => {
+                    let (ty, rest) = TYPE.run(input)?;
+                    match (Peek(LAX_IDENTIFIER).run(rest), ty) {
+                        (Ok(_), ty) => {
+                            resource_variable(Modifiers::Absent, TypeOrVoid::Type(ty), rest)
+                        }
+                        (
+                            Err(_),
+                            Type {
+                                base:
+                                    Base {
+                                        kind: BaseKind::Class(class),
+                                        ..
+                                    },
+                                dimensions,
+                            },
+                        ) if dimensions.is_empty()
+                            && matches!(
+                                class.members.last(),
+                                Some(Member { arguments: None, annotations, .. }) if annotations.is_empty()
+                            ) =>
+                        {
+                            Ok((Resource::Type(Box::new(class)), rest))
+                        }
+                        (Err(_), ty) => Err(refused(type_position(&ty))),
+                    }
+                }
+                Decision::Label | Decision::Select | Decision::Expression => {
+                    let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
+                    let term = Term::from(assigned);
+                    match &term {
+                        Term::Tree(Tree {
+                            kind:
+                                NodeKind::Name
+                                | NodeKind::FieldAccess
+                                | NodeKind::This
+                                | NodeKind::ClassLiteral,
+                            ..
+                        }) => Ok((Resource::Expression(term), rest)),
+                        _ => Err(refused(term_position(&term, input.pos))),
+                    }
                 }
             },
         }
@@ -753,7 +1061,7 @@ mod tests {
                 "{ yield = 1; }",
                 Ok("(Block (ExpressionStmt (Assignment (Name) (Literal))))"),
             ),
-            ("{ a + 1; }", Err((2, "not a statement"))),
+            ("{ a + 1; }", Err((4, "not a statement"))),
             ("{ -a; }", Err((2, "not a statement"))),
             ("{ int; }", Err((2, "not a statement"))),
             ("{ a<b>; }", Err((3, "not a statement"))),
@@ -790,15 +1098,15 @@ mod tests {
                     "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Literal)) (ExpressionStmt (MethodCall (Name) (Arguments)))))))",
                 ),
             ),
-            ("{ int.class; }", Err((2, "not a statement"))),
-            ("{ a[].class; }", Err((2, "not a statement"))),
+            ("{ int.class; }", Err((5, "not a statement"))),
+            ("{ a[].class; }", Err((5, "not a statement"))),
             ("{ a<b>[]::c; }", Err((2, "not a statement"))),
             ("{ x -> y; }", Err((2, "not a statement"))),
             (
                 "{ this.x = 1; }",
                 Ok("(Block (ExpressionStmt (Assignment (FieldAccess (This)) (Literal))))"),
             ),
-            ("{ a.b: c(); }", Err((2, "not a statement"))),
+            ("{ a.b: c(); }", Err((3, "not a statement"))),
             ("{ a b }", Err((5, "';' expected"))),
             ("{ int x = 1 }", Err((11, "';' expected"))),
             (
@@ -810,6 +1118,176 @@ mod tests {
                 Ok(
                     "(Block (ExpressionStmt (Assignment (ArrayAccess (Name) (Literal)) (Literal))))",
                 ),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser
+                .block()
+                .map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
+                })
+                .map_err(|error| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_block_with_a_for_loop_or_a_try_resource_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 30] = [
+            (
+                "{ for (int i = 0; i < 1; i++) {} }",
+                Ok(
+                    "(Block (ForStmt (ForInit (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Literal)))) (Binary (Name) (Literal)) (ForUpdate (Postfix (Name))) (Block)))",
+                ),
+            ),
+            (
+                "{ for (;;) {} }",
+                Ok("(Block (ForStmt (ForInit) (ForUpdate) (Block)))"),
+            ),
+            (
+                "{ for (a = 1, b++; ; c++, d--) {} }",
+                Ok(
+                    "(Block (ForStmt (ForInit (Assignment (Name) (Literal)) (Postfix (Name))) (ForUpdate (Postfix (Name)) (Postfix (Name))) (Block)))",
+                ),
+            ),
+            (
+                "{ for (final int x : a) {} }",
+                Ok(
+                    "(Block (ForEachStmt (LocalVariableDecl (Modifiers) (PrimitiveType)) (Name) (Block)))",
+                ),
+            ),
+            (
+                "{ for (var x : a) {} }",
+                Ok(
+                    "(Block (ForEachStmt (LocalVariableDecl (Modifiers) (ClassType)) (Name) (Block)))",
+                ),
+            ),
+            (
+                "{ for (int x[] : a) {} }",
+                Ok(
+                    "(Block (ForEachStmt (LocalVariableDecl (Modifiers) (PrimitiveType) (Dimension)) (Name) (Block)))",
+                ),
+            ),
+            (
+                "{ for (@A int x = 1; ;) {} }",
+                Ok(
+                    "(Block (ForStmt (ForInit (LocalVariableDecl (Modifiers (Annotation (QualifiedName))) (PrimitiveType) (VariableDeclarator (Literal)))) (ForUpdate) (Block)))",
+                ),
+            ),
+            (
+                "{ for (a.@A b = 1; ;) {} }",
+                Ok(
+                    "(Block (ForStmt (ForInit (Assignment (ClassType (Annotation (QualifiedName))) (Literal))) (ForUpdate) (Block)))",
+                ),
+            ),
+            (
+                "{ for (int : a) {} }",
+                Err((7, "bad initializer for for-loop")),
+            ),
+            (
+                "{ for (a : b) {} }",
+                Err((7, "bad initializer for for-loop")),
+            ),
+            (
+                "{ for (a.b : c) {} }",
+                Err((7, "bad initializer for for-loop")),
+            ),
+            ("{ for (a<b>; ;) {} }", Err((8, "not a statement"))),
+            ("{ for (a + 1; ;) {} }", Err((9, "not a statement"))),
+            ("{ for (; ; a + 1) {} }", Err((13, "not a statement"))),
+            ("{ for (a, b; ;) {} }", Err((7, "not a statement"))),
+            ("{ for (int x = 1 : a) {} }", Err((16, "';' expected"))),
+            (
+                "{ for (var[] x : a) {} }",
+                Err((7, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "{ try (A a = b) {} }",
+                Ok(
+                    "(Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (Name))) (Block)))",
+                ),
+            ),
+            (
+                "{ try (final A a = b; c) {} }",
+                Ok(
+                    "(Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (Name)) (Resource (Name))) (Block)))",
+                ),
+            ),
+            (
+                "{ try (a.b; this; a.this; a.class) {} }",
+                Ok(
+                    "(Block (TryStmt (ResourceSpecification (Resource (FieldAccess (Name))) (Resource (This)) (Resource (This (Name))) (Resource (ClassLiteral (ClassType)))) (Block)))",
+                ),
+            ),
+            (
+                "{ try (a<b>.c) {} }",
+                Ok(
+                    "(Block (TryStmt (ResourceSpecification (Resource (ClassType (TypeArguments (ClassType))))) (Block)))",
+                ),
+            ),
+            (
+                "{ try (a<b>) {} }",
+                Err((
+                    8,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try (int) {} }",
+                Err((
+                    7,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try (int[] a = b) {} }",
+                Ok(
+                    "(Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (PrimitiveType) (Dimension)) (Name))) (Block)))",
+                ),
+            ),
+            (
+                "{ try (f()) {} }",
+                Err((
+                    8,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try (a[0]) {} }",
+                Err((
+                    8,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try (a<b>.@A c) {} }",
+                Err((
+                    12,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try (a::b) {} }",
+                Err((
+                    7,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            ("{ try (a : b) {} }", Err((8, "')' expected"))),
+            (
+                "{ try (var[] a = b) {} }",
+                Err((7, "'var' is not allowed as an element type of an array")),
             ),
         ];
         for (source, expected) in cases {

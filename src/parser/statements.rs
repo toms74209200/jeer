@@ -1,32 +1,11 @@
-use super::declarations::{Flag, Modified, PatternModifiers, Scope, VariableType};
-use super::projection::{Construct, project};
-use super::types::{
-    BaseKind, CLASS_TYPE, Dimensions, Restriction, TYPE, TYPE_BASE, TYPE_OR_VOID, UNCHECKED_TYPE,
-    UNRESTRICTED_TYPE_OR_VOID,
-};
+use super::blocks::{ForInitGrammar, ForStart, ForUpdateGrammar, ResourceGrammar};
+use super::declarations::{Modified, PatternModifiers};
+use super::grammar::Cut;
+use super::projection::{Construct, Tree, project};
+use super::types::{Restriction, TYPE_OR_VOID, UNRESTRICTED_TYPE_OR_VOID};
 use super::{Expected, ParseError, Parsed, Parser};
-use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
-
-enum ElementType {
-    Plain,
-    Generic,
-}
-
-enum ArrayResource {
-    Other,
-    Rejected(usize),
-}
-
-struct ResourceTerm(Element);
-
-enum TypeEnd {
-    Bare,
-    Array(usize),
-    Other,
-}
-
-const NOT_A_STATEMENT: &str = "not a statement";
 
 enum DefaultLabel {
     Allowed,
@@ -48,418 +27,7 @@ pub(super) enum PatternPosition {
 pub(super) const RECEIVER_THIS: &str =
     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)";
 
-const RESOURCE_NEEDS_VARIABLE: &str = "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable";
-
-enum Statement {
-    LocalVariable,
-    LocalClass,
-    SealedClass,
-    Other,
-}
-
 impl Parser<'_> {
-    fn statement_kind(&mut self) -> Statement {
-        let sealed = self
-            .sealed_modifier()
-            .map(|(next, flag)| (self.kind(next), self.kind(next + 1), flag));
-        match sealed {
-            Some((TokenKind::Punct(Punct::At), after, flag))
-                if flag == Flag::NonSealed || after != TokenKind::Keyword(Keyword::Interface) =>
-            {
-                return Statement::SealedClass;
-            }
-            Some((
-                TokenKind::Keyword(
-                    Keyword::Abstract
-                    | Keyword::Final
-                    | Keyword::Strictfp
-                    | Keyword::Class
-                    | Keyword::Interface
-                    | Keyword::Enum,
-                ),
-                _,
-                _,
-            )) => return Statement::SealedClass,
-            _ => {}
-        }
-        if let TokenKind::Keyword(
-            Keyword::Public
-            | Keyword::Protected
-            | Keyword::Private
-            | Keyword::Static
-            | Keyword::Native
-            | Keyword::Transient
-            | Keyword::Volatile,
-        ) = self.kind(0)
-        {
-            return Statement::Other;
-        }
-        if let (
-            TokenKind::Identifier,
-            "yield",
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
-        ) = (self.kind(0), self.text(0), self.kind(1))
-        {
-            return Statement::Other;
-        }
-        let declaration = self.probe(|p| {
-            let mut ignored = Vec::new();
-            let by_first = match p.kind(0) {
-                TokenKind::Keyword(Keyword::Abstract | Keyword::Strictfp) => {
-                    Some(Statement::LocalClass)
-                }
-                TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At) => {
-                    Some(Statement::LocalVariable)
-                }
-                _ => None,
-            };
-            if let Err(error) = p.local_modifiers(&mut ignored) {
-                return by_first.ok_or(error);
-            }
-            match (p.kind(0), p.text(0), p.kind(1)) {
-                (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _) => {
-                    return Ok(Statement::LocalClass);
-                }
-                (TokenKind::Identifier, "record", TokenKind::Identifier) => {
-                    return Ok(Statement::LocalClass);
-                }
-                (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface)) => {
-                    return Ok(Statement::LocalClass);
-                }
-                _ => {}
-            }
-            if let Some(statement) = by_first {
-                return Ok(statement);
-            }
-            match (
-                p.probe(Self::generic_start),
-                p.read(TYPE).map(|_| p.kind(0)),
-            ) {
-                (Ok(()), Err(_))
-                | (_, Ok(TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore))) => {
-                    Ok(Statement::LocalVariable)
-                }
-                (Err(_), Err(error)) => Err(error),
-                (_, Ok(_)) => Ok(Statement::Other),
-            }
-        });
-        declaration.unwrap_or(Statement::Other)
-    }
-
-    fn bare_resource(&mut self) -> Result<Option<Element>, ParseError> {
-        let class = self.read(CLASS_TYPE)?;
-        let last = class
-            .members
-            .last()
-            .map_or(&class.arguments, |member| &member.arguments);
-        match last {
-            Some(arguments) => Err(ParseError {
-                offset: arguments.open.token.start,
-                message: RESOURCE_NEEDS_VARIABLE.to_owned(),
-            }),
-            None => Ok(Some(Element::Node(
-                self.weave(project(Construct::ClassType(class))),
-            ))),
-        }
-    }
-
-    fn array_resource(&mut self) -> ArrayResource {
-        let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-        self.probe(|p| {
-            let base = match p.read(TYPE_BASE)?.kind {
-                BaseKind::Primitive(_) => {
-                    p.annotations()?;
-                    ElementType::Plain
-                }
-                BaseKind::Class(class)
-                    if class.arguments.is_some()
-                        || class
-                            .members
-                            .iter()
-                            .any(|member| member.arguments.is_some()) =>
-                {
-                    ElementType::Generic
-                }
-                BaseKind::Class(_) => ElementType::Plain,
-            };
-            let at = p.token(0).map_or(p.scan.source.len(), |t| t.start);
-            let mut ignored = Vec::new();
-            Ok(
-                match (p.dimensions(&mut ignored)?, p.kind(0), p.kind(1), base) {
-                    (Dimensions::Absent, _, _, _)
-                    | (
-                        Dimensions::Plain | Dimensions::Annotated,
-                        TokenKind::Punct(Punct::Dot),
-                        TokenKind::Keyword(Keyword::Class),
-                        ElementType::Plain,
-                    ) => ArrayResource::Other,
-                    (
-                        Dimensions::Plain | Dimensions::Annotated,
-                        TokenKind::Punct(Punct::ColonColon),
-                        _,
-                        _,
-                    ) => ArrayResource::Rejected(start),
-                    (Dimensions::Plain | Dimensions::Annotated, _, _, _) => {
-                        ArrayResource::Rejected(at)
-                    }
-                },
-            )
-        })
-        .unwrap_or(ArrayResource::Other)
-    }
-
-    fn resource_term(&mut self) -> Result<ResourceTerm, ParseError> {
-        let rejected = |offset| ParseError {
-            offset,
-            message: RESOURCE_NEEDS_VARIABLE.to_owned(),
-        };
-        match self.array_resource() {
-            ArrayResource::Rejected(offset) => return Err(rejected(offset)),
-            ArrayResource::Other => {}
-        }
-        if let Some(ty) = self.bare_type(Self::bare_resource, RESOURCE_NEEDS_VARIABLE)? {
-            return Ok(ResourceTerm(ty));
-        }
-        let start = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-        let expression = self.expression()?;
-        let significant = |tokens: Vec<Token>| {
-            tokens
-                .into_iter()
-                .find(|t| matches!(t.kind.class(), TokenClass::Significant))
-                .map_or(start, |t| t.start)
-        };
-        let offset = match &expression {
-            Element::Token(_)
-            | Element::Node(Node {
-                kind:
-                    NodeKind::Name | NodeKind::FieldAccess | NodeKind::This | NodeKind::ClassLiteral,
-                ..
-            }) => return Ok(ResourceTerm(expression)),
-            Element::Node(Node {
-                kind: NodeKind::MethodCall,
-                children,
-            }) => significant(children.last().map(Element::tokens).unwrap_or_default()),
-            Element::Node(Node {
-                kind:
-                    NodeKind::ArrayAccess
-                    | NodeKind::Binary
-                    | NodeKind::Assignment
-                    | NodeKind::InstanceOf
-                    | NodeKind::Conditional
-                    | NodeKind::Postfix,
-                children,
-            }) => significant(
-                children
-                    .iter()
-                    .filter_map(|child| match child {
-                        Element::Token(token) => Some(*token),
-                        Element::Node(_) => None,
-                    })
-                    .collect(),
-            ),
-            Element::Node(Node {
-                kind:
-                    NodeKind::CompilationUnit
-                    | NodeKind::PackageDecl
-                    | NodeKind::ImportDecl
-                    | NodeKind::ModuleDecl
-                    | NodeKind::ModuleDirective
-                    | NodeKind::QualifiedName
-                    | NodeKind::Modifiers
-                    | NodeKind::Annotation
-                    | NodeKind::AnnotationArguments
-                    | NodeKind::ElementValuePair
-                    | NodeKind::ElementValueArray
-                    | NodeKind::ClassDecl
-                    | NodeKind::InterfaceDecl
-                    | NodeKind::EnumDecl
-                    | NodeKind::RecordDecl
-                    | NodeKind::AnnotationTypeDecl
-                    | NodeKind::TypeParameters
-                    | NodeKind::TypeParameter
-                    | NodeKind::TypeBound
-                    | NodeKind::ExtendsClause
-                    | NodeKind::ImplementsClause
-                    | NodeKind::PermitsClause
-                    | NodeKind::ClassBody
-                    | NodeKind::EnumBody
-                    | NodeKind::EnumConstant
-                    | NodeKind::RecordHeader
-                    | NodeKind::RecordComponent
-                    | NodeKind::FieldDecl
-                    | NodeKind::VariableDeclarator
-                    | NodeKind::MethodDecl
-                    | NodeKind::ConstructorDecl
-                    | NodeKind::CompactConstructorDecl
-                    | NodeKind::FormalParameters
-                    | NodeKind::FormalParameter
-                    | NodeKind::ReceiverParameter
-                    | NodeKind::ThrowsClause
-                    | NodeKind::DefaultValue
-                    | NodeKind::Initializer
-                    | NodeKind::EmptyDecl
-                    | NodeKind::PrimitiveType
-                    | NodeKind::ClassType
-                    | NodeKind::ArrayType
-                    | NodeKind::Dimension
-                    | NodeKind::TypeArguments
-                    | NodeKind::Wildcard
-                    | NodeKind::VoidType
-                    | NodeKind::Block
-                    | NodeKind::LocalVariableDecl
-                    | NodeKind::LocalClassDecl
-                    | NodeKind::ExpressionStmt
-                    | NodeKind::IfStmt
-                    | NodeKind::WhileStmt
-                    | NodeKind::DoStmt
-                    | NodeKind::ForStmt
-                    | NodeKind::ForInit
-                    | NodeKind::ForUpdate
-                    | NodeKind::ForEachStmt
-                    | NodeKind::TryStmt
-                    | NodeKind::ResourceSpecification
-                    | NodeKind::Resource
-                    | NodeKind::CatchClause
-                    | NodeKind::CatchType
-                    | NodeKind::FinallyClause
-                    | NodeKind::SwitchStmt
-                    | NodeKind::SwitchBlock
-                    | NodeKind::SwitchRule
-                    | NodeKind::SwitchGroup
-                    | NodeKind::SwitchLabel
-                    | NodeKind::Guard
-                    | NodeKind::ReturnStmt
-                    | NodeKind::BreakStmt
-                    | NodeKind::ContinueStmt
-                    | NodeKind::ThrowStmt
-                    | NodeKind::YieldStmt
-                    | NodeKind::SynchronizedStmt
-                    | NodeKind::LabeledStmt
-                    | NodeKind::AssertStmt
-                    | NodeKind::EmptyStmt
-                    | NodeKind::Literal
-                    | NodeKind::Arguments
-                    | NodeKind::NewClass
-                    | NodeKind::NewArray
-                    | NodeKind::ArrayInitializer
-                    | NodeKind::Unary
-                    | NodeKind::Lambda
-                    | NodeKind::LambdaParameters
-                    | NodeKind::MethodReference
-                    | NodeKind::Cast
-                    | NodeKind::Parenthesized
-                    | NodeKind::Super
-                    | NodeKind::SwitchExpr
-                    | NodeKind::TypePattern
-                    | NodeKind::RecordPattern
-                    | NodeKind::MatchAllPattern,
-                ..
-            }) => start,
-        };
-        Err(rejected(offset))
-    }
-
-    fn bare_type(
-        &mut self,
-        bare: fn(&mut Self) -> Result<Option<Element>, ParseError>,
-        array: &str,
-    ) -> Result<Option<Element>, ParseError> {
-        let start = self.probe(Self::generic_start);
-        let end = self.probe(|p| match p.read(CLASS_TYPE) {
-            Ok(_) => p.type_end(),
-            Err(_) => Ok(TypeEnd::Other),
-        });
-        match (start, end) {
-            (Err(_), _) | (Ok(()), Ok(TypeEnd::Other)) => Ok(None),
-            (Ok(()), Ok(TypeEnd::Bare)) => bare(self),
-            (Ok(()), Ok(TypeEnd::Array(offset))) => Err(ParseError {
-                offset,
-                message: array.to_owned(),
-            }),
-            (Ok(()), Err(error)) => Err(error),
-        }
-    }
-
-    fn type_end(&mut self) -> Result<TypeEnd, ParseError> {
-        let mut ignored = Vec::new();
-        match (self.kind(0), self.kind(1)) {
-            (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _) => {
-                Ok(TypeEnd::Other)
-            }
-            (TokenKind::Punct(Punct::LBracket | Punct::At), _) => {
-                let at = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-                self.dimensions(&mut ignored)?;
-                match self.kind(0) {
-                    TokenKind::Punct(Punct::ColonColon) => Ok(TypeEnd::Other),
-                    TokenKind::Punct(Punct::LBracket | Punct::At) => {
-                        self.annotations()?;
-                        match self.kind(0) {
-                            TokenKind::Punct(Punct::LBracket) => {
-                                self.bump(&mut ignored);
-                                self.missing("']' expected")
-                            }
-                            _ => Ok(TypeEnd::Other),
-                        }
-                    }
-                    _ => Ok(TypeEnd::Array(at)),
-                }
-            }
-            (TokenKind::Punct(Punct::Dot), TokenKind::Punct(Punct::Lt)) => {
-                self.bump(&mut ignored);
-                self.fail("illegal start of type")
-            }
-            (TokenKind::Punct(Punct::Dot), TokenKind::Keyword(Keyword::This)) => {
-                self.bump(&mut ignored);
-                self.fail(RECEIVER_THIS)
-            }
-            (TokenKind::Punct(Punct::Dot), _) => {
-                self.bump(&mut ignored);
-                while self.kind(0) == TokenKind::Punct(Punct::At) {
-                    self.annotation()?;
-                }
-                self.missing("<identifier> expected")
-            }
-            _ => Ok(TypeEnd::Bare),
-        }
-    }
-
-    fn generic_start(&mut self) -> Result<(), ParseError> {
-        let mut ignored = Vec::new();
-        self.expect(Expected::Identifier, &mut ignored)?;
-        while self.kind(0) == TokenKind::Punct(Punct::Dot) {
-            self.bump(&mut ignored);
-            while self.kind(0) == TokenKind::Punct(Punct::At) {
-                self.annotation()?;
-            }
-            self.expect(Expected::Identifier, &mut ignored)?;
-        }
-        self.expect(Expected::Lt, &mut ignored)
-    }
-
-    fn local_modifiers(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        match self.kind(0) {
-            TokenKind::Identifier => {
-                out.push(Element::Node(Node {
-                    kind: NodeKind::Modifiers,
-                    children: Vec::new(),
-                }));
-                Ok(())
-            }
-            _ => self.modifiers(out).map(|_| ()),
-        }
-    }
-
-    fn local_variable_head(&mut self) -> Result<(Vec<Element>, VariableType), ParseError> {
-        let mut children = Vec::new();
-        self.local_modifiers(&mut children)?;
-        let ty = self.read(TYPE_OR_VOID)?;
-        let variable_type = VariableType::from(&ty);
-        children.push(Element::Node(
-            self.weave(project(Construct::TypeOrVoid(ty))),
-        ));
-        Ok((children, variable_type))
-    }
-
     fn parenthesized(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
         let mut children = Vec::new();
         self.expect(Expected::LParen, &mut children)?;
@@ -470,36 +38,6 @@ impl Parser<'_> {
             children,
         }));
         Ok(())
-    }
-
-    fn statement_expression(expression: &Element) -> Result<(), ParseError> {
-        let (kind, tokens) = match expression {
-            Element::Node(node) => (Some(node.kind), node.tokens()),
-            Element::Token(token) => (None, vec![*token]),
-        };
-        let mut significant = tokens
-            .iter()
-            .filter(|t| matches!(t.kind.class(), TokenClass::Significant));
-        let first = significant.next();
-        match (kind, first.map(|t| t.kind)) {
-            (
-                Some(
-                    NodeKind::Assignment
-                    | NodeKind::Postfix
-                    | NodeKind::MethodCall
-                    | NodeKind::NewClass,
-                ),
-                _,
-            )
-            | (
-                Some(NodeKind::Unary),
-                Some(TokenKind::Punct(Punct::PlusPlus | Punct::MinusMinus)),
-            ) => Ok(()),
-            _ => Err(ParseError {
-                offset: first.map_or(0, |t| t.start),
-                message: NOT_A_STATEMENT.to_owned(),
-            }),
-        }
     }
 
     pub(super) fn statement(&mut self) -> Parsed {
@@ -628,100 +166,33 @@ impl Parser<'_> {
         let mut children = Vec::new();
         self.bump(&mut children);
         self.expect(Expected::LParen, &mut children)?;
-        let each = self.probe(|p| {
-            let (mut ignored, _) = p.local_variable_head()?;
-            p.expect_identifier(&mut ignored, Self::missing)?;
-            p.dimensions(&mut ignored)?;
-            Ok(p.kind(0))
-        });
-        if let Ok(TokenKind::Punct(Punct::Colon)) = each {
-            let (mut variable, variable_type) = self.local_variable_head()?;
-            self.expect_identifier(&mut variable, Self::missing)?;
-            let shape = self.declarator_dimensions(&mut variable)?;
-            shape.declare(variable_type)?;
-            children.push(Element::Node(Node {
-                kind: NodeKind::LocalVariableDecl,
-                children: variable,
-            }));
-            self.bump(&mut children);
-            children.push(self.expression()?);
-            self.expect(Expected::RParen, &mut children)?;
-            children.extend(self.embedded()?);
-            return Ok(Element::Node(Node {
-                kind: NodeKind::ForEachStmt,
-                children,
-            }));
-        }
-        let mut init = Vec::new();
-        match (self.kind(0), self.statement_kind()) {
-            (TokenKind::Punct(Punct::Semicolon), _) => {}
-            (_, Statement::LocalVariable) => {
-                let (mut variable, variable_type) = self.local_variable_head()?;
-                self.variable_declarators(&mut variable, variable_type, Scope::Local)?;
-                init.push(Element::Node(Node {
-                    kind: NodeKind::LocalVariableDecl,
-                    children: variable,
+        match self.read(Cut(ForInitGrammar))? {
+            ForStart::Each(variable) => {
+                children.push(Element::Node(self.weave(Tree::from(*variable))));
+                self.bump(&mut children);
+                children.push(self.expression()?);
+                self.expect(Expected::RParen, &mut children)?;
+                children.extend(self.embedded()?);
+                return Ok(Element::Node(Node {
+                    kind: NodeKind::ForEachStmt,
+                    children,
                 }));
             }
-            _ => {
-                if let Ok(Some(next)) = self.probe(|p| match p.kind(0) {
-                    TokenKind::Keyword(
-                        Keyword::Boolean
-                        | Keyword::Byte
-                        | Keyword::Short
-                        | Keyword::Int
-                        | Keyword::Long
-                        | Keyword::Char
-                        | Keyword::Float
-                        | Keyword::Double,
-                    ) => {
-                        p.read(UNCHECKED_TYPE)?;
-                        Ok(Some(p.kind(0)))
-                    }
-                    _ => Ok(None),
-                }) && !matches!(next, TokenKind::Punct(Punct::Dot | Punct::At))
-                {
-                    return self.fail(NOT_A_STATEMENT);
-                }
-                self.bare_type(|p| p.fail(NOT_A_STATEMENT), NOT_A_STATEMENT)?;
-                self.expression_list(&mut init)?;
-            }
+            ForStart::Init(init) => children.push(Element::Node(self.weave(Tree::from(init)))),
         }
-        children.push(Element::Node(Node {
-            kind: NodeKind::ForInit,
-            children: init,
-        }));
         self.expect(Expected::Semicolon, &mut children)?;
         if self.kind(0) != TokenKind::Punct(Punct::Semicolon) {
             children.push(self.expression()?);
         }
         self.expect(Expected::Semicolon, &mut children)?;
-        let mut update = Vec::new();
-        if self.kind(0) != TokenKind::Punct(Punct::RParen) {
-            self.expression_list(&mut update)?;
-        }
-        children.push(Element::Node(Node {
-            kind: NodeKind::ForUpdate,
-            children: update,
-        }));
+        let update = self.read(Cut(ForUpdateGrammar))?;
+        children.push(Element::Node(self.weave(Tree::from(update))));
         self.expect(Expected::RParen, &mut children)?;
         children.extend(self.embedded()?);
         Ok(Element::Node(Node {
             kind: NodeKind::ForStmt,
             children,
         }))
-    }
-
-    fn expression_list(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        loop {
-            let expression = self.expression()?;
-            Self::statement_expression(&expression)?;
-            out.push(expression);
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Comma) => self.bump(out),
-                _ => return Ok(()),
-            }
-        }
     }
 
     fn try_statement(&mut self) -> Parsed {
@@ -731,24 +202,8 @@ impl Parser<'_> {
             let mut resources = Vec::new();
             self.bump(&mut resources);
             while self.kind(0) != TokenKind::Punct(Punct::RParen) {
-                let resource = match self.statement_kind() {
-                    Statement::LocalVariable => {
-                        let (mut resource, variable_type) = self.local_variable_head()?;
-                        self.expect_identifier(&mut resource, Self::missing)?;
-                        let shape = self.declarator_dimensions(&mut resource)?;
-                        self.expect(Expected::Assign, &mut resource)?;
-                        resource.push(self.expression()?);
-                        shape.declare(variable_type)?;
-                        resource
-                    }
-                    Statement::LocalClass | Statement::SealedClass | Statement::Other => {
-                        vec![self.resource_term()?.0]
-                    }
-                };
-                resources.push(Element::Node(Node {
-                    kind: NodeKind::Resource,
-                    children: resource,
-                }));
+                let resource = self.read(Cut(ResourceGrammar))?;
+                resources.push(Element::Node(self.weave(Tree::from(resource))));
                 match self.kind(0) {
                     TokenKind::Punct(Punct::Semicolon) => self.bump(&mut resources),
                     _ => break,

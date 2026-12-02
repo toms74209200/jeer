@@ -41,9 +41,7 @@ enum Expected {
     RBrace,
     Semicolon,
     Assign,
-    Lt,
     While,
-    Identifier,
 }
 
 struct Scanned<'a> {
@@ -349,9 +347,7 @@ impl Parser<'_> {
             Expected::RBrace => (TokenKind::Punct(Punct::RBrace), "'}' expected"),
             Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
             Expected::Assign => (TokenKind::Punct(Punct::Assign), "= expected"),
-            Expected::Lt => (TokenKind::Punct(Punct::Lt), "< expected"),
             Expected::While => (TokenKind::Keyword(Keyword::While), "while expected"),
-            Expected::Identifier => (TokenKind::Identifier, "<identifier> expected"),
         };
         match self.kind(0) == kind {
             true => {
@@ -1270,9 +1266,7 @@ mod tests {
             (Expected::RBrace, "'}' expected"),
             (Expected::Semicolon, "';' expected"),
             (Expected::Assign, "= expected"),
-            (Expected::Lt, "< expected"),
             (Expected::While, "while expected"),
-            (Expected::Identifier, "<identifier> expected"),
         ];
         let literal_no_case_expects = "1";
 
@@ -2133,7 +2127,7 @@ import a.B;"#,
             ("class A { void f() { a<b>::_; } }", 22),
             ("class A { void f() { a<b>.c::_; } }", 25),
             ("class A { void f() { a.@B b<? extends _> x; } }", 38),
-            ("class A { void f() { for (a<b>::_;;) {} } }", 26),
+            ("class A { void f() { for (a<b>::_;;) {} } }", 27),
             ("class A { void f() { x: a<b>::_; } }", 25),
             ("class A { void f() { if (x) a<b>::_; } }", 29),
             (
@@ -2192,7 +2186,7 @@ import a.B;"#,
             ("class A { void f() { x = a.@A B::m; } }", 27),
             ("class A { void f() { x = a.b.@A C<D>::m; } }", 29),
             ("class A { void f() { a.@A B.c = a.@A B.d; } }", 34),
-            ("class A { void f() { a.@A B; } }", 21),
+            ("class A { void f() { a.@A B; } }", 23),
             ("class A { void f() { this.@A B.c(); } }", 26),
             ("class A { void f() { r = B<C>[] @A [0]::m; } }", 36),
             ("class A { void f() { r = B<@A void>::m; } }", 30),
@@ -2270,8 +2264,8 @@ import a.B;"#,
                 32,
             ),
             ("class A { non-/* c */sealed class B {} }", 13),
-            ("class A { void f() { non - sealed class B {} } }", 21),
-            ("class A { void f() { non-/* c */sealed class B {} } }", 21),
+            ("class A { void f() { non - sealed class B {} } }", 25),
+            ("class A { void f() { non-/* c */sealed class B {} } }", 24),
             (
                 "class A { void f() { switch (o) { case final final String s -> {} default -> {} } } }",
                 45,
@@ -2382,6 +2376,154 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-statement-generic-type-reference-after-comment/input.java"
                 ),
                 69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-binary-after-newline/input.java"
+                ),
+                37,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-binary-after-comment/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-field-access-after-newline/input.java"
+                ),
+                37,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-field-access-after-comment/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-access-after-newline/input.java"
+                ),
+                37,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-access-after-comment/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-conditional-after-newline/input.java"
+                ),
+                37,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-conditional-after-comment/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-instanceof-after-newline/input.java"
+                ),
+                37,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-instanceof-after-comment/input.java"
+                ),
+                69,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-binary-after-newline/input.java"
+                ),
+                42,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-binary-after-comment/input.java"
+                ),
+                74,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-update-binary-after-newline/input.java"
+                ),
+                46,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-update-binary-after-comment/input.java"
+                ),
+                78,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-after-newline/input.java"
+                ),
+                42,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-after-comment/input.java"
+                ),
+                74,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-for-init-type-before-colon/input.java"),
+                32,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-type-before-colon-after-newline/input.java"
+                ),
+                32,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-for-init-name-before-colon/input.java"),
+                32,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-select-before-colon/input.java"
+                ),
+                32,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-before-colon/input.java"
+                ),
+                32,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-resource-primitive-type/input.java"),
+                32,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-primitive-type-after-newline/input.java"
+                ),
+                41,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-resource-annotated-head/input.java"),
+                34,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-annotated-head-after-newline/input.java"
+                ),
+                43,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-annotated-head-after-comment/input.java"
+                ),
+                75,
             ),
         ];
         for (source, offset) in cases {
@@ -9188,6 +9330,202 @@ import a.B;"#,
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-statement-generic-type-reference-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-binary-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-binary-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-binary-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-binary-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-field-access-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-field-access-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-field-access-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-field-access-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-access-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-access-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-access-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-access-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-conditional-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-conditional-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-conditional-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-conditional-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-instanceof-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-instanceof-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-instanceof-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-instanceof-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-binary-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-binary-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-binary-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-binary-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-update-binary-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-update-binary-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-update-binary-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-update-binary-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-for-init-type-before-colon/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-type-before-colon/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-type-before-colon-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-type-before-colon-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-for-init-name-before-colon/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-name-before-colon/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-select-before-colon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-select-before-colon/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-before-colon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-init-generic-type-before-colon/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-resource-primitive-type/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-resource-primitive-type/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-primitive-type-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-primitive-type-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-resource-annotated-head/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-resource-annotated-head/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-annotated-head-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-annotated-head-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-annotated-head-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-annotated-head-after-comment/expected.error"
                 ),
             ),
         ];

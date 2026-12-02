@@ -63,6 +63,8 @@ pub(super) enum Message {
     VariableNotAllowed,
     ClassNotAllowed,
     SealedLocalClass,
+    BadForInitializer,
+    ResourceNeedsVariable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,6 +299,8 @@ impl Scan<'_> {
             (Some(_), Message::SealedLocalClass) => {
                 "sealed or non-sealed local classes are not allowed".to_owned()
             }
+            (Some(_), Message::BadForInitializer) => "bad initializer for for-loop".to_owned(),
+            (Some(_), Message::ResourceNeedsVariable) => "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable".to_owned(),
         };
         ParseError { offset, message }
     }
