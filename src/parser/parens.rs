@@ -500,24 +500,24 @@ mod tests {
     }
 
     #[test]
-    fn when_guard_with_a_lambda_in_an_index_after_parentheses_then_returns_javac_s_error() {
+    fn when_case_constant_with_a_lambda_in_an_index_after_parentheses_then_returns_javac_s_error() {
         let (scanned, _) = Scanned::new("(a)[(b) -> c] -> 1").expect("the source lexes");
         let mut parser = Parser::from(&scanned);
 
         let result = parser
-            .guard()
+            .case_constant()
             .map_err(|error| (error.offset, error.message));
 
         assert_eq!(result.err(), Some((7, "']' expected".to_owned())));
     }
 
     #[test]
-    fn when_guard_with_a_parenthesized_name_before_an_arrow_then_returns_the_parentheses() {
+    fn when_case_constant_with_a_parenthesized_name_before_an_arrow_then_returns_the_parentheses() {
         let (scanned, _) = Scanned::new("(b) -> 1").expect("the source lexes");
         let mut parser = Parser::from(&scanned);
 
         let result = parser
-            .guard()
+            .case_constant()
             .map(|element| match element {
                 Element::Node(node) => node.to_string(),
                 Element::Token(_) => String::new(),

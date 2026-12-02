@@ -10,6 +10,7 @@ use super::grammar::{
 };
 use super::operators::Expression;
 use super::projection::Term;
+use super::switch::{Switch, SwitchGrammar, Switching, Yield, YieldStatement};
 use super::syntax::Element;
 use super::types::{TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -124,11 +125,9 @@ pub(super) enum Simple {
         value: Option<Term>,
         semicolon: Lexeme,
     },
-    Throw {
-        keyword: Lexeme,
-        value: Term,
-        semicolon: Lexeme,
-    },
+    Throw(Thrown),
+    Switch(Box<Switch>),
+    Yield(Yield),
     Break {
         keyword: Lexeme,
         label: Option<Lexeme>,
@@ -146,7 +145,31 @@ pub(super) enum Simple {
         message: Option<(Lexeme, Term)>,
         semicolon: Lexeme,
     },
-    Legacy(Woven),
+}
+
+pub(super) struct Thrown {
+    pub(super) keyword: Lexeme,
+    pub(super) value: Term,
+    pub(super) semicolon: Lexeme,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ThrowStatement;
+
+impl Grammar for ThrowStatement {
+    type Output = Thrown;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Thrown> {
+        Map(
+            Seq(Any, Seq(Expression, SEMICOLON)),
+            |(keyword, (value, semicolon))| Thrown {
+                keyword,
+                value: Term::from(value),
+                semicolon,
+            },
+        )
+        .run(input)
+    }
 }
 
 const ELSE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Else)]);
@@ -164,8 +187,6 @@ const RIGHT_PAREN: Is = Is(Accept::RightParen);
 const COLON: Is = Is(Accept::Colon);
 
 const WHILE: Is = Is(Accept::While);
-
-const LEGACY: Legacy = Legacy(|parser| parser.statement());
 
 const MODIFIERS: Legacy =
     Legacy(|parser| parser.pattern_modifiers().map(|(_, modifiers)| modifiers));
@@ -471,15 +492,15 @@ impl Grammar for SimpleStatement {
                 },
             )
             .run(input),
-            Some(TokenKind::Keyword(Keyword::Throw)) => Map(
-                Seq(Any, Seq(Expression, SEMICOLON)),
-                |(keyword, (value, semicolon))| Simple::Throw {
-                    keyword,
-                    value: Term::from(value),
-                    semicolon,
-                },
-            )
-            .run(input),
+            Some(TokenKind::Keyword(Keyword::Throw)) => {
+                Map(ThrowStatement, Simple::Throw).run(input)
+            }
+            Some(TokenKind::Keyword(Keyword::Switch)) => {
+                Map(SwitchGrammar(Switching::Statement), |switch| {
+                    Simple::Switch(Box::new(switch))
+                })
+                .run(input)
+            }
             Some(TokenKind::Keyword(Keyword::Break)) => Map(
                 Seq(Any, Seq(label, SEMICOLON)),
                 |(keyword, (label, semicolon))| Simple::Break {
@@ -533,7 +554,7 @@ impl Grammar for SimpleStatement {
                 let (catch, _) = CatchClause.run(input)?;
                 Err(refused(Message::CatchWithoutTry, catch.keyword))
             }
-            _ => Map(LEGACY, Simple::Legacy).run(input),
+            _ => Map(YieldStatement, Simple::Yield).run(input),
         }
     }
 }

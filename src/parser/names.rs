@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
-    Reason, Rule, Seq,
+    AT, Accept, Ahead, Alt, DOT, Earlier, Fail, Fails, Failure, Grammar, Here, Input, Is,
+    LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition,
+    RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::operators::Mode;
 use super::selectors::{
@@ -385,6 +385,21 @@ impl Grammar for NameTerm {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Named> {
         let ((name, Qualident { segments, end }), rest) = Seq(Name, Qualify(self.0)).run(input)?;
+        if let ("yield", true, Some(End::Call(_))) = (
+            &input.scan.source[name.token.start..name.token.end],
+            segments.is_empty(),
+            &end,
+        ) {
+            return Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::InvalidYield,
+                    rule: Rule::Earlier(Earlier::Lexeme(name.at)),
+                    at: input.pos,
+                    split: input.split,
+                }),
+                committed: true,
+            });
+        }
         let commit = |failure: Failure| Failure {
             committed: true,
             ..failure
@@ -644,12 +659,12 @@ mod tests {
     }
 
     #[test]
-    fn when_guard_with_a_lambda_in_an_index_after_a_name_then_returns_javac_s_error() {
+    fn when_case_constant_with_a_lambda_in_an_index_after_a_name_then_returns_javac_s_error() {
         let (scanned, _) = Scanned::new("a[(b) -> c] -> 1").expect("the source lexes");
         let mut parser = Parser::from(&scanned);
 
         let result = parser
-            .guard()
+            .case_constant()
             .map_err(|error| (error.offset, error.message));
 
         assert_eq!(result.err(), Some((5, "']' expected".to_owned())));
