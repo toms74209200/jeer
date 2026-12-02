@@ -2,12 +2,13 @@ use std::marker::PhantomData;
 
 use super::creators::{CREATOR, Creator, CreatorGrammar, INNER, Inner, InnerGrammar};
 use super::grammar::{
-    Accept, Ahead, Alt, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, Legacy, Lexeme, Many,
-    Map, Message, Miss, Name, Not, OneOf, Opt, Peek, RIGHT_BRACKET, Ran, Rule, Seq, Woven,
+    Accept, Ahead, Alt, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, LEFT_BRACKET, Legacy,
+    Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, RIGHT_BRACKET, Ran, Rule, Seq, Woven,
 };
+use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Mode, Unary};
-use super::projection::{Piece, Selecting, Term, Tree};
-use super::syntax::{Element, Node, NodeKind};
+use super::projection::{Selecting, Term};
+use super::syntax::{Element, Node};
 use super::types::{EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid};
 use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -23,15 +24,6 @@ impl Parser<'_> {
     {
         let selected = self.read(grammar)?;
         Ok(self.term(selected.on(Term::Node(base))))
-    }
-
-    pub(super) fn named(&mut self) -> Result<Node, ParseError> {
-        let (name, selected) = self.read(NAMED)?;
-        let base = Term::Tree(Tree {
-            kind: NodeKind::Name,
-            children: vec![Piece::Token(name)],
-        });
-        Ok(self.term(selected.on(base)))
     }
 
     pub(super) fn head(&mut self) -> Result<Option<Node>, ParseError> {
@@ -164,9 +156,9 @@ enum Step {
 
 const LEFT_PAREN: Is = Is(Accept::LeftParen);
 
-const OPEN_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::LBracket)]);
+pub(super) const OPEN_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::LBracket)]);
 
-const COLON_COLON: OneOf = OneOf(&[TokenKind::Punct(Punct::ColonColon)]);
+pub(super) const COLON_COLON: OneOf = OneOf(&[TokenKind::Punct(Punct::ColonColon)]);
 
 const CLASS_KEYWORD: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Class)]);
 
@@ -181,8 +173,6 @@ const NOT_AFTER_TYPE_ARGUMENTS: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::This),
     TokenKind::Keyword(Keyword::New),
 ]);
-
-const CLASS: Is = Is(Accept::Class);
 
 pub(super) type CallGrammar = Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Call>;
 
@@ -203,18 +193,26 @@ pub(super) const ARGUMENTS: ArgumentsGrammar = Alt(
 );
 
 #[derive(Clone, Copy)]
+pub(super) struct OpenIndex(pub(super) Mode);
+
+impl Grammar for OpenIndex {
+    type Output = (Lexeme, Assigned);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Assigned)> {
+        Seq(LEFT_BRACKET, Assignment(Unary(self.0), Unary(self.0))).run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct Indexed(pub(super) Mode);
 
 impl Grammar for Indexed {
     type Output = Index;
-    type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Index, Miss> {
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Index> {
         Map(
-            Seq(
-                OPEN_BRACKET,
-                Seq(Assignment(Unary(self.0), Unary(self.0)), RIGHT_BRACKET),
-            ),
-            |(open, (index, close))| Index {
+            Seq(OpenIndex(self.0), RIGHT_BRACKET),
+            |((open, index), close)| Index {
                 open,
                 index: Box::new(index),
                 close,
@@ -375,10 +373,13 @@ type PendingGrammar = Alt<
     Alt<
         Map<Peek<Ahead<Is, Not>>, fn(()) -> Pending>,
         Alt<
-            Map<Seq<Is, Fail<Pending>>, fn((Lexeme, Pending)) -> Pending>,
+            Map<TypedStart, fn(()) -> Pending>,
             Alt<
-                Map<Seq<IndexGrammar, Fail<Pending>>, fn((Index, Pending)) -> Pending>,
-                Fail<Pending>,
+                Map<Seq<Is, Fail<Pending>>, fn((Lexeme, Pending)) -> Pending>,
+                Alt<
+                    Map<Seq<IndexGrammar, Fail<Pending>>, fn((Index, Pending)) -> Pending>,
+                    Fail<Pending>,
+                >,
             >,
         >,
     >,
@@ -397,10 +398,13 @@ const PENDING: PendingGrammar = Alt(
             Pending::Continues
         }),
         Alt(
-            Map(Seq(DOT, ILLEGAL_PENDING), |(_, illegal)| illegal),
+            Map(TypedStart, |()| Pending::Continues),
             Alt(
-                Map(Seq(INDEX, ILLEGAL_PENDING), |(_, illegal)| illegal),
-                ILLEGAL_PENDING,
+                Map(Seq(DOT, ILLEGAL_PENDING), |(_, illegal)| illegal),
+                Alt(
+                    Map(Seq(INDEX, ILLEGAL_PENDING), |(_, illegal)| illegal),
+                    ILLEGAL_PENDING,
+                ),
             ),
         ),
     ),
@@ -500,27 +504,35 @@ const AFTER_DOT: AfterDotGrammar = Alt(
     ),
 );
 
-type StepGrammar = Alt<
-    Map<CallGrammar, fn(Call) -> Step>,
-    Alt<
-        Map<IndexGrammar, fn(Index) -> Step>,
-        Map<Seq<Is, AfterDotGrammar>, fn((Lexeme, After)) -> Step>,
-    >,
->;
+#[derive(Clone, Copy)]
+struct Stepped(Mode);
 
-const STEP: StepGrammar = Alt(
-    Map(CALL, |call| Step::End(End::Call(call))),
-    Alt(
-        Map(INDEX, |index| Step::End(End::Index(index))),
-        Map(Seq(DOT, AFTER_DOT), |(dot, after)| match after {
-            After::Segment(segment) => Step::Segment(dot, segment),
-            After::Qualified(qualified) => Step::End(End::Dotted(dot, Box::new(qualified))),
-        }),
-    ),
-);
+impl Grammar for Stepped {
+    type Output = Step;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Step> {
+        Alt(
+            Map(CALL, |call| Step::End(End::Call(call))),
+            Alt(
+                Map(
+                    Seq(
+                        Peek(Ahead(OPEN_BRACKET, Not(TokenKind::Punct(Punct::RBracket)))),
+                        Indexed(self.0),
+                    ),
+                    |((), index)| Step::End(End::Index(index)),
+                ),
+                Map(Seq(DOT, AFTER_DOT), |(dot, after)| match after {
+                    After::Segment(segment) => Step::Segment(dot, segment),
+                    After::Qualified(qualified) => Step::End(End::Dotted(dot, Box::new(qualified))),
+                }),
+            ),
+        )
+        .run(input)
+    }
+}
 
 #[derive(Clone, Copy)]
-pub(super) struct Qualify;
+pub(super) struct Qualify(pub(super) Mode);
 
 impl Grammar for Qualify {
     type Output = Qualident;
@@ -536,7 +548,7 @@ impl Qualify {
         mut segments: Vec<(Lexeme, Segment)>,
         input: Input<'a>,
     ) -> Ran<'a, Qualident> {
-        match STEP.run(input).map_err(Fails::settle) {
+        match Stepped(self.0).run(input).map_err(Fails::settle) {
             Ok((Step::Segment(dot, segment), rest)) => {
                 segments.push((dot, segment));
                 self.gather(segments, rest)
@@ -560,19 +572,7 @@ impl Qualify {
     }
 }
 
-pub(super) const QUALIFIED: Seq<Qualify, Many<RestSelector>> = Seq(Qualify, REST);
-
-const NAMED: Seq<Name, Seq<Qualify, Many<RestSelector>>> = Seq(Name, QUALIFIED);
-
-type ClassLiteralGrammar = Map<Seq<Is, Is>, fn((Lexeme, Lexeme)) -> ClassLiteral>;
-
-pub(super) const TYPE_SELECTORS: Seq<Opt<ClassLiteralGrammar>, Many<RestSelector>> = Seq(
-    Opt(Map(Seq(DOT, CLASS), |(dot, keyword)| ClassLiteral {
-        dot,
-        keyword,
-    })),
-    REST,
-);
+pub(super) const QUALIFIED: Seq<Qualify, Many<RestSelector>> = Seq(Qualify(Mode::Lambdas), REST);
 
 const LITERAL: OneOf = OneOf(&[
     TokenKind::IntegerLiteral,

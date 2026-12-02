@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
-    AT, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar, IDENTIFIER,
-    Input, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
-    Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Woven,
+    AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar,
+    IDENTIFIER, Input, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
+    Opt, Peek, Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Woven,
 };
 use super::projection::{Construct, Piece, project};
 use super::{ParseError, Parser};
@@ -423,9 +423,13 @@ const ARGUMENT: ArgumentGrammar = Map(
     },
 );
 
-type ListGrammar = Seq<Seq<ArgumentGrammar, Many<Seq<Is, ArgumentGrammar>>>, Close>;
+type ArgumentListGrammar = Seq<ArgumentGrammar, Many<Seq<Is, ArgumentGrammar>>>;
 
-const LIST: ListGrammar = Seq(Seq(ARGUMENT, Many(Seq(COMMA, ARGUMENT))), Close);
+const ARGUMENT_LIST: ArgumentListGrammar = Seq(ARGUMENT, Many(Seq(COMMA, ARGUMENT)));
+
+type ListGrammar = Seq<ArgumentListGrammar, Close>;
+
+const LIST: ListGrammar = Seq(ARGUMENT_LIST, Close);
 
 type Listed<A = Argument> = ((A, Vec<(Lexeme, A)>), Closing);
 
@@ -445,6 +449,19 @@ const LISTED: fn((Lexeme, Listed)) -> TypeArguments = listed!();
 type TypeArgumentsGrammar = Map<Seq<OneOf, ListGrammar>, fn((Lexeme, Listed)) -> TypeArguments>;
 
 pub(super) const TYPE_ARGUMENTS: TypeArgumentsGrammar = Map(Seq(LESS_THAN, LIST), LISTED);
+
+type AcceptedListGrammar = Seq<ArgumentListGrammar, Map<Is, fn(Lexeme) -> Closing>>;
+
+pub(super) type AcceptedTypeArgumentsGrammar =
+    Map<Seq<OneOf, AcceptedListGrammar>, fn((Lexeme, Listed)) -> TypeArguments>;
+
+pub(super) const ACCEPTED_TYPE_ARGUMENTS: AcceptedTypeArgumentsGrammar = Map(
+    Seq(
+        LESS_THAN,
+        Seq(ARGUMENT_LIST, Map(Is(Accept::Greater), Closing::Whole)),
+    ),
+    LISTED,
+);
 
 type ExpressionListGrammar =
     Seq<Seq<TypeOrVoidGrammar<TypeGrammar>, Many<Seq<Is, TypeOrVoidGrammar<TypeGrammar>>>>, Close>;
@@ -1041,10 +1058,13 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let taken = parser.take_if(
-                super::TYPE_ARGUMENTS,
-                super::super::projection::Construct::TypeArguments,
-            );
+            let taken = parser.read_if(super::TYPE_ARGUMENTS).map(|read| {
+                read.map(|arguments| {
+                    Element::Node(
+                        parser.weave(super::super::projection::Projected::tree(arguments)),
+                    )
+                })
+            });
 
             let shown = taken
                 .map(|element| {
