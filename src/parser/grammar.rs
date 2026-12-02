@@ -75,6 +75,7 @@ pub(super) enum Message {
     UnexpectedCaseStatement,
     CaseDefaultOrBrace,
     InvalidYield,
+    DefaultLabelNotAllowed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -259,7 +260,7 @@ impl Scan<'_> {
             (Some(_), Message::UnderscoreName) => "underscore not allowed here".to_owned(),
             (Some(_), Message::AssertName) => super::ASSERT_KEYWORD.to_owned(),
             (Some(_), Message::EnumName) => super::ENUM_KEYWORD.to_owned(),
-            (Some(_), Message::ThisName) => super::statements::RECEIVER_THIS.to_owned(),
+            (Some(_), Message::ThisName) => super::RECEIVER_THIS.to_owned(),
             (Some(_), Message::InvalidModuleDirective) => {
                 "module directive keyword or '}' expected".to_owned()
             }
@@ -297,7 +298,7 @@ impl Scan<'_> {
             }
             (Some(_), Message::DotClassExpected) => "'.class' expected".to_owned(),
             (Some(_), Message::RecordPatternAnnotations) => {
-                "annotations not allowed on record patterns".to_owned()
+                super::patterns::RECORD_ANNOTATIONS.to_owned()
             }
             (Some(_), Message::NoAnnotationsOnDotClass) => {
                 "no annotations are allowed in the type of a class literal".to_owned()
@@ -329,6 +330,9 @@ impl Scan<'_> {
             }
             (Some(_), Message::UnexpectedCaseStatement) => "unexpected statement in case, expected is an expression, a block or a throw statement".to_owned(),
             (Some(_), Message::CaseDefaultOrBrace) => "case, default, or '}' expected".to_owned(),
+            (Some(_), Message::DefaultLabelNotAllowed) => {
+                "default label not allowed here".to_owned()
+            }
             (Some(_), Message::InvalidYield) => {
                 "invalid use of a restricted identifier 'yield' (...)".to_owned()
             }
@@ -1036,7 +1040,7 @@ mod tests {
                         .map(|(o, r)| (text("this", o), r.pos))
                         .map_err(Into::into)
                 },
-                Err((0, super::super::statements::RECEIVER_THIS)),
+                Err((0, super::super::RECEIVER_THIS)),
             ),
             (
                 "a ;",

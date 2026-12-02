@@ -975,7 +975,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_block_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 42] = [
+        let cases: [Case; 43] = [
             (
                 "{ int x; }",
                 Ok("(Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))"),
@@ -1069,6 +1069,13 @@ mod tests {
             ("{ a + 1; }", Err((4, "not a statement"))),
             ("{ -a; }", Err((2, "not a statement"))),
             ("{ int; }", Err((2, "not a statement"))),
+            (
+                "{ @this int x; }",
+                Err((
+                    3,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
             ("{ a<b>; }", Err((3, "not a statement"))),
             ("{ a<b>.c; }", Err((6, "not a statement"))),
             ("{ a<b>.c<d>; }", Err((8, "not a statement"))),

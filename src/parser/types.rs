@@ -1040,11 +1040,7 @@ mod tests {
                     "a<b>.c<d>",
                 )),
             ),
-            (
-                "a.this",
-                ty,
-                Err((2, crate::parser::statements::RECEIVER_THIS)),
-            ),
+            ("a.this", ty, Err((2, crate::parser::RECEIVER_THIS))),
             (
                 "int[] @A []",
                 ty,

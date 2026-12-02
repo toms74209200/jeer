@@ -562,6 +562,8 @@ impl Grammar for BasicTermGrammar {
 
 #[cfg(test)]
 mod tests {
+    use crate::parser::operators::{Assignment, NO_LAMBDA_UNARY};
+    use crate::parser::projection::Term;
     use crate::parser::syntax::Element;
     use crate::parser::{Parser, Scanned};
 
@@ -664,7 +666,8 @@ mod tests {
         let mut parser = Parser::from(&scanned);
 
         let result = parser
-            .case_constant()
+            .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
+            .map(|read| Element::Node(parser.term(Term::from(read))))
             .map_err(|error| (error.offset, error.message));
 
         assert_eq!(result.err(), Some((5, "']' expected".to_owned())));

@@ -3,15 +3,14 @@ use super::blocks::{
     Block, BlockGrammar, BlockStatement, BlockStatementGrammar, Embedded, EmbeddedStatement,
     Executable, StatementExpression, Unclosed,
 };
+use super::case_labels::{Allowing, CaseLabel, CaseLabels, labels};
 use super::control::{Condition, ParExpression, Simple, ThrowStatement, Thrown};
 use super::grammar::{
-    Accept, Any, Bridge, Bridged, Cut, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map,
-    Message, Miss, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+    Accept, Any, Cut, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, Opt,
+    Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
 use super::projection::Term;
-use super::statements::{CaseLabel, DefaultLabel};
-use super::syntax::Element;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) enum Yielding {
@@ -132,7 +131,7 @@ pub(super) enum Label {
     Default(Lexeme),
     Case {
         keyword: Lexeme,
-        labels: Bridged<Vec<Element>>,
+        labels: Box<CaseLabels>,
         guard: Option<Guard>,
     },
 }
@@ -183,27 +182,19 @@ impl Grammar for SwitchLabel {
                 }
             }
             _ => {
-                let ((keyword, labels), after) = Seq(
-                    Any,
-                    Bridge(|parser| {
-                        let mut labels = Vec::new();
-                        let last = parser.case_labels(&mut labels, DefaultLabel::NotAllowed)?;
-                        Ok((last, labels))
-                    }),
-                )
-                .run(input)?;
-                let Bridged {
-                    value: (last, value),
-                    start,
-                    end,
-                } = labels;
+                let (keyword, after) = Any.run(input)?;
+                let (labels, after) = labels(Allowing::NoDefault, after)?;
                 let (guard, rest) = Opt(GuardGrammar).run(after)?;
+                let last = labels.rest.last().map_or(&labels.first, |(_, label)| label);
                 match (last, guard) {
-                    (CaseLabel::Expression, Some(guard)) => Err(refused(&guard, rest)),
+                    (
+                        CaseLabel::Default(_) | CaseLabel::Null(_) | CaseLabel::Constant(_),
+                        Some(guard),
+                    ) => Err(refused(&guard, rest)),
                     (_, guard) => Ok((
                         Label::Case {
                             keyword,
-                            labels: Bridged { value, start, end },
+                            labels: Box::new(labels),
                             guard,
                         },
                         rest,

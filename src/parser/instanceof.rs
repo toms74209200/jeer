@@ -2,12 +2,11 @@ use super::ParseError;
 use super::declarations::{Finality, PatternModifiers};
 use super::grammar::Earlier;
 use super::grammar::{
-    Accept, Alt, Bridge, Bridged, COMMA, DOT, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
-    Legacy, Lexeme, Many, Map, Message, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
-    Reason, Rule, Seq, Woven,
+    Accept, Bridge, Bridged, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Message,
+    Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq, Woven,
 };
 use super::names::BracketsTail;
-use super::statements::PatternPosition;
+use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::types::{
     ANNOTATIONS, Annotated, DIMENSIONS, Dimension, Ending, TYPE_ARGUMENTS, Type, TypeArguments,
     TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted,
@@ -42,16 +41,10 @@ pub(super) struct Tested {
     pub(super) ty: TestedType,
 }
 
-pub(super) struct Components {
-    pub(super) open: Lexeme,
-    pub(super) listed: Option<(Woven, Vec<(Lexeme, Woven)>)>,
-    pub(super) close: Lexeme,
-}
-
 pub(super) enum Target {
     Type(Box<Tested>),
     Binding(Box<Tested>, Lexeme),
-    Record(Box<Tested>, Components),
+    Record(Box<Tested>, Box<Components>),
 }
 
 #[derive(Clone, Copy)]
@@ -151,16 +144,6 @@ impl TypeRestGrammar {
     }
 }
 
-const BINDING: Alt<OneOf, Name> = Alt(OneOf(&[TokenKind::Keyword(Keyword::Underscore)]), Name);
-
-const PATTERN: Legacy = Legacy(|parser| parser.pattern(PatternPosition::Component));
-
-const LEFT_PAREN: Is = Is(Accept::LeftParen);
-
-const RIGHT_PAREN: Is = Is(Accept::RightParen);
-
-type Listed = Option<(Woven, Vec<(Lexeme, Woven)>)>;
-
 #[derive(Clone, Copy)]
 pub(super) struct TypeTestTarget;
 
@@ -225,18 +208,7 @@ impl Grammar for TypeTestTarget {
                 Ok((Target::Binding(tested, name), rest))
             }
             Some(TokenKind::Punct(Punct::LParen)) => {
-                let ((open, (listed, close)), rest): ((Lexeme, (Listed, Lexeme)), _) = Seq(
-                    LEFT_PAREN,
-                    Seq(
-                        Alt(
-                            Map(Peek(Is(Accept::RightParen)), |()| None),
-                            Map(Seq(PATTERN, Many(Seq(COMMA, PATTERN))), Some),
-                        ),
-                        RIGHT_PAREN,
-                    ),
-                )
-                .run(rest)
-                .map_err(commit)?;
+                let (components, rest) = ComponentsGrammar.run(rest).map_err(commit)?;
                 let annotated = match &tested.ty {
                     TestedType::Void(_) => Vec::new(),
                     TestedType::Type(ty, rest) => rest
@@ -267,7 +239,7 @@ impl Grammar for TypeTestTarget {
                     (PatternModifiers::Annotated(offset, _), _) => Err(Failure {
                         reason: Reason::Reported(ParseError {
                             offset,
-                            message: "annotations not allowed on record patterns".to_owned(),
+                            message: RECORD_ANNOTATIONS.to_owned(),
                         }),
                         committed: true,
                     }),
@@ -281,17 +253,9 @@ impl Grammar for TypeTestTarget {
                         Rule::Earlier(Earlier::Token(raw)),
                         (at, split),
                     )),
-                    (PatternModifiers::None, None) => Ok((
-                        Target::Record(
-                            tested,
-                            Components {
-                                open,
-                                listed,
-                                close,
-                            },
-                        ),
-                        rest,
-                    )),
+                    (PatternModifiers::None, None) => {
+                        Ok((Target::Record(tested, Box::new(components)), rest))
+                    }
                 }
             }
             _ => match modified {
