@@ -2,6 +2,7 @@ use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Insta
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
 use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
 use super::operators::{Assigned, Conditioned, Operand, Operation, Target};
+use super::parens::{Cast, Parenthesized};
 use super::selectors::{
     self, Call, ClassLiteral, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest,
     Segment, Select, SuperSuffix,
@@ -415,7 +416,7 @@ impl Selecting for Index {
             children: vec![
                 base.into(),
                 Piece::Token(self.open),
-                Piece::Woven(self.index),
+                Term::from(*self.index).into(),
                 Piece::Token(self.close),
             ],
         })
@@ -725,6 +726,44 @@ impl From<Operand> for Term {
     fn from(operand: Operand) -> Self {
         match operand {
             Operand::Leaf(leaf) => Term::Leaf(leaf),
+            Operand::Cast(cast) => {
+                let Cast {
+                    open,
+                    ty,
+                    bounds,
+                    close,
+                    operand,
+                } = *cast;
+                Term::Tree(Tree {
+                    kind: NodeKind::Cast,
+                    children: [
+                        Piece::Token(open),
+                        Piece::Tree(project(Construct::from(ty))),
+                    ]
+                    .into_iter()
+                    .chain(bounds.into_iter().flat_map(|(amp, ty)| {
+                        [Piece::Token(amp), Piece::Tree(project(Construct::from(ty)))]
+                    }))
+                    .chain([Piece::Token(close), Term::from(operand).into()])
+                    .collect(),
+                })
+            }
+            Operand::Parenthesized(parenthesized, rest) => {
+                let Parenthesized {
+                    open,
+                    expression,
+                    close,
+                } = *parenthesized;
+                let tree = Term::Tree(Tree {
+                    kind: NodeKind::Parenthesized,
+                    children: vec![
+                        Piece::Token(open),
+                        Term::from(expression).into(),
+                        Piece::Token(close),
+                    ],
+                });
+                rest.into_iter().fold(tree, |term, rest| rest.on(term))
+            }
             Operand::Lambda(lambda, rest) => rest
                 .into_iter()
                 .fold(Term::from(*lambda), |term, rest| rest.on(term)),
