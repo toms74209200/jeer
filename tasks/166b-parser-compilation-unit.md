@@ -1,0 +1,14 @@
+# Read a compilation unit's top level
+
+Bounded context: `parser` (`src/parser.rs`, `src/parser/`).
+
+javac's parseCompilationUnit: which construct comes next at the top level (a package, imports, a module only before the first type declaration, semicolons, type declarations), checkNoMods on a package's and a module's modifiers, javac's extraneous-semicolon check, and the compact source file's choice (a type declaration start, else a method or field, else `class, interface, annotation type, enum, record, method or field expected`). Cut from task 166; after task 166a, through whose modifiers it reads, and before tasks 166c and 166d, whose declarations and members it dispatches to (bridged to the first parser until they land). The three top-level forms with annotations after type parameters (`<T> @A void f() {}`, `<T> @A int f() {}`, and `<T>` then `@Q B() {}` in an implicit class), which the first parser's `top_level_start` rejects, are still rejected here, since their fixtures (reject-top-level-method-type-parameters-then-annotation-after-{newline,comment} among them) pass on that rejection until gjf's token check for them exists (task 168a); task 168aa reads them. The first parser's `compilation_unit`, `top_level_definition`, `top_level_start` and `module`'s entry go, and `probe` with them if task 166d has removed its other caller.
+
+The cases the first parser's tasks named, with their fixtures:
+- `abstract` then `;` at top level (task 155n): `class, interface, annotation type, enum, record, method or field expected` at the `;`; reject-top-level-abstract-semicolon(-after-newline,-after-comment)
+- javac's entry conditions, which task 161 left to the first parser's top-level loop: `module ;` (`<identifier> expected`), `open class A {}` (`expected 'module'`), a module after a class (`class, interface, ... expected`), a semicolon before an import or a module (`extraneous semicolon`), `public module m {}` and `@A public package a;` (`modifier public not allowed here`), `public package a;` (`class, interface, ... expected`); reject-module-without-name(-after-newline,-after-comment), reject-open-class, reject-module-after-class, reject-semicolon-before-{import,module}, reject-public-module(-after-newline,-after-comment), reject-annotated-public-package(-after-newline,-after-comment), reject-public-package
+
+## Done when
+- `parse` reads these constructs through the combinators into types of their own, projected into the current tree as task 161 does, with small tests per construct, and the first parser's procedures named above are gone
+- The fixtures above pass with javac's message and line, their skip markers deleted, each rejected one, the already-passing ones included, with a row in `when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and an offset row in `when_parse_with_invalid_input_then_returns_an_error_at_its_offset`
+- Every fixture and the dev corpus pass

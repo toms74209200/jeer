@@ -2,7 +2,7 @@
 
 Bounded context: `parser` (`src/parser.rs`, `src/parser/`).
 
-javac's topLevelMethodOrFieldDeclaration, like a member's, adds annotations after the type parameters to the method's modifiers (annosAfterParams), so it accepts `<T> @A void f() {}` and `<T> @A int f() {}` at top level, where google-java-format then rejects them with its token check (`expected token: '<type>'; generated @ instead`), and `<T>` then `@Q B() {}` at the top level of an implicit class, a constructor-shaped member whose name is not the class's (`expected token: 'Q'; generated ( instead`, from task 157j). Task 166 keeps rejecting the form, as the first parser did, because its fixtures pass on that rejection until gjf's token check for it exists; task 168a ports that check. (From tasks 157ja and 157j.)
+javac's topLevelMethodOrFieldDeclaration, like a member's, adds annotations after the type parameters to the method's modifiers (annosAfterParams), so it accepts `<T> @A void f() {}` and `<T> @A int f() {}` at top level, where google-java-format then rejects them with its token check (`expected token: '<type>'; generated @ instead`), and `<T>` then `@Q B() {}` at the top level of an implicit class, a constructor-shaped member whose name is not the class's (`expected token: 'Q'; generated ( instead`, from task 157j). Task 166b keeps rejecting the form, as the first parser did, because its fixtures pass on that rejection until gjf's token check for it exists; task 168a ports that check. (From tasks 157ja and 157j.)
 
 ## Done when
 - `parse` reads the three forms at top level with the annotations among the member's modifiers, as in a class body, with a small test of each tree
