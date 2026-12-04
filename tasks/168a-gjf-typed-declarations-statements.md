@@ -11,6 +11,7 @@ The cases the first parser's visitor tasks held, oracle against it, with their f
 - an implicit var with annotated dimensions: the twenty-one reject-*var-annotated-array-* fixtures, reject-var-annotated-array-after-{brace,final,for}-line among them, GJF's token check at its last sync; `final var x @A [] = null;` (`L2 ... expected token: '@'; generated = instead`, no fixture yet) (157d)
 - a try resource's declarator dimensions: `try (A` then `x[] = null) {}` joins to one line (157k, no fixture yet)
 - a catch parameter's declarator dimensions (task 165b's parser reads them, as javac's variableDeclaratorId does): `try {} catch (E e[]) {}` breaks its blocks as GJF does, where the visitor, finding a dimension after the name, leaves the statement as written; try-catch-array-parameter
+- an annotation type with type parameters or an extends clause (task 166c, checked on the oracle): javac's interfaceDeclaration reads both after `@interface`, and GJF's token check rejects `@interface A<T> extends B {}` (`expected token: '<'; generated { instead`), where jeer formats it; oracle fixture first
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first
