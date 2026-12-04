@@ -813,7 +813,7 @@ impl From<Statement> for Tree {
         match statement {
             Statement::Class { declaration, .. } => Tree {
                 kind: NodeKind::LocalClassDecl,
-                children: vec![Piece::Woven(declaration)],
+                children: vec![Piece::Tree(Tree::from(*declaration))],
             },
             Statement::Variable {
                 variable,
@@ -1204,7 +1204,7 @@ impl<A: Projected> IntoIterator for Instance<A> {
         };
         [Piece::Tree(base.tree()), Piece::Woven(self.call.0)]
             .into_iter()
-            .chain(self.body.map(Piece::Woven))
+            .chain(self.body.map(|body| Piece::Tree(Tree::from(body))))
             .collect::<Vec<_>>()
             .into_iter()
     }

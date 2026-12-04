@@ -1,8 +1,9 @@
 use super::creators::ARRAY_INITIALIZER;
-use super::projection::Construct;
+use super::projection::{Construct, Tree};
+use super::type_declarations::{TypeDeclarationGrammar, TypeParametersGrammar};
 use super::types::{
-    DeclaratorShape, Dimensions, NameKind, THROWN_TYPE, TYPE_OR_VOID, TypeName, TypeOrVoid,
-    UNRESTRICTED_TYPE, UNRESTRICTED_UNCHECKED_TYPE_OR_VOID, shape,
+    DeclaratorShape, Dimensions, NameKind, THROWN_TYPE, TypeName, TypeOrVoid, UNRESTRICTED_TYPE,
+    UNRESTRICTED_UNCHECKED_TYPE_OR_VOID, shape,
 };
 use super::{Expected, ParseError, Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -15,8 +16,6 @@ pub(super) enum Arity {
 }
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
-
-const ENUM_CONSTANT_EXPECTED: &str = "enum constant expected here";
 
 enum AfterAnnotations {
     Constructor,
@@ -82,6 +81,11 @@ pub(super) enum Compound {
     Other,
 }
 
+enum Starts {
+    Type,
+    Other,
+}
+
 enum Returns {
     Constructor,
     Void,
@@ -98,6 +102,23 @@ impl Parser<'_> {
                 children,
             }));
         }
+        let starts = self.probe(|p| {
+            p.modifiers(&mut Vec::new())?;
+            Ok(match (p.kind(0), p.text(0), p.kind(1)) {
+                (
+                    TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
+                    | TokenKind::Punct(Punct::At),
+                    _,
+                    _,
+                )
+                | (TokenKind::Identifier, "record", TokenKind::Identifier) => Starts::Type,
+                (_, _, _) => Starts::Other,
+            })
+        })?;
+        if let Starts::Type = starts {
+            let declaration = self.read(TypeDeclarationGrammar)?;
+            return Ok(Element::Node(self.weave(Tree::from(declaration))));
+        }
         self.modifiers(&mut children)?;
         match (self.kind(0), self.text(0), self.kind(1), self.kind(2)) {
             (TokenKind::Punct(Punct::LBrace), _, _, _) => {
@@ -106,16 +127,6 @@ impl Parser<'_> {
                     kind: NodeKind::Initializer,
                     children,
                 }))
-            }
-            (
-                TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
-                | TokenKind::Punct(Punct::At),
-                _,
-                _,
-                _,
-            )
-            | (TokenKind::Identifier, "record", TokenKind::Identifier, _) => {
-                self.type_declaration(children)
             }
             (TokenKind::Identifier, _, TokenKind::Punct(Punct::LBrace), _)
                 if context == TypeContext::Record =>
@@ -136,8 +147,8 @@ impl Parser<'_> {
         mut children: Vec<Element>,
         context: TypeContext,
     ) -> Parsed {
-        if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-            children.push(self.type_parameters()?);
+        if let Some(parameters) = self.read(TypeParametersGrammar)? {
+            children.push(Element::Node(self.weave(Tree::from(parameters))));
         }
         let after_annotations = match (
             self.probe(|p| {
@@ -303,232 +314,6 @@ impl Parser<'_> {
             Some(initializer) => Ok(initializer),
             None => self.expression(),
         }
-    }
-
-    pub(super) fn type_declaration(&mut self, mut children: Vec<Element>) -> Parsed {
-        let (kind, context) = match (self.kind(0), self.text(0)) {
-            (TokenKind::Keyword(Keyword::Class), _) => (NodeKind::ClassDecl, TypeContext::Other),
-            (TokenKind::Keyword(Keyword::Interface), _) => {
-                (NodeKind::InterfaceDecl, TypeContext::Other)
-            }
-            (TokenKind::Keyword(Keyword::Enum), _) => (NodeKind::EnumDecl, TypeContext::Other),
-            (TokenKind::Punct(Punct::At), _) => {
-                self.bump(&mut children);
-                (NodeKind::AnnotationTypeDecl, TypeContext::Other)
-            }
-            (TokenKind::Identifier, "record") => (NodeKind::RecordDecl, TypeContext::Record),
-            _ => {
-                return self.fail(super::DECLARATION_EXPECTED);
-            }
-        };
-        self.bump(&mut children);
-        let name = self.text(0).to_owned();
-        self.expect_identifier(&mut children, Self::missing)?;
-        if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-            children.push(self.type_parameters()?);
-        }
-        if kind == NodeKind::RecordDecl {
-            children.push(self.record_header()?);
-        }
-        loop {
-            let (clause, read): (NodeKind, fn(&mut Self) -> Parsed) =
-                match (self.kind(0), self.text(0)) {
-                    (TokenKind::Keyword(Keyword::Extends), _) => (NodeKind::ExtendsClause, |p| {
-                        p.take(TYPE_OR_VOID, Construct::TypeOrVoid)
-                    }),
-                    (TokenKind::Keyword(Keyword::Implements), _) => {
-                        (NodeKind::ImplementsClause, |p| {
-                            p.take(TYPE_OR_VOID, Construct::TypeOrVoid)
-                        })
-                    }
-                    (TokenKind::Identifier, "permits") => (NodeKind::PermitsClause, |p| {
-                        p.qualified_name(NodeKind::ClassType)
-                    }),
-                    _ => break,
-                };
-            let mut types = Vec::new();
-            self.bump(&mut types);
-            types.push(read(self)?);
-            while self.kind(0) == TokenKind::Punct(Punct::Comma) {
-                self.bump(&mut types);
-                types.push(read(self)?);
-            }
-            children.push(Element::Node(Node {
-                kind: clause,
-                children: types,
-            }));
-        }
-        match kind {
-            NodeKind::EnumDecl => children.push(self.enum_body(&name)?),
-            _ => children.push(self.class_body(context)?),
-        }
-        Ok(Element::Node(Node { kind, children }))
-    }
-
-    pub(super) fn class_body(&mut self, context: TypeContext) -> Parsed {
-        let mut children = Vec::new();
-        self.expect(Expected::LBrace, &mut children)?;
-        loop {
-            match self.kind(0) {
-                TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => break,
-                _ => children.push(self.member(context)?),
-            }
-        }
-        self.expect(Expected::RBrace, &mut children)?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::ClassBody,
-            children,
-        }))
-    }
-
-    fn enum_body(&mut self, name: &str) -> Parsed {
-        let mut children = Vec::new();
-        self.expect(Expected::LBrace, &mut children)?;
-        if self.kind(0) == TokenKind::Punct(Punct::Comma) {
-            self.bump(&mut children);
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Semicolon | Punct::RBrace) => {}
-                _ => return self.missing("'}' or ';' expected"),
-            }
-        }
-        loop {
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Semicolon | Punct::RBrace) => break,
-                _ => {
-                    match (self.kind(0), self.text(0), self.kind(1)) {
-                        (TokenKind::Identifier, "record", TokenKind::Identifier) => {
-                            return self.fail(ENUM_CONSTANT_EXPECTED);
-                        }
-                        (
-                            TokenKind::Identifier
-                            | TokenKind::Punct(Punct::At | Punct::Lt)
-                            | TokenKind::Keyword(Keyword::Underscore),
-                            _,
-                            _,
-                        ) => {}
-                        _ => return self.fail(ENUM_CONSTANT_EXPECTED),
-                    }
-                    let mut constant = Vec::new();
-                    let unannotated = self.pos;
-                    self.modifiers(&mut constant)?;
-                    if self.kind(0) == TokenKind::Punct(Punct::Lt) {
-                        return self.fail("illegal start of type");
-                    }
-                    let absent = match self.pos == unannotated {
-                        true => Self::fail,
-                        false => Self::missing,
-                    };
-                    self.expect_identifier(&mut constant, absent)?;
-                    if self.kind(0) == TokenKind::Punct(Punct::LParen) {
-                        constant.push(self.arguments()?);
-                    }
-                    if self.kind(0) == TokenKind::Punct(Punct::LBrace) {
-                        constant.push(self.class_body(TypeContext::Other)?);
-                    }
-                    children.push(Element::Node(Node {
-                        kind: NodeKind::EnumConstant,
-                        children: constant,
-                    }));
-                    match self.kind(0) {
-                        TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                        TokenKind::Punct(Punct::Semicolon | Punct::RBrace) | TokenKind::Eof => {}
-                        _ => return self.missing("',', '}', or ';' expected"),
-                    }
-                }
-            }
-        }
-        if self.kind(0) == TokenKind::Punct(Punct::Semicolon) {
-            self.bump(&mut children);
-            loop {
-                match self.kind(0) {
-                    TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => break,
-                    TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore)
-                        if self.text(0) != name
-                            && matches!(
-                                self.kind(1),
-                                TokenKind::Punct(
-                                    Punct::LParen | Punct::LBrace | Punct::Comma | Punct::Semicolon
-                                )
-                            ) =>
-                    {
-                        return self.fail("enum constant not expected here");
-                    }
-                    _ => children.push(self.member(TypeContext::Other)?),
-                }
-            }
-        }
-        self.expect(Expected::RBrace, &mut children)?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::EnumBody,
-            children,
-        }))
-    }
-
-    fn record_header(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.expect(Expected::LParen, &mut children)?;
-        while self.kind(0) != TokenKind::Punct(Punct::RParen) {
-            let mut component = Vec::new();
-            self.modifiers(&mut component)?;
-            component.push(self.take(UNRESTRICTED_UNCHECKED_TYPE_OR_VOID, Construct::from)?);
-            let arity = self.variable_arity(&mut component)?;
-            self.expect_identifier(&mut component, Self::missing)?;
-            children.push(Element::Node(Node {
-                kind: NodeKind::RecordComponent,
-                children: component,
-            }));
-            match (self.kind(0), arity) {
-                (TokenKind::Punct(Punct::Comma), Arity::Variable(name)) => {
-                    return Err(super::ParseError {
-                        offset: name,
-                        message: VARARGS_NOT_LAST.to_owned(),
-                    });
-                }
-                (TokenKind::Punct(Punct::Comma), Arity::Fixed) => self.bump(&mut children),
-                (_, Arity::Fixed | Arity::Variable(_)) => break,
-            }
-        }
-        self.expect(Expected::RParen, &mut children)?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::RecordHeader,
-            children,
-        }))
-    }
-
-    pub(super) fn type_parameters(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.bump(&mut children);
-        loop {
-            let mut parameter = Vec::new();
-            self.modifiers(&mut parameter)?;
-            self.expect_identifier(&mut parameter, Self::missing)?;
-            if self.kind(0) == TokenKind::Keyword(Keyword::Extends) {
-                let mut bound = Vec::new();
-                self.bump(&mut bound);
-                bound.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?);
-                while self.kind(0) == TokenKind::Punct(Punct::Amp) {
-                    self.bump(&mut bound);
-                    bound.push(self.take(TYPE_OR_VOID, Construct::TypeOrVoid)?);
-                }
-                parameter.push(Element::Node(Node {
-                    kind: NodeKind::TypeBound,
-                    children: bound,
-                }));
-            }
-            children.push(Element::Node(Node {
-                kind: NodeKind::TypeParameter,
-                children: parameter,
-            }));
-            match self.kind(0) {
-                TokenKind::Punct(Punct::Comma) => self.bump(&mut children),
-                _ => break,
-            }
-        }
-        self.close_angle(&mut children, "'>' expected")?;
-        Ok(Element::Node(Node {
-            kind: NodeKind::TypeParameters,
-            children,
-        }))
     }
 
     pub(super) fn variable_arity(

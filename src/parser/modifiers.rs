@@ -99,7 +99,7 @@ pub(super) enum Modifier {
 #[derive(Default)]
 pub(super) struct Modifiers {
     modifiers: Vec<Modifier>,
-    flags: Vec<Flag>,
+    pub(super) flags: Vec<Flag>,
 }
 
 const LAX_IDENTIFIER: OneOf = OneOf(&[

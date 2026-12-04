@@ -1,0 +1,1243 @@
+use std::marker::PhantomData;
+
+use super::grammar::{
+    AT, Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Legacy,
+    Lexeme, Many, Map, Message, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq, Woven,
+};
+use super::modifiers::{Flag, Modifiers, ModifiersGrammar};
+use super::projection::{Construct, Piece, Tree, project};
+use super::selectors::{CALL, Call};
+use super::syntax::NodeKind;
+use super::types::{
+    ANNOTATIONS, NameKind, SimpleName, TYPE_OR_VOID, TypeOrVoid,
+    UNRESTRICTED_UNCHECKED_TYPE_OR_VOID,
+};
+use super::units::{QUALIFIED_NAME, QualifiedName};
+use super::{Parser, TypeContext};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
+
+pub(super) struct TypeDeclaration {
+    modifiers: Modifiers,
+    keyword: Lexeme,
+    name: Lexeme,
+    form: Form,
+}
+
+enum Form {
+    Class {
+        parameters: Option<TypeParameters>,
+        extends: Option<Superclass>,
+        implements: Option<Clause<TypeOrVoid>>,
+        permits: Option<Clause<QualifiedName>>,
+        body: ClassBody,
+    },
+    Interface {
+        at: Option<Lexeme>,
+        parameters: Option<TypeParameters>,
+        extends: Option<Clause<TypeOrVoid>>,
+        permits: Option<Clause<QualifiedName>>,
+        body: ClassBody,
+    },
+    Enum {
+        implements: Option<Clause<TypeOrVoid>>,
+        body: EnumBody,
+    },
+    Record {
+        parameters: Option<TypeParameters>,
+        header: RecordHeader,
+        implements: Option<Clause<TypeOrVoid>>,
+        body: ClassBody,
+    },
+}
+
+struct Superclass {
+    keyword: Lexeme,
+    ty: TypeOrVoid,
+}
+
+struct Clause<T> {
+    keyword: Lexeme,
+    first: T,
+    rest: Vec<(Lexeme, T)>,
+}
+
+pub(super) struct TypeParameters {
+    open: Lexeme,
+    first: TypeParameter,
+    rest: Vec<(Lexeme, TypeParameter)>,
+    close: Lexeme,
+}
+
+struct TypeParameter {
+    annotations: Vec<Woven>,
+    name: Lexeme,
+    bound: Option<Bound>,
+}
+
+struct Bound {
+    extends: Lexeme,
+    first: TypeOrVoid,
+    rest: Vec<(Lexeme, TypeOrVoid)>,
+}
+
+pub(super) struct ClassBody {
+    open: Lexeme,
+    members: Vec<Woven>,
+    close: Lexeme,
+}
+
+struct EnumBody {
+    open: Lexeme,
+    items: Vec<EnumItem>,
+    close: Lexeme,
+}
+
+enum EnumItem {
+    Constant(EnumConstant),
+    Separator(Lexeme),
+    Member(Woven),
+}
+
+struct EnumConstant {
+    annotations: Vec<Woven>,
+    name: Lexeme,
+    arguments: Option<Woven>,
+    body: Option<ClassBody>,
+}
+
+struct RecordHeader {
+    open: Lexeme,
+    components: Option<(Component, Vec<(Lexeme, Component)>)>,
+    close: Lexeme,
+}
+
+struct Component {
+    modifiers: Modifiers,
+    ty: Piece,
+    annotations: Vec<Woven>,
+    ellipsis: Option<Lexeme>,
+    name: Lexeme,
+}
+
+const EXTENDS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Extends)]);
+
+const IMPLEMENTS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Implements)]);
+
+const AMP: OneOf = OneOf(&[TokenKind::Punct(Punct::Amp)]);
+
+const LESS: OneOf = OneOf(&[TokenKind::Punct(Punct::Lt)]);
+
+#[derive(Clone, Copy)]
+enum Sealing {
+    Sealed,
+    Unsealed,
+}
+
+#[derive(Clone, Copy)]
+enum Placement {
+    Enumerator,
+    Member,
+    Unknown,
+}
+
+#[derive(Clone, Copy)]
+enum Section {
+    Constants,
+    Members,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TypeDeclarationGrammar;
+
+impl Grammar for TypeDeclarationGrammar {
+    type Output = TypeDeclaration;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, TypeDeclaration> {
+        let (modifiers, after) = ModifiersGrammar.run(input)?;
+        let sealing = match modifiers.flags.contains(&Flag::Sealed) {
+            true => Sealing::Sealed,
+            false => Sealing::Unsealed,
+        };
+        let view = Parser {
+            scan: after.scan,
+            pos: after.pos,
+            raw: 0,
+            split: after.split,
+        };
+        match (view.kind(0), view.text(0), view.kind(1)) {
+            (TokenKind::Keyword(Keyword::Class), _, _) => {
+                let (keyword, after) = Any.run(after)?;
+                let (name, after) = TypeName.run(after)?;
+                let (parameters, after) = TypeParametersGrammar.run(after)?;
+                let (extends, after) = Opt(Map(Seq(EXTENDS, TYPE_OR_VOID), |(keyword, ty)| {
+                    Superclass { keyword, ty }
+                }))
+                .run(after)?;
+                let (implements, after) = TypeList(IMPLEMENTS).run(after)?;
+                let (permits, after) = permits(sealing, after)?;
+                let (body, rest) = ClassBodyGrammar(TypeContext::Other).run(after)?;
+                Ok((
+                    TypeDeclaration {
+                        modifiers,
+                        keyword,
+                        name,
+                        form: Form::Class {
+                            parameters,
+                            extends,
+                            implements,
+                            permits,
+                            body,
+                        },
+                    },
+                    rest,
+                ))
+            }
+            (TokenKind::Keyword(Keyword::Interface), _, _)
+            | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface)) => {
+                let (at, after) = Opt(AT).run(after)?;
+                let (keyword, after) = Any.run(after)?;
+                let (name, after) = TypeName.run(after)?;
+                let (parameters, after) = TypeParametersGrammar.run(after)?;
+                let (extends, after) = TypeList(EXTENDS).run(after)?;
+                let (permits, after) = permits(sealing, after)?;
+                let (body, rest) = ClassBodyGrammar(TypeContext::Other).run(after)?;
+                Ok((
+                    TypeDeclaration {
+                        modifiers,
+                        keyword,
+                        name,
+                        form: Form::Interface {
+                            at,
+                            parameters,
+                            extends,
+                            permits,
+                            body,
+                        },
+                    },
+                    rest,
+                ))
+            }
+            (TokenKind::Keyword(Keyword::Enum), _, _) => {
+                let (keyword, after) = Any.run(after)?;
+                let (name, after) = TypeName.run(after)?;
+                let after = without_type_parameters(after)?;
+                let (implements, after) = TypeList(IMPLEMENTS).run(after)?;
+                let (body, rest) = EnumBodyGrammar(name).run(after)?;
+                Ok((
+                    TypeDeclaration {
+                        modifiers,
+                        keyword,
+                        name,
+                        form: Form::Enum { implements, body },
+                    },
+                    rest,
+                ))
+            }
+            (TokenKind::Identifier, "record", TokenKind::Identifier) => {
+                let (keyword, after) = Any.run(after)?;
+                let (name, after) = TypeName.run(after)?;
+                let (parameters, after) = TypeParametersGrammar.run(after)?;
+                let (header, after) = RecordHeaderGrammar.run(after)?;
+                let (implements, after) = TypeList(IMPLEMENTS).run(after)?;
+                let (body, rest) = ClassBodyGrammar(TypeContext::Record).run(after)?;
+                Ok((
+                    TypeDeclaration {
+                        modifiers,
+                        keyword,
+                        name,
+                        form: Form::Record {
+                            parameters,
+                            header,
+                            implements,
+                            body,
+                        },
+                    },
+                    rest,
+                ))
+            }
+            (_, _, _) => Fail(Message::DefinitionExpected, Rule::Current, PhantomData).run(after),
+        }
+    }
+}
+
+fn permits(sealing: Sealing, input: Input<'_>) -> Ran<'_, Option<Clause<QualifiedName>>> {
+    let view = Parser {
+        scan: input.scan,
+        pos: input.pos,
+        raw: 0,
+        split: input.split,
+    };
+    match (view.kind(0), view.text(0), sealing) {
+        (TokenKind::Identifier, "permits", Sealing::Unsealed) => {
+            Fail(Message::InvalidPermits, Rule::Current, PhantomData).run(input)
+        }
+        (TokenKind::Identifier, "permits", Sealing::Sealed) => {
+            let (keyword, after) = Any.run(input)?;
+            let ((first, rest), after) =
+                Seq(QUALIFIED_NAME, Many(Seq(COMMA, QUALIFIED_NAME))).run(after)?;
+            Ok((
+                Some(Clause {
+                    keyword,
+                    first,
+                    rest,
+                }),
+                after,
+            ))
+        }
+        (_, _, _) => Ok((None, input)),
+    }
+}
+
+fn without_type_parameters(input: Input<'_>) -> Result<Input<'_>, Failure> {
+    match (
+        input
+            .current()
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind),
+        input.scan.lexemes.get(input.pos + 1).map(|l| l.token.kind),
+    ) {
+        (TokenKind::Punct(Punct::Lt), Some(TokenKind::Punct(Punct::Gt))) => {
+            Fail(Message::GenericEnum, Rule::Current, PhantomData)
+                .run(input)
+                .map(|((), rest)| rest)
+        }
+        (TokenKind::Punct(Punct::Lt), _) => {
+            let (parameters, _) = TypeParametersGrammar.run(input)?;
+            let first = parameters.map_or(Earlier::Lexeme(input.pos), |parameters| {
+                parameters
+                    .first
+                    .annotations
+                    .first()
+                    .map_or(Earlier::Lexeme(parameters.first.name.at), |annotation| {
+                        Earlier::Token(annotation.start)
+                    })
+            });
+            Fail(Message::GenericEnum, Rule::Earlier(first), PhantomData)
+                .run(input)
+                .map(|((), rest)| rest)
+        }
+        (_, _) => Ok(input),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TypeName;
+
+impl Grammar for TypeName {
+    type Output = Lexeme;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
+        let (name, rest) = SimpleName.run(input)?;
+        match name.kind {
+            NameKind::Var => Fail(
+                Message::RestrictedTypeName("var"),
+                Rule::Current,
+                PhantomData,
+            )
+            .run(input),
+            NameKind::Restricted(word) => Fail(
+                Message::RestrictedTypeName(word),
+                Rule::Current,
+                PhantomData,
+            )
+            .run(input),
+            NameKind::Plain => Ok((name.lexeme, rest)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TypeList(OneOf);
+
+impl Grammar for TypeList {
+    type Output = Option<Clause<TypeOrVoid>>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Clause<TypeOrVoid>>> {
+        match Opt(self.0).run(input)? {
+            (Some(keyword), after) => {
+                let ((first, rest), after) =
+                    Seq(TYPE_OR_VOID, Many(Seq(COMMA, TYPE_OR_VOID))).run(after)?;
+                Ok((
+                    Some(Clause {
+                        keyword,
+                        first,
+                        rest,
+                    }),
+                    after,
+                ))
+            }
+            (None, _) => Ok((None, input)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TypeParametersGrammar;
+
+impl Grammar for TypeParametersGrammar {
+    type Output = Option<TypeParameters>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<TypeParameters>> {
+        match Opt(LESS).run(input)? {
+            (Some(open), after) => {
+                let (((first, rest), close), after) = Seq(
+                    Seq(TypeParameterGrammar, Many(Seq(COMMA, TypeParameterGrammar))),
+                    Is(Accept::Greater),
+                )
+                .run(after)?;
+                Ok((
+                    Some(TypeParameters {
+                        open,
+                        first,
+                        rest,
+                        close,
+                    }),
+                    after,
+                ))
+            }
+            (None, _) => Ok((None, input)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TypeParameterGrammar;
+
+impl Grammar for TypeParameterGrammar {
+    type Output = TypeParameter;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, TypeParameter> {
+        let ((annotations, (name, bound)), after) = Seq(
+            ANNOTATIONS,
+            Seq(
+                TypeName,
+                Opt(Map(
+                    Seq(EXTENDS, Seq(TYPE_OR_VOID, Many(Seq(AMP, TYPE_OR_VOID)))),
+                    |(extends, (first, rest))| Bound {
+                        extends,
+                        first,
+                        rest,
+                    },
+                )),
+            ),
+        )
+        .run(input)?;
+        Ok((
+            TypeParameter {
+                annotations,
+                name,
+                bound,
+            },
+            after,
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ClassBodyGrammar(pub(super) TypeContext);
+
+impl Grammar for ClassBodyGrammar {
+    type Output = ClassBody;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ClassBody> {
+        let (open, after) = LEFT_BRACE.run(input)?;
+        let (members, after) = members(self.0, Vec::new(), after)?;
+        let (close, rest) = RIGHT_BRACE.run(after)?;
+        Ok((
+            ClassBody {
+                open,
+                members,
+                close,
+            },
+            rest,
+        ))
+    }
+}
+
+fn members(context: TypeContext, mut read: Vec<Woven>, input: Input<'_>) -> Ran<'_, Vec<Woven>> {
+    match input
+        .current()
+        .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+    {
+        TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => Ok((read, input)),
+        _ => {
+            let (member, rest) = match context {
+                TypeContext::Record => Legacy(|parser| parser.member(TypeContext::Record)),
+                TypeContext::Other => Legacy(|parser| parser.member(TypeContext::Other)),
+            }
+            .run(input)?;
+            read.push(member);
+            members(context, read, rest)
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct EnumBodyGrammar(Lexeme);
+
+impl Grammar for EnumBodyGrammar {
+    type Output = EnumBody;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, EnumBody> {
+        let (open, after) = LEFT_BRACE.run(input)?;
+        let (items, section, after) = match after
+            .current()
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+        {
+            TokenKind::Punct(Punct::Comma) => {
+                let (comma, after) = Any.run(after)?;
+                match after
+                    .current()
+                    .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+                {
+                    TokenKind::Punct(Punct::Semicolon) => {
+                        let (semicolon, after) = Any.run(after)?;
+                        (
+                            vec![EnumItem::Separator(comma), EnumItem::Separator(semicolon)],
+                            Section::Members,
+                            after,
+                        )
+                    }
+                    TokenKind::Punct(Punct::RBrace) => {
+                        (vec![EnumItem::Separator(comma)], Section::Constants, after)
+                    }
+                    _ => {
+                        return Fail(
+                            Message::ExpectedBraceOrSemicolon,
+                            Rule::PreviousEnd,
+                            PhantomData,
+                        )
+                        .run(after);
+                    }
+                }
+            }
+            _ => (Vec::new(), Section::Constants, after),
+        };
+        let (items, after) = enumerated(self.0, section, items, after)?;
+        let (close, rest) = RIGHT_BRACE.run(after)?;
+        Ok((EnumBody { open, items, close }, rest))
+    }
+}
+
+fn enumerated<'a>(
+    name: Lexeme,
+    section: Section,
+    mut read: Vec<EnumItem>,
+    input: Input<'a>,
+) -> Ran<'a, Vec<EnumItem>> {
+    let (section, after) = match (
+        input
+            .current()
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind),
+        section,
+    ) {
+        (TokenKind::Punct(Punct::RBrace) | TokenKind::Eof, _) => return Ok((read, input)),
+        (TokenKind::Punct(Punct::Semicolon), _) => {
+            let (semicolon, after) = Any.run(input)?;
+            read.push(EnumItem::Separator(semicolon));
+            match after
+                .current()
+                .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+            {
+                TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => return Ok((read, after)),
+                _ => (Section::Members, after),
+            }
+        }
+        (_, section) => (section, input),
+    };
+    match (placement(name, after), section) {
+        (Placement::Enumerator, Section::Members) => {
+            Fail(Message::EnumConstantNotExpected, Rule::Current, PhantomData).run(after)
+        }
+        (Placement::Enumerator, Section::Constants) | (Placement::Unknown, Section::Constants) => {
+            let (constant, after) = EnumConstantGrammar.run(after)?;
+            read.push(EnumItem::Constant(constant));
+            match after
+                .current()
+                .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+            {
+                TokenKind::Punct(Punct::RBrace | Punct::Semicolon) | TokenKind::Eof => {
+                    enumerated(name, section, read, after)
+                }
+                TokenKind::Punct(Punct::Comma) => {
+                    let (comma, after) = Any.run(after)?;
+                    read.push(EnumItem::Separator(comma));
+                    enumerated(name, section, read, after)
+                }
+                _ => Fail(
+                    Message::ExpectedCommaBraceOrSemicolon,
+                    Rule::PreviousEnd,
+                    PhantomData,
+                )
+                .run(after),
+            }
+        }
+        (Placement::Member, Section::Constants) => {
+            Fail(Message::EnumConstantExpected, Rule::Current, PhantomData).run(after)
+        }
+        (Placement::Member | Placement::Unknown, Section::Members) => {
+            let (member, after) = Legacy(|parser| parser.member(TypeContext::Other)).run(after)?;
+            read.push(EnumItem::Member(member));
+            enumerated(name, section, read, after)
+        }
+    }
+}
+
+fn placement(name: Lexeme, input: Input<'_>) -> Placement {
+    let view = Parser {
+        scan: input.scan,
+        pos: input.pos,
+        raw: 0,
+        split: input.split,
+    };
+    let spelled = |lexeme: Lexeme| &input.scan.source[lexeme.token.start..lexeme.token.end];
+    let record = matches!(
+        (view.kind(0), view.text(0), view.kind(1)),
+        (TokenKind::Identifier, "record", TokenKind::Identifier)
+    );
+    match (view.kind(0), record, view.kind(1)) {
+        (
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
+            false,
+            TokenKind::Punct(Punct::LParen | Punct::LBrace | Punct::Comma | Punct::Semicolon),
+        ) if view.text(0) != spelled(name) => Placement::Enumerator,
+        (TokenKind::Identifier, true, _) => Placement::Member,
+        (
+            TokenKind::Identifier
+            | TokenKind::Punct(Punct::At | Punct::Lt)
+            | TokenKind::Keyword(Keyword::Underscore),
+            _,
+            _,
+        ) => Placement::Unknown,
+        (_, _, _) => Placement::Member,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct EnumConstantGrammar;
+
+impl Grammar for EnumConstantGrammar {
+    type Output = EnumConstant;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, EnumConstant> {
+        let (annotations, after) = ANNOTATIONS.run(input)?;
+        let (name, after) = match (
+            after
+                .current()
+                .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind),
+            annotations.is_empty(),
+        ) {
+            (TokenKind::Punct(Punct::Lt), _) => {
+                return Fail(Message::IllegalStartOfType, Rule::Current, PhantomData).run(after);
+            }
+            (TokenKind::Identifier, _) => Any.run(after)?,
+            (TokenKind::Keyword(Keyword::Underscore), _) => {
+                return Fail(Message::UnderscoreName, Rule::Current, PhantomData).run(after);
+            }
+            (_, _) => {
+                return Fail(
+                    Message::Expected(Accept::Identifier),
+                    Rule::PreviousEnd,
+                    PhantomData,
+                )
+                .run(after);
+            }
+        };
+        let (arguments, after) = Opt(Map(CALL, |call: Call| call.0)).run(after)?;
+        let (body, rest) = Opt(Map(
+            Seq(Peek(LEFT_BRACE), ClassBodyGrammar(TypeContext::Other)),
+            |((), body)| body,
+        ))
+        .run(after)?;
+        Ok((
+            EnumConstant {
+                annotations,
+                name,
+                arguments,
+                body,
+            },
+            rest,
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecordHeaderGrammar;
+
+impl Grammar for RecordHeaderGrammar {
+    type Output = RecordHeader;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, RecordHeader> {
+        let (open, after) = Is(Accept::LeftParen).run(input)?;
+        let (components, after) = match after
+            .current()
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+        {
+            TokenKind::Punct(Punct::RParen) => (None, after),
+            _ => {
+                let (first, after) = ComponentGrammar.run(after)?;
+                let (rest, after) = components(first.ellipsis, Vec::new(), after)?;
+                (Some((first, rest)), after)
+            }
+        };
+        let (close, rest) = Alt(
+            Is(Accept::RightParen),
+            Fail(
+                Message::ExpectedCommaParenOrBracket,
+                Rule::PreviousEnd,
+                PhantomData,
+            ),
+        )
+        .run(after)?;
+        Ok((
+            RecordHeader {
+                open,
+                components,
+                close,
+            },
+            rest,
+        ))
+    }
+}
+
+fn components(
+    ellipsis: Option<Lexeme>,
+    mut read: Vec<(Lexeme, Component)>,
+    input: Input<'_>,
+) -> Ran<'_, Vec<(Lexeme, Component)>> {
+    match (
+        input
+            .current()
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind),
+        ellipsis,
+    ) {
+        (TokenKind::Punct(Punct::Comma), Some(ellipsis)) => Fail(
+            Message::VarargsNotLast,
+            Rule::Earlier(Earlier::Lexeme(ellipsis.at + 1)),
+            PhantomData,
+        )
+        .run(input),
+        (TokenKind::Punct(Punct::Comma), None) => {
+            let ((comma, component), rest) = Seq(COMMA, ComponentGrammar).run(input)?;
+            let ellipsis = component.ellipsis;
+            read.push((comma, component));
+            components(ellipsis, read, rest)
+        }
+        (_, _) => Ok((read, input)),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ComponentGrammar;
+
+impl Grammar for ComponentGrammar {
+    type Output = Component;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Component> {
+        let (modifiers, after) = ModifiersGrammar.run(input)?;
+        let modified = modifiers
+            .flags
+            .iter()
+            .any(|flag| !matches!(flag, Flag::Annotation(_)));
+        let after = match modified {
+            true => {
+                return Fail(
+                    Message::RecordComponentModifiers,
+                    Rule::Earlier(Earlier::Lexeme(input.pos)),
+                    PhantomData,
+                )
+                .run(after);
+            }
+            false => after,
+        };
+        let (ty, after) = UNRESTRICTED_UNCHECKED_TYPE_OR_VOID.run(after)?;
+        let (annotations, after) = ANNOTATIONS.run(after)?;
+        let (ellipsis, after) = match (
+            after
+                .current()
+                .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind),
+            annotations.first(),
+        ) {
+            (TokenKind::Punct(Punct::Ellipsis), _) => {
+                let (ellipsis, rest) = Any.run(after)?;
+                (Some(ellipsis), rest)
+            }
+            (_, Some(annotation)) => {
+                return Fail(
+                    Message::IllegalStartOfType,
+                    Rule::Earlier(Earlier::Token(annotation.start)),
+                    PhantomData,
+                )
+                .run(after);
+            }
+            (_, None) => (None, after),
+        };
+        let (name, rest) = match after
+            .current()
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+        {
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => Any.run(after)?,
+            _ => {
+                return Fail(
+                    Message::Expected(Accept::Identifier),
+                    Rule::PreviousEnd,
+                    PhantomData,
+                )
+                .run(after);
+            }
+        };
+        Ok((
+            Component {
+                modifiers,
+                ty: Piece::Tree(project(Construct::from(ty))),
+                annotations,
+                ellipsis,
+                name,
+            },
+            rest,
+        ))
+    }
+}
+
+impl From<TypeDeclaration> for Tree {
+    fn from(declaration: TypeDeclaration) -> Self {
+        let modifiers = Piece::Tree(Tree::from(declaration.modifiers));
+        let keyword = Piece::Token(declaration.keyword);
+        let name = Piece::Token(declaration.name);
+        let (kind, children): (NodeKind, Vec<Piece>) = match declaration.form {
+            Form::Class {
+                parameters,
+                extends,
+                implements,
+                permits,
+                body,
+            } => (
+                NodeKind::ClassDecl,
+                [modifiers, keyword, name]
+                    .into_iter()
+                    .chain(parameters.map(Piece::from))
+                    .chain(extends.map(|superclass| {
+                        Piece::Tree(Tree {
+                            kind: NodeKind::ExtendsClause,
+                            children: vec![
+                                Piece::Token(superclass.keyword),
+                                Piece::Tree(project(Construct::TypeOrVoid(superclass.ty))),
+                            ],
+                        })
+                    }))
+                    .chain(implements.map(|clause| clause.piece(NodeKind::ImplementsClause)))
+                    .chain(permits.map(Piece::from))
+                    .chain([Piece::from(body)])
+                    .collect(),
+            ),
+            Form::Interface {
+                at,
+                parameters,
+                extends,
+                permits,
+                body,
+            } => (
+                match at {
+                    Some(_) => NodeKind::AnnotationTypeDecl,
+                    None => NodeKind::InterfaceDecl,
+                },
+                std::iter::once(modifiers)
+                    .chain(at.map(Piece::Token))
+                    .chain([keyword, name])
+                    .chain(parameters.map(Piece::from))
+                    .chain(extends.map(|clause| clause.piece(NodeKind::ExtendsClause)))
+                    .chain(permits.map(Piece::from))
+                    .chain([Piece::from(body)])
+                    .collect(),
+            ),
+            Form::Enum { implements, body } => (
+                NodeKind::EnumDecl,
+                [modifiers, keyword, name]
+                    .into_iter()
+                    .chain(implements.map(|clause| clause.piece(NodeKind::ImplementsClause)))
+                    .chain([Piece::from(body)])
+                    .collect(),
+            ),
+            Form::Record {
+                parameters,
+                header,
+                implements,
+                body,
+            } => (
+                NodeKind::RecordDecl,
+                [modifiers, keyword, name]
+                    .into_iter()
+                    .chain(parameters.map(Piece::from))
+                    .chain([Piece::from(header)])
+                    .chain(implements.map(|clause| clause.piece(NodeKind::ImplementsClause)))
+                    .chain([Piece::from(body)])
+                    .collect(),
+            ),
+        };
+        Tree { kind, children }
+    }
+}
+
+impl Clause<TypeOrVoid> {
+    fn piece(self, kind: NodeKind) -> Piece {
+        let ty = |ty: TypeOrVoid| Piece::Tree(project(Construct::TypeOrVoid(ty)));
+        Piece::Tree(Tree {
+            kind,
+            children: [Piece::Token(self.keyword), ty(self.first)]
+                .into_iter()
+                .chain(
+                    self.rest
+                        .into_iter()
+                        .flat_map(|(comma, item)| [Piece::Token(comma), ty(item)]),
+                )
+                .collect(),
+        })
+    }
+}
+
+impl From<Clause<QualifiedName>> for Piece {
+    fn from(clause: Clause<QualifiedName>) -> Self {
+        let name = |name: QualifiedName| {
+            Piece::Tree(Tree {
+                kind: NodeKind::ClassType,
+                children: std::iter::once(name.first)
+                    .chain(name.rest.into_iter().flat_map(|(dot, part)| [dot, part]))
+                    .map(Piece::Token)
+                    .collect(),
+            })
+        };
+        Piece::Tree(Tree {
+            kind: NodeKind::PermitsClause,
+            children: [Piece::Token(clause.keyword), name(clause.first)]
+                .into_iter()
+                .chain(
+                    clause
+                        .rest
+                        .into_iter()
+                        .flat_map(|(comma, item)| [Piece::Token(comma), name(item)]),
+                )
+                .collect(),
+        })
+    }
+}
+
+impl From<TypeParameters> for Piece {
+    fn from(parameters: TypeParameters) -> Self {
+        Piece::Tree(Tree::from(parameters))
+    }
+}
+
+impl From<TypeParameters> for Tree {
+    fn from(parameters: TypeParameters) -> Self {
+        Tree {
+            kind: NodeKind::TypeParameters,
+            children: [Piece::Token(parameters.open), Piece::from(parameters.first)]
+                .into_iter()
+                .chain(
+                    parameters
+                        .rest
+                        .into_iter()
+                        .flat_map(|(comma, parameter)| [Piece::Token(comma), parameter.into()]),
+                )
+                .chain([Piece::Token(parameters.close)])
+                .collect(),
+        }
+    }
+}
+
+impl From<TypeParameter> for Piece {
+    fn from(parameter: TypeParameter) -> Self {
+        let ty = |ty: TypeOrVoid| Piece::Tree(project(Construct::TypeOrVoid(ty)));
+        let bound = parameter.bound.map(|bound| {
+            Piece::Tree(Tree {
+                kind: NodeKind::TypeBound,
+                children: [Piece::Token(bound.extends), ty(bound.first)]
+                    .into_iter()
+                    .chain(
+                        bound
+                            .rest
+                            .into_iter()
+                            .flat_map(|(amp, item)| [Piece::Token(amp), ty(item)]),
+                    )
+                    .collect(),
+            })
+        });
+        Piece::Tree(Tree {
+            kind: NodeKind::TypeParameter,
+            children: [
+                Piece::Tree(Tree {
+                    kind: NodeKind::Modifiers,
+                    children: parameter
+                        .annotations
+                        .into_iter()
+                        .map(Piece::Woven)
+                        .collect(),
+                }),
+                Piece::Token(parameter.name),
+            ]
+            .into_iter()
+            .chain(bound)
+            .collect(),
+        })
+    }
+}
+
+impl From<ClassBody> for Piece {
+    fn from(body: ClassBody) -> Self {
+        Piece::Tree(Tree::from(body))
+    }
+}
+
+impl From<ClassBody> for Tree {
+    fn from(body: ClassBody) -> Self {
+        Tree {
+            kind: NodeKind::ClassBody,
+            children: std::iter::once(Piece::Token(body.open))
+                .chain(body.members.into_iter().map(Piece::Woven))
+                .chain([Piece::Token(body.close)])
+                .collect(),
+        }
+    }
+}
+
+impl From<EnumBody> for Piece {
+    fn from(body: EnumBody) -> Self {
+        Piece::Tree(Tree {
+            kind: NodeKind::EnumBody,
+            children: std::iter::once(Piece::Token(body.open))
+                .chain(body.items.into_iter().map(|item| {
+                    match item {
+                        EnumItem::Constant(constant) => Piece::Tree(Tree {
+                            kind: NodeKind::EnumConstant,
+                            children: [
+                                Piece::Tree(Tree {
+                                    kind: NodeKind::Modifiers,
+                                    children: constant
+                                        .annotations
+                                        .into_iter()
+                                        .map(Piece::Woven)
+                                        .collect(),
+                                }),
+                                Piece::Token(constant.name),
+                            ]
+                            .into_iter()
+                            .chain(constant.arguments.map(Piece::Woven))
+                            .chain(constant.body.map(Piece::from))
+                            .collect(),
+                        }),
+                        EnumItem::Separator(separator) => Piece::Token(separator),
+                        EnumItem::Member(member) => Piece::Woven(member),
+                    }
+                }))
+                .chain([Piece::Token(body.close)])
+                .collect(),
+        })
+    }
+}
+
+impl From<RecordHeader> for Piece {
+    fn from(header: RecordHeader) -> Self {
+        let component = |component: Component| {
+            Piece::Tree(Tree {
+                kind: NodeKind::RecordComponent,
+                children: [Piece::Tree(Tree::from(component.modifiers)), component.ty]
+                    .into_iter()
+                    .chain(component.annotations.into_iter().map(Piece::Woven))
+                    .chain(component.ellipsis.map(Piece::Token))
+                    .chain([Piece::Token(component.name)])
+                    .collect(),
+            })
+        };
+        Piece::Tree(Tree {
+            kind: NodeKind::RecordHeader,
+            children: std::iter::once(Piece::Token(header.open))
+                .chain(header.components.into_iter().flat_map(|(first, rest)| {
+                    std::iter::once(component(first)).chain(
+                        rest.into_iter()
+                            .flat_map(|(comma, item)| [Piece::Token(comma), component(item)]),
+                    )
+                }))
+                .chain([Piece::Token(header.close)])
+                .collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    #[test]
+    fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 48] = [
+            (
+                "class A {}",
+                Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
+            ),
+            (
+                "final class A<T> extends B implements C, D {}",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (ExtendsClause (ClassType)) (ImplementsClause (ClassType) (ClassType)) (ClassBody)))",
+                ),
+            ),
+            (
+                "sealed interface I<T extends A & B> extends J, K permits L, m.N {}",
+                Ok(
+                    "(CompilationUnit (InterfaceDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers) (TypeBound (ClassType) (ClassType)))) (ExtendsClause (ClassType) (ClassType)) (PermitsClause (ClassType) (ClassType)) (ClassBody)))",
+                ),
+            ),
+            (
+                "@interface A { int x(); }",
+                Ok(
+                    "(CompilationUnit (AnnotationTypeDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (PrimitiveType) (FormalParameters)))))",
+                ),
+            ),
+            (
+                "enum E implements I { A, B(1), C { void f() {} }; int x; }",
+                Ok(
+                    "(CompilationUnit (EnumDecl (Modifiers) (ImplementsClause (ClassType)) (EnumBody (EnumConstant (Modifiers)) (EnumConstant (Modifiers) (Arguments (Literal))) (EnumConstant (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block)))) (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "enum E { , ; int x; }",
+                Ok(
+                    "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "enum E { ; }",
+                Ok("(CompilationUnit (EnumDecl (Modifiers) (EnumBody)))"),
+            ),
+            (
+                "enum E { , }",
+                Ok("(CompilationUnit (EnumDecl (Modifiers) (EnumBody)))"),
+            ),
+            (
+                "enum E { A, }",
+                Ok(
+                    "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers)))))",
+                ),
+            ),
+            (
+                "enum E { @A B, _ }",
+                Err((15, "underscore not allowed here")),
+            ),
+            (
+                "record R<T>(int x, @A String... ys) implements I { R {} }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (RecordHeader (RecordComponent (Modifiers) (PrimitiveType)) (RecordComponent (Modifiers (Annotation (QualifiedName))) (ClassType))) (ImplementsClause (ClassType)) (ClassBody (CompactConstructorDecl (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "record R() {}",
+                Ok("(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody)))"),
+            ),
+            (
+                "class A { class B { class C {} } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { class L {} } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalClassDecl (ClassDecl (Modifiers) (ClassBody))))))))",
+                ),
+            ),
+            (
+                "class A<@B T> {}",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers (Annotation (QualifiedName))))) (ClassBody)))",
+                ),
+            ),
+            (
+                "class A<T> extends B<T>.C {}",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (ExtendsClause (ClassType (TypeArguments (ClassType)))) (ClassBody)))",
+                ),
+            ),
+            (
+                "class A permits B {}",
+                Err((8, "invalid permits clause (...)")),
+            ),
+            ("enum E<T> {}", Err((7, "enums cannot be generic"))),
+            ("enum E<> {}", Err((6, "enums cannot be generic"))),
+            ("enum E<@A T> {}", Err((7, "enums cannot be generic"))),
+            ("class var {}", Err((6, "'var' not allowed here (...)"))),
+            ("class _ {}", Err((6, "underscore not allowed here"))),
+            ("class yield {}", Err((6, "'yield' not allowed here (...)"))),
+            (
+                "record R(final int x) {}",
+                Err((9, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(@A final int x) {}",
+                Err((9, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(int... xs, int y) {}",
+                Err((16, "varargs parameter must be the last parameter")),
+            ),
+            ("record R(int x,) {}", Err((15, "illegal start of type"))),
+            ("record R(int @A x) {}", Err((13, "illegal start of type"))),
+            ("record R(int x {}", Err((14, "',', ')', or '[' expected"))),
+            ("record R(int) {}", Err((12, "<identifier> expected"))),
+            ("enum E { , A }", Err((10, "'}' or ';' expected"))),
+            ("enum E { A B }", Err((10, "',', '}', or ';' expected"))),
+            (
+                "enum E { void f() {} }",
+                Err((9, "enum constant expected here")),
+            ),
+            (
+                "enum E { A; B; }",
+                Err((12, "enum constant not expected here")),
+            ),
+            ("enum E { <T> A }", Err((9, "illegal start of type"))),
+            ("enum E { @A <T> B }", Err((12, "illegal start of type"))),
+            ("enum E { @A }", Err((11, "<identifier> expected"))),
+            (
+                "enum E { record R() {} }",
+                Err((9, "enum constant expected here")),
+            ),
+            (
+                "enum E { E() {} }",
+                Ok(
+                    "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers) (Arguments) (ClassBody)))))",
+                ),
+            ),
+            ("record R() permits A {}", Err((10, "'{' expected"))),
+            (
+                "class A implements B, {}",
+                Err((22, "illegal start of type")),
+            ),
+            ("class A extends B, C {}", Err((17, "'{' expected"))),
+            ("class A<T {}", Err((9, "> expected"))),
+            ("class A<T>> {}", Err((9, "> expected"))),
+            (
+                "class A { int x; ",
+                Err((16, "reached end of file while parsing")),
+            ),
+            ("class {}", Err((5, "<identifier> expected"))),
+            ("class A", Err((7, "reached end of file while parsing"))),
+            (
+                "new A() {};",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source)
+                .map(|unit| unit.tree.to_string())
+                .map_err(|error| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source:?}"
+            );
+        }
+    }
+}

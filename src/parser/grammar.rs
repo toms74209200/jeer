@@ -82,6 +82,14 @@ pub(super) enum Message {
     TypeDeclarationExpected,
     DefinitionExpected,
     CompactSourcePackage,
+    InvalidPermits,
+    GenericEnum,
+    RestrictedTypeName(&'static str),
+    ExpectedBraceOrSemicolon,
+    ExpectedCommaBraceOrSemicolon,
+    EnumConstantExpected,
+    EnumConstantNotExpected,
+    RecordComponentModifiers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -280,6 +288,20 @@ impl Scan<'_> {
                 "class, interface, enum, or record expected".to_owned()
             }
             (Some(_), Message::DefinitionExpected) => super::DECLARATION_EXPECTED.to_owned(),
+            (Some(_), Message::InvalidPermits) => "invalid permits clause (...)".to_owned(),
+            (Some(_), Message::GenericEnum) => "enums cannot be generic".to_owned(),
+            (Some(_), Message::RestrictedTypeName(word)) => format!("'{word}' not allowed here (...)"),
+            (Some(_), Message::ExpectedBraceOrSemicolon) => "'}' or ';' expected".to_owned(),
+            (Some(_), Message::ExpectedCommaBraceOrSemicolon) => {
+                "',', '}', or ';' expected".to_owned()
+            }
+            (Some(_), Message::EnumConstantExpected) => "enum constant expected here".to_owned(),
+            (Some(_), Message::EnumConstantNotExpected) => {
+                "enum constant not expected here".to_owned()
+            }
+            (Some(_), Message::RecordComponentModifiers) => {
+                "record components cannot have modifiers".to_owned()
+            }
             (Some(_), Message::CompactSourcePackage) => {
                 "compact source file should not have package declaration".to_owned()
             }
