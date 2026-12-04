@@ -8,6 +8,7 @@ use super::grammar::{
 use super::modifiers::{Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
 use super::syntax::NodeKind;
+use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar, TypeParametersGrammar};
 use super::types::TYPE;
 use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
 use super::{Parsed, Parser, TypeContext};
@@ -35,7 +36,7 @@ enum Item {
     Import { keyword: Lexeme, body: Box<Import> },
     Empty(Lexeme),
     Module(Box<Module>),
-    Declaration(Woven),
+    Declaration(Box<TypeDeclaration>),
     Member(Woven),
 }
 
@@ -240,8 +241,8 @@ fn definition<'a>(
 ) -> Ran<'a, Vec<Item>> {
     let rest = match start(carried, input, declared) {
         Some(Start::Declaration) => {
-            let (declaration, rest) = Legacy(type_declaration).run(input)?;
-            read.push(Item::Declaration(declaration));
+            let (declaration, rest) = TypeDeclarationGrammar.run(input)?;
+            read.push(Item::Declaration(Box::new(declaration)));
             rest
         }
         Some(Start::Member) => {
@@ -328,11 +329,15 @@ fn speculated(input: Input<'_>) -> Option<Start> {
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let (parameters, after) = match kind(input, 0) {
-        TokenKind::Punct(Punct::Lt) => Legacy(|parser: &mut Parser| parser.type_parameters())
-            .run(input)
-            .map_or((Parameters::Untyped, input), |(_, rest)| {
-                (Parameters::Typed, rest)
-            }),
+        TokenKind::Punct(Punct::Lt) => TypeParametersGrammar.run(input).map_or(
+            (Parameters::Untyped, input),
+            |(parameters, rest)| {
+                (
+                    parameters.map_or(Parameters::Untyped, |_| Parameters::Typed),
+                    rest,
+                )
+            },
+        ),
         _ => (Parameters::Untyped, input),
     };
     match (kind(after, 0), kind(after, 1), parameters) {
@@ -355,12 +360,6 @@ fn speculated(input: Input<'_>) -> Option<Start> {
             }
         }
     }
-}
-
-fn type_declaration(parser: &mut Parser) -> Parsed {
-    let mut children = Vec::new();
-    parser.modifiers(&mut children)?;
-    parser.type_declaration(children)
 }
 
 fn member(parser: &mut Parser) -> Parsed {
@@ -398,7 +397,8 @@ impl From<CompilationUnit> for Tree {
                         keyword: module.keyword,
                         body: module.body,
                     })),
-                    Item::Declaration(woven) | Item::Member(woven) => Piece::Woven(woven),
+                    Item::Declaration(declaration) => Piece::Tree(Tree::from(*declaration)),
+                    Item::Member(woven) => Piece::Woven(woven),
                 }))
                 .collect(),
         }

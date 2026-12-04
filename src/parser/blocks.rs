@@ -13,6 +13,7 @@ use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Construct, Piece, Term, Tree, project};
 use super::switch::{Yielding, yielding};
 use super::syntax::{Element, Node, NodeKind};
+use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
 use super::types::{
     ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
@@ -86,7 +87,7 @@ pub(super) enum Executable {
 
 pub(super) enum Statement {
     Class {
-        declaration: Woven,
+        declaration: Box<TypeDeclaration>,
         at: Spot,
     },
     Variable {
@@ -169,12 +170,6 @@ const CLASS_KEYWORD: OneOf = OneOf(&[
 const INTERFACE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Interface)]);
 
 const MODIFIERS: Legacy = Legacy(|parser| parser.modifiers_node().map(|(_, node)| node));
-
-const LOCAL_CLASS: Legacy = Legacy(|parser| {
-    let mut modifiers = Vec::new();
-    parser.modifiers(&mut modifiers)?;
-    parser.type_declaration(modifiers)
-});
 
 fn sealing(input: Input) -> Sealing {
     let parser = Parser {
@@ -491,10 +486,10 @@ fn variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, S
 
 fn class(input: Input<'_>) -> Ran<'_, Statement> {
     let (_, after) = MODIFIERS.run(input)?;
-    let (declaration, rest) = LOCAL_CLASS.run(input)?;
+    let (declaration, rest) = TypeDeclarationGrammar.run(input)?;
     Ok((
         Statement::Class {
-            declaration,
+            declaration: Box::new(declaration),
             at: (after.pos, after.split),
         },
         rest,

@@ -18,13 +18,14 @@ mod projection;
 mod selectors;
 mod switch;
 pub mod syntax;
+mod type_declarations;
 mod types;
 mod units;
 
 use crate::lexer;
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
-use crate::parser::syntax::{Element, Node, NodeKind};
+use crate::parser::syntax::{Element, Node};
 use grammar::{Fails, Failure, Grammar, Input, Lexeme, Miss};
 use projection::{Construct, Piece, Tree, project};
 
@@ -42,8 +43,6 @@ const PREMATURE_EOF: &str = "reached end of file while parsing";
 enum Expected {
     LParen,
     RParen,
-    LBrace,
-    RBrace,
     Semicolon,
     Assign,
 }
@@ -347,8 +346,6 @@ impl Parser<'_> {
         let (kind, message) = match expected {
             Expected::LParen => (TokenKind::Punct(Punct::LParen), "'(' expected"),
             Expected::RParen => (TokenKind::Punct(Punct::RParen), "')' expected"),
-            Expected::LBrace => (TokenKind::Punct(Punct::LBrace), "'{' expected"),
-            Expected::RBrace => (TokenKind::Punct(Punct::RBrace), "'}' expected"),
             Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
             Expected::Assign => (TokenKind::Punct(Punct::Assign), "= expected"),
         };
@@ -375,45 +372,6 @@ impl Parser<'_> {
         }
     }
 
-    fn name(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        match self.kind(0) {
-            TokenKind::Keyword(Keyword::Underscore) => self.fail("underscore not allowed here"),
-            TokenKind::Keyword(Keyword::Assert) => self.fail(ASSERT_KEYWORD),
-            TokenKind::Keyword(Keyword::Enum) => self.fail(ENUM_KEYWORD),
-            TokenKind::Keyword(Keyword::This) => self.fail(RECEIVER_THIS),
-            _ => self.expect_identifier(out, Self::missing),
-        }
-    }
-
-    fn close_angle(&mut self, out: &mut Vec<Element>, expected: &str) -> Result<(), ParseError> {
-        let rest = match self.kind(0) {
-            TokenKind::Punct(Punct::Gt) => None,
-            TokenKind::Punct(Punct::GtGt) => Some(TokenKind::Punct(Punct::Gt)),
-            TokenKind::Punct(Punct::GtGtGt) => Some(TokenKind::Punct(Punct::GtGt)),
-            TokenKind::Punct(Punct::GtEq) => Some(TokenKind::Punct(Punct::Assign)),
-            TokenKind::Punct(Punct::GtGtEq) => Some(TokenKind::Punct(Punct::GtEq)),
-            TokenKind::Punct(Punct::GtGtGtEq) => Some(TokenKind::Punct(Punct::GtGtEq)),
-            _ => return self.fail(expected),
-        };
-        match (rest, self.token(0)) {
-            (Some(kind), Some(token)) => {
-                self.trivia(out);
-                out.push(Element::Token(Token {
-                    kind: TokenKind::Punct(Punct::Gt),
-                    start: token.start,
-                    end: token.start + 1,
-                }));
-                self.split = Some(Token {
-                    kind,
-                    start: token.start + 1,
-                    end: token.end,
-                });
-            }
-            _ => self.bump(out),
-        }
-        Ok(())
-    }
-
     fn probe<T>(
         &mut self,
         attempt: impl FnOnce(&mut Self) -> Result<T, ParseError>,
@@ -424,16 +382,6 @@ impl Parser<'_> {
         self.raw = raw;
         self.split = split;
         result
-    }
-
-    fn qualified_name(&mut self, kind: NodeKind) -> Parsed {
-        let mut children = Vec::new();
-        self.name(&mut children)?;
-        while self.kind(0) == TokenKind::Punct(Punct::Dot) {
-            self.bump(&mut children);
-            self.name(&mut children)?;
-        }
-        Ok(Element::Node(Node { kind, children }))
     }
 
     fn compilation_unit(&mut self) -> Result<Node, ParseError> {
@@ -469,6 +417,7 @@ enum TypeContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::syntax::NodeKind;
     use case_labels::{Analyzed, analyze};
 
     #[test]
@@ -539,7 +488,7 @@ mod tests {
                 r#"(CompilationUnit (ConstructorDecl (Modifiers) (FormalParameters) (Block)))"#,
             ),
             (
-                r#"public final class A<T extends B & C, U> extends D<T> implements E, F permits G, H { }"#,
+                r#"public sealed class A<T extends B & C, U> extends D<T> implements E, F permits G, H { }"#,
                 r#"(CompilationUnit (ClassDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers) (TypeBound (ClassType) (ClassType))) (TypeParameter (Modifiers))) (ExtendsClause (ClassType (TypeArguments (ClassType)))) (ImplementsClause (ClassType) (ClassType)) (PermitsClause (ClassType) (ClassType)) (ClassBody)))"#,
             ),
             (
@@ -1002,8 +951,6 @@ mod tests {
         let cases = [
             (Expected::LParen, "'(' expected"),
             (Expected::RParen, "')' expected"),
-            (Expected::LBrace, "'{' expected"),
-            (Expected::RBrace, "'}' expected"),
             (Expected::Semicolon, "';' expected"),
             (Expected::Assign, "= expected"),
         ];

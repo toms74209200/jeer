@@ -1,3 +1,4 @@
+use super::type_declarations::{ClassBody, ClassBodyGrammar};
 use std::marker::PhantomData;
 
 use super::TypeContext;
@@ -41,7 +42,7 @@ pub(super) struct Instance<A> {
     pub(super) annotations: Vec<Woven>,
     pub(super) class: ClassType<A>,
     pub(super) call: Call,
-    pub(super) body: Option<Woven>,
+    pub(super) body: Option<ClassBody>,
 }
 
 pub(super) struct Inner {
@@ -96,7 +97,7 @@ pub(super) struct ArrayRest {
 
 pub(super) enum Tail {
     Array(Box<ArrayRest>),
-    Instance(Call, Option<Woven>),
+    Instance(Call, Option<ClassBody>),
 }
 
 pub(super) enum Raw {
@@ -122,13 +123,10 @@ const EXPRESSION: Legacy = Legacy(|parser| parser.expression());
 
 const ELEMENT: Legacy = Legacy(|parser| parser.variable_initializer());
 
-type BodyGrammar = Map<Seq<Peek<OneOf>, Legacy>, fn(((), Woven)) -> Woven>;
+type BodyGrammar = Map<Seq<Peek<OneOf>, ClassBodyGrammar>, fn(((), ClassBody)) -> ClassBody>;
 
 const BODY: BodyGrammar = Map(
-    Seq(
-        Peek(OPEN_BRACE),
-        Legacy(|parser| parser.class_body(TypeContext::Other)),
-    ),
+    Seq(Peek(OPEN_BRACE), ClassBodyGrammar(TypeContext::Other)),
     |((), body)| body,
 );
 
@@ -424,7 +422,7 @@ const CREATED_CLASS: CreatedClassGrammar = Map(
 
 type TailGrammar = Alt<
     Map<ArrayRestGrammar, fn(ArrayRest) -> Tail>,
-    Alt<Map<Seq<CallGrammar, Opt<BodyGrammar>>, fn((Call, Option<Woven>)) -> Tail>, Fail<Tail>>,
+    Alt<Map<Seq<CallGrammar, Opt<BodyGrammar>>, fn((Call, Option<ClassBody>)) -> Tail>, Fail<Tail>>,
 >;
 
 const TAIL: TailGrammar = Alt(
@@ -665,7 +663,10 @@ pub(super) type InnerGrammar = Map<
                     Vec<Woven>,
                     (
                         Lexeme,
-                        (Option<CreatorArguments<TypeOrVoid>>, (Call, Option<Woven>)),
+                        (
+                            Option<CreatorArguments<TypeOrVoid>>,
+                            (Call, Option<ClassBody>),
+                        ),
                     ),
                 ),
             ),
