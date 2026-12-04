@@ -1,0 +1,618 @@
+use super::blocks::BlockStatementGrammar;
+use std::marker::PhantomData;
+
+use super::grammar::{
+    Ahead, Any, Earlier, Fail, Failure, Grammar, IDENTIFIER, Input, Legacy, Lexeme, Message, Opt,
+    Peek, Ran, Rule, Word, Woven,
+};
+use super::modifiers::{Modifiers, ModifiersGrammar};
+use super::projection::{Construct, Piece, Tree, project};
+use super::syntax::NodeKind;
+use super::types::TYPE;
+use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
+use super::{Parsed, Parser, TypeContext};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
+
+pub(super) struct CompilationUnit {
+    package: Option<Package>,
+    items: Vec<Item>,
+}
+
+struct Package {
+    modifiers: Modifiers,
+    keyword: Lexeme,
+    body: PackageBody,
+}
+
+struct Module {
+    modifiers: Modifiers,
+    open: Option<Lexeme>,
+    keyword: Lexeme,
+    body: ModuleBody,
+}
+
+enum Item {
+    Import { keyword: Lexeme, body: Box<Import> },
+    Empty(Lexeme),
+    Module(Box<Module>),
+    Declaration(Woven),
+    Member(Woven),
+}
+
+#[derive(Clone, Copy)]
+enum Packaged {
+    Declared,
+    Absent,
+}
+
+#[derive(Clone, Copy)]
+enum Turn {
+    First,
+    Later,
+}
+
+#[derive(Clone, Copy)]
+enum Carried {
+    Annotations,
+    Nothing,
+}
+
+enum Start {
+    Declaration,
+    Member,
+    Statement,
+    Empty,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CompilationUnitGrammar;
+
+impl Grammar for CompilationUnitGrammar {
+    type Output = CompilationUnit;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, CompilationUnit> {
+        let (package, carried, after) = package(input)?;
+        let packaged = match package {
+            Some(_) => Packaged::Declared,
+            None => Packaged::Absent,
+        };
+        let (items, rest) = items(Vec::new(), packaged, Turn::First, carried, after)?;
+        let member = items.iter().any(|item| matches!(item, Item::Member(_)));
+        match (&package, member) {
+            (Some(package), true) => {
+                Fail(Message::CompactSourcePackage, Rule::Current, PhantomData).run(Input {
+                    pos: package.keyword.at,
+                    split: None,
+                    ..rest
+                })
+            }
+            (_, _) => Ok((CompilationUnit { package, items }, rest)),
+        }
+    }
+}
+
+fn package(input: Input<'_>) -> Result<(Option<Package>, Carried, Input<'_>), Failure> {
+    let kind = |at: Input<'_>, ahead: usize| {
+        at.scan
+            .lexemes
+            .get(at.pos + ahead)
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+    };
+    let (modifiers, after) = match kind(input, 0) {
+        TokenKind::Punct(Punct::At) => ModifiersGrammar.run(input)?,
+        _ => (Modifiers::default(), input),
+    };
+    match (kind(after, 0), kind(input, 0)) {
+        (TokenKind::Keyword(Keyword::Package), _) => {
+            let modifiers = modifiers.unmodified(after)?;
+            let (keyword, after) = Any.run(after)?;
+            let (body, rest) = PACKAGE_BODY.run(after)?;
+            Ok((
+                Some(Package {
+                    modifiers,
+                    keyword,
+                    body,
+                }),
+                Carried::Nothing,
+                rest,
+            ))
+        }
+        (_, TokenKind::Punct(Punct::At)) => Ok((None, Carried::Annotations, input)),
+        (_, _) => Ok((None, Carried::Nothing, input)),
+    }
+}
+
+fn items(
+    mut read: Vec<Item>,
+    packaged: Packaged,
+    turn: Turn,
+    carried: Carried,
+    input: Input<'_>,
+) -> Ran<'_, Vec<Item>> {
+    let kind = |at: Input<'_>, ahead: usize| {
+        at.scan
+            .lexemes
+            .get(at.pos + ahead)
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+    };
+    let (semicolons, after) = match (turn, carried) {
+        (Turn::First, Carried::Nothing) => semicolons(Vec::new(), input)?,
+        (_, _) => (Vec::new(), input),
+    };
+    let first = semicolons.first().map(|semicolon| semicolon.at);
+    match (kind(after, 0), turn, carried, first) {
+        (TokenKind::Eof, _, _, _) => {
+            read.extend(semicolons.into_iter().map(Item::Empty));
+            Ok((read, after))
+        }
+        (TokenKind::Keyword(Keyword::Import), Turn::First, Carried::Nothing, Some(at)) => Fail(
+            Message::ExtraneousSemicolon,
+            Rule::Earlier(Earlier::Lexeme(at)),
+            PhantomData,
+        )
+        .run(after),
+        (TokenKind::Keyword(Keyword::Import), Turn::First, Carried::Nothing, None) => {
+            let (keyword, after) = Any.run(after)?;
+            let (body, rest) = IMPORT.run(after)?;
+            read.push(Item::Import {
+                keyword,
+                body: Box::new(body),
+            });
+            items(read, packaged, turn, carried, rest)
+        }
+        (_, _, _, _) => {
+            let (modifiers, declared) = match (kind(after, 0), carried) {
+                (TokenKind::Punct(Punct::Semicolon), Carried::Nothing) => {
+                    (Modifiers::default(), after)
+                }
+                (_, _) => ModifiersGrammar.run(after)?,
+            };
+            match (turn, kind(declared, 0), first) {
+                (Turn::First, TokenKind::Identifier, Some(at)) => Fail(
+                    Message::ExtraneousSemicolon,
+                    Rule::Earlier(Earlier::Lexeme(at)),
+                    PhantomData,
+                )
+                .run(declared),
+                (Turn::First, TokenKind::Identifier, None) => match module(modifiers, declared)? {
+                    Some((module, rest)) => {
+                        read.push(Item::Module(Box::new(module)));
+                        Ok((read, rest))
+                    }
+                    None => definition(read, packaged, carried, after, declared),
+                },
+                (_, _, _) => {
+                    read.extend(semicolons.into_iter().map(Item::Empty));
+                    definition(read, packaged, carried, after, declared)
+                }
+            }
+        }
+    }
+}
+
+fn semicolons(mut read: Vec<Lexeme>, input: Input<'_>) -> Ran<'_, Vec<Lexeme>> {
+    let kind = |at: Input<'_>, ahead: usize| {
+        at.scan
+            .lexemes
+            .get(at.pos + ahead)
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+    };
+    match kind(input, 0) {
+        TokenKind::Punct(Punct::Semicolon) => {
+            let (semicolon, rest) = Any.run(input)?;
+            read.push(semicolon);
+            semicolons(read, rest)
+        }
+        _ => Ok((read, input)),
+    }
+}
+
+fn module(modifiers: Modifiers, input: Input<'_>) -> Result<Option<(Module, Input<'_>)>, Failure> {
+    let (open, after) = Opt(Word("open")).run(input)?;
+    match (Opt(Word("module")).run(after)?, open) {
+        ((Some(_), _), _) => {
+            let modifiers = modifiers.unmodified(after)?;
+            let (keyword, after) = Any.run(after)?;
+            let (body, rest) = MODULE_BODY.run(after)?;
+            Ok(Some((
+                Module {
+                    modifiers,
+                    open,
+                    keyword,
+                    body,
+                },
+                rest,
+            )))
+        }
+        ((None, _), Some(_)) => Fail(Message::ExpectedModule, Rule::Current, PhantomData)
+            .run(after)
+            .map(|(module, _)| module),
+        ((None, _), None) => Ok(None),
+    }
+}
+
+fn definition<'a>(
+    mut read: Vec<Item>,
+    packaged: Packaged,
+    carried: Carried,
+    input: Input<'a>,
+    declared: Input<'a>,
+) -> Ran<'a, Vec<Item>> {
+    let rest = match start(carried, input, declared) {
+        Some(Start::Declaration) => {
+            let (declaration, rest) = Legacy(type_declaration).run(input)?;
+            read.push(Item::Declaration(declaration));
+            rest
+        }
+        Some(Start::Member) => {
+            let (member, rest) = Legacy(member).run(input)?;
+            read.push(Item::Member(member));
+            rest
+        }
+        Some(Start::Statement) => {
+            BlockStatementGrammar.run(declared)?;
+            return Fail(
+                Message::StatementNotExpected,
+                Rule::Earlier(Earlier::Lexeme(declared.pos)),
+                PhantomData,
+            )
+            .run(declared);
+        }
+        Some(Start::Empty) => {
+            let (semicolon, rest) = Any.run(declared)?;
+            read.push(Item::Empty(semicolon));
+            rest
+        }
+        None => {
+            return Fail(
+                match packaged {
+                    Packaged::Declared => Message::TypeDeclarationExpected,
+                    Packaged::Absent => Message::DefinitionExpected,
+                },
+                Rule::Current,
+                PhantomData,
+            )
+            .run(declared);
+        }
+    };
+    items(read, packaged, Turn::Later, Carried::Nothing, rest)
+}
+
+fn start(carried: Carried, input: Input<'_>, declared: Input<'_>) -> Option<Start> {
+    let kind = |at: Input<'_>, ahead: usize| {
+        at.scan
+            .lexemes
+            .get(at.pos + ahead)
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+    };
+    let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(declared);
+    match (kind(declared, 0), record, kind(declared, 1), carried) {
+        (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _, _)
+        | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface), _)
+        | (_, Ok(_), _, _) => Some(Start::Declaration),
+        (TokenKind::Punct(Punct::Semicolon), _, _, Carried::Nothing)
+            if input.pos == declared.pos =>
+        {
+            Some(Start::Empty)
+        }
+        (_, _, _, _) => speculated(declared).or(match kind(declared, 0) {
+            TokenKind::Keyword(
+                Keyword::If
+                | Keyword::While
+                | Keyword::Do
+                | Keyword::Switch
+                | Keyword::Return
+                | Keyword::Try
+                | Keyword::For
+                | Keyword::Assert
+                | Keyword::Break
+                | Keyword::Continue
+                | Keyword::Throw,
+            ) => Some(Start::Statement),
+            _ => None,
+        }),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Parameters {
+    Typed,
+    Untyped,
+}
+
+fn speculated(input: Input<'_>) -> Option<Start> {
+    let kind = |at: Input<'_>, ahead: usize| {
+        at.scan
+            .lexemes
+            .get(at.pos + ahead)
+            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+    };
+    let (parameters, after) = match kind(input, 0) {
+        TokenKind::Punct(Punct::Lt) => Legacy(|parser: &mut Parser| parser.type_parameters())
+            .run(input)
+            .map_or((Parameters::Untyped, input), |(_, rest)| {
+                (Parameters::Typed, rest)
+            }),
+        _ => (Parameters::Untyped, input),
+    };
+    match (kind(after, 0), kind(after, 1), parameters) {
+        (TokenKind::Punct(Punct::At), _, Parameters::Typed) => None,
+        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), _) => Some(Start::Member),
+        (TokenKind::Keyword(Keyword::Void), _, _) => match (kind(after, 1), kind(after, 2)) {
+            (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
+            (_, _) => None,
+        },
+        (_, _, _) => {
+            let (_, named) = TYPE.run(after).ok()?;
+            match (kind(named, 0), kind(named, 1), parameters) {
+                (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), _)
+                | (
+                    TokenKind::Identifier,
+                    TokenKind::Punct(Punct::Assign | Punct::Semicolon),
+                    Parameters::Untyped,
+                ) => Some(Start::Member),
+                (_, _, _) => None,
+            }
+        }
+    }
+}
+
+fn type_declaration(parser: &mut Parser) -> Parsed {
+    let mut children = Vec::new();
+    parser.modifiers(&mut children)?;
+    parser.type_declaration(children)
+}
+
+fn member(parser: &mut Parser) -> Parsed {
+    let mut children = Vec::new();
+    parser.modifiers(&mut children)?;
+    parser.method_or_field(children, TypeContext::Other)
+}
+
+impl From<CompilationUnit> for Tree {
+    fn from(unit: CompilationUnit) -> Self {
+        Tree {
+            kind: NodeKind::CompilationUnit,
+            children: unit
+                .package
+                .map(|package| {
+                    Piece::Tree(project(Construct::Package {
+                        modifiers: Tree::from(package.modifiers),
+                        keyword: package.keyword,
+                        body: package.body,
+                    }))
+                })
+                .into_iter()
+                .chain(unit.items.into_iter().map(|item| match item {
+                    Item::Import { keyword, body } => Piece::Tree(project(Construct::Import {
+                        keyword,
+                        body: *body,
+                    })),
+                    Item::Empty(semicolon) => Piece::Tree(Tree {
+                        kind: NodeKind::EmptyDecl,
+                        children: vec![Piece::Token(semicolon)],
+                    }),
+                    Item::Module(module) => Piece::Tree(project(Construct::Module {
+                        modifiers: Tree::from(module.modifiers),
+                        open: module.open,
+                        keyword: module.keyword,
+                        body: module.body,
+                    })),
+                    Item::Declaration(woven) | Item::Member(woven) => Piece::Woven(woven),
+                }))
+                .collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    #[test]
+    fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 42] = [
+            ("", Ok("(CompilationUnit)")),
+            (
+                "package a;",
+                Ok("(CompilationUnit (PackageDecl (Modifiers) (QualifiedName)))"),
+            ),
+            (
+                "@A package a.b;",
+                Ok(
+                    "(CompilationUnit (PackageDecl (Modifiers (Annotation (QualifiedName))) (QualifiedName)))",
+                ),
+            ),
+            (
+                "import a.B;\nimport static a.B.*;",
+                Ok("(CompilationUnit (ImportDecl) (ImportDecl))"),
+            ),
+            (
+                ";\nclass A {}",
+                Ok("(CompilationUnit (EmptyDecl) (ClassDecl (Modifiers) (ClassBody)))"),
+            ),
+            (
+                "package a;\n;\nclass A {}",
+                Ok(
+                    "(CompilationUnit (PackageDecl (Modifiers) (QualifiedName)) (EmptyDecl) (ClassDecl (Modifiers) (ClassBody)))",
+                ),
+            ),
+            (
+                "class A {}\n;",
+                Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)) (EmptyDecl))"),
+            ),
+            (
+                "module m {}",
+                Ok("(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))"),
+            ),
+            (
+                "open module m {}",
+                Ok("(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))"),
+            ),
+            (
+                "@A open module m {}",
+                Ok(
+                    "(CompilationUnit (ModuleDecl (Modifiers (Annotation (QualifiedName))) (QualifiedName)))",
+                ),
+            ),
+            (
+                "@A class A {}",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers (Annotation (QualifiedName))) (ClassBody)))",
+                ),
+            ),
+            (
+                "void f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "int x;",
+                Ok(
+                    "(CompilationUnit (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))",
+                ),
+            ),
+            (
+                "A() {}",
+                Ok("(CompilationUnit (ConstructorDecl (Modifiers) (FormalParameters) (Block)))"),
+            ),
+            (
+                "<T> A() {}",
+                Ok(
+                    "(CompilationUnit (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "record R() {}",
+                Ok("(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody)))"),
+            ),
+            (
+                "@interface A {}",
+                Ok("(CompilationUnit (AnnotationTypeDecl (Modifiers) (ClassBody)))"),
+            ),
+            (
+                "package a;\nvoid f() {}\nimport b.C;",
+                Err((23, "class, interface, enum, or record expected")),
+            ),
+            (";\nString s;", Err((0, "extraneous semicolon"))),
+            (
+                "@A ;",
+                Err((
+                    3,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            ("open ;", Err((5, "expected 'module'"))),
+            (";\n;\nimport a.B;", Err((0, "extraneous semicolon"))),
+            (
+                "package a;\n;\nimport b.C;",
+                Err((11, "extraneous semicolon")),
+            ),
+            (
+                "class A {}\n;\nimport a.B;",
+                Err((
+                    13,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "void f() {}\nimport a.B;",
+                Err((
+                    12,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "@A import a.B;",
+                Err((
+                    3,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "package a;\nint x;",
+                Err((0, "compact source file should not have package declaration")),
+            ),
+            (
+                "a.B() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (";\nrecord R() {}", Err((0, "extraneous semicolon"))),
+            (
+                "static open module m {}",
+                Err((12, "modifier static not allowed here")),
+            ),
+            (
+                "if (a) {}",
+                Err((
+                    0,
+                    "statements not expected outside of methods and initializers",
+                )),
+            ),
+            ("if (a {}", Err((5, "')' expected"))),
+            ("int x = 1", Err((9, "reached end of file while parsing"))),
+            (
+                "module m {}\nclass A {}",
+                Err((11, "<end of input> expected")),
+            ),
+            (
+                "public open module m {}",
+                Err((12, "modifier public not allowed here")),
+            ),
+            (
+                "@A\npackage a;\n@B package b;",
+                Err((17, "class, interface, enum, or record expected")),
+            ),
+            (
+                "<T> @A int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> int x;",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "void x;",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            ("public public class A {}", Err((7, "repeated modifier"))),
+            (
+                "@A public package a;",
+                Err((10, "modifier public not allowed here")),
+            ),
+            (
+                "public package a;",
+                Err((
+                    7,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source)
+                .map(|unit| unit.tree.to_string())
+                .map_err(|error| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source:?}"
+            );
+        }
+    }
+}

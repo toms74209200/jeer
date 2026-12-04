@@ -76,6 +76,12 @@ pub(super) enum Message {
     CaseDefaultOrBrace,
     InvalidYield,
     DefaultLabelNotAllowed,
+    ExtraneousSemicolon,
+    ExpectedModule,
+    StatementNotExpected,
+    TypeDeclarationExpected,
+    DefinitionExpected,
+    CompactSourcePackage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,6 +271,18 @@ impl Scan<'_> {
                 "module directive keyword or '}' expected".to_owned()
             }
             (Some(_), Message::ExpectedWord(word)) => format!("'{word}' expected"),
+            (Some(_), Message::ExtraneousSemicolon) => "extraneous semicolon".to_owned(),
+            (Some(_), Message::ExpectedModule) => "expected 'module'".to_owned(),
+            (Some(_), Message::StatementNotExpected) => {
+                "statements not expected outside of methods and initializers".to_owned()
+            }
+            (Some(_), Message::TypeDeclarationExpected) => {
+                "class, interface, enum, or record expected".to_owned()
+            }
+            (Some(_), Message::DefinitionExpected) => super::DECLARATION_EXPECTED.to_owned(),
+            (Some(_), Message::CompactSourcePackage) => {
+                "compact source file should not have package declaration".to_owned()
+            }
             (Some(_), Message::RepeatedModifier) => "repeated modifier".to_owned(),
             (Some(_), Message::IllegalStartOfType) => "illegal start of type".to_owned(),
             (Some(_), Message::IllegalStartOfExpression) => {

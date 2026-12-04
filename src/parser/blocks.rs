@@ -17,7 +17,7 @@ use super::types::{
     ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
 };
-use super::{Expected, ParseError, Parsed, Parser};
+use super::{Expected, Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 type Spot = (usize, Option<Token>);
@@ -959,11 +959,6 @@ impl Parser<'_> {
     pub(super) fn block(&mut self) -> Parsed {
         let block = self.read(BlockGrammar)?;
         Ok(Element::Node(self.weave(project(Construct::Block(block)))))
-    }
-
-    pub(super) fn block_statement(&mut self) -> Result<Vec<Element>, ParseError> {
-        let statement = self.read(Cut(BlockStatementGrammar))?;
-        Ok(self.thread(statement.into()))
     }
 }
 

@@ -68,7 +68,7 @@ pub(super) trait Dotted {
 
 pub(super) enum Construct {
     Package {
-        modifiers: Vec<Element>,
+        modifiers: Tree,
         keyword: Lexeme,
         body: PackageBody,
     },
@@ -77,7 +77,7 @@ pub(super) enum Construct {
         body: Import,
     },
     Module {
-        modifiers: Vec<Element>,
+        modifiers: Tree,
         open: Option<Lexeme>,
         keyword: Lexeme,
         body: ModuleBody,
@@ -114,10 +114,9 @@ pub(super) fn project(construct: Construct) -> Tree {
             body,
         } => Tree {
             kind: NodeKind::PackageDecl,
-            children: modifiers
+            children: [Piece::Tree(modifiers), token(keyword), qualified(body.name)]
                 .into_iter()
-                .map(Piece::Element)
-                .chain([token(keyword), qualified(body.name), token(body.semicolon)])
+                .chain([token(body.semicolon)])
                 .collect(),
         },
         Construct::Import { keyword, body } => {
@@ -217,9 +216,7 @@ pub(super) fn project(construct: Construct) -> Tree {
             });
             Tree {
                 kind: NodeKind::ModuleDecl,
-                children: modifiers
-                    .into_iter()
-                    .map(Piece::Element)
+                children: std::iter::once(Piece::Tree(modifiers))
                     .chain(open.into_iter().chain([keyword]).map(token))
                     .chain([qualified(body.name), token(body.left)])
                     .chain(directives)

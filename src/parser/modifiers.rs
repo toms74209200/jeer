@@ -1,6 +1,8 @@
+use std::marker::PhantomData;
+
 use super::grammar::{
-    Accept, Ahead, Alt, Any, COMMA, DOT, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map,
-    Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
+    Accept, Ahead, Alt, Any, COMMA, DOT, Earlier, Fail, Failure, Grammar, Input, Is, Lexeme, Many,
+    Map, Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::operators::{Conditional, UNARY};
 use super::projection::{Piece, Term, Tree};
@@ -94,6 +96,7 @@ pub(super) enum Modifier {
     Annotation(Box<Annotation>),
 }
 
+#[derive(Default)]
 pub(super) struct Modifiers {
     modifiers: Vec<Modifier>,
     flags: Vec<Flag>,
@@ -288,6 +291,24 @@ fn sealing(parser: &Parser) -> Option<Sealed> {
     match sealed_modifier(parser) {
         Some((sealed, next)) if continues(next) => Some(sealed),
         Some(_) | None => None,
+    }
+}
+
+impl Modifiers {
+    pub(super) fn unmodified(self, input: Input<'_>) -> Result<Modifiers, Failure> {
+        let refused = JAVAC_FLAG_ORDER
+            .iter()
+            .find(|(flag, _)| self.flags.contains(flag));
+        match refused {
+            Some((_, name)) => Fail(
+                Message::ModifierNotAllowed(name),
+                Rule::Current,
+                PhantomData,
+            )
+            .run(input)
+            .map(|(modifiers, _)| modifiers),
+            None => Ok(self),
+        }
     }
 }
 
