@@ -1,9 +1,11 @@
 use super::blocks::BlockStatementGrammar;
+use super::declarations::{Member, MemberGrammar};
 use std::marker::PhantomData;
 
+use super::TypeContext;
 use super::grammar::{
-    Ahead, Any, Earlier, Fail, Failure, Grammar, IDENTIFIER, Input, Legacy, Lexeme, Message, Opt,
-    Peek, Ran, Rule, Word, Woven,
+    Ahead, Any, Earlier, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek,
+    Ran, Rule, Word,
 };
 use super::modifiers::{Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
@@ -11,7 +13,6 @@ use super::syntax::NodeKind;
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar, TypeParametersGrammar};
 use super::types::TYPE;
 use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
-use super::{Parsed, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) struct CompilationUnit {
@@ -37,7 +38,7 @@ enum Item {
     Empty(Lexeme),
     Module(Box<Module>),
     Declaration(Box<TypeDeclaration>),
-    Member(Woven),
+    Member(Box<Member>),
 }
 
 #[derive(Clone, Copy)]
@@ -246,8 +247,8 @@ fn definition<'a>(
             rest
         }
         Some(Start::Member) => {
-            let (member, rest) = Legacy(member).run(input)?;
-            read.push(Item::Member(member));
+            let (member, rest) = MemberGrammar(TypeContext::Other).run(input)?;
+            read.push(Item::Member(Box::new(member)));
             rest
         }
         Some(Start::Statement) => {
@@ -362,12 +363,6 @@ fn speculated(input: Input<'_>) -> Option<Start> {
     }
 }
 
-fn member(parser: &mut Parser) -> Parsed {
-    let mut children = Vec::new();
-    parser.modifiers(&mut children)?;
-    parser.method_or_field(children, TypeContext::Other)
-}
-
 impl From<CompilationUnit> for Tree {
     fn from(unit: CompilationUnit) -> Self {
         Tree {
@@ -398,7 +393,7 @@ impl From<CompilationUnit> for Tree {
                         body: module.body,
                     })),
                     Item::Declaration(declaration) => Piece::Tree(Tree::from(*declaration)),
-                    Item::Member(woven) => Piece::Woven(woven),
+                    Item::Member(member) => Piece::Tree(Tree::from(*member)),
                 }))
                 .collect(),
         }

@@ -1,17 +1,15 @@
+use super::declarations::{Member, MemberGrammar, ParameterTypeGrammar};
 use std::marker::PhantomData;
 
 use super::grammar::{
-    AT, Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Legacy,
-    Lexeme, Many, Map, Message, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq, Woven,
+    AT, Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme,
+    Many, Map, Message, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq, Woven,
 };
 use super::modifiers::{Flag, Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
 use super::selectors::{CALL, Call};
 use super::syntax::NodeKind;
-use super::types::{
-    ANNOTATIONS, NameKind, SimpleName, TYPE_OR_VOID, TypeOrVoid,
-    UNRESTRICTED_UNCHECKED_TYPE_OR_VOID,
-};
+use super::types::{ANNOTATIONS, NameKind, SimpleName, TYPE_OR_VOID, TypeOrVoid};
 use super::units::{QUALIFIED_NAME, QualifiedName};
 use super::{Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -82,7 +80,7 @@ struct Bound {
 
 pub(super) struct ClassBody {
     open: Lexeme,
-    members: Vec<Woven>,
+    members: Vec<Member>,
     close: Lexeme,
 }
 
@@ -95,7 +93,7 @@ struct EnumBody {
 enum EnumItem {
     Constant(EnumConstant),
     Separator(Lexeme),
-    Member(Woven),
+    Member(Member),
 }
 
 struct EnumConstant {
@@ -200,7 +198,7 @@ impl Grammar for TypeDeclarationGrammar {
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
                 let (extends, after) = TypeList(EXTENDS).run(after)?;
                 let (permits, after) = permits(sealing, after)?;
-                let (body, rest) = ClassBodyGrammar(TypeContext::Other).run(after)?;
+                let (body, rest) = ClassBodyGrammar(TypeContext::Interface).run(after)?;
                 Ok((
                     TypeDeclaration {
                         modifiers,
@@ -453,18 +451,14 @@ impl Grammar for ClassBodyGrammar {
     }
 }
 
-fn members(context: TypeContext, mut read: Vec<Woven>, input: Input<'_>) -> Ran<'_, Vec<Woven>> {
+fn members(context: TypeContext, mut read: Vec<Member>, input: Input<'_>) -> Ran<'_, Vec<Member>> {
     match input
         .current()
         .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     {
         TokenKind::Punct(Punct::RBrace) | TokenKind::Eof => Ok((read, input)),
         _ => {
-            let (member, rest) = match context {
-                TypeContext::Record => Legacy(|parser| parser.member(TypeContext::Record)),
-                TypeContext::Other => Legacy(|parser| parser.member(TypeContext::Other)),
-            }
-            .run(input)?;
+            let (member, rest) = MemberGrammar(context).run(input)?;
             read.push(member);
             members(context, read, rest)
         }
@@ -575,7 +569,7 @@ fn enumerated<'a>(
             Fail(Message::EnumConstantExpected, Rule::Current, PhantomData).run(after)
         }
         (Placement::Member | Placement::Unknown, Section::Members) => {
-            let (member, after) = Legacy(|parser| parser.member(TypeContext::Other)).run(after)?;
+            let (member, after) = MemberGrammar(TypeContext::Other).run(after)?;
             read.push(EnumItem::Member(member));
             enumerated(name, section, read, after)
         }
@@ -749,28 +743,7 @@ impl Grammar for ComponentGrammar {
             }
             false => after,
         };
-        let (ty, after) = UNRESTRICTED_UNCHECKED_TYPE_OR_VOID.run(after)?;
-        let (annotations, after) = ANNOTATIONS.run(after)?;
-        let (ellipsis, after) = match (
-            after
-                .current()
-                .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind),
-            annotations.first(),
-        ) {
-            (TokenKind::Punct(Punct::Ellipsis), _) => {
-                let (ellipsis, rest) = Any.run(after)?;
-                (Some(ellipsis), rest)
-            }
-            (_, Some(annotation)) => {
-                return Fail(
-                    Message::IllegalStartOfType,
-                    Rule::Earlier(Earlier::Token(annotation.start)),
-                    PhantomData,
-                )
-                .run(after);
-            }
-            (_, None) => (None, after),
-        };
+        let ((ty, annotations, ellipsis), after) = ParameterTypeGrammar.run(after)?;
         let (name, rest) = match after
             .current()
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
@@ -788,7 +761,7 @@ impl Grammar for ComponentGrammar {
         Ok((
             Component {
                 modifiers,
-                ty: Piece::Tree(project(Construct::from(ty))),
+                ty: Piece::Tree(project(Construct::TypeOrVoid(ty))),
                 annotations,
                 ellipsis,
                 name,
@@ -992,7 +965,11 @@ impl From<ClassBody> for Tree {
         Tree {
             kind: NodeKind::ClassBody,
             children: std::iter::once(Piece::Token(body.open))
-                .chain(body.members.into_iter().map(Piece::Woven))
+                .chain(
+                    body.members
+                        .into_iter()
+                        .map(|member| Piece::Tree(Tree::from(member))),
+                )
                 .chain([Piece::Token(body.close)])
                 .collect(),
         }
@@ -1025,7 +1002,7 @@ impl From<EnumBody> for Piece {
                             .collect(),
                         }),
                         EnumItem::Separator(separator) => Piece::Token(separator),
-                        EnumItem::Member(member) => Piece::Woven(member),
+                        EnumItem::Member(member) => Piece::Tree(Tree::from(member)),
                     }
                 }))
                 .chain([Piece::Token(body.close)])

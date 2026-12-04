@@ -1301,10 +1301,10 @@ impl Projected for ArrayInitializer {
                 first,
                 rest,
                 trailing,
-            } => std::iter::once(Piece::Woven(first))
+            } => std::iter::once(Piece::from(*first))
                 .chain(
                     rest.into_iter()
-                        .flat_map(|(comma, element)| [Piece::Token(comma), Piece::Woven(element)]),
+                        .flat_map(|(comma, element)| [Piece::Token(comma), Piece::from(element)]),
                 )
                 .chain(trailing.map(Piece::Token))
                 .collect(),

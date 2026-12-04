@@ -6,20 +6,12 @@ use super::grammar::{
     IDENTIFIER, Input, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
     Opt, Peek, Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Woven,
 };
-use super::projection::{Construct, Piece, project};
+use super::projection::{Construct, project};
 use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::parser::syntax::Element;
 
 impl Parser<'_> {
-    pub(super) fn annotations(&mut self) -> Result<Vec<Element>, ParseError> {
-        let annotations = self.read(ANNOTATIONS)?;
-        Ok(annotations
-            .into_iter()
-            .flat_map(|annotation| self.thread(Piece::Woven(annotation)))
-            .collect())
-    }
-
     pub(super) fn declarator_dimensions(
         &mut self,
         out: &mut Vec<Element>,
@@ -35,17 +27,6 @@ impl Parser<'_> {
         );
         Ok(DeclaratorShape(first))
     }
-
-    pub(super) fn dimensions(&mut self, out: &mut Vec<Element>) -> Result<Dimensions, ParseError> {
-        let dimensions = self.read(DIMENSIONS)?;
-        let shape = shape(&dimensions);
-        out.extend(
-            dimensions.into_iter().map(|dimension| {
-                Element::Node(self.weave(project(Construct::Dimension(dimension))))
-            }),
-        );
-        Ok(shape)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +36,7 @@ pub(super) enum Dimensions {
     Annotated,
 }
 
-pub(super) struct DeclaratorShape(Dimensions);
+pub(super) struct DeclaratorShape(pub(super) Dimensions);
 
 impl DeclaratorShape {
     pub(super) fn declare(self, ty: VariableType) -> Result<Compound, ParseError> {
@@ -153,7 +134,7 @@ pub(super) enum TypeOrVoid {
     Type(Type),
 }
 
-pub(super) struct Unrestricted<T>(T);
+pub(super) struct Unrestricted<T>(pub(super) T);
 
 pub(super) enum Ending {
     Void(Unrestricted<TypeOrVoid>),
@@ -898,7 +879,14 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let annotations = parser.annotations().expect("the annotations read");
+            let annotations: Vec<Element> = parser
+                .read(super::ANNOTATIONS)
+                .expect("the annotations read")
+                .into_iter()
+                .flat_map(|annotation| {
+                    parser.thread(super::super::projection::Piece::Woven(annotation))
+                })
+                .collect();
 
             let shown: String = annotations
                 .iter()
@@ -939,9 +927,13 @@ mod tests {
             let mut parser = Parser::from(&scanned);
             let mut dimensions = Vec::new();
 
-            let read_shape = parser
-                .dimensions(&mut dimensions)
-                .expect("the dimensions read");
+            let read = parser.read(super::DIMENSIONS).expect("the dimensions read");
+            let read_shape = super::shape(&read);
+            dimensions.extend(read.into_iter().map(|dimension| {
+                Element::Node(parser.weave(super::super::projection::project(
+                    super::super::projection::Construct::Dimension(dimension),
+                )))
+            }));
 
             let shown: String = dimensions
                 .iter()
@@ -973,51 +965,65 @@ mod tests {
 
     #[test]
     fn when_take_with_each_type_construct_then_returns_its_tree_or_javac_s_error() {
-        let ty: Take = &|p| p.take(super::TYPE, super::super::projection::Construct::Type);
+        let ty: Take = &|p| {
+            p.read(super::TYPE).map(|output| {
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
+            })
+        };
         let unchecked: Take = &|p| {
-            p.take(
-                super::UNCHECKED_TYPE,
-                super::super::projection::Construct::Type,
-            )
+            p.read(super::UNCHECKED_TYPE).map(|output| {
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
+            })
         };
         let type_or_void: Take = &|p| {
-            p.take(
-                super::TYPE_OR_VOID,
-                super::super::projection::Construct::TypeOrVoid,
-            )
+            p.read(super::TYPE_OR_VOID).map(|output| {
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::TypeOrVoid(output),
+                )))
+            })
         };
         let unrestricted: Take = &|p| {
-            p.take(
-                super::UNRESTRICTED_TYPE,
-                super::super::projection::Construct::from,
-            )
+            p.read(super::UNRESTRICTED_TYPE).map(|output| {
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::from(output),
+                )))
+            })
         };
         let thrown: Take = &|p| {
-            p.take(
-                super::THROWN_TYPE,
-                super::super::projection::Construct::Type,
-            )
+            p.read(super::THROWN_TYPE).map(|output| {
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
+            })
         };
         let base: Take = &|p| {
-            p.take(
-                super::Map(super::TYPE_BASE, |base| super::Type {
-                    base,
-                    dimensions: Vec::new(),
-                }),
-                super::super::projection::Construct::Type,
-            )
+            p.read(super::Map(super::TYPE_BASE, |base| super::Type {
+                base,
+                dimensions: Vec::new(),
+            }))
+            .map(|output| {
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
+            })
         };
         let class: Take = &|p| {
-            p.take(
-                super::Map(super::CLASS_TYPE, |class| super::Type {
-                    base: super::Base {
-                        annotations: Vec::new(),
-                        kind: super::BaseKind::Class(class),
-                    },
-                    dimensions: Vec::new(),
-                }),
-                super::super::projection::Construct::Type,
-            )
+            p.read(super::Map(super::CLASS_TYPE, |class| super::Type {
+                base: super::Base {
+                    annotations: Vec::new(),
+                    kind: super::BaseKind::Class(class),
+                },
+                dimensions: Vec::new(),
+            }))
+            .map(|output| {
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
+            })
         };
         let cases: [Case; 23] = [
             ("int", ty, Ok(("(PrimitiveType)", "int"))),
@@ -1180,7 +1186,7 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let taken = parser.read_if(super::TYPE_ARGUMENTS).map(|read| {
+            let taken = parser.read(super::Opt(super::TYPE_ARGUMENTS)).map(|read| {
                 read.map(|arguments| {
                     Element::Node(
                         parser.weave(super::super::projection::Projected::tree(arguments)),

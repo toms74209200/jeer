@@ -1,10 +1,10 @@
 use super::control::{Simple, SimpleStatement};
-use super::declarations::{Scope, VariableType};
+use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
     AT, Accept, Ahead, Alt, Bridged, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER,
     Input, Is, LEFT_BRACE, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
     Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
-    Woven, bridged,
+    Woven,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Sealed, sealed_modifier};
@@ -18,7 +18,7 @@ use super::types::{
     ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
 };
-use super::{Expected, Parsed, Parser};
+use super::{Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 type Spot = (usize, Option<Token>);
@@ -33,7 +33,7 @@ pub(super) enum Modifiers {
 pub(super) struct LocalVariable {
     pub(super) modifiers: Modifiers,
     pub(super) ty: TypeOrVoid,
-    pub(super) declarators: Bridged<Vec<Element>>,
+    pub(super) declarators: LocalDeclarators,
 }
 
 pub(super) struct StatementExpression(Term);
@@ -456,16 +456,12 @@ impl Grammar for ExpressionStatement {
 
 fn declared(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, LocalVariable> {
     let variable_type = VariableType::from(&ty);
-    let (declarators, rest) = bridged(input, |parser| {
-        let mut declarators = Vec::new();
-        parser.variable_declarators(&mut declarators, variable_type, Scope::Local)?;
-        Ok(declarators)
-    })?;
+    let (declarators, rest) = declarators(variable_type, Scope::Local, input)?;
     Ok((
         LocalVariable {
             modifiers,
             ty,
-            declarators,
+            declarators: LocalDeclarators::Listed(declarators),
         },
         rest,
     ))
@@ -602,18 +598,12 @@ fn each(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, ForSt
     match Peek(Ahead(LAX_IDENTIFIER, Ahead(DIMENSIONS, COLON))).run(input) {
         Ok(_) => {
             let variable_type = VariableType::from(&ty);
-            let (declarators, rest) = bridged(input, |parser| {
-                let mut variable = Vec::new();
-                parser.expect_identifier(&mut variable, Parser::missing)?;
-                let shape = parser.declarator_dimensions(&mut variable)?;
-                shape.declare(variable_type)?;
-                Ok(variable)
-            })?;
+            let (declarator, rest) = enhanced(variable_type, input)?;
             Ok((
                 ForStart::Each(Box::new(LocalVariable {
                     modifiers,
                     ty,
-                    declarators,
+                    declarators: LocalDeclarators::Bare(declarator),
                 })),
                 rest,
             ))
@@ -705,20 +695,12 @@ impl Grammar for ForUpdateGrammar {
 
 fn resource_variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, Resource> {
     let variable_type = VariableType::from(&ty);
-    let (declarators, rest) = bridged(input, |parser| {
-        let mut resource = Vec::new();
-        parser.expect_identifier(&mut resource, Parser::missing)?;
-        let shape = parser.declarator_dimensions(&mut resource)?;
-        parser.expect(Expected::Assign, &mut resource)?;
-        resource.push(parser.expression()?);
-        shape.declare(variable_type)?;
-        Ok(resource)
-    })?;
+    let (declarator, rest) = resource(variable_type, input)?;
     Ok((
         Resource::Variable(Box::new(LocalVariable {
             modifiers,
             ty,
-            declarators,
+            declarators: LocalDeclarators::Bare(declarator),
         })),
         rest,
     ))

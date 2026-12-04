@@ -1,11 +1,13 @@
+use super::declarations::{Initializer, VariableInitializerGrammar};
 use super::type_declarations::{ClassBody, ClassBodyGrammar};
 use std::marker::PhantomData;
 
+use super::Scan;
 use super::TypeContext;
 use super::grammar::{
-    Accept, Ahead, Alt, Any, COMMA, Check, Cut, DOT, Earlier, Fail, Failure, Here, Is,
-    LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition,
-    RIGHT_BRACE, RIGHT_BRACKET, Reason, Rule, Seq, Woven,
+    Accept, Ahead, Alt, Any, COMMA, Check, Cut, DOT, Earlier, Fail, Failure, Grammar, Here, Input,
+    Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition,
+    PushBack, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, Seq, Woven,
 };
 use super::selectors::{ARGUMENTS, ArgumentsGrammar, CALL, Call, CallGrammar, Explicit};
 use super::types::{
@@ -68,8 +70,8 @@ pub(super) enum Elements {
     Empty,
     Comma(Lexeme),
     Listed {
-        first: Woven,
-        rest: Vec<(Lexeme, Woven)>,
+        first: Box<Initializer>,
+        rest: Vec<(Lexeme, Initializer)>,
         trailing: Option<Lexeme>,
     },
 }
@@ -121,7 +123,7 @@ const AT: OneOf = OneOf(&[TokenKind::Punct(Punct::At)]);
 
 const EXPRESSION: Legacy = Legacy(|parser| parser.expression());
 
-const ELEMENT: Legacy = Legacy(|parser| parser.variable_initializer());
+const ELEMENT: VariableInitializerGrammar = VariableInitializerGrammar;
 
 type BodyGrammar = Map<Seq<Peek<OneOf>, ClassBodyGrammar>, fn(((), ClassBody)) -> ClassBody>;
 
@@ -135,8 +137,11 @@ type ElementsGrammar = Alt<
     Alt<
         Map<Peek<OneOf>, fn(()) -> Elements>,
         Map<
-            Seq<Legacy, Seq<Many<Seq<Ahead<Is, Not>, Legacy>>, Opt<Is>>>,
-            fn((Woven, (Vec<(Lexeme, Woven)>, Option<Lexeme>))) -> Elements,
+            Seq<
+                VariableInitializerGrammar,
+                Seq<Many<Seq<Ahead<Is, Not>, VariableInitializerGrammar>>, Opt<Is>>,
+            >,
+            fn((Initializer, (Vec<(Lexeme, Initializer)>, Option<Lexeme>))) -> Elements,
         >,
     >,
 >;
@@ -157,7 +162,7 @@ const ELEMENTS: ElementsGrammar = Alt(
                 ),
             ),
             |(first, (rest, trailing))| Elements::Listed {
-                first,
+                first: Box::new(first),
                 rest,
                 trailing,
             },
@@ -179,46 +184,63 @@ pub(super) const ARRAY_INITIALIZER: ArrayInitializerGrammar = Map(
 
 type Position = (usize, Option<Token>);
 
-type BracketGrammar = Check<
-    Seq<Here, Seq<AnnotationsGrammar, Seq<Opt<Seq<OneOf, Is>>, Here>>>,
-    fn(
-        (Position, (Vec<Woven>, (Option<(Lexeme, Lexeme)>, Position))),
-    ) -> Result<Dimension, Failure>,
->;
+#[derive(Clone, Copy)]
+pub(super) struct Brackets;
 
-const BRACKET: BracketGrammar = Check(
-    Seq(
-        Here,
-        Seq(
-            ANNOTATIONS,
-            Seq(Opt(Seq(OPEN_BRACKET, RIGHT_BRACKET)), Here),
-        ),
-    ),
-    |((start, _), (annotations, (pair, (at, split))))| match pair {
-        Some((open, close)) => Ok(Dimension {
-            annotations,
-            open,
-            close,
-        }),
-        None => Err(Failure {
-            reason: Reason::Failed(Proposition {
-                message: Message::IllegalStartOfExpression,
-                rule: Rule::Earlier(Earlier::Lexeme(start)),
-                at,
-                split,
-            }),
-            committed: true,
-        }),
-    },
-);
+impl Grammar for Brackets {
+    type Output = Vec<Dimension>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Vec<Dimension>> {
+        brackets(Vec::new(), input)
+    }
+}
 
-type BracketsGrammar =
-    Many<Map<Seq<Peek<Alt<OneOf, OneOf>>, BracketGrammar>, fn(((), Dimension)) -> Dimension>>;
+fn brackets(mut read: Vec<Dimension>, input: Input<'_>) -> Ran<'_, Vec<Dimension>> {
+    match Peek(Alt(OPEN_BRACKET, AT)).run(input) {
+        Err(_) => Ok((read, input)),
+        Ok(_) => {
+            let (((start, _), (annotations, (pair, (at, split)))), rest) = Seq(
+                Here,
+                Seq(
+                    ANNOTATIONS,
+                    Seq(Opt(Seq(OPEN_BRACKET, RIGHT_BRACKET)), Here),
+                ),
+            )
+            .run(input)?;
+            match (pair, input.scan.pushback) {
+                (Some((open, close)), _) => {
+                    read.push(Dimension {
+                        annotations,
+                        open,
+                        close,
+                    });
+                    brackets(read, rest)
+                }
+                (None, PushBack::Permitted) => Ok((
+                    read,
+                    Input {
+                        scan: Scan {
+                            pushed: Some(start),
+                            ..rest.scan
+                        },
+                        ..rest
+                    },
+                )),
+                (None, PushBack::Refused) => Err(Failure {
+                    reason: Reason::Failed(Proposition {
+                        message: Message::IllegalStartOfExpression,
+                        rule: Rule::Earlier(Earlier::Lexeme(start)),
+                        at,
+                        split,
+                    }),
+                    committed: true,
+                }),
+            }
+        }
+    }
+}
 
-const BRACKETS: BracketsGrammar = Many(Map(
-    Seq(Peek(Alt(OPEN_BRACKET, AT)), BRACKET),
-    |((), dimension)| dimension,
-));
+const BRACKETS: Brackets = Brackets;
 
 type SizedLevelGrammar = Map<
     Seq<
@@ -248,7 +270,7 @@ const SIZED_LEVEL: SizedLevelGrammar = Map(
 );
 
 type EmptyLevelGrammar = Map<
-    Seq<Peek<Alt<OneOf, OneOf>>, Seq<AnnotationsGrammar, Seq<Any, Seq<Is, BracketsGrammar>>>>,
+    Seq<Peek<Alt<OneOf, OneOf>>, Seq<AnnotationsGrammar, Seq<Any, Seq<Is, Brackets>>>>,
     fn(((), (Vec<Woven>, (Lexeme, (Lexeme, Vec<Dimension>))))) -> Vec<Dimension>,
 >;
 
@@ -277,7 +299,7 @@ const INITIALIZED: InitializedGrammar = Alt(
 
 type BracketedGrammar = Alt<
     Map<
-        Seq<OneOf, Seq<BracketsGrammar, InitializedGrammar>>,
+        Seq<OneOf, Seq<Brackets, InitializedGrammar>>,
         fn((Lexeme, (Vec<Dimension>, ArrayInitializer))) -> Bracketed,
     >,
     Map<

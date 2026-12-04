@@ -1,33 +1,33 @@
-use super::creators::ARRAY_INITIALIZER;
-use super::projection::{Construct, Tree};
-use super::type_declarations::{TypeDeclarationGrammar, TypeParametersGrammar};
-use super::types::{
-    DeclaratorShape, Dimensions, NameKind, THROWN_TYPE, TypeName, TypeOrVoid, UNRESTRICTED_TYPE,
-    UNRESTRICTED_UNCHECKED_TYPE_OR_VOID, shape,
-};
-use super::{Expected, ParseError, Parsed, Parser, TypeContext};
-use crate::lexer::token::{Keyword, Punct, TokenKind};
-use crate::parser::syntax::{Element, Node, NodeKind};
+use std::marker::PhantomData;
 
-#[derive(Clone, Copy)]
-pub(super) enum Arity {
-    Fixed,
-    Variable(usize),
-}
+use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
+use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
+use super::grammar::{
+    Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
+    Message, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq, Woven,
+};
+use super::modifiers::{ElementValue, ElementValueGrammar, Flag, Modifiers, ModifiersGrammar};
+use super::operators::Expression;
+use super::projection::{Construct, Piece, Term, Tree, project};
+use super::syntax::NodeKind;
+use super::type_declarations::{
+    TypeDeclaration, TypeDeclarationGrammar, TypeParameters, TypeParametersGrammar,
+};
+use super::types::{
+    ANNOTATIONS, DIMENSIONS, DeclaratorShape, Dimension, Dimensions, NameKind, THROWN_TYPE, Type,
+    TypeName, TypeOrVoid, UNRESTRICTED_TYPE, UNRESTRICTED_UNCHECKED_TYPE_OR_VOID, Unrestricted,
+    shape,
+};
+use super::{ParseError, Parser, TypeContext};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
 
-enum AfterAnnotations {
-    Constructor,
-    Void,
-    Other,
-}
-
 pub(super) enum VariableType {
     Explicit,
-    Var(super::ParseError),
-    VarArray(super::ParseError),
-    Restricted(super::ParseError),
+    Var(ParseError),
+    VarArray(ParseError),
+    Restricted(ParseError),
 }
 
 impl From<&TypeOrVoid> for VariableType {
@@ -68,11 +68,7 @@ impl From<&TypeOrVoid> for VariableType {
 pub(super) enum Scope {
     Local,
     Member,
-}
-
-enum Name {
-    Unnamed,
-    Named,
+    Constant,
 }
 
 #[derive(Clone, Copy)]
@@ -81,311 +77,1351 @@ pub(super) enum Compound {
     Other,
 }
 
-enum Starts {
-    Type,
-    Other,
+pub(super) enum Initializer {
+    Array(ArrayInitializer),
+    Expression(Term),
+}
+
+pub(super) struct Declarator {
+    pub(super) name: Lexeme,
+    pub(super) dimensions: Vec<Dimension>,
+    pub(super) initializer: Option<(Lexeme, Initializer)>,
+}
+
+pub(super) struct Declarators {
+    first: Declarator,
+    rest: Vec<(Lexeme, Declarator)>,
+}
+
+pub(super) enum Member {
+    Empty(Lexeme),
+    Type(Box<TypeDeclaration>),
+    Initializer {
+        modifiers: Modifiers,
+        block: Block,
+    },
+    Compact {
+        modifiers: Modifiers,
+        name: Lexeme,
+        block: Block,
+    },
+    Method(Box<Method>),
+    Field(Box<Field>),
+}
+
+type Throws = (Lexeme, Type, Vec<(Lexeme, Type)>);
+
+pub(super) struct Method {
+    modifiers: Modifiers,
+    parameters: Option<TypeParameters>,
+    returns: Returns,
+    name: Lexeme,
+    formals: FormalParameters,
+    dimensions: Vec<Dimension>,
+    throws: Option<Throws>,
+    body: Body,
 }
 
 enum Returns {
     Constructor,
-    Void,
-    Value,
+    Void {
+        annotations: Vec<Woven>,
+        keyword: Lexeme,
+    },
+    Value(Type),
 }
 
-impl Parser<'_> {
-    pub(super) fn member(&mut self, context: TypeContext) -> Parsed {
-        let mut children = Vec::new();
-        if self.kind(0) == TokenKind::Punct(Punct::Semicolon) {
-            self.bump(&mut children);
-            return Ok(Element::Node(Node {
-                kind: NodeKind::EmptyDecl,
-                children,
-            }));
-        }
-        let starts = self.probe(|p| {
-            p.modifiers(&mut Vec::new())?;
-            Ok(match (p.kind(0), p.text(0), p.kind(1)) {
-                (
-                    TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
-                    | TokenKind::Punct(Punct::At),
-                    _,
-                    _,
-                )
-                | (TokenKind::Identifier, "record", TokenKind::Identifier) => Starts::Type,
-                (_, _, _) => Starts::Other,
+enum Body {
+    Block(Block),
+    Default {
+        keyword: Lexeme,
+        value: ElementValue,
+        semicolon: Lexeme,
+    },
+    Abstract(Lexeme),
+}
+
+pub(super) struct Field {
+    modifiers: Modifiers,
+    ty: Type,
+    declarators: Declarators,
+    semicolon: Lexeme,
+}
+
+pub(super) struct FormalParameters {
+    open: Lexeme,
+    parameters: Option<(Parameter, Vec<(Lexeme, Parameter)>)>,
+    close: Lexeme,
+}
+
+enum Parameter {
+    Formal {
+        modifiers: Modifiers,
+        ty: TypeOrVoid,
+        annotations: Vec<Woven>,
+        ellipsis: Option<Lexeme>,
+        name: Lexeme,
+        dimensions: Vec<Dimension>,
+    },
+    Receiver {
+        modifiers: Modifiers,
+        ty: TypeOrVoid,
+        qualifier: Option<(Lexeme, Lexeme)>,
+        this: Lexeme,
+    },
+}
+
+enum Start {
+    Empty,
+    Type,
+    Initializer,
+    Statement,
+    Declared,
+}
+
+enum Head {
+    Constructor,
+    Compact,
+    Void,
+    Typed,
+}
+
+const THROWS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Throws)]);
+
+#[derive(Clone, Copy)]
+enum Parameterized {
+    Generic,
+    Plain,
+}
+
+fn kind_at(input: Input<'_>, ahead: usize) -> TokenKind {
+    let view = Parser {
+        scan: input.scan,
+        pos: input.pos,
+        raw: 0,
+        split: input.split,
+    };
+    view.kind(ahead)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct MemberGrammar(pub(super) TypeContext);
+
+impl Grammar for MemberGrammar {
+    type Output = Member;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Member> {
+        let (modifiers, after) = match kind_at(input, 0) {
+            TokenKind::Punct(Punct::Semicolon) => (Modifiers::default(), input),
+            _ => ModifiersGrammar.run(input)?,
+        };
+        let view = Parser {
+            scan: after.scan,
+            pos: after.pos,
+            raw: 0,
+            split: after.split,
+        };
+        let bare = modifiers
+            .flags
+            .iter()
+            .all(|flag| matches!(flag, Flag::Keyword(Keyword::Static)));
+        let start = match (
+            kind_at(input, 0),
+            view.kind(0),
+            view.text(0),
+            view.kind(1),
+            bare,
+        ) {
+            (TokenKind::Punct(Punct::Semicolon), _, _, _, _) => Start::Empty,
+            (
+                _,
+                TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
+                | TokenKind::Punct(Punct::At),
+                _,
+                _,
+                _,
+            )
+            | (_, TokenKind::Identifier, "record", TokenKind::Identifier, _) => Start::Type,
+            (_, TokenKind::Punct(Punct::LBrace), _, _, true) => Start::Initializer,
+            (
+                _,
+                TokenKind::Keyword(
+                    Keyword::If
+                    | Keyword::While
+                    | Keyword::Do
+                    | Keyword::Switch
+                    | Keyword::Return
+                    | Keyword::Try
+                    | Keyword::For
+                    | Keyword::Assert
+                    | Keyword::Break
+                    | Keyword::Continue
+                    | Keyword::Throw,
+                ),
+                _,
+                _,
+                _,
+            ) => Start::Statement,
+            (_, _, _, _, _) => Start::Declared,
+        };
+        match start {
+            Start::Empty => Map(SEMICOLON, Member::Empty).run(input),
+            Start::Type => Map(TypeDeclarationGrammar, |declaration| {
+                Member::Type(Box::new(declaration))
             })
-        })?;
-        if let Starts::Type = starts {
-            let declaration = self.read(TypeDeclarationGrammar)?;
-            return Ok(Element::Node(self.weave(Tree::from(declaration))));
-        }
-        self.modifiers(&mut children)?;
-        match (self.kind(0), self.text(0), self.kind(1), self.kind(2)) {
-            (TokenKind::Punct(Punct::LBrace), _, _, _) => {
-                children.push(self.block()?);
-                Ok(Element::Node(Node {
-                    kind: NodeKind::Initializer,
-                    children,
-                }))
+            .run(input),
+            Start::Initializer => initializer(self.0, modifiers, after),
+            Start::Statement => {
+                BlockStatementGrammar.run(after)?;
+                Fail(
+                    Message::StatementNotExpected,
+                    Rule::Earlier(Earlier::Lexeme(after.pos)),
+                    PhantomData,
+                )
+                .run(after)
             }
-            (TokenKind::Identifier, _, TokenKind::Punct(Punct::LBrace), _)
-                if context == TypeContext::Record =>
-            {
-                self.bump(&mut children);
-                children.push(self.block()?);
-                Ok(Element::Node(Node {
-                    kind: NodeKind::CompactConstructorDecl,
-                    children,
-                }))
-            }
-            _ => self.method_or_field(children, context),
+            Start::Declared => declared(self.0, modifiers, after),
         }
     }
+}
 
-    pub(super) fn method_or_field(
-        &mut self,
-        mut children: Vec<Element>,
-        context: TypeContext,
-    ) -> Parsed {
-        if let Some(parameters) = self.read(TypeParametersGrammar)? {
-            children.push(Element::Node(self.weave(Tree::from(parameters))));
+fn initializer(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran<'_, Member> {
+    let statics = modifiers.flags.contains(&Flag::Keyword(Keyword::Static));
+    match (context, statics) {
+        (TypeContext::Interface, _) => {
+            Fail(Message::InitializerInInterface, Rule::Current, PhantomData).run(input)
         }
-        let after_annotations = match (
-            self.probe(|p| {
-                p.annotations()?;
-                Ok((p.kind(0), p.kind(1)))
-            })?,
-            context,
-        ) {
-            (
-                (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)),
-                TypeContext::Record | TypeContext::Other,
+        (TypeContext::Record, false) => Fail(
+            Message::InstanceInitializerInRecord,
+            Rule::Current,
+            PhantomData,
+        )
+        .run(input),
+        (TypeContext::Record, true) | (TypeContext::Other, _) => {
+            let (block, rest) = BlockGrammar.run(input)?;
+            Ok((Member::Initializer { modifiers, block }, rest))
+        }
+    }
+}
+
+fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran<'_, Member> {
+    let (parameters, after) = TypeParametersGrammar.run(input)?;
+    let parameterized = match parameters {
+        Some(_) => Parameterized::Generic,
+        None => Parameterized::Plain,
+    };
+    let (annotations, typed) = ANNOTATIONS.run(after)?;
+    let head = match (
+        kind_at(typed, 0),
+        kind_at(typed, 1),
+        context,
+        annotations.first(),
+    ) {
+        (TokenKind::Keyword(Keyword::Void), _, _, _) => Head::Void,
+        (
+            TokenKind::Identifier,
+            TokenKind::Punct(Punct::LParen),
+            TypeContext::Record | TypeContext::Other,
+            Some(annotation),
+        )
+        | (
+            TokenKind::Identifier,
+            TokenKind::Punct(Punct::LBrace),
+            TypeContext::Record,
+            Some(annotation),
+        ) => {
+            return Fail(
+                Message::IllegalStartOfType,
+                Rule::Earlier(Earlier::Token(annotation.start)),
+                PhantomData,
             )
-            | ((TokenKind::Identifier, TokenKind::Punct(Punct::LBrace)), TypeContext::Record) => {
-                AfterAnnotations::Constructor
+            .run(typed);
+        }
+        (
+            TokenKind::Identifier,
+            TokenKind::Punct(Punct::LParen),
+            TypeContext::Record | TypeContext::Other,
+            None,
+        ) => Head::Constructor,
+        (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record, None) => {
+            Head::Compact
+        }
+        (_, _, _, _) => Head::Typed,
+    };
+    match head {
+        Head::Constructor => {
+            let (name, after) = Any.run(typed)?;
+            method(modifiers, parameters, Returns::Constructor, name, after)
+        }
+        Head::Compact => {
+            let ((name, block), rest) = Seq(Any, BlockGrammar).run(typed)?;
+            Ok((
+                Member::Compact {
+                    modifiers,
+                    name,
+                    block,
+                },
+                rest,
+            ))
+        }
+        Head::Void => {
+            let (keyword, after) = Any.run(typed)?;
+            let (name, after) = MemberName.run(after)?;
+            match kind_at(after, 0) {
+                TokenKind::Punct(Punct::LParen) => method(
+                    modifiers,
+                    parameters,
+                    Returns::Void {
+                        annotations,
+                        keyword,
+                    },
+                    name,
+                    after,
+                ),
+                _ => Fail(
+                    Message::Expected(Accept::LeftParen),
+                    Rule::Current,
+                    PhantomData,
+                )
+                .run(after),
             }
-            ((TokenKind::Keyword(Keyword::Void), _), TypeContext::Record | TypeContext::Other) => {
-                AfterAnnotations::Void
+        }
+        Head::Typed => {
+            let (Unrestricted(ty), after) = UNRESTRICTED_TYPE.run(after)?;
+            let (name, named) = MemberName.run(after)?;
+            match (kind_at(named, 0), parameterized) {
+                (TokenKind::Punct(Punct::LParen), _) => {
+                    method(modifiers, parameters, Returns::Value(ty), name, named)
+                }
+                (_, Parameterized::Plain) => field(context, modifiers, ty, after),
+                (_, Parameterized::Generic) => Fail(
+                    Message::Expected(Accept::LeftParen),
+                    Rule::Current,
+                    PhantomData,
+                )
+                .run(named),
             }
-            (_, TypeContext::Record | TypeContext::Other) => AfterAnnotations::Other,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct MemberName;
+
+impl Grammar for MemberName {
+    type Output = Lexeme;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
+        match kind_at(input, 0) {
+            TokenKind::Identifier => Any.run(input),
+            TokenKind::Keyword(Keyword::Underscore) => {
+                Fail(Message::UnderscoreName, Rule::Current, PhantomData).run(input)
+            }
+            _ => Fail(
+                Message::Expected(Accept::Identifier),
+                Rule::PreviousEnd,
+                PhantomData,
+            )
+            .run(input),
+        }
+    }
+}
+
+fn field(
+    context: TypeContext,
+    modifiers: Modifiers,
+    ty: Type,
+    input: Input<'_>,
+) -> Ran<'_, Member> {
+    let scope = match context {
+        TypeContext::Interface => Scope::Constant,
+        TypeContext::Record | TypeContext::Other => Scope::Member,
+    };
+    let (declarators, after) = declarators(VariableType::Explicit, scope, input)?;
+    let (semicolon, rest) = SEMICOLON.run(after)?;
+    let statics = modifiers.flags.contains(&Flag::Keyword(Keyword::Static));
+    match (context, statics) {
+        (TypeContext::Record, false) => Fail(
+            Message::RecordInstanceField,
+            Rule::Earlier(Earlier::Lexeme(input.pos)),
+            PhantomData,
+        )
+        .run(rest),
+        (TypeContext::Record, true) | (TypeContext::Other | TypeContext::Interface, _) => Ok((
+            Member::Field(Box::new(Field {
+                modifiers,
+                ty,
+                declarators,
+                semicolon,
+            })),
+            rest,
+        )),
+    }
+}
+
+fn method<'a>(
+    modifiers: Modifiers,
+    parameters: Option<TypeParameters>,
+    returns: Returns,
+    name: Lexeme,
+    input: Input<'a>,
+) -> Ran<'a, Member> {
+    let (formals, after) = FormalParametersGrammar.run(input)?;
+    let (dimensions, after) = match returns {
+        Returns::Value(_) => DIMENSIONS.run(after)?,
+        Returns::Constructor | Returns::Void { .. } => (Vec::new(), after),
+    };
+    let (throws, after) =
+        Opt(Seq(THROWS, Seq(THROWN_TYPE, Many(Seq(COMMA, THROWN_TYPE))))).run(after)?;
+    let (body, rest) = match kind_at(after, 0) {
+        TokenKind::Punct(Punct::LBrace) => Map(BlockGrammar, Body::Block).run(after)?,
+        TokenKind::Keyword(Keyword::Default) => Map(
+            Seq(Any, Seq(ElementValueGrammar, SEMICOLON)),
+            |(keyword, (value, semicolon))| Body::Default {
+                keyword,
+                value,
+                semicolon,
+            },
+        )
+        .run(after)?,
+        TokenKind::Punct(Punct::Semicolon) => Map(Any, Body::Abstract).run(after)?,
+        _ => {
+            return Fail(
+                Message::ExpectedOpenBraceOrSemicolon,
+                Rule::PreviousEnd,
+                PhantomData,
+            )
+            .run(after);
+        }
+    };
+    Ok((
+        Member::Method(Box::new(Method {
+            modifiers,
+            parameters,
+            returns,
+            name,
+            formals,
+            dimensions,
+            throws: throws.map(|(keyword, (first, rest))| (keyword, first, rest)),
+            body,
+        })),
+        rest,
+    ))
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct FormalParametersGrammar;
+
+impl Grammar for FormalParametersGrammar {
+    type Output = FormalParameters;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, FormalParameters> {
+        let (open, after) = Is(Accept::LeftParen).run(input)?;
+        let (parameters, after) = match kind_at(after, 0) {
+            TokenKind::Punct(Punct::RParen) => (None, after),
+            _ => {
+                let ((first, ellipsis), after) = ParameterGrammar.run(after)?;
+                let (rest, after) = parameters(ellipsis, Vec::new(), after)?;
+                (Some((first, rest)), after)
+            }
         };
-        match (self.kind(0), self.kind(1), after_annotations) {
+        let (close, rest) = match kind_at(after, 0) {
+            TokenKind::Punct(Punct::RParen) => Any.run(after)?,
+            _ => {
+                return Fail(
+                    Message::ExpectedCommaParenOrBracket,
+                    Rule::PreviousEnd,
+                    PhantomData,
+                )
+                .run(after);
+            }
+        };
+        Ok((
+            FormalParameters {
+                open,
+                parameters,
+                close,
+            },
+            rest,
+        ))
+    }
+}
+
+fn parameters(
+    ellipsis: Option<Lexeme>,
+    mut read: Vec<(Lexeme, Parameter)>,
+    input: Input<'_>,
+) -> Ran<'_, Vec<(Lexeme, Parameter)>> {
+    match (kind_at(input, 0), ellipsis) {
+        (TokenKind::Punct(Punct::Comma), Some(ellipsis)) => Fail(
+            Message::VarargsNotLast,
+            Rule::Earlier(Earlier::Lexeme(ellipsis.at + 1)),
+            PhantomData,
+        )
+        .run(input),
+        (TokenKind::Punct(Punct::Comma), None) => {
+            let ((comma, (parameter, ellipsis)), rest) = Seq(COMMA, ParameterGrammar).run(input)?;
+            read.push((comma, parameter));
+            parameters(ellipsis, read, rest)
+        }
+        (_, _) => Ok((read, input)),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ParameterGrammar;
+
+impl Grammar for ParameterGrammar {
+    type Output = (Parameter, Option<Lexeme>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Parameter, Option<Lexeme>)> {
+        let (modifiers, after) = ModifiersGrammar.run(input)?;
+        let refused = super::modifiers::JAVAC_FLAG_ORDER.iter().find(|(flag, _)| {
+            *flag != Flag::Keyword(Keyword::Final) && modifiers.flags.contains(flag)
+        });
+        let after = match refused {
+            Some((_, name)) => {
+                return Fail(
+                    Message::ModifierNotAllowed(name),
+                    Rule::Current,
+                    PhantomData,
+                )
+                .run(after);
+            }
+            None => after,
+        };
+        let ((ty, annotations, ellipsis), after) = ParameterTypeGrammar.run(after)?;
+        match (
+            kind_at(after, 0),
+            kind_at(after, 1),
+            kind_at(after, 2),
+            ellipsis,
+        ) {
+            (TokenKind::Keyword(Keyword::This), _, _, Some(_)) => {
+                let (_, rest) = Any.run(after)?;
+                Fail(Message::VarargsReceiver, Rule::Current, PhantomData).run(rest)
+            }
             (
                 TokenKind::Identifier,
-                TokenKind::Punct(Punct::LParen),
-                AfterAnnotations::Constructor | AfterAnnotations::Other,
+                TokenKind::Punct(Punct::Dot),
+                TokenKind::Keyword(Keyword::This),
+                Some(_),
             ) => {
-                self.bump(&mut children);
-                self.method_rest(children, Returns::Constructor)
+                let (_, rest) = Seq(Any, Seq(Any, Any)).run(after)?;
+                Fail(Message::VarargsReceiver, Rule::Current, PhantomData).run(rest)
             }
-            (TokenKind::Punct(Punct::At), _, AfterAnnotations::Constructor) => {
-                self.fail("illegal start of type")
-            }
-            (_, _, AfterAnnotations::Void) => {
-                let mut void = self.annotations()?;
-                self.bump(&mut void);
-                children.push(Element::Node(Node {
-                    kind: NodeKind::VoidType,
-                    children: void,
-                }));
-                self.expect_identifier(&mut children, Self::missing)?;
-                self.method_rest(children, Returns::Void)
-            }
-            (_, _, AfterAnnotations::Constructor | AfterAnnotations::Other) => {
-                children.push(self.take(UNRESTRICTED_TYPE, Construct::from)?);
-                match (self.kind(0), self.kind(1)) {
-                    (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => {
-                        self.bump(&mut children);
-                        self.method_rest(children, Returns::Value)
-                    }
-                    _ => {
-                        self.variable_declarators(
-                            &mut children,
-                            VariableType::Explicit,
-                            Scope::Member,
-                        )?;
-                        self.expect(Expected::Semicolon, &mut children)?;
-                        Ok(Element::Node(Node {
-                            kind: NodeKind::FieldDecl,
-                            children,
-                        }))
-                    }
-                }
-            }
-        }
-    }
-
-    fn method_rest(&mut self, mut children: Vec<Element>, returns: Returns) -> Parsed {
-        children.push(self.formal_parameters()?);
-        let kind = match (returns, self.kind(0)) {
-            (Returns::Constructor | Returns::Void, TokenKind::Punct(Punct::LBracket)) => {
-                return self.missing("'{' or ';' expected");
-            }
-            (Returns::Constructor, _) => NodeKind::ConstructorDecl,
-            (Returns::Void, _) => NodeKind::MethodDecl,
-            (Returns::Value, _) => {
-                self.dimensions(&mut children)?;
-                NodeKind::MethodDecl
-            }
-        };
-        if self.kind(0) == TokenKind::Keyword(Keyword::Throws) {
-            let mut throws = Vec::new();
-            self.bump(&mut throws);
-            throws.push(self.take(THROWN_TYPE, Construct::Type)?);
-            while self.kind(0) == TokenKind::Punct(Punct::Comma) {
-                self.bump(&mut throws);
-                throws.push(self.take(THROWN_TYPE, Construct::Type)?);
-            }
-            children.push(Element::Node(Node {
-                kind: NodeKind::ThrowsClause,
-                children: throws,
-            }));
-        }
-        match self.kind(0) {
-            TokenKind::Punct(Punct::LBrace) => children.push(self.block()?),
-            TokenKind::Keyword(Keyword::Default) => {
-                let mut default = Vec::new();
-                self.bump(&mut default);
-                default.push(self.element_value()?);
-                children.push(Element::Node(Node {
-                    kind: NodeKind::DefaultValue,
-                    children: default,
-                }));
-                self.expect(Expected::Semicolon, &mut children)?;
-            }
-            _ => self.expect(Expected::Semicolon, &mut children)?,
-        }
-        Ok(Element::Node(Node { kind, children }))
-    }
-
-    pub(super) fn variable_declarators(
-        &mut self,
-        out: &mut Vec<Element>,
-        variable_type: VariableType,
-        scope: Scope,
-    ) -> Result<(), super::ParseError> {
-        let shape = self.variable_declarator(out, scope)?;
-        let compound = shape.declare(variable_type)?;
-        while self.kind(0) == TokenKind::Punct(Punct::Comma) {
-            self.bump(out);
-            self.variable_declarator(out, scope)?;
-            match compound {
-                Compound::Var(offset) => {
-                    return Err(super::ParseError {
-                        offset,
-                        message: "'var' is not allowed in a compound declaration".to_owned(),
-                    });
-                }
-                Compound::Other => {}
-            }
-        }
-        Ok(())
-    }
-
-    fn variable_declarator(
-        &mut self,
-        out: &mut Vec<Element>,
-        scope: Scope,
-    ) -> Result<DeclaratorShape, super::ParseError> {
-        let mut declarator = Vec::new();
-        let name = match self.kind(0) {
-            TokenKind::Keyword(Keyword::Underscore) => Name::Unnamed,
-            _ => Name::Named,
-        };
-        self.expect_identifier(&mut declarator, Self::missing)?;
-        let dimensions = self.declarator_dimensions(&mut declarator)?;
-        match (self.kind(0), scope, name) {
-            (TokenKind::Punct(Punct::Assign), _, _) => {
-                self.bump(&mut declarator);
-                declarator.push(self.variable_initializer()?);
-            }
-            (_, Scope::Member, _) | (_, _, Name::Named) => {}
-            (_, Scope::Local, Name::Unnamed) => return self.fail("= expected"),
-        }
-        out.push(Element::Node(Node {
-            kind: NodeKind::VariableDeclarator,
-            children: declarator,
-        }));
-        Ok(dimensions)
-    }
-
-    pub(super) fn variable_initializer(&mut self) -> Parsed {
-        match self.take_if(ARRAY_INITIALIZER, Construct::ArrayInitializer)? {
-            Some(initializer) => Ok(initializer),
-            None => self.expression(),
-        }
-    }
-
-    pub(super) fn variable_arity(
-        &mut self,
-        out: &mut Vec<Element>,
-    ) -> Result<Arity, super::ParseError> {
-        let without_ellipsis = match self.kind(0) == TokenKind::Punct(Punct::At) {
-            true => self.fail("illegal start of type"),
-            false => Ok(Arity::Fixed),
-        };
-        while self.kind(0) == TokenKind::Punct(Punct::At) {
-            out.push(self.annotation()?);
-        }
-        match self.kind(0) {
-            TokenKind::Punct(Punct::Ellipsis) => {
-                self.bump(out);
-                Ok(Arity::Variable(
-                    self.token(0).map_or(self.scan.source.len(), |t| t.start),
+            (TokenKind::Keyword(Keyword::This), _, _, None) => {
+                let (this, rest) = Any.run(after)?;
+                Ok((
+                    (
+                        Parameter::Receiver {
+                            modifiers,
+                            ty,
+                            qualifier: None,
+                            this,
+                        },
+                        None,
+                    ),
+                    rest,
                 ))
             }
-            _ => without_ellipsis,
-        }
-    }
-
-    fn formal_parameters(&mut self) -> Parsed {
-        let mut children = Vec::new();
-        self.expect(Expected::LParen, &mut children)?;
-        while self.kind(0) != TokenKind::Punct(Punct::RParen) {
-            let mut parameter = Vec::new();
-            self.modifiers(&mut parameter)?;
-            parameter.push(self.take(UNRESTRICTED_UNCHECKED_TYPE_OR_VOID, Construct::from)?);
-            let (kind, arity) = match (self.kind(0), self.kind(1), self.kind(2)) {
-                (TokenKind::Keyword(Keyword::This), _, _) => {
-                    self.bump(&mut parameter);
-                    (NodeKind::ReceiverParameter, Arity::Fixed)
-                }
-                (
-                    TokenKind::Identifier,
-                    TokenKind::Punct(Punct::Dot),
-                    TokenKind::Keyword(Keyword::This),
-                ) => {
-                    self.bump(&mut parameter);
-                    self.bump(&mut parameter);
-                    self.bump(&mut parameter);
-                    (NodeKind::ReceiverParameter, Arity::Fixed)
-                }
-                _ => {
-                    let arity = self.variable_arity(&mut parameter)?;
-                    self.expect_identifier(&mut parameter, Self::missing)?;
-                    self.dimensions(&mut parameter)?;
-                    (NodeKind::FormalParameter, arity)
-                }
-            };
-            children.push(Element::Node(Node {
-                kind,
-                children: parameter,
-            }));
-            match (self.kind(0), arity) {
-                (TokenKind::Punct(Punct::Comma), Arity::Variable(name)) => {
-                    return Err(super::ParseError {
-                        offset: name,
-                        message: VARARGS_NOT_LAST.to_owned(),
-                    });
-                }
-                (TokenKind::Punct(Punct::Comma), Arity::Fixed) => self.bump(&mut children),
-                (_, Arity::Fixed | Arity::Variable(_)) => break,
+            (
+                TokenKind::Identifier,
+                TokenKind::Punct(Punct::Dot),
+                TokenKind::Keyword(Keyword::This),
+                None,
+            ) => {
+                let ((name, (dot, this)), rest) = Seq(Any, Seq(Any, Any)).run(after)?;
+                Ok((
+                    (
+                        Parameter::Receiver {
+                            modifiers,
+                            ty,
+                            qualifier: Some((name, dot)),
+                            this,
+                        },
+                        None,
+                    ),
+                    rest,
+                ))
+            }
+            (_, _, _, _) => {
+                let (name, after) = match kind_at(after, 0) {
+                    TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
+                        Any.run(after)?
+                    }
+                    _ => {
+                        return Fail(
+                            Message::Expected(Accept::Identifier),
+                            Rule::PreviousEnd,
+                            PhantomData,
+                        )
+                        .run(after);
+                    }
+                };
+                let (dimensions, rest) = DIMENSIONS.run(after)?;
+                Ok((
+                    (
+                        Parameter::Formal {
+                            modifiers,
+                            ty,
+                            annotations,
+                            ellipsis,
+                            name,
+                            dimensions,
+                        },
+                        ellipsis,
+                    ),
+                    rest,
+                ))
             }
         }
-        self.expect(Expected::RParen, &mut children)?;
-        Ok(Element::Node(Node {
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ParameterTypeGrammar;
+
+impl Grammar for ParameterTypeGrammar {
+    type Output = (TypeOrVoid, Vec<Woven>, Option<Lexeme>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (TypeOrVoid, Vec<Woven>, Option<Lexeme>)> {
+        let ((Unrestricted(ty), in_type), after) =
+            Pushing(UNRESTRICTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
+        let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(after)?;
+        let nested = in_annotations.or(in_type);
+        match (
+            kind_at(after, 0),
+            annotations.first().map(|annotation| annotation.start),
+            nested,
+        ) {
+            (TokenKind::Punct(Punct::Ellipsis), _, Some(at)) | (_, None, Some(at)) => Fail(
+                Message::IllegalStartOfType,
+                Rule::Earlier(Earlier::Lexeme(at)),
+                PhantomData,
+            )
+            .run(after),
+            (TokenKind::Punct(Punct::Ellipsis), _, None) => {
+                let (ellipsis, rest) = Any.run(after)?;
+                Ok(((ty, annotations, Some(ellipsis)), rest))
+            }
+            (_, Some(start), _) => Fail(
+                Message::IllegalStartOfType,
+                Rule::Earlier(Earlier::Token(start)),
+                PhantomData,
+            )
+            .run(after),
+            (_, None, None) => Ok(((ty, annotations, None), after)),
+        }
+    }
+}
+
+pub(super) enum LocalDeclarators {
+    Listed(Declarators),
+    Bare(Declarator),
+}
+
+pub(super) fn declarators(
+    variable_type: VariableType,
+    scope: Scope,
+    input: Input<'_>,
+) -> Ran<'_, Declarators> {
+    let (first, after) = DeclaratorGrammar(scope).run(input)?;
+    let compound = typed(&first, variable_type)?;
+    let (second, after) = Opt(Seq(COMMA, DeclaratorGrammar(scope))).run(after)?;
+    match (second, compound) {
+        (Some(_), Compound::Var(offset)) => Err(Failure {
+            reason: Reason::Reported(ParseError {
+                offset,
+                message: "'var' is not allowed in a compound declaration".to_owned(),
+            }),
+            committed: true,
+        }),
+        (Some(second), Compound::Other) => {
+            let (rest, after) = Many(Seq(COMMA, DeclaratorGrammar(scope))).run(after)?;
+            Ok((
+                Declarators {
+                    first,
+                    rest: std::iter::once(second).chain(rest).collect(),
+                },
+                after,
+            ))
+        }
+        (None, _) => Ok((
+            Declarators {
+                first,
+                rest: Vec::new(),
+            },
+            after,
+        )),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Named;
+
+impl Grammar for Named {
+    type Output = Declarator;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Declarator> {
+        let (name, after) = match kind_at(input, 0) {
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => Any.run(input)?,
+            _ => {
+                return Fail(
+                    Message::Expected(Accept::Identifier),
+                    Rule::PreviousEnd,
+                    PhantomData,
+                )
+                .run(input);
+            }
+        };
+        let (dimensions, rest) = DIMENSIONS.run(after)?;
+        Ok((
+            Declarator {
+                name,
+                dimensions,
+                initializer: None,
+            },
+            rest,
+        ))
+    }
+}
+
+fn typed(declarator: &Declarator, variable_type: VariableType) -> Result<Compound, Failure> {
+    let first = declarator
+        .dimensions
+        .first()
+        .map_or(Dimensions::Absent, |dimension| {
+            shape(std::slice::from_ref(dimension))
+        });
+    DeclaratorShape(first)
+        .declare(variable_type)
+        .map_err(|error| Failure {
+            reason: Reason::Reported(error),
+            committed: true,
+        })
+}
+
+pub(super) fn enhanced(variable_type: VariableType, input: Input<'_>) -> Ran<'_, Declarator> {
+    let (declarator, rest) = Named.run(input)?;
+    typed(&declarator, variable_type)?;
+    Ok((declarator, rest))
+}
+
+pub(super) fn resource(variable_type: VariableType, input: Input<'_>) -> Ran<'_, Declarator> {
+    let (named, after) = Named.run(input)?;
+    let ((assign, value), rest) = Seq(Is(Accept::Assign), Expression).run(after)?;
+    let declarator = Declarator {
+        initializer: Some((assign, Initializer::Expression(Term::from(value)))),
+        ..named
+    };
+    typed(&declarator, variable_type)?;
+    Ok((declarator, rest))
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct DeclaratorGrammar(pub(super) Scope);
+
+impl Grammar for DeclaratorGrammar {
+    type Output = Declarator;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Declarator> {
+        let (name, after) = match (kind_at(input, 0), self.0) {
+            (TokenKind::Identifier, _)
+            | (TokenKind::Keyword(Keyword::Underscore), Scope::Local) => Any.run(input)?,
+            (TokenKind::Keyword(Keyword::Underscore), Scope::Member | Scope::Constant) => {
+                return Fail(Message::UnnamedMember, Rule::Current, PhantomData).run(input);
+            }
+            (_, _) => {
+                return Fail(
+                    Message::Expected(Accept::Identifier),
+                    Rule::PreviousEnd,
+                    PhantomData,
+                )
+                .run(input);
+            }
+        };
+        let (dimensions, after) = DIMENSIONS.run(after)?;
+        let unnamed = name.token.kind == TokenKind::Keyword(Keyword::Underscore);
+        let (initializer, rest) = match (kind_at(after, 0), self.0, unnamed) {
+            (TokenKind::Punct(Punct::Assign), _, _) => {
+                let ((assign, initializer), rest) =
+                    Seq(Any, VariableInitializerGrammar).run(after)?;
+                (Some((assign, initializer)), rest)
+            }
+            (_, Scope::Constant, _) | (_, Scope::Local, true) => {
+                return Fail(
+                    Message::Expected(Accept::Assign),
+                    Rule::Current,
+                    PhantomData,
+                )
+                .run(after);
+            }
+            (_, Scope::Member, _) | (_, Scope::Local, false) => (None, after),
+        };
+        Ok((
+            Declarator {
+                name,
+                dimensions,
+                initializer,
+            },
+            rest,
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct VariableInitializerGrammar;
+
+impl Grammar for VariableInitializerGrammar {
+    type Output = Initializer;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Initializer> {
+        Alt(
+            Map(ARRAY_INITIALIZER, Initializer::Array),
+            Map(Expression, |assigned| {
+                Initializer::Expression(Term::from(assigned))
+            }),
+        )
+        .run(input)
+    }
+}
+
+impl From<Member> for Tree {
+    fn from(member: Member) -> Self {
+        match member {
+            Member::Empty(semicolon) => Tree {
+                kind: NodeKind::EmptyDecl,
+                children: vec![Piece::Token(semicolon)],
+            },
+            Member::Type(declaration) => Tree::from(*declaration),
+            Member::Initializer { modifiers, block } => Tree {
+                kind: NodeKind::Initializer,
+                children: vec![
+                    Piece::Tree(Tree::from(modifiers)),
+                    Piece::Tree(project(Construct::Block(block))),
+                ],
+            },
+            Member::Compact {
+                modifiers,
+                name,
+                block,
+            } => Tree {
+                kind: NodeKind::CompactConstructorDecl,
+                children: vec![
+                    Piece::Tree(Tree::from(modifiers)),
+                    Piece::Token(name),
+                    Piece::Tree(project(Construct::Block(block))),
+                ],
+            },
+            Member::Method(method) => Tree::from(*method),
+            Member::Field(field) => Tree {
+                kind: NodeKind::FieldDecl,
+                children: [
+                    Piece::Tree(Tree::from(field.modifiers)),
+                    Piece::Tree(project(Construct::Type(field.ty))),
+                ]
+                .into_iter()
+                .chain(Vec::<Piece>::from(field.declarators))
+                .chain([Piece::Token(field.semicolon)])
+                .collect(),
+            },
+        }
+    }
+}
+
+impl From<Method> for Tree {
+    fn from(method: Method) -> Self {
+        let (kind, returns) = match method.returns {
+            Returns::Constructor => (NodeKind::ConstructorDecl, None),
+            Returns::Void {
+                annotations,
+                keyword,
+            } => (
+                NodeKind::MethodDecl,
+                Some(Piece::Tree(Tree {
+                    kind: NodeKind::VoidType,
+                    children: annotations
+                        .into_iter()
+                        .map(Piece::Woven)
+                        .chain([Piece::Token(keyword)])
+                        .collect(),
+                })),
+            ),
+            Returns::Value(ty) => (
+                NodeKind::MethodDecl,
+                Some(Piece::Tree(project(Construct::Type(ty)))),
+            ),
+        };
+        let throws = method.throws.map(|(keyword, first, rest)| {
+            let ty = |ty: Type| Piece::Tree(project(Construct::Type(ty)));
+            Piece::Tree(Tree {
+                kind: NodeKind::ThrowsClause,
+                children: [Piece::Token(keyword), ty(first)]
+                    .into_iter()
+                    .chain(
+                        rest.into_iter()
+                            .flat_map(|(comma, item)| [Piece::Token(comma), ty(item)]),
+                    )
+                    .collect(),
+            })
+        });
+        let body: Vec<Piece> = match method.body {
+            Body::Block(block) => vec![Piece::Tree(project(Construct::Block(block)))],
+            Body::Default {
+                keyword,
+                value,
+                semicolon,
+            } => vec![
+                Piece::Tree(Tree {
+                    kind: NodeKind::DefaultValue,
+                    children: vec![Piece::Token(keyword), Piece::from(value)],
+                }),
+                Piece::Token(semicolon),
+            ],
+            Body::Abstract(semicolon) => vec![Piece::Token(semicolon)],
+        };
+        Tree {
+            kind,
+            children: std::iter::once(Piece::Tree(Tree::from(method.modifiers)))
+                .chain(method.parameters.map(Piece::from))
+                .chain(returns)
+                .chain([Piece::Token(method.name), Piece::from(method.formals)])
+                .chain(
+                    method
+                        .dimensions
+                        .into_iter()
+                        .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+                )
+                .chain(throws)
+                .chain(body)
+                .collect(),
+        }
+    }
+}
+
+impl From<FormalParameters> for Piece {
+    fn from(formals: FormalParameters) -> Self {
+        let parameter = |parameter: Parameter| match parameter {
+            Parameter::Formal {
+                modifiers,
+                ty,
+                annotations,
+                ellipsis,
+                name,
+                dimensions,
+            } => Piece::Tree(Tree {
+                kind: NodeKind::FormalParameter,
+                children: [
+                    Piece::Tree(Tree::from(modifiers)),
+                    Piece::Tree(project(Construct::TypeOrVoid(ty))),
+                ]
+                .into_iter()
+                .chain(annotations.into_iter().map(Piece::Woven))
+                .chain(ellipsis.map(Piece::Token))
+                .chain([Piece::Token(name)])
+                .chain(
+                    dimensions
+                        .into_iter()
+                        .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+                )
+                .collect(),
+            }),
+            Parameter::Receiver {
+                modifiers,
+                ty,
+                qualifier,
+                this,
+            } => Piece::Tree(Tree {
+                kind: NodeKind::ReceiverParameter,
+                children: [
+                    Piece::Tree(Tree::from(modifiers)),
+                    Piece::Tree(project(Construct::TypeOrVoid(ty))),
+                ]
+                .into_iter()
+                .chain(
+                    qualifier
+                        .into_iter()
+                        .flat_map(|(name, dot)| [Piece::Token(name), Piece::Token(dot)]),
+                )
+                .chain([Piece::Token(this)])
+                .collect(),
+            }),
+        };
+        Piece::Tree(Tree {
             kind: NodeKind::FormalParameters,
-            children,
-        }))
+            children: std::iter::once(Piece::Token(formals.open))
+                .chain(formals.parameters.into_iter().flat_map(|(first, rest)| {
+                    std::iter::once(parameter(first)).chain(
+                        rest.into_iter()
+                            .flat_map(|(comma, item)| [Piece::Token(comma), parameter(item)]),
+                    )
+                }))
+                .chain([Piece::Token(formals.close)])
+                .collect(),
+        })
+    }
+}
+
+impl From<Declarator> for Vec<Piece> {
+    fn from(declarator: Declarator) -> Self {
+        std::iter::once(Piece::Token(declarator.name))
+            .chain(
+                declarator
+                    .dimensions
+                    .into_iter()
+                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+            )
+            .chain(
+                declarator
+                    .initializer
+                    .into_iter()
+                    .flat_map(|(assign, value)| [Piece::Token(assign), Piece::from(value)]),
+            )
+            .collect()
+    }
+}
+
+impl From<Initializer> for Piece {
+    fn from(initializer: Initializer) -> Self {
+        match initializer {
+            Initializer::Array(array) => Piece::Tree(project(Construct::ArrayInitializer(array))),
+            Initializer::Expression(term) => term.into(),
+        }
+    }
+}
+
+impl From<Declarators> for Vec<Piece> {
+    fn from(declarators: Declarators) -> Self {
+        let declarator = |declarator: Declarator| {
+            Piece::Tree(Tree {
+                kind: NodeKind::VariableDeclarator,
+                children: Vec::from(declarator),
+            })
+        };
+        std::iter::once(declarator(declarators.first))
+            .chain(
+                declarators
+                    .rest
+                    .into_iter()
+                    .flat_map(|(comma, item)| [Piece::Token(comma), declarator(item)]),
+            )
+            .collect()
+    }
+}
+
+impl From<LocalDeclarators> for Vec<Piece> {
+    fn from(declarators: LocalDeclarators) -> Self {
+        match declarators {
+            LocalDeclarators::Listed(declarators) => Vec::from(declarators),
+            LocalDeclarators::Bare(declarator) => Vec::from(declarator),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    #[test]
+    fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 65] = [
+            (
+                "interface I { {} }",
+                Err((14, "initializers not allowed in interfaces")),
+            ),
+            (
+                "record R() { {} }",
+                Err((13, "instance initializers not allowed in records")),
+            ),
+            (
+                "record R() { static {} }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "record R() { int x; }",
+                Err((17, "field declaration must be static (...)")),
+            ),
+            (
+                "record R() { static int x; }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))))",
+                ),
+            ),
+            ("interface I { int x; }", Err((19, "= expected"))),
+            (
+                "class A { int _ = 1; }",
+                Err((14, "underscore not allowed here")),
+            ),
+            ("class A { void f() }", Err((18, "'{' or ';' expected"))),
+            (
+                "class A { void f(static int x) {} }",
+                Err((24, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f(final int x) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (PrimitiveType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f(int x,) {} }",
+                Err((23, "illegal start of type")),
+            ),
+            ("class A { <T> int x; }", Err((19, "'(' expected"))),
+            (
+                "class A { if (a) {} }",
+                Err((
+                    10,
+                    "statements not expected outside of methods and initializers",
+                )),
+            ),
+            ("class A { public {} }", Err((17, "illegal start of type"))),
+            ("class A { @A {} }", Err((13, "illegal start of type"))),
+            (
+                "class A { static {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f() [] {} }",
+                Err((18, "'{' or ';' expected")),
+            ),
+            ("class A { A() [] {} }", Err((13, "'{' or ';' expected"))),
+            (
+                "class A { int f() [] {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (PrimitiveType) (FormalParameters) (Dimension) (Block)))))",
+                ),
+            ),
+            (
+                "class A { int x, y = 1, z[]; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator) (VariableDeclarator (Literal)) (VariableDeclarator (Dimension))))))",
+                ),
+            ),
+            (
+                "class A { void f(int... x, int y) {} }",
+                Err((24, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "class A { void f(int @A x) {} }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A this) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (ReceiverParameter (Modifiers) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f(A A.this) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (ReceiverParameter (Modifiers) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f(int x[]) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (PrimitiveType) (Dimension))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f(int x }",
+                Err((22, "',', ')', or '[' expected")),
+            ),
+            (
+                "@interface A { int x() default 1; }",
+                Ok(
+                    "(CompilationUnit (AnnotationTypeDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (PrimitiveType) (FormalParameters) (DefaultValue (Literal))))))",
+                ),
+            ),
+            (
+                "@interface A { int x() default 1 }",
+                Err((32, "';' expected")),
+            ),
+            (
+                "class A { void f() throws E, F {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (ThrowsClause (ClassType) (ClassType)) (Block)))))",
+                ),
+            ),
+            (
+                "class A { <T> @A void f() {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (VoidType (Annotation (QualifiedName))) (FormalParameters) (Block)))))",
+                ),
+            ),
+            (
+                "class A { <T> @A A() {} }",
+                Err((14, "illegal start of type")),
+            ),
+            (
+                "class A { <T> void f() {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (VoidType) (FormalParameters) (Block)))))",
+                ),
+            ),
+            ("class A { int x }", Err((15, "';' expected"))),
+            (
+                "class A { int x = ; }",
+                Err((18, "illegal start of expression")),
+            ),
+            ("class A { void x; }", Err((16, "'(' expected"))),
+            (
+                "class A { void f(int x) = 1; }",
+                Err((23, "'{' or ';' expected")),
+            ),
+            (
+                "class A { var x = 1; }",
+                Err((10, "'var' is not allowed here")),
+            ),
+            ("class A { int f(), g; }", Err((17, "'{' or ';' expected"))),
+            (
+                "class A { B() {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters) (Block)))))",
+                ),
+            ),
+            ("interface I { I() {} }", Err((15, "<identifier> expected"))),
+            ("class A { void f() { int _; } }", Err((26, "= expected"))),
+            (
+                "class A { void f() { var x = 1, y = 2; } }",
+                Err((21, "'var' is not allowed in a compound declaration")),
+            ),
+            (
+                "class A { A.B x; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { void f(List<@A(new int[] @B {}) String> y) {} }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { ; }",
+                Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody (EmptyDecl))))"),
+            ),
+            (
+                "class A { void f(A ... A.this) {} }",
+                Err((29, "varargs notation not allowed on receiver parameter")),
+            ),
+            (
+                "class A { int x, _; }",
+                Err((17, "underscore not allowed here (...)")),
+            ),
+            (
+                "class A { int x = 1, y; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Literal)) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { int[] x = {1, {2}}; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ArrayType (PrimitiveType) (Dimension)) (VariableDeclarator (ArrayInitializer (Literal) (ArrayInitializer (Literal))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { for (int x : xs) {} } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (ForEachStmt (LocalVariableDecl (Modifiers) (PrimitiveType)) (Name) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A a = b) {} } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (Name))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { int x[] = {}; } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Dimension) (ArrayInitializer))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { var x[] = 1; } }",
+                Err((21, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { void f() { for (var x[] : xs) {} } }",
+                Err((26, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { void f() { try (var x[] = a) {} } }",
+                Err((26, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { void f() { int x = 1, _; } }",
+                Err((33, "= expected")),
+            ),
+            (
+                "class A { int f()[] { return null; } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (PrimitiveType) (FormalParameters) (Dimension) (Block (ReturnStmt (Literal)))))))",
+                ),
+            ),
+            (
+                "interface I { int x = 1; void f(); default void g() {} }",
+                Ok(
+                    "(CompilationUnit (InterfaceDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Literal))) (MethodDecl (Modifiers) (VoidType) (FormalParameters)) (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block)))))",
+                ),
+            ),
+            (
+                "class A { int x",
+                Err((15, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(int x) throws }",
+                Err((30, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(final @A int... x) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers (Annotation (QualifiedName))) (PrimitiveType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f(@A A this) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (ReceiverParameter (Modifiers (Annotation (QualifiedName))) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A = b) {} } }",
+                Err((
+                    28,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "class A { A(int x) throws E {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters (FormalParameter (Modifiers) (PrimitiveType))) (ThrowsClause (ClassType)) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f(int) {} }",
+                Err((20, "<identifier> expected")),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source)
+                .map(|unit| unit.tree.to_string())
+                .map_err(|error| (error.offset, error.message));
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                "{source:?}"
+            );
+        }
     }
 }
