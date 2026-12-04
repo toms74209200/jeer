@@ -1,6 +1,7 @@
 mod annotated;
 mod blocks;
 mod case_labels;
+mod compilation_unit;
 mod control;
 mod creators;
 mod declarations;
@@ -436,267 +437,17 @@ impl Parser<'_> {
     }
 
     fn compilation_unit(&mut self) -> Result<Node, ParseError> {
-        let mut children = Vec::new();
-        let package = self.probe(|p| {
-            let mut ignored = Vec::new();
-            p.modifiers(&mut ignored)?;
-            Ok(p.token(0))
-        });
-        let declared = match package {
-            Ok(Some(
-                token @ Token {
-                    kind: TokenKind::Keyword(Keyword::Package),
-                    start,
-                    ..
-                },
-            )) => {
-                let mut package = Vec::new();
-                self.modifiers(&mut package)?;
-                let keyword = Lexeme {
-                    token,
-                    at: self.pos,
-                };
-                self.pos += 1;
-                let body = self.read(units::PACKAGE_BODY)?;
-                children.push(Element::Node(self.weave(project(Construct::Package {
-                    modifiers: package,
-                    keyword,
-                    body,
-                }))));
-                Package::Declared(start)
-            }
-            _ => Package::Absent,
-        };
-        let mut section = Section::Imports;
-        loop {
-            match (self.token(0), &section) {
-                (
-                    Some(
-                        token @ Token {
-                            kind: TokenKind::Keyword(Keyword::Import),
-                            ..
-                        },
-                    ),
-                    Section::Imports,
-                ) => {
-                    let keyword = Lexeme {
-                        token,
-                        at: self.pos,
-                    };
-                    self.pos += 1;
-                    let body = self.read(units::IMPORT)?;
-                    children.push(Element::Node(
-                        self.weave(project(Construct::Import { keyword, body })),
-                    ));
-                }
-                (
-                    Some(Token {
-                        kind: TokenKind::Keyword(Keyword::Import),
-                        ..
-                    }),
-                    Section::Declarations,
-                ) => {
-                    return self.fail("class, interface, enum, or record expected");
-                }
-                (
-                    Some(Token {
-                        kind: TokenKind::Keyword(Keyword::Import),
-                        ..
-                    }),
-                    Section::Members,
-                ) => {
-                    return self.fail(DECLARATION_EXPECTED);
-                }
-                (
-                    Some(Token {
-                        kind: TokenKind::Punct(Punct::Semicolon),
-                        ..
-                    }),
-                    _,
-                ) => {
-                    let mut empty = Vec::new();
-                    self.bump(&mut empty);
-                    children.push(Element::Node(Node {
-                        kind: NodeKind::EmptyDecl,
-                        children: empty,
-                    }));
-                }
-                (None, _) => break,
-                _ => {
-                    let module = self.probe(|p| {
-                        let mut ignored = Vec::new();
-                        p.modifiers(&mut ignored)?;
-                        Ok((p.token(0), p.token(1)))
-                    });
-                    let spelled = |token: Token| &self.scan.source[token.start..token.end];
-                    let defined = match module {
-                        Ok((
-                            Some(keyword),
-                            Some(Token {
-                                kind: TokenKind::Identifier,
-                                ..
-                            }),
-                        )) if spelled(keyword) == "module" => {
-                            children.push(self.module(None, keyword)?);
-                            Defined::Declaration
-                        }
-                        Ok((
-                            Some(open),
-                            Some(
-                                keyword @ Token {
-                                    kind: TokenKind::Identifier,
-                                    ..
-                                },
-                            ),
-                        )) if spelled(open) == "open" && spelled(keyword) == "module" => {
-                            children.push(self.module(Some(open), keyword)?);
-                            Defined::Declaration
-                        }
-                        _ => {
-                            let (definition, defined) = self.top_level_definition(declared)?;
-                            children.push(definition);
-                            defined
-                        }
-                    };
-                    section = match (section, defined) {
-                        (Section::Members, _) | (_, Defined::Member) => Section::Members,
-                        (Section::Imports | Section::Declarations, Defined::Declaration) => {
-                            Section::Declarations
-                        }
-                    };
-                }
-            }
-        }
-        if let (Package::Declared(offset), Section::Members) = (declared, &section) {
-            return Err(ParseError {
-                offset,
-                message: "compact source file should not have package declaration".to_owned(),
-            });
-        }
+        let unit = self.read(compilation_unit::CompilationUnitGrammar)?;
+        let Node { kind, children } = self.weave(Tree::from(unit));
         let rest = self.scan.tokens.get(self.raw..).unwrap_or_default();
-        children.extend(rest.iter().map(|t| Element::Token(*t)));
         Ok(Node {
-            kind: NodeKind::CompilationUnit,
-            children,
+            kind,
+            children: children
+                .into_iter()
+                .chain(rest.iter().map(|t| Element::Token(*t)))
+                .collect(),
         })
     }
-
-    fn top_level_definition(&mut self, package: Package) -> Result<(Element, Defined), ParseError> {
-        let start = self.probe(|p| p.top_level_start(package))?;
-        let mut children = Vec::new();
-        self.modifiers(&mut children)?;
-        match start {
-            TopLevel::Type => Ok((self.type_declaration(children)?, Defined::Declaration)),
-            TopLevel::MethodOrField => Ok((
-                self.method_or_field(children, TypeContext::Other)?,
-                Defined::Member,
-            )),
-            TopLevel::Statement => {
-                let misplaced =
-                    self.fail("statements not expected outside of methods and initializers");
-                self.block_statement()?;
-                misplaced
-            }
-        }
-    }
-
-    fn top_level_start(&mut self, package: Package) -> Result<TopLevel, ParseError> {
-        let unexpected = match package {
-            Package::Declared(_) => "class, interface, enum, or record expected",
-            Package::Absent => DECLARATION_EXPECTED,
-        };
-        let mut modifiers = Vec::new();
-        self.modifiers(&mut modifiers)?;
-        if let (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _)
-        | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface))
-        | (TokenKind::Identifier, "record", TokenKind::Identifier) =
-            (self.kind(0), self.text(0), self.kind(1))
-        {
-            return Ok(TopLevel::Type);
-        }
-        if let TokenKind::Keyword(
-            Keyword::If
-            | Keyword::While
-            | Keyword::Do
-            | Keyword::Switch
-            | Keyword::Return
-            | Keyword::Try
-            | Keyword::For
-            | Keyword::Assert
-            | Keyword::Break
-            | Keyword::Continue
-            | Keyword::Throw,
-        ) = self.kind(0)
-        {
-            return Ok(TopLevel::Statement);
-        }
-        let declarator = self.probe(|p| {
-            let mut ignored = Vec::new();
-            let declares = match p.kind(0) {
-                TokenKind::Punct(Punct::Lt) => {
-                    p.type_parameters()?;
-                    Declares::Method
-                }
-                _ => Declares::MethodOrField,
-            };
-            let declares = match (p.kind(0), p.kind(1)) {
-                (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => declares,
-                (TokenKind::Keyword(Keyword::Void), _) => {
-                    p.bump(&mut ignored);
-                    Declares::Method
-                }
-                _ => {
-                    ignored.push(p.take(types::TYPE, Construct::Type)?);
-                    declares
-                }
-            };
-            match (declares, p.kind(0), p.kind(1)) {
-                (_, TokenKind::Identifier, TokenKind::Punct(Punct::LParen))
-                | (
-                    Declares::MethodOrField,
-                    TokenKind::Identifier,
-                    TokenKind::Punct(Punct::Assign | Punct::Semicolon),
-                ) => Ok(()),
-                (Declares::Method | Declares::MethodOrField, _, _) => p.fail(unexpected),
-            }
-        });
-        match declarator {
-            Ok(()) => Ok(TopLevel::MethodOrField),
-            Err(_) => self.fail(unexpected),
-        }
-    }
-
-    fn module(&mut self, open: Option<Token>, keyword: Token) -> Parsed {
-        let mut modifiers = Vec::new();
-        self.modifiers(&mut modifiers)?;
-        let start = self.pos;
-        let open = open.map(|token| Lexeme { token, at: start });
-        let keyword = Lexeme {
-            token: keyword,
-            at: open.map_or(start, |open| open.at + 1),
-        };
-        self.pos = keyword.at + 1;
-        let body = self.read(units::MODULE_BODY)?;
-        let construct = Construct::Module {
-            modifiers,
-            open,
-            keyword,
-            body,
-        };
-        Ok(Element::Node(self.weave(project(construct))))
-    }
-}
-
-enum Section {
-    Imports,
-    Declarations,
-    Members,
-}
-
-#[derive(Clone, Copy)]
-enum Package {
-    Declared(usize),
-    Absent,
 }
 
 const RECEIVER_THIS: &str =
@@ -708,22 +459,6 @@ const ENUM_KEYWORD: &str =
     "as of release 5, 'enum' is a keyword, and may not be used as an identifier";
 const DECLARATION_EXPECTED: &str =
     "class, interface, annotation type, enum, record, method or field expected";
-
-enum Defined {
-    Declaration,
-    Member,
-}
-
-enum TopLevel {
-    Type,
-    MethodOrField,
-    Statement,
-}
-
-enum Declares {
-    Method,
-    MethodOrField,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TypeContext {
@@ -3028,6 +2763,88 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-instanceof-final-annotation-interface-modifier/input.java"
                 ),
                 47,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon/input.java"
+                ),
+                9,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon-after-newline/input.java"
+                ),
+                9,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon-after-comment/input.java"
+                ),
+                44,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-module-without-name/input.java"),
+                6,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-without-name-after-newline/input.java"
+                ),
+                6,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-without-name-after-comment/input.java"
+                ),
+                6,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-public-module/input.java"),
+                7,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-public-module-after-newline/input.java"),
+                7,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-public-module-after-comment/input.java"),
+                42,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-annotated-public-package/input.java"),
+                10,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-public-package-after-newline/input.java"
+                ),
+                10,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-public-package-after-comment/input.java"
+                ),
+                45,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-open-class/input.java"),
+                5,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-module-after-class/input.java"),
+                11,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-semicolon-before-import/input.java"),
+                0,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-semicolon-before-module/input.java"),
+                0,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-public-package/input.java"),
+                7,
             ),
         ];
         for (source, offset) in cases {
@@ -10221,6 +10038,108 @@ import a.B;"#,
                 include_str!(
                     "../tests/fixtures/gjf/reject-instanceof-final-annotation-interface-modifier/expected.error"
                 ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-abstract-semicolon-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-module-without-name/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-module-without-name/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-without-name-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-without-name-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-without-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-module-without-name-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-public-module/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-public-module/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-public-module-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-public-module-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-public-module-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-public-module-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-annotated-public-package/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-public-package/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-public-package-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-public-package-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-public-package-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-public-package-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-open-class/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-open-class/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-module-after-class/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-module-after-class/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-semicolon-before-import/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-semicolon-before-import/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-semicolon-before-module/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-semicolon-before-module/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-public-package/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-public-package/expected.error"),
             ),
         ];
         for (source, error) in cases {
