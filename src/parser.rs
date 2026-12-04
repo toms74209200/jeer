@@ -26,8 +26,8 @@ use crate::lexer;
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node};
-use grammar::{Fails, Failure, Grammar, Input, Lexeme, Miss};
-use projection::{Construct, Piece, Tree, project};
+use grammar::{Failure, Grammar, Input, Lexeme};
+use projection::{Piece, Tree};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ParseError {
@@ -43,8 +43,6 @@ const PREMATURE_EOF: &str = "reached end of file while parsing";
 enum Expected {
     LParen,
     RParen,
-    Semicolon,
-    Assign,
 }
 
 struct Scanned<'a> {
@@ -62,6 +60,8 @@ struct Scan<'a> {
     significant: &'a [usize],
     lexemes: &'a [Lexeme],
     closing: &'a [Option<usize>],
+    pushback: grammar::PushBack,
+    pushed: Option<usize>,
 }
 
 struct Parser<'a> {
@@ -108,6 +108,8 @@ impl<'a> From<&'a Scanned<'a>> for Parser<'a> {
                 significant: &scanned.significant,
                 lexemes: &scanned.lexemes,
                 closing: &scanned.closing,
+                pushback: grammar::PushBack::Refused,
+                pushed: None,
             },
             pos: 0,
             raw: 0,
@@ -236,49 +238,12 @@ impl Parser<'_> {
         };
         match grammar.run(input) {
             Ok((output, rest)) => {
+                self.scan = rest.scan;
                 self.pos = rest.pos;
                 self.split = rest.split;
                 Ok(output)
             }
             Err(failure) => Err(self.scan.error(failure)),
-        }
-    }
-
-    fn take<G: Grammar<Failure = Failure>>(
-        &mut self,
-        grammar: G,
-        construct: fn(G::Output) -> Construct,
-    ) -> Parsed {
-        let output = self.read(grammar)?;
-        Ok(Element::Node(self.weave(project(construct(output)))))
-    }
-
-    fn take_if<G: Grammar<Failure = Miss>>(
-        &mut self,
-        grammar: G,
-        construct: fn(G::Output) -> Construct,
-    ) -> Result<Option<Element>, ParseError> {
-        let read = self.read_if(grammar)?;
-        Ok(read.map(|output| Element::Node(self.weave(project(construct(output))))))
-    }
-
-    fn read_if<G: Grammar<Failure = Miss>>(
-        &mut self,
-        grammar: G,
-    ) -> Result<Option<G::Output>, ParseError> {
-        let input = Input {
-            scan: self.scan,
-            pos: self.pos,
-            split: self.split,
-        };
-        match grammar.run(input).map_err(Fails::settle) {
-            Ok((output, rest)) => {
-                self.pos = rest.pos;
-                self.split = rest.split;
-                Ok(Some(output))
-            }
-            Err(Some(failure)) => Err(self.scan.error(failure)),
-            Err(None) => Ok(None),
         }
     }
 
@@ -346,8 +311,6 @@ impl Parser<'_> {
         let (kind, message) = match expected {
             Expected::LParen => (TokenKind::Punct(Punct::LParen), "'(' expected"),
             Expected::RParen => (TokenKind::Punct(Punct::RParen), "')' expected"),
-            Expected::Semicolon => (TokenKind::Punct(Punct::Semicolon), "';' expected"),
-            Expected::Assign => (TokenKind::Punct(Punct::Assign), "= expected"),
         };
         match self.kind(0) == kind {
             true => {
@@ -370,18 +333,6 @@ impl Parser<'_> {
             }
             _ => absent(self, "<identifier> expected"),
         }
-    }
-
-    fn probe<T>(
-        &mut self,
-        attempt: impl FnOnce(&mut Self) -> Result<T, ParseError>,
-    ) -> Result<T, ParseError> {
-        let (pos, raw, split) = (self.pos, self.raw, self.split);
-        let result = attempt(self);
-        self.pos = pos;
-        self.raw = raw;
-        self.split = split;
-        result
     }
 
     fn compilation_unit(&mut self) -> Result<Node, ParseError> {
@@ -411,6 +362,7 @@ const DECLARATION_EXPECTED: &str =
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TypeContext {
     Record,
+    Interface,
     Other,
 }
 
@@ -951,8 +903,6 @@ mod tests {
         let cases = [
             (Expected::LParen, "'(' expected"),
             (Expected::RParen, "')' expected"),
-            (Expected::Semicolon, "';' expected"),
-            (Expected::Assign, "= expected"),
         ];
         let literal_no_case_expects = "1";
 
@@ -2792,6 +2742,22 @@ import a.B;"#,
             (
                 include_str!("../tests/fixtures/gjf/reject-public-package/input.java"),
                 7,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-type-argument-annotated-creator/input.java"
+                ),
+                37,
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-type-argument-annotated-creator-then-argument/input.java"
+                ),
+                42,
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-varargs-receiver-parameter/input.java"),
+                29,
             ),
         ];
         for (source, offset) in cases {
@@ -10087,6 +10053,28 @@ import a.B;"#,
             (
                 include_str!("../tests/fixtures/gjf/reject-public-package/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-public-package/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-type-argument-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-type-argument-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-type-argument-annotated-creator-then-argument/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-type-argument-annotated-creator-then-argument/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-varargs-receiver-parameter/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-receiver-parameter/expected.error"
+                ),
             ),
         ];
         for (source, error) in cases {

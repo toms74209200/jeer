@@ -36,7 +36,7 @@ pub(super) enum Flag {
     Annotation(usize),
 }
 
-const JAVAC_FLAG_ORDER: [(Flag, &str); 16] = [
+pub(super) const JAVAC_FLAG_ORDER: [(Flag, &str); 16] = [
     (Flag::Keyword(Keyword::Public), "public"),
     (Flag::Keyword(Keyword::Private), "private"),
     (Flag::Keyword(Keyword::Protected), "protected"),
@@ -460,12 +460,6 @@ impl Grammar for PatternModifiersGrammar {
 }
 
 impl Parser<'_> {
-    pub(super) fn modifiers(&mut self, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        let (_, node) = self.modifiers_node()?;
-        out.push(node);
-        Ok(())
-    }
-
     pub(super) fn modifiers_node(&mut self) -> Result<(Modified, Element), ParseError> {
         let modifiers = self.read(ModifiersGrammar)?;
         let modified = match modifiers.modifiers.is_empty() {
@@ -483,11 +477,6 @@ impl Parser<'_> {
     pub(super) fn annotation(&mut self) -> Parsed {
         let annotation = self.read(AnnotationGrammar)?;
         Ok(Element::Node(self.weave(Tree::from(annotation))))
-    }
-
-    pub(super) fn element_value(&mut self) -> Parsed {
-        let value = self.read(ElementValueGrammar)?;
-        Ok(Element::Node(self.term(Term::from(value))))
     }
 }
 

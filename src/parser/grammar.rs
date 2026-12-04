@@ -11,6 +11,37 @@ pub(super) struct Input<'a> {
     pub(super) split: Option<Token>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum PushBack {
+    Permitted,
+    Refused,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Pushing<P>(pub(super) P);
+
+impl<P: Grammar> Grammar for Pushing<P> {
+    type Output = (P::Output, Option<usize>);
+    type Failure = P::Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (P::Output, Option<usize>), P::Failure> {
+        let (output, rest) = self.0.run(Input {
+            scan: Scan {
+                pushback: PushBack::Permitted,
+                pushed: None,
+                ..input.scan
+            },
+            ..input
+        })?;
+        Ok((
+            (output, rest.scan.pushed),
+            Input {
+                scan: input.scan,
+                ..rest
+            },
+        ))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Lexeme {
     pub(super) token: Token,
@@ -90,6 +121,12 @@ pub(super) enum Message {
     EnumConstantExpected,
     EnumConstantNotExpected,
     RecordComponentModifiers,
+    UnnamedMember,
+    VarargsReceiver,
+    InitializerInInterface,
+    InstanceInitializerInRecord,
+    RecordInstanceField,
+    ExpectedOpenBraceOrSemicolon,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +150,7 @@ pub(super) enum Accept {
     Colon,
     While,
     ColonOrArrow,
+    Assign,
 }
 
 impl Accept {
@@ -137,6 +175,7 @@ impl Accept {
             Accept::Colon => TokenKind::Punct(Punct::Colon),
             Accept::While => TokenKind::Keyword(Keyword::While),
             Accept::ColonOrArrow => TokenKind::Punct(Punct::Colon),
+            Accept::Assign => TokenKind::Punct(Punct::Assign),
         }
     }
 
@@ -161,6 +200,7 @@ impl Accept {
             Accept::Colon => ":",
             Accept::While => "while",
             Accept::ColonOrArrow => ": or ->",
+            Accept::Assign => "=",
         }
     }
 }
@@ -299,6 +339,20 @@ impl Scan<'_> {
             (Some(_), Message::EnumConstantNotExpected) => {
                 "enum constant not expected here".to_owned()
             }
+            (Some(_), Message::VarargsReceiver) => {
+                "varargs notation not allowed on receiver parameter".to_owned()
+            }
+            (Some(_), Message::UnnamedMember) => "underscore not allowed here (...)".to_owned(),
+            (Some(_), Message::InitializerInInterface) => {
+                "initializers not allowed in interfaces".to_owned()
+            }
+            (Some(_), Message::InstanceInitializerInRecord) => {
+                "instance initializers not allowed in records".to_owned()
+            }
+            (Some(_), Message::RecordInstanceField) => {
+                "field declaration must be static (...)".to_owned()
+            }
+            (Some(_), Message::ExpectedOpenBraceOrSemicolon) => "'{' or ';' expected".to_owned(),
             (Some(_), Message::RecordComponentModifiers) => {
                 "record components cannot have modifiers".to_owned()
             }
@@ -914,9 +968,9 @@ impl Grammar for Legacy {
         Ok((
             woven,
             Input {
+                scan: parser.scan,
                 pos: parser.pos,
                 split: parser.split,
-                ..input
             },
         ))
     }
@@ -971,9 +1025,9 @@ pub(super) fn bridged<'a, T>(
             end: parser.raw,
         },
         Input {
+            scan: parser.scan,
             pos: parser.pos,
             split: parser.split,
-            ..input
         },
     ))
 }
