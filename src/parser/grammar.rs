@@ -1058,6 +1058,7 @@ pub(super) const RIGHT_BRACKET: Is = Is(Accept::RightBracket);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::modifiers::AnnotationGrammar;
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (
@@ -1562,17 +1563,17 @@ mod tests {
             (
                 "@A x",
                 &|i| {
-                    Legacy(|parser| parser.annotation())
+                    AnnotationGrammar
                         .run(i)
-                        .map(|(o, r)| (format!("{}..{}", o.start, o.end), r.pos))
+                        .map(|(o, r)| (format!("{}", o.at.at), r.pos))
                         .map_err(Into::into)
                 },
-                Ok(("0..2", 2)),
+                Ok(("0", 2)),
             ),
             (
                 "@;",
                 &|i| {
-                    Legacy(|parser| parser.annotation())
+                    AnnotationGrammar
                         .run(i)
                         .map(|(_, r)| (String::new(), r.pos))
                         .map_err(Into::into)

@@ -1,7 +1,8 @@
 use super::grammar::{
     AT, Ahead, Alt, DOT, Failure, Grammar, Here, IDENTIFIER, Input, Lexeme, Many, Map, Message,
-    Miss, Name, Opt, Peek, Proposition, Ran, Reason, Rule, Seq, Woven,
+    Miss, Name, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
+use super::modifiers::Annotation;
 use super::names::LoopAnnotations;
 use super::operators::{Mode, Operand, Unary};
 use super::projection::{Term, Tree};
@@ -117,7 +118,7 @@ impl Grammar for AnnotatedAfterArguments {
     }
 }
 
-type Annotated = (Lexeme, (Vec<Woven>, Lexeme));
+type Annotated = (Lexeme, (Vec<Annotation>, Lexeme));
 
 type Ended = (Annotated, (usize, Option<Token>));
 

@@ -1,4 +1,5 @@
 use super::declarations::{Member, MemberGrammar, ParameterTypeGrammar};
+use super::modifiers::Annotation;
 use std::marker::PhantomData;
 
 use super::grammar::{
@@ -67,7 +68,7 @@ pub(super) struct TypeParameters {
 }
 
 struct TypeParameter {
-    annotations: Vec<Woven>,
+    annotations: Vec<Annotation>,
     name: Lexeme,
     bound: Option<Bound>,
 }
@@ -97,7 +98,7 @@ enum EnumItem {
 }
 
 struct EnumConstant {
-    annotations: Vec<Woven>,
+    annotations: Vec<Annotation>,
     name: Lexeme,
     arguments: Option<Woven>,
     body: Option<ClassBody>,
@@ -112,7 +113,7 @@ struct RecordHeader {
 struct Component {
     modifiers: Modifiers,
     ty: Piece,
-    annotations: Vec<Woven>,
+    annotations: Vec<Annotation>,
     ellipsis: Option<Lexeme>,
     name: Lexeme,
 }
@@ -306,7 +307,7 @@ fn without_type_parameters(input: Input<'_>) -> Result<Input<'_>, Failure> {
                     .annotations
                     .first()
                     .map_or(Earlier::Lexeme(parameters.first.name.at), |annotation| {
-                        Earlier::Token(annotation.start)
+                        Earlier::Lexeme(annotation.at.at)
                     })
             });
             Fail(Message::GenericEnum, Rule::Earlier(first), PhantomData)
@@ -983,11 +984,7 @@ impl From<TypeParameter> for Piece {
             children: [
                 Piece::Tree(Tree {
                     kind: NodeKind::Modifiers,
-                    children: parameter
-                        .annotations
-                        .into_iter()
-                        .map(Piece::Woven)
-                        .collect(),
+                    children: parameter.annotations.into_iter().map(Piece::from).collect(),
                 }),
                 Piece::Token(parameter.name),
             ]
@@ -1035,7 +1032,7 @@ impl From<EnumBody> for Piece {
                                     children: constant
                                         .annotations
                                         .into_iter()
-                                        .map(Piece::Woven)
+                                        .map(Piece::from)
                                         .collect(),
                                 }),
                                 Piece::Token(constant.name),
@@ -1062,7 +1059,7 @@ impl From<RecordHeader> for Piece {
                 kind: NodeKind::RecordComponent,
                 children: [Piece::Tree(Tree::from(component.modifiers)), component.ty]
                     .into_iter()
-                    .chain(component.annotations.into_iter().map(Piece::Woven))
+                    .chain(component.annotations.into_iter().map(Piece::from))
                     .chain(component.ellipsis.map(Piece::Token))
                     .chain([Piece::Token(component.name)])
                     .collect(),

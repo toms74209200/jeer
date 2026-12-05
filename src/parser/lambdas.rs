@@ -1,3 +1,4 @@
+use super::modifiers::Annotation;
 use std::marker::PhantomData;
 
 use super::grammar::{
@@ -47,7 +48,7 @@ pub(super) struct Implicit {
 pub(super) struct Explicit {
     pub(super) modifiers: Woven,
     pub(super) declared: TypeOrVoid,
-    pub(super) varargs: Option<(Vec<Woven>, Lexeme)>,
+    pub(super) varargs: Option<(Vec<Annotation>, Lexeme)>,
     pub(super) name: Option<Lexeme>,
     pub(super) dimensions: Vec<Dimension>,
 }
@@ -206,11 +207,11 @@ impl Grammar for ImplicitParameters {
     }
 }
 
-type VariableArity = Option<(Vec<Woven>, Lexeme)>;
+type VariableArity = Option<(Vec<Annotation>, Lexeme)>;
 
 type VariableArityGrammar = Check<
     Seq<Here, Seq<super::types::AnnotationsGrammar, Opt<OneOf>>>,
-    fn((Position, (Vec<Woven>, Option<Lexeme>))) -> Result<VariableArity, Failure>,
+    fn((Position, (Vec<Annotation>, Option<Lexeme>))) -> Result<VariableArity, Failure>,
 >;
 
 const VARIABLE_ARITY: VariableArityGrammar = Check(

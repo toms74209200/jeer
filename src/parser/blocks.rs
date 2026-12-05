@@ -7,6 +7,7 @@ use super::grammar::{
     Woven,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
+use super::modifiers::Annotation;
 use super::modifiers::{Sealed, sealed_modifier};
 use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
@@ -23,7 +24,7 @@ use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 type Spot = (usize, Option<Token>);
 
-type Segment = (Lexeme, (Vec<Woven>, Lexeme));
+type Segment = (Lexeme, (Vec<Annotation>, Lexeme));
 
 pub(super) enum Modifiers {
     Absent,
@@ -308,7 +309,7 @@ fn type_position(ty: &Type) -> Earlier {
             .annotations
             .first()
             .map_or(Earlier::Lexeme(dimension.open.at), |annotation| {
-                Earlier::Token(annotation.start)
+                Earlier::Lexeme(annotation.at.at)
             }),
         (None, BaseKind::Primitive(keyword)) => Earlier::Lexeme(keyword.at),
         (None, BaseKind::Class(class)) => match class.members.last() {
@@ -321,7 +322,7 @@ fn type_position(ty: &Type) -> Earlier {
             }) => annotations
                 .first()
                 .map_or(Earlier::Lexeme(dot.at), |annotation| {
-                    Earlier::Token(annotation.start)
+                    Earlier::Lexeme(annotation.at.at)
                 }),
             None => Earlier::Lexeme(
                 class
@@ -361,8 +362,18 @@ fn term_position(term: &Term, start: usize) -> Earlier {
                 !matches!(piece, Piece::Token(dot) if dot.token.kind == TokenKind::Punct(Punct::Dot))
             })
             .filter_map(|piece| match piece {
-                Piece::Woven(annotation) => Some(Earlier::Token(annotation.start)),
-                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) | Piece::Element(_) => None,
+                Piece::Tree(Tree {
+                    kind: NodeKind::Annotation,
+                    children,
+                }) => children.first().and_then(|at| match at {
+                    Piece::Token(at) => Some(Earlier::Lexeme(at.at)),
+                    Piece::Split(_) | Piece::Tree(_) | Piece::Woven(_) | Piece::Element(_) => None,
+                }),
+                Piece::Token(_)
+                | Piece::Split(_)
+                | Piece::Tree(_)
+                | Piece::Woven(_)
+                | Piece::Element(_) => None,
             })
             .last()
             .unwrap_or(Earlier::Lexeme(start)),

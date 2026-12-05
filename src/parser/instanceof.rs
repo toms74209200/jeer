@@ -4,6 +4,7 @@ use super::grammar::{
     Accept, Bridge, Bridged, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map,
     Message, Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq, Woven,
 };
+use super::modifiers::Annotation;
 use super::modifiers::{Finality, PatternModifiers};
 use super::names::BracketsTail;
 use super::operators::POSTFIX;
@@ -16,9 +17,9 @@ use super::types::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 pub(super) struct Selected {
-    pub(super) annotations: Vec<Woven>,
+    pub(super) annotations: Vec<Annotation>,
     pub(super) dot: Lexeme,
-    pub(super) type_annotations: Vec<Woven>,
+    pub(super) type_annotations: Vec<Annotation>,
     pub(super) name: Lexeme,
     pub(super) arguments: Option<TypeArguments>,
 }
@@ -183,12 +184,12 @@ impl Grammar for TypeTestTarget {
         let reference = |first: Option<&Dimension>, rest: Input<'a>| {
             let dropped = first
                 .and_then(|dimension| dimension.annotations.first())
-                .map(|annotation| annotation.start);
+                .map(|annotation| annotation.at.at);
             match (rest.current().map(|lexeme| lexeme.token.kind), dropped) {
-                (Some(TokenKind::Punct(Punct::ColonColon)), Some(raw)) => Err(Failure {
+                (Some(TokenKind::Punct(Punct::ColonColon)), Some(annotation)) => Err(Failure {
                     reason: Reason::Failed(Proposition {
                         message: Message::IllegalStartOfExpression,
-                        rule: Rule::Earlier(Earlier::Token(raw)),
+                        rule: Rule::Earlier(Earlier::Lexeme(annotation)),
                         at: rest.pos,
                         split: rest.split,
                     }),
@@ -285,13 +286,13 @@ impl Grammar for TypeTestTarget {
                             std::iter::once(&bracketed.first)
                                 .chain(&bracketed.dimensions)
                                 .flat_map(|dimension| &dimension.annotations)
-                                .map(|annotation| annotation.start)
+                                .map(|annotation| annotation.at.at)
                         })
                         .chain(rest.selected.iter().rev().flat_map(|selected| {
                             selected
                                 .type_annotations
                                 .iter()
-                                .map(|annotation| annotation.start)
+                                .map(|annotation| annotation.at.at)
                         }))
                         .chain(ty.annotations())
                         .chain(
@@ -320,9 +321,9 @@ impl Grammar for TypeTestTarget {
                         Rule::Current,
                         modifiers_at,
                     )),
-                    (PatternModifiers::None, Some(raw)) => Err(failed(
+                    (PatternModifiers::None, Some(annotation)) => Err(failed(
                         Message::RecordPatternAnnotations,
-                        Rule::Earlier(Earlier::Token(raw)),
+                        Rule::Earlier(Earlier::Lexeme(annotation)),
                         (at, split),
                     )),
                     (PatternModifiers::None, None) => {

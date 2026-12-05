@@ -1,12 +1,13 @@
 use super::annotated::{AnnotatedHead, AnnotatedName, Monkeys};
 use super::grammar::{
     Accept, Alt, Bridge, Bridged, Failure, Grammar, Input, Is, Lexeme, Many, Map, Miss, OneOf, Opt,
-    Ran, Seq, Woven,
+    Ran, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
 use super::lambdas::SingleLambda;
 use super::literals::Negative;
+use super::modifiers::Annotation;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
 use super::projection::{Term, Tree};
@@ -30,7 +31,7 @@ pub(super) enum Operand {
     Basic(Box<BasicTerm>),
     Parenthesized(Box<Parenthesized>, Vec<Rest>),
     Headed(Box<Head>, Vec<Rest>),
-    Annotated(Vec<Woven>, Box<Tree>),
+    Annotated(Vec<Annotation>, Box<Tree>),
     AnnotatedName(Box<AnnotatedName>),
     Prefix(Lexeme, Box<Operand>),
     Postfix(Box<Operand>, Lexeme),
