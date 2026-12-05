@@ -41,7 +41,7 @@ fn tag(term: Term) -> Tag {
             1 => Tag::Other,
             _ => Tag::Select,
         },
-        Term::Tree(_) | Term::Node(_) | Term::Leaf(_) => Tag::Other,
+        Term::Tree(_) => Tag::Other,
     }
 }
 

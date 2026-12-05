@@ -19,7 +19,7 @@ use super::selectors::{
     Segment, Select, SuperSuffix,
 };
 use super::switch::{Entry, Label, RuleBody, Switch, SwitchBlock};
-use super::syntax::{Element, Node, NodeKind};
+use super::syntax::{Element, NodeKind};
 use super::types::{
     Argument, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type, TypeArguments,
     TypeOrVoid,
@@ -40,21 +40,13 @@ pub(super) enum Piece {
 }
 
 pub(super) enum Term {
-    Node(Node),
     Tree(Tree),
-    Leaf(Bridged<Node>),
 }
 
 impl From<Term> for Piece {
     fn from(term: Term) -> Self {
         match term {
-            Term::Node(node) => Piece::Element(Element::Node(node)),
             Term::Tree(tree) => Piece::Tree(tree),
-            Term::Leaf(leaf) => Piece::Woven(Woven {
-                element: Element::Node(leaf.value),
-                start: leaf.start,
-                end: leaf.end,
-            }),
         }
     }
 }
@@ -1175,6 +1167,7 @@ impl From<Head> for Term {
             })
         };
         match head {
+            Head::Switch(switch) => Term::Tree(Tree::from(*switch)),
             Head::Literal(literal) => leaf(NodeKind::Literal, literal),
             Head::Negative(minus, literal) => Term::Tree(Tree {
                 kind: NodeKind::Unary,
@@ -1333,7 +1326,6 @@ impl Projected for ArrayInitializer {
 impl From<Operand> for Term {
     fn from(operand: Operand) -> Self {
         match operand {
-            Operand::Leaf(leaf) => Term::Leaf(leaf),
             Operand::Named(named) => Term::from(*named),
             Operand::Headed(head, rest) => rest
                 .into_iter()

@@ -993,22 +993,6 @@ pub(super) struct Bridged<T> {
     pub(super) end: usize,
 }
 
-pub(super) struct Bridge<T>(pub(super) for<'p> fn(&mut Parser<'p>) -> Result<T, ParseError>);
-
-impl<T> Clone for Bridge<T> {
-    fn clone(&self) -> Self {
-        Bridge(self.0)
-    }
-}
-
-impl<T> Grammar for Bridge<T> {
-    type Output = Bridged<T>;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Bridged<T>> {
-        bridged(input, self.0)
-    }
-}
-
 pub(super) fn bridged<'a, T>(
     input: Input<'a>,
     read: impl FnOnce(&mut Parser<'a>) -> Result<T, ParseError>,

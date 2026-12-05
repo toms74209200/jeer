@@ -1,9 +1,5 @@
-use super::grammar::Cut;
-use super::projection::Tree;
-use super::selectors::REST;
-use super::switch::{SwitchGrammar, Switching};
-use super::{Expected, ParseError, Parsed, Parser};
-use crate::lexer::token::{Keyword, Punct, TokenKind};
+use super::{Expected, Parsed, Parser};
+use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::syntax::{Element, Node, NodeKind};
 
 impl Parser<'_> {
@@ -41,21 +37,5 @@ impl Parser<'_> {
             kind: NodeKind::Arguments,
             children,
         }))
-    }
-
-    pub(super) fn primary(&mut self) -> Result<Node, ParseError> {
-        let base = match self.kind(0) {
-            TokenKind::Keyword(Keyword::Switch) => {
-                let switch = self.read(Cut(SwitchGrammar(Switching::Expression)))?;
-                self.weave(Tree::from(switch))
-            }
-            TokenKind::Keyword(Keyword::Underscore) => {
-                return self.fail("underscore not allowed here");
-            }
-            TokenKind::Keyword(Keyword::Assert) => return self.fail(super::ASSERT_KEYWORD),
-            TokenKind::Keyword(Keyword::Enum) => return self.fail(super::ENUM_KEYWORD),
-            _ => return self.fail("illegal start of expression"),
-        };
-        self.select(base, REST)
     }
 }

@@ -1,8 +1,8 @@
 use super::control::{Simple, SimpleStatement};
 use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, Bridged, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER,
-    Input, Is, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
+    AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER, Input,
+    Is, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
     Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
@@ -11,7 +11,7 @@ use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Construct, Piece, Term, Tree, project};
 use super::switch::{Yielding, yielding};
-use super::syntax::{Element, Node, NodeKind};
+use super::syntax::{Element, NodeKind};
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
 use super::types::{
     ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
@@ -336,9 +336,7 @@ fn term_position(term: &Term, start: usize) -> Earlier {
         Term::Tree(Tree {
             kind: NodeKind::MethodReference | NodeKind::Lambda,
             ..
-        })
-        | Term::Node(_)
-        | Term::Leaf(_) => Earlier::Lexeme(start),
+        }) => Earlier::Lexeme(start),
         Term::Tree(tree) => tree_position(tree, start),
     }
 }
@@ -404,12 +402,7 @@ fn statement_expression(term: Term, (start, split): Spot) -> Result<StatementExp
             })) => Expressed::Statement,
             _ => Expressed::Other,
         },
-        Term::Tree(Tree { kind, .. })
-        | Term::Node(Node { kind, .. })
-        | Term::Leaf(Bridged {
-            value: Node { kind, .. },
-            ..
-        }) => match kind {
+        Term::Tree(Tree { kind, .. }) => match kind {
             NodeKind::Assignment
             | NodeKind::Postfix
             | NodeKind::MethodCall

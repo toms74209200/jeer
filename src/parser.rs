@@ -193,11 +193,6 @@ impl Parser<'_> {
         }
     }
 
-    fn fail<T>(&self, expected: &str) -> Result<T, ParseError> {
-        let offset = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-        self.syntax_error(offset, expected)
-    }
-
     fn syntax_error<T>(&self, offset: usize, expected: &str) -> Result<T, ParseError> {
         let message = match self.kind(0) {
             TokenKind::Eof => PREMATURE_EOF,

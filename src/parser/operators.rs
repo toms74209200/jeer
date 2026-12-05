@@ -1,7 +1,7 @@
 use super::annotated::{AnnotatedHead, AnnotatedName, Monkeys};
 use super::grammar::{
-    Accept, Alt, Bridge, Bridged, Failure, Grammar, Input, Is, Lexeme, Many, Map, Miss, OneOf, Opt,
-    Ran, Seq,
+    Accept, Alt, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, OneOf,
+    Opt, Ran, Rule, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
@@ -11,10 +11,12 @@ use super::modifiers::Annotation;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
 use super::projection::{Term, Tree};
-use super::selectors::{HEAD, Head, Rest, RestSelector};
-use super::syntax::{Element, Node};
+use super::selectors::{HEAD, Head, REST, Rest, RestSelector};
+use super::switch::{SwitchGrammar, Switching};
+use super::syntax::Element;
 use super::{Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
+use std::marker::PhantomData;
 
 impl Parser<'_> {
     pub(super) fn expression(&mut self) -> Parsed {
@@ -24,7 +26,6 @@ impl Parser<'_> {
 }
 
 pub(super) enum Operand {
-    Leaf(Bridged<Node>),
     Lambda(Box<Lambda>, Vec<Rest>),
     Cast(Box<Cast>),
     Named(Box<Named>),
@@ -191,7 +192,7 @@ impl Grammar for Term3 {
                             Map(Seq(HEAD, Many(RestSelector(self.0))), |(head, rest)| {
                                 Operand::Headed(Box::new(head), rest)
                             }),
-                            Map(Bridge(|parser| parser.primary()), Operand::Leaf),
+                            Primary,
                         ),
                     ),
                 ),
@@ -204,6 +205,28 @@ impl Grammar for Term3 {
             )
             .run(input),
             Mode::NoLambda => rest.run(input),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Primary;
+
+impl Grammar for Primary {
+    type Output = Operand;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
+        let refused = |message| Cut(Fail(message, Rule::Current, PhantomData)).run(input);
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Switch)) => Cut(Map(
+                Seq(SwitchGrammar(Switching::Expression), REST),
+                |(switch, rest)| Operand::Headed(Box::new(Head::Switch(Box::new(switch))), rest),
+            ))
+            .run(input),
+            Some(TokenKind::Keyword(Keyword::Underscore)) => refused(Message::UnderscoreName),
+            Some(TokenKind::Keyword(Keyword::Assert)) => refused(Message::AssertName),
+            Some(TokenKind::Keyword(Keyword::Enum)) => refused(Message::EnumName),
+            _ => refused(Message::IllegalStartOfExpression),
         }
     }
 }

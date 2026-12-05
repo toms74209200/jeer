@@ -1,5 +1,6 @@
 use std::marker::PhantomData;
 
+use super::Parser;
 use super::annotated::AnnotatedAfterArguments;
 use super::creators::{CREATOR, Creator, CreatorGrammar, INNER, Inner, InnerGrammar};
 use super::grammar::{
@@ -10,40 +11,18 @@ use super::grammar::{
 use super::literals::Literal;
 use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Mode, Unary};
-use super::projection::{Selecting, Term};
-use super::syntax::{Element, Node};
+use super::projection::Term;
+use super::switch::Switch;
+use super::syntax::Node;
 use super::types::{
     ANNOTATIONS, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid,
 };
-use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 impl Parser<'_> {
-    pub(super) fn select<G: Grammar<Failure = Failure>>(
-        &mut self,
-        base: Node,
-        grammar: G,
-    ) -> Result<Node, ParseError>
-    where
-        G::Output: Selecting,
-    {
-        let selected = self.read(grammar)?;
-        Ok(self.term(selected.on(Term::Node(base))))
-    }
-
     pub(super) fn term(&mut self, term: Term) -> Node {
         match term {
-            Term::Node(node) => node,
             Term::Tree(tree) => self.weave(tree),
-            Term::Leaf(leaf) => {
-                let before = self.scan.tokens[self.raw..leaf.start]
-                    .iter()
-                    .copied()
-                    .map(Element::Token)
-                    .collect();
-                self.raw = leaf.end;
-                super::lead_node(before, leaf.value)
-            }
         }
     }
 }
@@ -128,6 +107,7 @@ pub(super) enum Head {
         keyword: Lexeme,
         call: Call,
     },
+    Switch(Box<Switch>),
 }
 
 pub(super) struct ClassLiteral {
