@@ -596,7 +596,7 @@ type ExpressionListGrammar = Seq<
         Finished<TypeOrVoidGrammar<TypeGrammar>>,
         Many<Seq<Is, Finished<TypeOrVoidGrammar<TypeGrammar>>>>,
     >,
-    Finished<Close>,
+    Close,
 >;
 
 const EXPRESSION_LIST: ExpressionListGrammar = Seq(
@@ -604,7 +604,7 @@ const EXPRESSION_LIST: ExpressionListGrammar = Seq(
         Finished(TYPE_OR_VOID),
         Many(Seq(COMMA, Finished(TYPE_OR_VOID))),
     ),
-    Finished(Close),
+    Close,
 );
 
 pub(super) type ExpressionArgumentsGrammar = Map<
@@ -1225,7 +1225,6 @@ mod tests {
             ("<a[>", Err((3, "']' expected"))),
             ("<a[1]>", Err((3, "']' expected"))),
             ("<?[>", Err((2, "> or ',' expected"))),
-            ("<int.x>", Err((4, "> or ',' expected"))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");

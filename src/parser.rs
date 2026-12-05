@@ -2830,6 +2830,38 @@ import a.B;"#,
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_line_and_message() {
         let cases = [
             (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-explicit-type-arguments-brackets/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-explicit-type-arguments-brackets/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-type-arguments-brackets/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-creator-type-arguments-brackets/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-explicit-type-arguments-brackets/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-super-explicit-type-arguments-brackets/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-explicit-type-arguments-class-literal/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-explicit-type-arguments-class-literal/expected.error"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-bad-annotation/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-bad-annotation/expected.error"),
             ),
