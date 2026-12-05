@@ -180,14 +180,10 @@ impl Grammar for TypeTestTarget {
             start,
             end,
         } = modifiers;
-        let referenced = |first: Option<&Dimension>, rest: Input<'a>| {
+        let reference = |first: Option<&Dimension>, rest: Input<'a>| {
             let dropped = first
                 .and_then(|dimension| dimension.annotations.first())
-                .map(|annotation| annotation.start)
-                .or(match modified {
-                    PatternModifiers::Annotated(..) => Some(start),
-                    PatternModifiers::None | PatternModifiers::Final => None,
-                });
+                .map(|annotation| annotation.start);
             match (rest.current().map(|lexeme| lexeme.token.kind), dropped) {
                 (Some(TokenKind::Punct(Punct::ColonColon)), Some(raw)) => Err(Failure {
                     reason: Reason::Failed(Proposition {
@@ -214,7 +210,7 @@ impl Grammar for TypeTestTarget {
         let (ty, rest) = match ty.ending() {
             Ending::Void(void) => (TestedType::Void(void), rest),
             Ending::Closed(ty) => {
-                let (referenced, rest) = referenced(ty.0.dimensions.first(), rest)?;
+                let (referenced, rest) = reference(ty.0.dimensions.first(), rest)?;
                 (
                     TestedType::Type {
                         ty,
@@ -237,7 +233,7 @@ impl Grammar for TypeTestTarget {
                 };
                 let (type_rest, rest) = TypeRestGrammar.run(rest).map_err(commit)?;
                 let (referenced, rest) = match &type_rest.bracketed {
-                    Some(bracketed) => referenced(Some(&bracketed.first), rest)?,
+                    Some(bracketed) => reference(Some(&bracketed.first), rest)?,
                     None => (None, rest),
                 };
                 (
@@ -348,6 +344,10 @@ impl Grammar for TypeTestTarget {
                             PatternModifiers::Annotated(..),
                             TestedType::Type {
                                 arguments: Some(_), ..
+                            }
+                            | TestedType::Type {
+                                referenced: Some(_),
+                                ..
                             },
                         ) => Err(failed(
                             Message::IllegalStartOfExpression,
@@ -371,7 +371,17 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 65] = [
+        let cases: [Case; 67] = [
+            (
+                "a instanceof @A B<T>[]::m c",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension)))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m()",
+                Err((13, "annotations not allowed on record patterns")),
+            ),
             (
                 "a instanceof B<T>[]::m",
                 Ok(

@@ -1732,38 +1732,34 @@ impl Tested {
                 rest,
                 referenced,
             } => {
+                let projected = project(Construct::from(ty));
                 let base = match arguments {
-                    Some(arguments) => Piece::Tree(Tree {
+                    Some(arguments) => Tree {
                         kind: NodeKind::ClassType,
-                        children: vec![
-                            Piece::Tree(project(Construct::from(ty))),
-                            Piece::Tree(arguments.tree()),
-                        ],
-                    }),
-                    None => Piece::Tree(project(Construct::from(ty))),
+                        children: vec![Piece::Tree(projected), Piece::Tree(arguments.tree())],
+                    },
+                    None => projected,
                 };
-                let selected = rest.selected.into_iter().fold(base, |base, selected| {
-                    Piece::Tree(Tree {
-                        kind: NodeKind::ClassType,
-                        children: std::iter::once(base)
-                            .chain(selected.annotations.into_iter().map(Piece::Woven))
-                            .chain([Piece::Token(selected.dot)])
-                            .chain(selected.type_annotations.into_iter().map(Piece::Woven))
-                            .chain([Piece::Token(selected.name)])
-                            .chain(
-                                selected
-                                    .arguments
-                                    .map(|arguments| Piece::Tree(arguments.tree())),
-                            )
-                            .collect(),
-                    })
+                let selected = rest.selected.into_iter().fold(base, |base, selected| Tree {
+                    kind: NodeKind::ClassType,
+                    children: std::iter::once(Piece::Tree(base))
+                        .chain(selected.annotations.into_iter().map(Piece::Woven))
+                        .chain([Piece::Token(selected.dot)])
+                        .chain(selected.type_annotations.into_iter().map(Piece::Woven))
+                        .chain([Piece::Token(selected.name)])
+                        .chain(
+                            selected
+                                .arguments
+                                .map(|arguments| Piece::Tree(arguments.tree())),
+                        )
+                        .collect(),
                 });
                 let bracketed =
                     match rest.bracketed {
-                        Some(bracketed) => Piece::Tree(Tree {
+                        Some(bracketed) => Tree {
                             kind: NodeKind::ArrayType,
                             children: [
-                                selected,
+                                Piece::Tree(selected),
                                 Piece::Tree(project(Construct::Dimension(bracketed.first))),
                             ]
                             .into_iter()
@@ -1771,20 +1767,22 @@ impl Tested {
                                 Piece::Tree(project(Construct::Dimension(dimension)))
                             }))
                             .collect(),
-                        }),
+                        },
                         None => selected,
                     };
-                match (bracketed, referenced) {
-                    (Piece::Tree(tree), Some(Referenced { rest, postfixes })) => {
-                        let referenced = rest.on(Term::Tree(tree));
-                        Piece::from(postfixes.into_iter().fold(referenced, |term, operator| {
-                            Term::Tree(Tree {
-                                kind: NodeKind::Postfix,
-                                children: vec![term.into(), Piece::Token(operator)],
-                            })
-                        }))
+                match referenced {
+                    Some(Referenced { rest, postfixes }) => {
+                        Piece::from(postfixes.into_iter().fold(
+                            rest.on(Term::Tree(bracketed)),
+                            |term, operator| {
+                                Term::Tree(Tree {
+                                    kind: NodeKind::Postfix,
+                                    children: vec![term.into(), Piece::Token(operator)],
+                                })
+                            },
+                        ))
                     }
-                    (bracketed, _) => bracketed,
+                    None => Piece::Tree(bracketed),
                 }
             }
         };
