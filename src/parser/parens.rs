@@ -3,6 +3,7 @@ use super::grammar::{
     Accept, Failure, Grammar, Input, Is, Lexeme, Many, Map, Miss, OneOf, Ran, Seq,
 };
 use super::lambdas::LambdaTerm;
+use super::modifiers::annotation_end;
 use super::operators::{Assigned, Assignment, Mode, Operand, Unary};
 use super::selectors::{Rest, RestSelector};
 use super::types::{TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
@@ -152,7 +153,7 @@ fn analyze(
         }
         TokenKind::Punct(Punct::At) => analyze(
             parser,
-            parser.annotation_end(at + 1) + 1,
+            annotation_end(parser, at + 1) + 1,
             depth,
             true,
             default,
@@ -322,7 +323,7 @@ mod tests {
     use super::*;
     use crate::parser::Scanned;
     use crate::parser::operators::{Expression, NO_LAMBDA_UNARY};
-    use crate::parser::projection::Term;
+    use crate::parser::projection::Tree;
 
     use crate::parser::syntax::Element;
 
@@ -486,10 +487,7 @@ mod tests {
 
             let result = parser
                 .read(Expression)
-                .map(|read| {
-                    let Term::Tree(tree) = Term::from(read);
-                    parser.weave(tree).to_string()
-                })
+                .map(|read| parser.weave(Tree::from(read)).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(
@@ -510,7 +508,7 @@ mod tests {
         let result = parser
             .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
             .map(|read| {
-                let Term::Tree(tree) = Term::from(read);
+                let tree = Tree::from(read);
                 Element::Node(parser.weave(tree))
             })
             .map_err(|error| (error.offset, error.message));
@@ -526,7 +524,7 @@ mod tests {
         let result = parser
             .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
             .map(|read| {
-                let Term::Tree(tree) = Term::from(read);
+                let tree = Tree::from(read);
                 Element::Node(parser.weave(tree))
             })
             .map(|element| match element {

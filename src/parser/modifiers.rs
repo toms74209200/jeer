@@ -2,11 +2,11 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    Accept, Ahead, Alt, Any, COMMA, DOT, Earlier, Fail, Failure, Grammar, Input, Is, Lexeme, Many,
-    Map, Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
+    Accept, Ahead, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
+    Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::operators::{Conditional, UNARY};
-use super::projection::{Piece, Term, Tree};
+use super::projection::{Piece, Tree};
 use super::syntax::NodeKind;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -67,7 +67,7 @@ pub(super) enum ElementValue {
         values: Vec<Piece>,
         close: Lexeme,
     },
-    Expression(Term),
+    Expression(Tree),
 }
 
 pub(super) enum Argument {
@@ -212,7 +212,7 @@ impl Grammar for ElementValueGrammar {
                 ))
             }
             _ => Map(Conditional(UNARY, UNARY), |value| {
-                ElementValue::Expression(Term::from(value))
+                ElementValue::Expression(Tree::from(value))
             })
             .run(input),
         }
@@ -247,6 +247,22 @@ fn elements(mut read: Vec<Piece>, input: Input<'_>) -> Ran<'_, Vec<Piece>> {
 pub(super) enum Sealed {
     Sealed,
     NonSealed,
+}
+
+pub(super) fn annotation_end(parser: &Parser, at: usize) -> usize {
+    match parser.kind(at + 1) {
+        TokenKind::Punct(Punct::Dot) => annotation_end(parser, at + 2),
+        TokenKind::Punct(Punct::LParen) => parser
+            .scan
+            .closing
+            .get(parser.pos + at + 1)
+            .copied()
+            .flatten()
+            .map_or(parser.scan.significant.len() - parser.pos, |close| {
+                close - parser.pos
+            }),
+        _ => at,
+    }
 }
 
 pub(super) fn sealed_modifier(parser: &Parser) -> Option<(Sealed, usize)> {
@@ -437,7 +453,7 @@ impl Grammar for PatternModifiersGrammar {
             (Some((_, name)), _, _) => Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::ModifierNotAllowed(name),
-                    rule: Rule::Earlier(Earlier::Lexeme(refused_at)),
+                    rule: Rule::Earlier(refused_at),
                     at: after.pos,
                     split: after.split,
                 }),
@@ -474,29 +490,29 @@ impl From<QualifiedName> for Piece {
     }
 }
 
-impl From<ElementValue> for Term {
+impl From<ElementValue> for Tree {
     fn from(value: ElementValue) -> Self {
         match value {
-            ElementValue::Annotation(annotation) => Term::Tree(Tree::from(*annotation)),
+            ElementValue::Annotation(annotation) => Tree::from(*annotation),
             ElementValue::Array {
                 open,
                 values,
                 close,
-            } => Term::Tree(Tree {
+            } => Tree {
                 kind: NodeKind::ElementValueArray,
                 children: std::iter::once(Piece::Token(open))
                     .chain(values)
                     .chain([Piece::Token(close)])
                     .collect(),
-            }),
-            ElementValue::Expression(term) => term,
+            },
+            ElementValue::Expression(tree) => tree,
         }
     }
 }
 
 impl From<ElementValue> for Piece {
     fn from(value: ElementValue) -> Self {
-        Term::from(value).into()
+        Tree::from(value).into()
     }
 }
 

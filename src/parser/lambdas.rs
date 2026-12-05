@@ -538,11 +538,11 @@ impl Grammar for LambdaTerm {
 mod tests {
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
-    use crate::parser::projection::Term;
+    use crate::parser::projection::Tree;
     use crate::parser::syntax::Element;
     use crate::parser::{ParseError, Parser, Scanned};
 
-    type Tree = Result<String, (usize, String)>;
+    type Shown = Result<String, (usize, String)>;
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
@@ -672,12 +672,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let result: Tree = parser
+            let result: Shown = parser
                 .read(Expression)
-                .map(|read| {
-                    let Term::Tree(tree) = Term::from(read);
-                    parser.weave(tree).to_string()
-                })
+                .map(|read| parser.weave(Tree::from(read)).to_string())
                 .map_err(|error: ParseError| (error.offset, error.message));
 
             assert_eq!(
@@ -707,10 +704,10 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let read: Tree = parser
+            let read: Shown = parser
                 .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
                 .map(|read| {
-                    let Term::Tree(tree) = Term::from(read);
+                    let tree = Tree::from(read);
                     Element::Node(parser.weave(tree))
                 })
                 .map(|element| match element {

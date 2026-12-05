@@ -1,7 +1,7 @@
 use super::ParseError;
 use super::grammar::{
-    Accept, Alt, Any, COMMA, Earlier, Failure, Grammar, Here, Input, Is, Lexeme, Many, Map,
-    Message, Name, OneOf, Peek, Proposition, Ran, Reason, Rule, Seq,
+    Accept, Alt, Any, COMMA, Failure, Grammar, Here, Input, Is, Lexeme, Many, Map, Message, Name,
+    OneOf, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
 use super::types::{Annotated, Restriction, TYPE_OR_VOID, TypeOrVoid};
@@ -130,7 +130,7 @@ pub(super) fn patterned<'a>(
                         }
                         (PatternModifiers::None, Some(annotation)) => Err(failed(
                             Message::RecordPatternAnnotations,
-                            Rule::Earlier(Earlier::Lexeme(annotation.at.at)),
+                            Rule::Earlier(annotation.at.at),
                         )),
                         (PatternModifiers::None, None) => Ok((
                             Pattern::Record {

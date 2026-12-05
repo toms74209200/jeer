@@ -6,11 +6,11 @@ use super::blocks::{
 use super::case_labels::{Allowing, CaseLabel, CaseLabels, labels};
 use super::control::{Condition, ParExpression, Simple, ThrowStatement, Thrown};
 use super::grammar::{
-    Accept, Any, Cut, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, Opt,
-    Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+    Accept, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, Opt, Peek,
+    Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
-use super::projection::Term;
+use super::projection::Tree;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) enum Yielding {
@@ -99,7 +99,7 @@ fn parenthesized(
 
 pub(super) struct Yield {
     pub(super) keyword: Lexeme,
-    pub(super) value: Term,
+    pub(super) value: Tree,
     pub(super) semicolon: Lexeme,
 }
 
@@ -114,7 +114,7 @@ impl Grammar for YieldStatement {
             Seq(Any, Seq(Expression, SEMICOLON)),
             |(keyword, (value, semicolon))| Yield {
                 keyword,
-                value: Term::from(value),
+                value: Tree::from(value),
                 semicolon,
             },
         )
@@ -124,7 +124,7 @@ impl Grammar for YieldStatement {
 
 pub(super) struct Guard {
     pub(super) keyword: Lexeme,
-    pub(super) condition: Term,
+    pub(super) condition: Tree,
 }
 
 pub(super) enum Label {
@@ -150,7 +150,7 @@ impl Grammar for GuardGrammar {
             ),
             |((), (keyword, condition))| Guard {
                 keyword,
-                condition: Term::from(condition),
+                condition: Tree::from(condition),
             },
         )
         .run(input)
@@ -167,7 +167,7 @@ impl Grammar for SwitchLabel {
         let refused = |guard: &Guard, after: Input<'a>| Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::GuardNotAllowed,
-                rule: Rule::Earlier(Earlier::Lexeme(guard.keyword.at)),
+                rule: Rule::Earlier(guard.keyword.at),
                 at: after.pos,
                 split: after.split,
             }),
@@ -213,7 +213,7 @@ pub(super) enum RuleBody {
         semicolon: Lexeme,
     },
     Value {
-        value: Term,
+        value: Tree,
         semicolon: Lexeme,
     },
 }
@@ -262,7 +262,7 @@ impl Grammar for RuleGrammar {
             }
             (Switching::Expression, _) => Map(Seq(Expression, SEMICOLON), |(value, semicolon)| {
                 RuleBody::Value {
-                    value: Term::from(value),
+                    value: Tree::from(value),
                     semicolon,
                 }
             })

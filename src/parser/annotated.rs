@@ -5,7 +5,7 @@ use super::grammar::{
 use super::modifiers::Annotation;
 use super::names::LoopAnnotations;
 use super::operators::{Mode, Operand, Unary};
-use super::projection::{Term, Tree};
+use super::projection::Tree;
 use super::selectors::{Qualident, Qualify, Rest, RestSelector};
 use super::syntax::NodeKind;
 use super::types::ANNOTATIONS;
@@ -18,30 +18,28 @@ enum Tag {
     Other,
 }
 
-fn tag(term: Term) -> Tag {
-    match term {
-        Term::Tree(
-            tree @ Tree {
-                kind: NodeKind::MethodReference,
-                ..
-            },
-        ) => Tag::Reference(Box::new(tree)),
-        Term::Tree(Tree {
+fn tag(tree: Tree) -> Tag {
+    match tree {
+        tree @ Tree {
+            kind: NodeKind::MethodReference,
+            ..
+        } => Tag::Reference(Box::new(tree)),
+        Tree {
             kind: NodeKind::ClassLiteral,
             ..
-        }) => Tag::ClassSelect,
-        Term::Tree(Tree {
+        } => Tag::ClassSelect,
+        Tree {
             kind: NodeKind::FieldAccess | NodeKind::Super,
             ..
-        }) => Tag::Select,
-        Term::Tree(Tree {
+        } => Tag::Select,
+        Tree {
             kind: NodeKind::This,
             children,
-        }) => match children.len() {
+        } => match children.len() {
             1 => Tag::Other,
             _ => Tag::Select,
         },
-        Term::Tree(_) => Tag::Other,
+        _ => Tag::Other,
     }
 }
 
@@ -73,7 +71,7 @@ impl Grammar for Monkeys {
                         ..failure
                     })
                 })?;
-        match tag(Term::from(operand)) {
+        match tag(Tree::from(operand)) {
             Tag::Reference(reference) => Ok((Operand::Annotated(annotations, reference), rest)),
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
             Tag::Select => Err(failed(Message::IllegalStartOfExpression, rest)),
@@ -110,7 +108,7 @@ impl Grammar for AnnotatedAfterArguments {
                         ..failure
                     })
                 })?;
-        match tag(Term::from(operand)) {
+        match tag(Tree::from(operand)) {
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
             Tag::Select | Tag::Reference(_) => Err(failed(Message::IllegalStartOfExpression, rest)),
             Tag::Other => Err(failed(Message::IllegalStartOfExpression, input)),
@@ -191,7 +189,7 @@ impl Grammar for AnnotatedHead {
 #[cfg(test)]
 mod tests {
     use crate::parser::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
-    use crate::parser::projection::Term;
+    use crate::parser::projection::Tree;
 
     use crate::parser::{Parser, Scanned};
 
@@ -292,10 +290,7 @@ mod tests {
 
             let result = parser
                 .read(Expression)
-                .map(|read| {
-                    let Term::Tree(tree) = Term::from(read);
-                    parser.weave(tree).to_string()
-                })
+                .map(|read| parser.weave(Tree::from(read)).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(
@@ -350,10 +345,7 @@ mod tests {
 
             let result = parser
                 .read(Assignment(STATEMENT_OPERAND, UNARY))
-                .map(|read| {
-                    let Term::Tree(tree) = Term::from(read);
-                    parser.weave(tree).to_string()
-                })
+                .map(|read| parser.weave(Tree::from(read)).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(

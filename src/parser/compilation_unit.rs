@@ -4,8 +4,8 @@ use std::marker::PhantomData;
 
 use super::TypeContext;
 use super::grammar::{
-    Ahead, Any, Earlier, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek,
-    Ran, Rule, Word,
+    Ahead, Any, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek, Ran, Rule,
+    Word,
 };
 use super::modifiers::{Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
@@ -147,12 +147,9 @@ fn items(
             read.extend(semicolons.into_iter().map(Item::Empty));
             Ok((read, after))
         }
-        (TokenKind::Keyword(Keyword::Import), Turn::First, Carried::Nothing, Some(at)) => Fail(
-            Message::ExtraneousSemicolon,
-            Rule::Earlier(Earlier::Lexeme(at)),
-            PhantomData,
-        )
-        .run(after),
+        (TokenKind::Keyword(Keyword::Import), Turn::First, Carried::Nothing, Some(at)) => {
+            Fail(Message::ExtraneousSemicolon, Rule::Earlier(at), PhantomData).run(after)
+        }
         (TokenKind::Keyword(Keyword::Import), Turn::First, Carried::Nothing, None) => {
             let (keyword, after) = Any.run(after)?;
             let (body, rest) = IMPORT.run(after)?;
@@ -170,12 +167,9 @@ fn items(
                 (_, _) => ModifiersGrammar.run(after)?,
             };
             match (turn, kind(declared, 0), first) {
-                (Turn::First, TokenKind::Identifier, Some(at)) => Fail(
-                    Message::ExtraneousSemicolon,
-                    Rule::Earlier(Earlier::Lexeme(at)),
-                    PhantomData,
-                )
-                .run(declared),
+                (Turn::First, TokenKind::Identifier, Some(at)) => {
+                    Fail(Message::ExtraneousSemicolon, Rule::Earlier(at), PhantomData).run(declared)
+                }
                 (Turn::First, TokenKind::Identifier, None) => match module(modifiers, declared)? {
                     Some((module, rest)) => {
                         read.push(Item::Module(Box::new(module)));
@@ -255,7 +249,7 @@ fn definition<'a>(
             BlockStatementGrammar.run(declared)?;
             return Fail(
                 Message::StatementNotExpected,
-                Rule::Earlier(Earlier::Lexeme(declared.pos)),
+                Rule::Earlier(declared.pos),
                 PhantomData,
             )
             .run(declared);

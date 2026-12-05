@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    AT, Accept, Ahead, Alt, DOT, Earlier, Fail, Fails, Failure, Grammar, Here, Input, Is,
-    LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition,
-    RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
+    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
+    Reason, Rule, Seq,
 };
 use super::operators::Mode;
 use super::selectors::{
@@ -393,7 +393,7 @@ impl Grammar for NameTerm {
             return Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::InvalidYield,
-                    rule: Rule::Earlier(Earlier::Lexeme(name.at)),
+                    rule: Rule::Earlier(name.at),
                     at: input.pos,
                     split: input.split,
                 }),
@@ -563,7 +563,7 @@ impl Grammar for BasicTermGrammar {
 #[cfg(test)]
 mod tests {
     use crate::parser::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
-    use crate::parser::projection::Term;
+    use crate::parser::projection::Tree;
 
     use crate::parser::syntax::Element;
     use crate::parser::{Parser, Scanned};
@@ -645,10 +645,7 @@ mod tests {
 
             let result = parser
                 .read(Expression)
-                .map(|read| {
-                    let Term::Tree(tree) = Term::from(read);
-                    parser.weave(tree).to_string()
-                })
+                .map(|read| parser.weave(Tree::from(read)).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(
@@ -669,7 +666,7 @@ mod tests {
         let result = parser
             .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
             .map(|read| {
-                let Term::Tree(tree) = Term::from(read);
+                let tree = Tree::from(read);
                 Element::Node(parser.weave(tree))
             })
             .map_err(|error| (error.offset, error.message));

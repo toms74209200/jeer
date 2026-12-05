@@ -6,9 +6,9 @@ use std::marker::PhantomData;
 use super::Scan;
 use super::TypeContext;
 use super::grammar::{
-    Accept, Ahead, Alt, Any, COMMA, Check, Cut, DOT, Earlier, Fail, Failure, Grammar, Here, Input,
-    Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition,
-    PushBack, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    Accept, Ahead, Alt, Any, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is,
+    LEFT_BRACKET, Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, PushBack,
+    RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::operators::{Assigned, Expression};
 use super::selectors::{ARGUMENTS, ArgumentsGrammar, Call, CallGrammar, Explicit};
@@ -236,7 +236,7 @@ fn brackets(mut read: Vec<Dimension>, input: Input<'_>) -> Ran<'_, Vec<Dimension
                 (None, PushBack::Refused) => Err(Failure {
                     reason: Reason::Failed(Proposition {
                         message: Message::IllegalStartOfExpression,
-                        rule: Rule::Earlier(Earlier::Lexeme(start)),
+                        rule: Rule::Earlier(start),
                         at,
                         split,
                     }),
@@ -551,7 +551,7 @@ pub(super) const CREATOR: CreatorGrammar = Check(
 );
 
 fn create((new, ((arguments, (annotations, raw)), (at, split))): Read) -> Result<Creator, Failure> {
-    let refused = |message, earlier: Earlier| Failure {
+    let refused = |message, earlier: usize| Failure {
         reason: Reason::Failed(Proposition {
             message,
             rule: Rule::Earlier(earlier),
@@ -582,7 +582,7 @@ fn create((new, ((arguments, (annotations, raw)), (at, split))): Read) -> Result
             } => {
                 return Err(refused(
                     Message::DimensionAndInitializer,
-                    Earlier::Lexeme(initializer.open.at),
+                    initializer.open.at,
                 ));
             }
             Bracketed::Sized {
@@ -604,7 +604,7 @@ fn create((new, ((arguments, (annotations, raw)), (at, split))): Read) -> Result
             },
         };
         match (diamond, &arguments) {
-            (Some(open), _) => Err(refused(Message::ArrayWithDiamond, Earlier::Lexeme(open.at))),
+            (Some(open), _) => Err(refused(Message::ArrayWithDiamond, open.at)),
             (None, Some(arguments)) => Err(refused(
                 Message::ArrayWithTypeArguments,
                 tree_position(&arguments.first),
@@ -649,32 +649,30 @@ fn create((new, ((arguments, (annotations, raw)), (at, split))): Read) -> Result
     })
 }
 
-fn tree_position(argument: &TypeOrVoid) -> Earlier {
-    let annotated = |annotations: &[Annotation], otherwise: Earlier| {
+fn tree_position(argument: &TypeOrVoid) -> usize {
+    let annotated = |annotations: &[Annotation], otherwise: usize| {
         annotations
             .first()
-            .map_or(otherwise, |annotation| Earlier::Lexeme(annotation.at.at))
+            .map_or(otherwise, |annotation| annotation.at.at)
     };
     match argument {
         TypeOrVoid::Void {
             annotations,
             keyword,
-        } => annotated(annotations, Earlier::Lexeme(keyword.at)),
+        } => annotated(annotations, keyword.at),
         TypeOrVoid::Type(Type { base, dimensions }) => match (&base.kind, dimensions.first()) {
-            (BaseKind::Primitive(_), Some(dimension)) => Earlier::Lexeme(dimension.open.at),
+            (BaseKind::Primitive(_), Some(dimension)) => dimension.open.at,
             (BaseKind::Class(_), Some(dimension)) => {
-                annotated(&dimension.annotations, Earlier::Lexeme(dimension.open.at))
+                annotated(&dimension.annotations, dimension.open.at)
             }
-            (BaseKind::Primitive(keyword), None) => {
-                annotated(&base.annotations, Earlier::Lexeme(keyword.at))
-            }
+            (BaseKind::Primitive(keyword), None) => annotated(&base.annotations, keyword.at),
             (BaseKind::Class(class), None) => match (class.members.last(), &class.arguments) {
                 (Some(member), _) => member.arguments.as_ref().map_or_else(
-                    || annotated(&member.annotations, Earlier::Lexeme(member.dot.at)),
-                    |listed| Earlier::Lexeme(listed.open.at),
+                    || annotated(&member.annotations, member.dot.at),
+                    |listed| listed.open.at,
                 ),
-                (None, Some(listed)) => Earlier::Lexeme(listed.open.at),
-                (None, None) => annotated(&base.annotations, Earlier::Lexeme(class.name.lexeme.at)),
+                (None, Some(listed)) => listed.open.at,
+                (None, None) => annotated(&base.annotations, class.name.lexeme.at),
             },
         },
     }
@@ -744,7 +742,7 @@ pub(super) const INNER: InnerGrammar = Map(
 #[cfg(test)]
 mod tests {
     use crate::parser::operators::Expression;
-    use crate::parser::projection::Term;
+    use crate::parser::projection::Tree;
     use crate::parser::{Parser, Scanned};
 
     #[test]
@@ -930,10 +928,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.read(Expression).map(|read| {
-                let Term::Tree(tree) = Term::from(read);
-                parser.weave(tree).to_string()
-            });
+            let result = parser
+                .read(Expression)
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result.map_err(|error| (error.offset, error.message)),
