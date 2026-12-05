@@ -4,8 +4,7 @@ use super::grammar::{
     Accept, Bridge, Bridged, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map,
     Message, Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq, Woven,
 };
-use super::modifiers::Annotation;
-use super::modifiers::{Finality, PatternModifiers};
+use super::modifiers::{Annotation, Finality, PatternModifiers};
 use super::names::BracketsTail;
 use super::operators::POSTFIX;
 use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};

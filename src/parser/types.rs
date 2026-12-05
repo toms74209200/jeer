@@ -1,4 +1,3 @@
-use super::modifiers::{Annotation, AnnotationGrammar};
 use std::marker::PhantomData;
 
 use super::declarations::{Compound, VariableType};
@@ -7,6 +6,7 @@ use super::grammar::{
     IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
     Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
 };
+use super::modifiers::{Annotation, AnnotationGrammar};
 use super::projection::{Construct, project};
 use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};

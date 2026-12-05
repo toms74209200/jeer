@@ -1,12 +1,11 @@
 use super::declarations::{Member, MemberGrammar, ParameterTypeGrammar};
-use super::modifiers::Annotation;
 use std::marker::PhantomData;
 
 use super::grammar::{
     AT, Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme,
     Many, Map, Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq, Woven,
 };
-use super::modifiers::{Flag, Modifiers, ModifiersGrammar};
+use super::modifiers::{Annotation, Flag, Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
 use super::selectors::{CALL, Call};
 use super::syntax::NodeKind;

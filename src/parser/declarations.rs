@@ -1,4 +1,3 @@
-use super::modifiers::Annotation;
 use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
@@ -7,7 +6,9 @@ use super::grammar::{
     Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
     Message, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
-use super::modifiers::{ElementValue, ElementValueGrammar, Flag, Modifiers, ModifiersGrammar};
+use super::modifiers::{
+    Annotation, ElementValue, ElementValueGrammar, Flag, Modifiers, ModifiersGrammar,
+};
 use super::operators::Expression;
 use super::projection::{Construct, Piece, Term, Tree, project};
 use super::syntax::NodeKind;

@@ -1,4 +1,3 @@
-use super::modifiers::Annotation;
 use std::marker::PhantomData;
 
 use super::grammar::{
@@ -6,7 +5,7 @@ use super::grammar::{
     Is, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition,
     Ran, Reason, Refuse, Rule, Seq, Woven,
 };
-use super::modifiers::Modified;
+use super::modifiers::{Annotation, Modified};
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};

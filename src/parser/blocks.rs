@@ -7,8 +7,7 @@ use super::grammar::{
     Woven,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
-use super::modifiers::Annotation;
-use super::modifiers::{Sealed, sealed_modifier};
+use super::modifiers::{Annotation, Sealed, sealed_modifier};
 use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Construct, Piece, Term, Tree, project};
