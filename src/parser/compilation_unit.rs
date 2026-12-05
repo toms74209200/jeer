@@ -10,7 +10,7 @@ use super::grammar::{
 use super::modifiers::{Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
 use super::syntax::NodeKind;
-use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar, TypeParametersGrammar};
+use super::type_declarations::{RecoveredTypeParameters, TypeDeclaration, TypeDeclarationGrammar};
 use super::types::TYPE;
 use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -330,15 +330,11 @@ fn speculated(input: Input<'_>) -> Option<Start> {
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let (parameters, after) = match kind(input, 0) {
-        TokenKind::Punct(Punct::Lt) => TypeParametersGrammar.run(input).map_or(
-            (Parameters::Untyped, input),
-            |(parameters, rest)| {
-                (
-                    parameters.map_or(Parameters::Untyped, |_| Parameters::Typed),
-                    rest,
-                )
-            },
-        ),
+        TokenKind::Punct(Punct::Lt) => RecoveredTypeParameters
+            .run(input)
+            .map_or((Parameters::Untyped, input), |((), rest)| {
+                (Parameters::Typed, rest)
+            }),
         _ => (Parameters::Untyped, input),
     };
     match (kind(after, 0), kind(after, 1), parameters) {

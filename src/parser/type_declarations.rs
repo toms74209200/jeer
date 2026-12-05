@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 
 use super::grammar::{
     AT, Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme,
-    Many, Map, Message, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq, Woven,
+    Many, Map, Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq, Woven,
 };
 use super::modifiers::{Flag, Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
@@ -237,7 +237,7 @@ impl Grammar for TypeDeclarationGrammar {
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
                 let (header, after) = RecordHeaderGrammar.run(after)?;
                 let (implements, after) = TypeList(IMPLEMENTS).run(after)?;
-                let (body, rest) = ClassBodyGrammar(TypeContext::Record).run(after)?;
+                let (body, rest) = ClassBodyGrammar(TypeContext::Record(name)).run(after)?;
                 Ok((
                     TypeDeclaration {
                         modifiers,
@@ -394,6 +394,50 @@ impl Grammar for TypeParametersGrammar {
             }
             (None, _) => Ok((None, input)),
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RecoveredTypeParameters;
+
+impl Grammar for RecoveredTypeParameters {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        let (_, after) = Seq(
+            LESS,
+            Seq(
+                Seq(
+                    RecoveredTypeParameter,
+                    Many(Seq(COMMA, RecoveredTypeParameter)),
+                ),
+                Opt(Is(Accept::Greater)),
+            ),
+        )
+        .run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredTypeParameter;
+
+impl Grammar for RecoveredTypeParameter {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Seq(
+            ANNOTATIONS,
+            Seq(
+                Opt(SimpleName),
+                Opt(Seq(
+                    EXTENDS,
+                    Seq(Opt(TYPE_OR_VOID), Many(Seq(AMP, Opt(TYPE_OR_VOID)))),
+                )),
+            ),
+        )
+        .run(input)?;
+        Ok(((), after))
     }
 }
 
