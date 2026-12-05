@@ -131,7 +131,7 @@ const PREFIX: OneOf = OneOf(&[
     TokenKind::Punct(Punct::Tilde),
 ]);
 
-const POSTFIX: OneOf = OneOf(&[
+pub(super) const POSTFIX: OneOf = OneOf(&[
     TokenKind::Punct(Punct::PlusPlus),
     TokenKind::Punct(Punct::MinusMinus),
 ]);
