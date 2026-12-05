@@ -6,8 +6,8 @@ Bounded context: `parser` (`src/parser.rs`, `src/parser/`).
 - `Parser`'s remaining procedure `annotation_end`, read by the lookahead in `src/parser/case_labels.rs` and `src/parser/parens.rs`
 - the small tests that drive it; they run the grammars through `Parser::read` and project the result instead
 
-The tree is projected into `Node` once, from the compilation unit.
+The tree is projected into `Node` once, from the compilation unit. With the bridges gone, two enums are left with one case each: `Term` holds only `Tree` (`src/parser/projection.rs`) and `Earlier` holds only `Lexeme` (`src/parser/grammar.rs`). Each collapses into what it holds.
 
 ## Done when
-- `parse` reads the compilation unit through one grammar, and `annotation_end` is gone
+- `parse` reads the compilation unit through one grammar, `annotation_end` is gone, and `Term` and `Earlier` are collapsed
 - Every fixture and the dev corpus pass, as before
