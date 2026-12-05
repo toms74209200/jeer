@@ -343,32 +343,37 @@ fn term_position(term: &Term, start: usize) -> Earlier {
         })
         | Term::Node(_)
         | Term::Leaf(_) => Earlier::Lexeme(start),
-        Term::Tree(Tree {
+        Term::Tree(tree) => tree_position(tree, start),
+    }
+}
+
+fn tree_position(tree: &Tree, start: usize) -> Earlier {
+    match tree {
+        Tree {
             kind: NodeKind::MethodCall,
             children,
-        }) => children
+        } => children
             .iter()
             .fold(Earlier::Lexeme(start), |at, piece| match piece {
                 Piece::Woven(arguments) => Earlier::Token(arguments.start),
                 Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) | Piece::Element(_) => at,
             }),
-        Term::Tree(Tree {
+        Tree {
             kind: NodeKind::ClassType,
             children,
-        }) => children
+        } => children
             .iter()
             .rev()
             .take_while(|piece| {
                 !matches!(piece, Piece::Token(dot) if dot.token.kind == TokenKind::Punct(Punct::Dot))
             })
             .filter_map(|piece| match piece {
-                Piece::Tree(Tree {
-                    kind: NodeKind::Annotation,
-                    children,
-                }) => children.first().and_then(|at| match at {
-                    Piece::Token(at) => Some(Earlier::Lexeme(at.at)),
-                    Piece::Split(_) | Piece::Tree(_) | Piece::Woven(_) | Piece::Element(_) => None,
-                }),
+                Piece::Tree(
+                    annotation @ Tree {
+                        kind: NodeKind::Annotation,
+                        ..
+                    },
+                ) => Some(tree_position(annotation, start)),
                 Piece::Token(_)
                 | Piece::Split(_)
                 | Piece::Tree(_)
@@ -377,7 +382,7 @@ fn term_position(term: &Term, start: usize) -> Earlier {
             })
             .last()
             .unwrap_or(Earlier::Lexeme(start)),
-        Term::Tree(Tree { children, .. }) => children
+        Tree { children, .. } => children
             .iter()
             .find_map(|piece| match piece {
                 Piece::Token(lexeme) | Piece::Split(lexeme) => Some(Earlier::Lexeme(lexeme.at)),
