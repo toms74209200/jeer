@@ -563,7 +563,7 @@ impl Grammar for BasicTermGrammar {
 #[cfg(test)]
 mod tests {
     use crate::parser::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
-    use crate::parser::projection::Term;
+    use crate::parser::projection::Tree;
 
     use crate::parser::syntax::Element;
     use crate::parser::{Parser, Scanned};
@@ -645,10 +645,7 @@ mod tests {
 
             let result = parser
                 .read(Expression)
-                .map(|read| {
-                    let Term::Tree(tree) = Term::from(read);
-                    parser.weave(tree).to_string()
-                })
+                .map(|read| parser.weave(Tree::from(read)).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(
@@ -669,7 +666,7 @@ mod tests {
         let result = parser
             .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
             .map(|read| {
-                let Term::Tree(tree) = Term::from(read);
+                let tree = Tree::from(read);
                 Element::Node(parser.weave(tree))
             })
             .map_err(|error| (error.offset, error.message));

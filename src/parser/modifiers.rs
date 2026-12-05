@@ -6,7 +6,7 @@ use super::grammar::{
     Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::operators::{Conditional, UNARY};
-use super::projection::{Piece, Term, Tree};
+use super::projection::{Piece, Tree};
 use super::syntax::NodeKind;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -67,7 +67,7 @@ pub(super) enum ElementValue {
         values: Vec<Piece>,
         close: Lexeme,
     },
-    Expression(Term),
+    Expression(Tree),
 }
 
 pub(super) enum Argument {
@@ -212,7 +212,7 @@ impl Grammar for ElementValueGrammar {
                 ))
             }
             _ => Map(Conditional(UNARY, UNARY), |value| {
-                ElementValue::Expression(Term::from(value))
+                ElementValue::Expression(Tree::from(value))
             })
             .run(input),
         }
@@ -490,21 +490,21 @@ impl From<QualifiedName> for Piece {
     }
 }
 
-impl From<ElementValue> for Term {
+impl From<ElementValue> for Tree {
     fn from(value: ElementValue) -> Self {
         match value {
-            ElementValue::Annotation(annotation) => Term::Tree(Tree::from(*annotation)),
+            ElementValue::Annotation(annotation) => Tree::from(*annotation),
             ElementValue::Array {
                 open,
                 values,
                 close,
-            } => Term::Tree(Tree {
+            } => Tree {
                 kind: NodeKind::ElementValueArray,
                 children: std::iter::once(Piece::Token(open))
                     .chain(values)
                     .chain([Piece::Token(close)])
                     .collect(),
-            }),
+            },
             ElementValue::Expression(term) => term,
         }
     }
@@ -512,7 +512,7 @@ impl From<ElementValue> for Term {
 
 impl From<ElementValue> for Piece {
     fn from(value: ElementValue) -> Self {
-        Term::from(value).into()
+        Tree::from(value).into()
     }
 }
 

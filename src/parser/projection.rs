@@ -37,24 +37,18 @@ pub(super) enum Piece {
     Tree(Tree),
 }
 
-pub(super) enum Term {
-    Tree(Tree),
-}
-
-impl From<Term> for Piece {
-    fn from(term: Term) -> Self {
-        match term {
-            Term::Tree(tree) => Piece::Tree(tree),
-        }
+impl From<Tree> for Piece {
+    fn from(tree: Tree) -> Self {
+        Piece::Tree(tree)
     }
 }
 
 pub(super) trait Selecting {
-    fn on(self, base: Term) -> Term;
+    fn on(self, base: Tree) -> Tree;
 }
 
 pub(super) trait Dotted {
-    fn after(self, base: Term, dot: Lexeme) -> Term;
+    fn after(self, base: Tree, dot: Lexeme) -> Tree;
 }
 
 pub(super) enum Construct {
@@ -417,7 +411,7 @@ impl From<CaseLabel> for Piece {
             CaseLabel::Default(keyword) => Piece::Token(keyword),
             CaseLabel::Pattern(pattern) => (*pattern).into(),
             CaseLabel::Null(constant) | CaseLabel::Constant(constant) => {
-                Term::from(constant).into()
+                Tree::from(constant).into()
             }
         }
     }
@@ -956,13 +950,13 @@ impl Projected for Argument {
 }
 
 impl<A: Selecting, B: Selecting> Selecting for (A, B) {
-    fn on(self, base: Term) -> Term {
+    fn on(self, base: Tree) -> Tree {
         self.1.on(self.0.on(base))
     }
 }
 
 impl<S: Selecting> Selecting for Option<S> {
-    fn on(self, base: Term) -> Term {
+    fn on(self, base: Tree) -> Tree {
         match self {
             Some(selector) => selector.on(base),
             None => base,
@@ -971,7 +965,7 @@ impl<S: Selecting> Selecting for Option<S> {
 }
 
 impl<S: Selecting> Selecting for Vec<S> {
-    fn on(self, base: Term) -> Term {
+    fn on(self, base: Tree) -> Tree {
         self.into_iter()
             .fold(base, |term, selector| selector.on(term))
     }
@@ -983,9 +977,9 @@ impl From<Call> for Piece {
             kind: NodeKind::Arguments,
             children: std::iter::once(Piece::Token(call.open))
                 .chain(call.listed.into_iter().flat_map(|(first, rest)| {
-                    std::iter::once(Piece::from(Term::from(*first))).chain(
+                    std::iter::once(Piece::from(Tree::from(*first))).chain(
                         rest.into_iter().flat_map(|(comma, argument)| {
-                            [Piece::Token(comma), Piece::from(Term::from(argument))]
+                            [Piece::Token(comma), Piece::from(Tree::from(argument))]
                         }),
                     )
                 }))
@@ -996,31 +990,31 @@ impl From<Call> for Piece {
 }
 
 impl Selecting for Call {
-    fn on(self, base: Term) -> Term {
-        Term::Tree(Tree {
+    fn on(self, base: Tree) -> Tree {
+        Tree {
             kind: NodeKind::MethodCall,
             children: vec![base.into(), Piece::from(self)],
-        })
+        }
     }
 }
 
 impl Selecting for Index {
-    fn on(self, base: Term) -> Term {
-        Term::Tree(Tree {
+    fn on(self, base: Tree) -> Tree {
+        Tree {
             kind: NodeKind::ArrayAccess,
             children: vec![
                 base.into(),
                 Piece::Token(self.open),
-                Term::from(*self.index).into(),
+                Tree::from(*self.index).into(),
                 Piece::Token(self.close),
             ],
-        })
+        }
     }
 }
 
 impl Selecting for Reference {
-    fn on(self, base: Term) -> Term {
-        Term::Tree(Tree {
+    fn on(self, base: Tree) -> Tree {
+        Tree {
             kind: NodeKind::MethodReference,
             children: [base.into(), Piece::Token(self.colons)]
                 .into_iter()
@@ -1030,25 +1024,25 @@ impl Selecting for Reference {
                 )
                 .chain([Piece::Token(self.name)])
                 .collect(),
-        })
+        }
     }
 }
 
 impl Selecting for ClassLiteral {
-    fn on(self, base: Term) -> Term {
-        Term::Tree(Tree {
+    fn on(self, base: Tree) -> Tree {
+        Tree {
             kind: NodeKind::ClassLiteral,
             children: vec![
                 base.into(),
                 Piece::Token(self.dot),
                 Piece::Token(self.keyword),
             ],
-        })
+        }
     }
 }
 
 impl Selecting for SuperSuffix {
-    fn on(self, base: Term) -> Term {
+    fn on(self, base: Tree) -> Tree {
         match self {
             SuperSuffix::Call(call) => call.on(base),
             SuperSuffix::Reference(reference) => reference.on(base),
@@ -1058,7 +1052,7 @@ impl Selecting for SuperSuffix {
 }
 
 impl Selecting for Rest {
-    fn on(self, base: Term) -> Term {
+    fn on(self, base: Tree) -> Tree {
         match self {
             Rest::Index(index) => index.on(base),
             Rest::Reference(reference) => reference.on(base),
@@ -1068,7 +1062,7 @@ impl Selecting for Rest {
 }
 
 impl Selecting for End {
-    fn on(self, base: Term) -> Term {
+    fn on(self, base: Tree) -> Tree {
         match self {
             End::Call(call) => call.on(base),
             End::Index(index) => index.on(base),
@@ -1078,7 +1072,7 @@ impl Selecting for End {
 }
 
 impl Selecting for Qualident {
-    fn on(self, base: Term) -> Term {
+    fn on(self, base: Tree) -> Tree {
         let selected = self
             .segments
             .into_iter()
@@ -1088,8 +1082,8 @@ impl Selecting for Qualident {
 }
 
 impl Dotted for Invoked {
-    fn after(self, base: Term, dot: Lexeme) -> Term {
-        Term::Tree(Tree {
+    fn after(self, base: Tree, dot: Lexeme) -> Tree {
+        Tree {
             kind: NodeKind::MethodCall,
             children: [base.into(), Piece::Token(dot)]
                 .into_iter()
@@ -1099,27 +1093,27 @@ impl Dotted for Invoked {
                 )
                 .chain([Piece::Token(self.name), Piece::from(self.call)])
                 .collect(),
-        })
+        }
     }
 }
 
 impl Dotted for Select {
-    fn after(self, base: Term, dot: Lexeme) -> Term {
+    fn after(self, base: Tree, dot: Lexeme) -> Tree {
         match self {
-            Select::Field(name) => Term::Tree(Tree {
+            Select::Field(name) => Tree {
                 kind: NodeKind::FieldAccess,
                 children: vec![base.into(), Piece::Token(dot), Piece::Token(name)],
-            }),
+            },
             Select::Invoked(invoked) => invoked.after(base, dot),
         }
     }
 }
 
 impl Dotted for Segment {
-    fn after(self, base: Term, dot: Lexeme) -> Term {
+    fn after(self, base: Tree, dot: Lexeme) -> Tree {
         match self {
             Segment::Field(name) => Select::Field(name).after(base, dot),
-            Segment::Typed(arguments, name) => Term::Tree(Tree {
+            Segment::Typed(arguments, name) => Tree {
                 kind: NodeKind::FieldAccess,
                 children: vec![
                     base.into(),
@@ -1127,18 +1121,18 @@ impl Dotted for Segment {
                     Piece::Tree(arguments.tree()),
                     Piece::Token(name),
                 ],
-            }),
+            },
         }
     }
 }
 
 impl Dotted for selectors::Dotted {
-    fn after(self, base: Term, dot: Lexeme) -> Term {
+    fn after(self, base: Tree, dot: Lexeme) -> Tree {
         match self {
-            selectors::Dotted::Super(keyword, call) => call.on(Term::Tree(Tree {
+            selectors::Dotted::Super(keyword, call) => call.on(Tree {
                 kind: NodeKind::Super,
                 children: vec![base.into(), Piece::Token(dot), Piece::Token(keyword)],
-            })),
+            }),
             selectors::Dotted::Created(created) => (*created).after(base, dot),
             selectors::Dotted::Select(select) => select.after(base, dot),
         }
@@ -1146,12 +1140,10 @@ impl Dotted for selectors::Dotted {
 }
 
 impl Dotted for Qualified {
-    fn after(self, base: Term, dot: Lexeme) -> Term {
-        let keyword = |base: Term, kind, keyword| {
-            Term::Tree(Tree {
-                kind,
-                children: vec![base.into(), Piece::Token(dot), Piece::Token(keyword)],
-            })
+    fn after(self, base: Tree, dot: Lexeme) -> Tree {
+        let keyword = |base: Tree, kind, keyword| Tree {
+            kind,
+            children: vec![base.into(), Piece::Token(dot), Piece::Token(keyword)],
         };
         match self {
             Qualified::Class(class) => keyword(base, NodeKind::ClassLiteral, class),
@@ -1163,18 +1155,16 @@ impl Dotted for Qualified {
     }
 }
 
-impl From<Head> for Term {
+impl From<Head> for Tree {
     fn from(head: Head) -> Self {
-        let leaf = |kind, lexeme| {
-            Term::Tree(Tree {
-                kind,
-                children: vec![Piece::Token(lexeme)],
-            })
+        let leaf = |kind, lexeme| Tree {
+            kind,
+            children: vec![Piece::Token(lexeme)],
         };
         match head {
-            Head::Switch(switch) => Term::Tree(Tree::from(*switch)),
+            Head::Switch(switch) => Tree::from(*switch),
             Head::Literal(literal) => leaf(NodeKind::Literal, literal),
-            Head::Negative(minus, literal) => Term::Tree(Tree {
+            Head::Negative(minus, literal) => Tree {
                 kind: NodeKind::Unary,
                 children: vec![
                     Piece::Token(minus),
@@ -1183,22 +1173,22 @@ impl From<Head> for Term {
                         children: vec![Piece::Token(literal)],
                     }),
                 ],
-            }),
+            },
             Head::This(this, call) => call.on(leaf(NodeKind::This, this)),
             Head::Super(super_, suffix) => suffix.on(leaf(NodeKind::Super, super_)),
-            Head::Created(creator) => Term::Tree((*creator).tree()),
+            Head::Created(creator) => (*creator).tree(),
             Head::Invocation {
                 arguments,
                 keyword,
                 call,
-            } => Term::Tree(Tree {
+            } => Tree {
                 kind: NodeKind::MethodCall,
                 children: vec![
                     Piece::Tree(arguments.tree()),
                     Piece::Token(keyword),
                     Piece::from(call),
                 ],
-            }),
+            },
         }
     }
 }
@@ -1220,8 +1210,8 @@ impl<A: Projected> IntoIterator for Instance<A> {
 }
 
 impl Dotted for Inner {
-    fn after(self, base: Term, dot: Lexeme) -> Term {
-        Term::Tree(Tree {
+    fn after(self, base: Tree, dot: Lexeme) -> Tree {
+        Tree {
             kind: NodeKind::NewClass,
             children: [base.into(), Piece::Token(dot), Piece::Token(self.new)]
                 .into_iter()
@@ -1231,7 +1221,7 @@ impl Dotted for Inner {
                 )
                 .chain(self.instance)
                 .collect(),
-        })
+        }
     }
 }
 
@@ -1278,7 +1268,7 @@ impl Projected for Creator {
                             .map(Piece::from)
                             .chain([
                                 Piece::Token(sized.open),
-                                Piece::from(Term::from(*sized.size)),
+                                Piece::from(Tree::from(*sized.size)),
                                 Piece::Token(sized.close),
                             ])
                             .collect(),
@@ -1328,13 +1318,13 @@ impl Projected for ArrayInitializer {
     }
 }
 
-impl From<Operand> for Term {
+impl From<Operand> for Tree {
     fn from(operand: Operand) -> Self {
         match operand {
-            Operand::Named(named) => Term::from(*named),
+            Operand::Named(named) => Tree::from(*named),
             Operand::Headed(head, rest) => rest
                 .into_iter()
-                .fold(Term::from(*head), |term, rest| rest.on(term)),
+                .fold(Tree::from(*head), |term, rest| rest.on(term)),
             Operand::AnnotatedName(head) => {
                 let AnnotatedName {
                     name,
@@ -1342,7 +1332,7 @@ impl From<Operand> for Term {
                     qualident,
                     rest,
                 } = *head;
-                let base = Term::Tree(Tree {
+                let base = Tree {
                     kind: NodeKind::ClassType,
                     children: std::iter::once(Piece::Token(name))
                         .chain(class.into_iter().flat_map(|(dot, (annotations, name))| {
@@ -1351,7 +1341,7 @@ impl From<Operand> for Term {
                                 .chain([Piece::Token(name)])
                         }))
                         .collect(),
-                });
+                };
                 rest.into_iter()
                     .fold(qualident.on(base), |term, rest| rest.on(term))
             }
@@ -1363,12 +1353,12 @@ impl From<Operand> for Term {
                     .map(|first| annotated(first, annotations))
                     .into_iter()
                     .flatten();
-                Term::Tree(Tree {
+                Tree {
                     kind,
                     children: first.chain(children).collect(),
-                })
+                }
             }
-            Operand::Basic(basic) => Term::from(*basic),
+            Operand::Basic(basic) => Tree::from(*basic),
             Operand::Cast(cast) => {
                 let Cast {
                     open,
@@ -1377,7 +1367,7 @@ impl From<Operand> for Term {
                     close,
                     operand,
                 } = *cast;
-                Term::Tree(Tree {
+                Tree {
                     kind: NodeKind::Cast,
                     children: [
                         Piece::Token(open),
@@ -1387,9 +1377,9 @@ impl From<Operand> for Term {
                     .chain(bounds.into_iter().flat_map(|(amp, ty)| {
                         [Piece::Token(amp), Piece::Tree(project(Construct::from(ty)))]
                     }))
-                    .chain([Piece::Token(close), Term::from(operand).into()])
+                    .chain([Piece::Token(close), Tree::from(operand).into()])
                     .collect(),
-                })
+                }
             }
             Operand::Parenthesized(parenthesized, rest) => {
                 let Parenthesized {
@@ -1397,43 +1387,43 @@ impl From<Operand> for Term {
                     expression,
                     close,
                 } = *parenthesized;
-                let tree = Term::Tree(Tree {
+                let tree = Tree {
                     kind: NodeKind::Parenthesized,
                     children: vec![
                         Piece::Token(open),
-                        Term::from(expression).into(),
+                        Tree::from(expression).into(),
                         Piece::Token(close),
                     ],
-                });
+                };
                 rest.into_iter().fold(tree, |term, rest| rest.on(term))
             }
             Operand::Lambda(lambda, rest) => rest
                 .into_iter()
-                .fold(Term::from(*lambda), |term, rest| rest.on(term)),
-            Operand::Prefix(operator, operand) => Term::Tree(Tree {
+                .fold(Tree::from(*lambda), |term, rest| rest.on(term)),
+            Operand::Prefix(operator, operand) => Tree {
                 kind: NodeKind::Unary,
-                children: vec![Piece::Token(operator), Term::from(*operand).into()],
-            }),
-            Operand::Postfix(operand, operator) => Term::Tree(Tree {
+                children: vec![Piece::Token(operator), Tree::from(*operand).into()],
+            },
+            Operand::Postfix(operand, operator) => Tree {
                 kind: NodeKind::Postfix,
-                children: vec![Term::from(*operand).into(), Piece::Token(operator)],
-            }),
+                children: vec![Tree::from(*operand).into(), Piece::Token(operator)],
+            },
         }
     }
 }
 
-impl From<Operation> for Term {
+impl From<Operation> for Tree {
     fn from(operation: Operation) -> Self {
         match operation {
-            Operation::Operand(operand) => Term::from(operand),
-            Operation::Binary(left, operator, right) => Term::Tree(Tree {
+            Operation::Operand(operand) => Tree::from(operand),
+            Operation::Binary(left, operator, right) => Tree {
                 kind: NodeKind::Binary,
                 children: vec![
-                    Term::from(*left).into(),
+                    Tree::from(*left).into(),
                     Piece::Token(operator),
-                    Term::from(*right).into(),
+                    Tree::from(*right).into(),
                 ],
-            }),
+            },
             Operation::TypeTest(operand, keyword, target) => {
                 let target = match target {
                     Target::Type(tested) => {
@@ -1458,49 +1448,49 @@ impl From<Operation> for Term {
                         })]
                     }
                 };
-                Term::Tree(Tree {
+                Tree {
                     kind: NodeKind::InstanceOf,
-                    children: [Term::from(*operand).into(), Piece::Token(keyword)]
+                    children: [Tree::from(*operand).into(), Piece::Token(keyword)]
                         .into_iter()
                         .chain(target)
                         .collect(),
-                })
+                }
             }
         }
     }
 }
 
-impl From<Conditioned> for Term {
+impl From<Conditioned> for Tree {
     fn from(conditioned: Conditioned) -> Self {
-        let condition = Term::from(conditioned.condition);
+        let condition = Tree::from(conditioned.condition);
         match conditioned.branches {
-            Some(branches) => Term::Tree(Tree {
+            Some(branches) => Tree {
                 kind: NodeKind::Conditional,
                 children: vec![
                     condition.into(),
                     Piece::Token(branches.question),
-                    Term::from(*branches.then).into(),
+                    Tree::from(*branches.then).into(),
                     Piece::Token(branches.colon),
-                    Term::from(*branches.otherwise).into(),
+                    Tree::from(*branches.otherwise).into(),
                 ],
-            }),
+            },
             None => condition,
         }
     }
 }
 
-impl From<Assigned> for Term {
+impl From<Assigned> for Tree {
     fn from(assigned: Assigned) -> Self {
-        let target = Term::from(assigned.target);
+        let target = Tree::from(assigned.target);
         match assigned.value {
-            Some((operator, value)) => Term::Tree(Tree {
+            Some((operator, value)) => Tree {
                 kind: NodeKind::Assignment,
                 children: vec![
                     target.into(),
                     Piece::Token(operator),
-                    Term::from(*value).into(),
+                    Tree::from(*value).into(),
                 ],
-            }),
+            },
             None => target,
         }
     }
@@ -1554,7 +1544,7 @@ impl<P: Into<Vec<Piece>>> From<Enclosed<Listed<P>>> for Vec<Piece> {
     }
 }
 
-impl From<Lambda> for Term {
+impl From<Lambda> for Tree {
     fn from(lambda: Lambda) -> Self {
         let parameters = match lambda.parameters {
             Parameters::Single(name) => vec![Piece::Token(name)],
@@ -1579,9 +1569,9 @@ impl From<Lambda> for Term {
         };
         let body = match lambda.body {
             Body::Block(block) => Piece::Tree(project(Construct::Block(block))),
-            Body::Expression(expression) => Term::from(*expression).into(),
+            Body::Expression(expression) => Tree::from(*expression).into(),
         };
-        Term::Tree(Tree {
+        Tree {
             kind: NodeKind::Lambda,
             children: vec![
                 Piece::Tree(Tree {
@@ -1591,12 +1581,12 @@ impl From<Lambda> for Term {
                 Piece::Token(lambda.arrow),
                 body,
             ],
-        })
+        }
     }
 }
 
 impl Typed {
-    fn on(self, class: Tree) -> Term {
+    fn on(self, class: Tree) -> Tree {
         let dimension =
             |dimension: Dimension| Piece::Tree(project(Construct::Dimension(dimension)));
         match self {
@@ -1605,13 +1595,13 @@ impl Typed {
                 dimensions,
                 suffix,
             }) => {
-                let array = Term::Tree(Tree {
+                let array = Tree {
                     kind: NodeKind::ArrayType,
                     children: [Piece::Tree(class), dimension(first)]
                         .into_iter()
                         .chain(dimensions.into_iter().map(dimension))
                         .collect(),
-                });
+                };
                 match suffix {
                     Some(literal) => literal.on(array),
                     None => array,
@@ -1636,20 +1626,20 @@ impl Typed {
                         .collect(),
                 };
                 match dimensions.is_empty() {
-                    true => Term::Tree(generic),
-                    false => Term::Tree(Tree {
+                    true => generic,
+                    false => Tree {
                         kind: NodeKind::ArrayType,
                         children: std::iter::once(Piece::Tree(generic))
                             .chain(dimensions.into_iter().map(dimension))
                             .collect(),
-                    }),
+                    },
                 }
             }
         }
     }
 }
 
-impl From<Named> for Term {
+impl From<Named> for Tree {
     fn from(named: Named) -> Self {
         let Named { name, read, rest } = named;
         let class = |fields: Vec<(Lexeme, Lexeme)>| Tree {
@@ -1662,27 +1652,25 @@ impl From<Named> for Term {
                 )
                 .collect(),
         };
-        let named = Term::Tree(Tree {
+        let named = Tree {
             kind: NodeKind::Name,
             children: vec![Piece::Token(name)],
-        });
+        };
         let base = match read {
             Read::Typed { fields, typed } => typed.on(class(fields)),
-            Read::ClassLiteral { fields, literal } => literal.on(Term::Tree(class(fields))),
-            Read::Referenced { fields } => Term::Tree(class(fields)),
+            Read::ClassLiteral { fields, literal } => literal.on(class(fields)),
+            Read::Referenced { fields } => class(fields),
             Read::Qualified(qualident) => qualident.on(named),
         };
         rest.into_iter().fold(base, |term, rest| rest.on(term))
     }
 }
 
-impl From<BasicTerm> for Term {
+impl From<BasicTerm> for Tree {
     fn from(term: BasicTerm) -> Self {
-        let keyword = |kind, keyword| {
-            Term::Tree(Tree {
-                kind,
-                children: vec![Piece::Token(keyword)],
-            })
+        let keyword = |kind, keyword| Tree {
+            kind,
+            children: vec![Piece::Token(keyword)],
         };
         let (literal, rest) = match term {
             BasicTerm::Primitive {
@@ -1694,14 +1682,14 @@ impl From<BasicTerm> for Term {
                 let base = keyword(NodeKind::PrimitiveType, primitive);
                 let ty = match (dimensions.is_empty(), base) {
                     (true, base) => base,
-                    (false, base) => Term::Tree(Tree {
+                    (false, base) => Tree {
                         kind: NodeKind::ArrayType,
                         children: std::iter::once(base.into())
                             .chain(dimensions.into_iter().map(|dimension| {
                                 Piece::Tree(project(Construct::Dimension(dimension)))
                             }))
                             .collect(),
-                    }),
+                    },
                 };
                 let literal = match suffix {
                     Some(literal) => literal.on(ty),
@@ -1769,17 +1757,14 @@ impl Tested {
                         None => selected,
                     };
                 match referenced {
-                    Some(Referenced { rest, postfixes }) => {
-                        Piece::from(postfixes.into_iter().fold(
-                            rest.on(Term::Tree(bracketed)),
-                            |term, operator| {
-                                Term::Tree(Tree {
-                                    kind: NodeKind::Postfix,
-                                    children: vec![term.into(), Piece::Token(operator)],
-                                })
-                            },
-                        ))
-                    }
+                    Some(Referenced { rest, postfixes }) => Piece::from(
+                        postfixes
+                            .into_iter()
+                            .fold(rest.on(bracketed), |term, operator| Tree {
+                                kind: NodeKind::Postfix,
+                                children: vec![term.into(), Piece::Token(operator)],
+                            }),
+                    ),
                     None => Piece::Tree(bracketed),
                 }
             }

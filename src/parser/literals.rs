@@ -292,7 +292,7 @@ impl Grammar for Negative {
 #[cfg(test)]
 mod tests {
     use crate::parser::operators::Expression;
-    use crate::parser::projection::Term;
+    use crate::parser::projection::Tree;
     use crate::parser::{Parser, Scanned};
 
     #[test]
@@ -385,10 +385,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.read(Expression).map(|read| {
-                let Term::Tree(tree) = Term::from(read);
-                parser.weave(tree).to_string()
-            });
+            let result = parser
+                .read(Expression)
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result.map_err(|error| (error.offset, error.message)),
