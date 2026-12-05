@@ -355,11 +355,7 @@ fn tree_position(tree: &Tree, start: usize) -> Earlier {
                         ..
                     },
                 ) => tree_position(arguments, start),
-                Piece::Token(_)
-                | Piece::Split(_)
-                | Piece::Tree(_)
-                | Piece::Woven(_)
-                | Piece::Element(_) => at,
+                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => at,
             }),
         Tree {
             kind: NodeKind::ClassType,
@@ -377,11 +373,7 @@ fn tree_position(tree: &Tree, start: usize) -> Earlier {
                         ..
                     },
                 ) => Some(tree_position(annotation, start)),
-                Piece::Token(_)
-                | Piece::Split(_)
-                | Piece::Tree(_)
-                | Piece::Woven(_)
-                | Piece::Element(_) => None,
+                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => None,
             })
             .last()
             .unwrap_or(Earlier::Lexeme(start)),
@@ -389,7 +381,7 @@ fn tree_position(tree: &Tree, start: usize) -> Earlier {
             .iter()
             .find_map(|piece| match piece {
                 Piece::Token(lexeme) | Piece::Split(lexeme) => Some(Earlier::Lexeme(lexeme.at)),
-                Piece::Tree(_) | Piece::Woven(_) | Piece::Element(_) => None,
+                Piece::Tree(_) => None,
             })
             .unwrap_or(Earlier::Lexeme(start)),
     }

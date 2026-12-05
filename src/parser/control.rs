@@ -1,18 +1,16 @@
-use super::Parser;
 use super::blocks::{
     Block, BlockGrammar, Embedded, EmbeddedStatement, ForInit, ForInitGrammar, ForStart, ForUpdate,
     ForUpdateGrammar, LAX_IDENTIFIER, LocalVariable, Resource, ResourceGrammar,
 };
 use super::grammar::{
-    Accept, Ahead, Any, Bridged, Cut, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map,
-    Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, bridged,
+    Accept, Ahead, Alt, Any, Cut, Earlier, Failure, Grammar, IDENTIFIER, Input, Is, Lexeme, Many,
+    Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{Modifiers, PatternModifiersGrammar};
 use super::operators::Expression;
 use super::projection::Term;
 use super::switch::{Switch, SwitchGrammar, Switching, Yield, YieldStatement};
-use super::syntax::Element;
-use super::types::{TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
+use super::types::{DIMENSIONS, Dimension, TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 type Else = (Lexeme, EmbeddedStatement);
@@ -76,7 +74,8 @@ pub(super) struct Catch {
     pub(super) modifiers: Modifiers,
     pub(super) first: Unrestricted<TypeOrVoid>,
     pub(super) rest: Vec<(Lexeme, Unrestricted<TypeOrVoid>)>,
-    pub(super) name: Bridged<Vec<Element>>,
+    pub(super) name: Lexeme,
+    pub(super) dimensions: Vec<Dimension>,
     pub(super) close: Lexeme,
     pub(super) body: Block,
 }
@@ -228,13 +227,14 @@ impl Grammar for CatchClause {
             ),
         )
         .run(input)?;
-        let (name, after) = bridged(after, |parser| {
-            let mut name = Vec::new();
-            parser.expect_identifier(&mut name, Parser::missing)?;
-            parser.declarator_dimensions(&mut name)?;
-            Ok(name)
-        })?;
-        let ((close, body), remaining) = Seq(RIGHT_PAREN, BlockGrammar).run(after)?;
+        let ((name, (dimensions, (close, body))), remaining) = Cut(Seq(
+            Alt(
+                OneOf(&[TokenKind::Keyword(Keyword::Underscore)]),
+                IDENTIFIER,
+            ),
+            Seq(DIMENSIONS, Seq(RIGHT_PAREN, BlockGrammar)),
+        ))
+        .run(after)?;
         Ok((
             Catch {
                 keyword,
@@ -243,6 +243,7 @@ impl Grammar for CatchClause {
                 first,
                 rest,
                 name,
+                dimensions,
                 close,
                 body,
             },

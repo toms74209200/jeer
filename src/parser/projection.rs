@@ -6,7 +6,7 @@ use super::blocks::{
 use super::case_labels::{CaseLabel, CaseLabels};
 use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
-use super::grammar::{Bridged, Closing, Lexeme, Woven};
+use super::grammar::{Closing, Lexeme};
 use super::instanceof::{Referenced, Target, Tested, TestedType};
 use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
 use super::modifiers::Annotation;
@@ -19,7 +19,7 @@ use super::selectors::{
     Segment, Select, SuperSuffix,
 };
 use super::switch::{Entry, Label, RuleBody, Switch, SwitchBlock};
-use super::syntax::{Element, NodeKind};
+use super::syntax::NodeKind;
 use super::types::{
     Argument, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type, TypeArguments,
     TypeOrVoid,
@@ -35,8 +35,6 @@ pub(super) enum Piece {
     Token(Lexeme),
     Split(Lexeme),
     Tree(Tree),
-    Woven(Woven),
-    Element(Element),
 }
 
 pub(super) enum Term {
@@ -293,23 +291,6 @@ fn declared(variable: LocalVariable) -> Vec<Piece> {
         .collect()
 }
 
-impl From<Bridged<Vec<Element>>> for Vec<Piece> {
-    fn from(Bridged { value, start, end }: Bridged<Vec<Element>>) -> Self {
-        let mut elements = value.into_iter();
-        let first = elements.next().map(|element| {
-            Piece::Woven(Woven {
-                element,
-                start,
-                end,
-            })
-        });
-        first
-            .into_iter()
-            .chain(elements.map(Piece::Element))
-            .collect()
-    }
-}
-
 impl From<Condition> for Piece {
     fn from(parenthesized: Condition) -> Self {
         Piece::Tree(Tree {
@@ -366,7 +347,13 @@ impl From<Catch> for Piece {
                 Piece::Tree(types),
             ]
             .into_iter()
-            .chain(Vec::from(catch.name))
+            .chain(std::iter::once(Piece::Token(catch.name)))
+            .chain(
+                catch
+                    .dimensions
+                    .into_iter()
+                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+            )
             .chain([
                 Piece::Token(catch.close),
                 Piece::Tree(project(Construct::Block(catch.body))),

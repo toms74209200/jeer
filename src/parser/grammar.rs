@@ -1,5 +1,4 @@
-use super::syntax::Element;
-use super::{ParseError, Parser, Scan};
+use super::{ParseError, Scan};
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -938,52 +937,6 @@ impl Grammar for Close {
             }),
         }
     }
-}
-
-pub(super) struct Woven {
-    pub(super) element: Element,
-    pub(super) start: usize,
-    pub(super) end: usize,
-}
-
-pub(super) struct Bridged<T> {
-    pub(super) value: T,
-    pub(super) start: usize,
-    pub(super) end: usize,
-}
-
-pub(super) fn bridged<'a, T>(
-    input: Input<'a>,
-    read: impl FnOnce(&mut Parser<'a>) -> Result<T, ParseError>,
-) -> Ran<'a, Bridged<T>> {
-    let start = input
-        .scan
-        .significant
-        .get(input.pos)
-        .copied()
-        .unwrap_or(input.scan.tokens.len());
-    let mut parser = Parser {
-        scan: input.scan,
-        pos: input.pos,
-        raw: start,
-        split: input.split,
-    };
-    let value = read(&mut parser).map_err(|error| Failure {
-        reason: Reason::Reported(error),
-        committed: true,
-    })?;
-    Ok((
-        Bridged {
-            value,
-            start,
-            end: parser.raw,
-        },
-        Input {
-            scan: parser.scan,
-            pos: parser.pos,
-            split: parser.split,
-        },
-    ))
 }
 
 pub(super) const IDENTIFIER: Is = Is(Accept::Identifier);
