@@ -349,8 +349,17 @@ fn tree_position(tree: &Tree, start: usize) -> Earlier {
         } => children
             .iter()
             .fold(Earlier::Lexeme(start), |at, piece| match piece {
-                Piece::Woven(arguments) => Earlier::Token(arguments.start),
-                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) | Piece::Element(_) => at,
+                Piece::Tree(
+                    arguments @ Tree {
+                        kind: NodeKind::Arguments,
+                        ..
+                    },
+                ) => tree_position(arguments, start),
+                Piece::Token(_)
+                | Piece::Split(_)
+                | Piece::Tree(_)
+                | Piece::Woven(_)
+                | Piece::Element(_) => at,
             }),
         Tree {
             kind: NodeKind::ClassType,

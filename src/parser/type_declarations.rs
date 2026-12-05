@@ -3,11 +3,11 @@ use std::marker::PhantomData;
 
 use super::grammar::{
     AT, Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme,
-    Many, Map, Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq, Woven,
+    Many, Map, Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq,
 };
 use super::modifiers::{Annotation, Flag, Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
-use super::selectors::{CALL, Call};
+use super::selectors::{Call, CallGrammar};
 use super::syntax::NodeKind;
 use super::types::{ANNOTATIONS, NameKind, SimpleName, TYPE_OR_VOID, TypeOrVoid};
 use super::units::{QUALIFIED_NAME, QualifiedName};
@@ -99,7 +99,7 @@ enum EnumItem {
 struct EnumConstant {
     annotations: Vec<Annotation>,
     name: Lexeme,
-    arguments: Option<Woven>,
+    arguments: Option<Call>,
     body: Option<ClassBody>,
 }
 
@@ -680,7 +680,7 @@ impl Grammar for EnumConstantGrammar {
                 .run(after);
             }
         };
-        let (arguments, after) = Opt(Map(CALL, |call: Call| call.0)).run(after)?;
+        let (arguments, after) = Opt(CallGrammar).run(after)?;
         let (body, rest) = Opt(Map(
             Seq(Peek(LEFT_BRACE), ClassBodyGrammar(TypeContext::Other)),
             |((), body)| body,
@@ -1037,7 +1037,7 @@ impl From<EnumBody> for Piece {
                                 Piece::Token(constant.name),
                             ]
                             .into_iter()
-                            .chain(constant.arguments.map(Piece::Woven))
+                            .chain(constant.arguments.map(Piece::from))
                             .chain(constant.body.map(Piece::from))
                             .collect(),
                         }),

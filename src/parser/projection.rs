@@ -990,11 +990,29 @@ impl<S: Selecting> Selecting for Vec<S> {
     }
 }
 
+impl From<Call> for Piece {
+    fn from(call: Call) -> Self {
+        Piece::Tree(Tree {
+            kind: NodeKind::Arguments,
+            children: std::iter::once(Piece::Token(call.open))
+                .chain(call.listed.into_iter().flat_map(|(first, rest)| {
+                    std::iter::once(Piece::from(Term::from(*first))).chain(
+                        rest.into_iter().flat_map(|(comma, argument)| {
+                            [Piece::Token(comma), Piece::from(Term::from(argument))]
+                        }),
+                    )
+                }))
+                .chain([Piece::Token(call.close)])
+                .collect(),
+        })
+    }
+}
+
 impl Selecting for Call {
     fn on(self, base: Term) -> Term {
         Term::Tree(Tree {
             kind: NodeKind::MethodCall,
-            children: vec![base.into(), Piece::Woven(self.0)],
+            children: vec![base.into(), Piece::from(self)],
         })
     }
 }
@@ -1092,7 +1110,7 @@ impl Dotted for Invoked {
                     self.arguments
                         .map(|arguments| Piece::Tree(arguments.tree())),
                 )
-                .chain([Piece::Token(self.name), Piece::Woven(self.call.0)])
+                .chain([Piece::Token(self.name), Piece::from(self.call)])
                 .collect(),
         })
     }
@@ -1191,7 +1209,7 @@ impl From<Head> for Term {
                 children: vec![
                     Piece::Tree(arguments.tree()),
                     Piece::Token(keyword),
-                    Piece::Woven(call.0),
+                    Piece::from(call),
                 ],
             }),
         }
@@ -1206,7 +1224,7 @@ impl<A: Projected> IntoIterator for Instance<A> {
             annotations: self.annotations,
             kind: BaseKind::Class(self.class),
         };
-        [Piece::Tree(base.tree()), Piece::Woven(self.call.0)]
+        [Piece::Tree(base.tree()), Piece::from(self.call)]
             .into_iter()
             .chain(self.body.map(|body| Piece::Tree(Tree::from(body))))
             .collect::<Vec<_>>()

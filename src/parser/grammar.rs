@@ -219,7 +219,6 @@ pub(super) enum Rule {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Earlier {
     Lexeme(usize),
-    Token(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,7 +308,6 @@ impl Scan<'_> {
             (Rule::PreviousEnd, None, Some(previous)) => self.lexemes[previous].token.end,
             (Rule::PreviousEnd, None, None) => 0,
             (Rule::Earlier(Earlier::Lexeme(index)), _, _) => self.lexemes[index].token.start,
-            (Rule::Earlier(Earlier::Token(index)), _, _) => self.tokens[index].start,
         };
         let message = match (found, proposition.message) {
             (None, _) => super::PREMATURE_EOF.to_owned(),

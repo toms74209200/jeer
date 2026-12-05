@@ -10,7 +10,7 @@ use super::grammar::{
     Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition,
     PushBack, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, Seq, Woven,
 };
-use super::selectors::{ARGUMENTS, ArgumentsGrammar, CALL, Call, CallGrammar, Explicit};
+use super::selectors::{ARGUMENTS, ArgumentsGrammar, Call, CallGrammar, Explicit};
 use super::types::{
     ANNOTATIONS, AnnotationsGrammar, Base, BaseKind, CREATOR_ARGUMENTS, ClassType,
     CreatorArguments, CreatorArgumentsGrammar, Dimension, EXPRESSION_ARGUMENTS,
@@ -457,7 +457,7 @@ type TailGrammar = Alt<
 const TAIL: TailGrammar = Alt(
     Map(ARRAY_REST, |rest| Tail::Array(Box::new(rest))),
     Alt(
-        Map(Seq(CALL, Opt(BODY)), |(call, body)| {
+        Map(Seq(CallGrammar, Opt(BODY)), |(call, body)| {
             Tail::Instance(call, body)
         }),
         Fail(Message::ExpectedParenOrBracket, Rule::Current, PhantomData),

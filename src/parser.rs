@@ -40,12 +40,6 @@ type Parsed = Result<Element, ParseError>;
 
 const PREMATURE_EOF: &str = "reached end of file while parsing";
 
-#[derive(Debug, Clone, Copy)]
-enum Expected {
-    LParen,
-    RParen,
-}
-
 struct Scanned<'a> {
     source: &'a str,
     text: Translated,
@@ -304,20 +298,6 @@ impl Parser<'_> {
             out.push(Element::Token(token));
             self.raw += 1;
             self.pos += 1;
-        }
-    }
-
-    fn expect(&mut self, expected: Expected, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        let (kind, message) = match expected {
-            Expected::LParen => (TokenKind::Punct(Punct::LParen), "'(' expected"),
-            Expected::RParen => (TokenKind::Punct(Punct::RParen), "')' expected"),
-        };
-        match self.kind(0) == kind {
-            true => {
-                self.bump(out);
-                Ok(())
-            }
-            false => self.missing(message),
         }
     }
 
@@ -896,25 +876,6 @@ mod tests {
                 6,
             )
         );
-    }
-
-    #[test]
-    fn when_expect_with_each_kind_of_token_then_returns_javac_s_accept_message() {
-        let cases = [
-            (Expected::LParen, "'(' expected"),
-            (Expected::RParen, "')' expected"),
-        ];
-        let literal_no_case_expects = "1";
-
-        for (expected, message) in cases {
-            let (scanned, _) = Scanned::new(literal_no_case_expects).expect("the source lexes");
-            let mut parser = Parser::from(&scanned);
-            let error = parser
-                .expect(expected, &mut Vec::new())
-                .expect_err("a literal is none of the expected tokens");
-
-            assert_eq!(error.message, message, "{expected:?}");
-        }
     }
 
     #[test]
