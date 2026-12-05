@@ -7,7 +7,7 @@ use super::grammar::{
 use super::operators::{Conditional, UNARY};
 use super::projection::{Piece, Term, Tree};
 use super::syntax::{Element, NodeKind};
-use super::{ParseError, Parsed, Parser};
+use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) enum Modified {
@@ -86,7 +86,7 @@ pub(super) struct Arguments {
 }
 
 pub(super) struct Annotation {
-    at: Lexeme,
+    pub(super) at: Lexeme,
     name: QualifiedName,
     arguments: Option<Arguments>,
 }
@@ -473,11 +473,6 @@ impl Parser<'_> {
         let (pattern, modifiers) = self.read(PatternModifiersGrammar)?;
         Ok((pattern, Element::Node(self.weave(Tree::from(modifiers)))))
     }
-
-    pub(super) fn annotation(&mut self) -> Parsed {
-        let annotation = self.read(AnnotationGrammar)?;
-        Ok(Element::Node(self.weave(Tree::from(annotation))))
-    }
 }
 
 impl From<QualifiedName> for Piece {
@@ -560,6 +555,12 @@ impl From<Annotation> for Tree {
                 .chain(arguments)
                 .collect(),
         }
+    }
+}
+
+impl From<Annotation> for Piece {
+    fn from(annotation: Annotation) -> Self {
+        Piece::Tree(Tree::from(annotation))
     }
 }
 

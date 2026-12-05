@@ -9,6 +9,7 @@ use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Insta
 use super::grammar::{Bridged, Closing, Lexeme, Woven};
 use super::instanceof::{Referenced, Target, Tested, TestedType};
 use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
+use super::modifiers::Annotation;
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
 use super::operators::{Assigned, Conditioned, Operand, Operation};
 use super::parens::{Cast, Parenthesized};
@@ -229,7 +230,7 @@ pub(super) fn project(construct: Construct) -> Tree {
             children: dimension
                 .annotations
                 .into_iter()
-                .map(Piece::Woven)
+                .map(Piece::from)
                 .chain([token(dimension.open), token(dimension.close)])
                 .collect(),
         },
@@ -856,7 +857,7 @@ impl<A: Projected> Projected for Type<A> {
 
 impl<A: Projected> Projected for Base<A> {
     fn tree(self) -> Tree {
-        let annotations = self.annotations.into_iter().map(Piece::Woven);
+        let annotations = self.annotations.into_iter().map(Piece::from);
         match self.kind {
             BaseKind::Primitive(keyword) => Tree {
                 kind: NodeKind::PrimitiveType,
@@ -882,7 +883,7 @@ impl<A: Projected> Projected for ClassType<A> {
             .into_iter()
             .flat_map(|member| {
                 std::iter::once(Piece::Token(member.dot))
-                    .chain(member.annotations.into_iter().map(Piece::Woven))
+                    .chain(member.annotations.into_iter().map(Piece::from))
                     .chain([Piece::Token(member.name)])
                     .chain(listed(member.arguments))
             })
@@ -907,7 +908,7 @@ impl Projected for TypeOrVoid {
                 kind: NodeKind::VoidType,
                 children: annotations
                     .into_iter()
-                    .map(Piece::Woven)
+                    .map(Piece::from)
                     .chain([Piece::Token(keyword)])
                     .collect(),
             },
@@ -961,7 +962,7 @@ impl Projected for Argument {
                 kind: NodeKind::Wildcard,
                 children: annotations
                     .into_iter()
-                    .map(Piece::Woven)
+                    .map(Piece::from)
                     .chain([Piece::Token(question)])
                     .chain(bound.into_iter().flat_map(|(keyword, ty)| {
                         [
@@ -1276,7 +1277,7 @@ impl Projected for Creator {
                         children: sized
                             .annotations
                             .into_iter()
-                            .map(Piece::Woven)
+                            .map(Piece::from)
                             .chain([
                                 Piece::Token(sized.open),
                                 Piece::Woven(sized.size),
@@ -1349,7 +1350,7 @@ impl From<Operand> for Term {
                     children: std::iter::once(Piece::Token(name))
                         .chain(class.into_iter().flat_map(|(dot, (annotations, name))| {
                             std::iter::once(Piece::Token(dot))
-                                .chain(annotations.into_iter().map(Piece::Woven))
+                                .chain(annotations.into_iter().map(Piece::from))
                                 .chain([Piece::Token(name)])
                         }))
                         .collect(),
@@ -1526,7 +1527,7 @@ impl From<Explicit> for Vec<Piece> {
             Piece::Tree(project(Construct::TypeOrVoid(parameter.declared))),
         ]
         .into_iter()
-        .chain(annotations.into_iter().map(Piece::Woven))
+        .chain(annotations.into_iter().map(Piece::from))
         .chain(ellipsis.map(Piece::Token))
         .chain(parameter.name.map(Piece::Token))
         .chain(
@@ -1743,9 +1744,9 @@ impl Tested {
                 let selected = rest.selected.into_iter().fold(base, |base, selected| Tree {
                     kind: NodeKind::ClassType,
                     children: std::iter::once(Piece::Tree(base))
-                        .chain(selected.annotations.into_iter().map(Piece::Woven))
+                        .chain(selected.annotations.into_iter().map(Piece::from))
                         .chain([Piece::Token(selected.dot)])
-                        .chain(selected.type_annotations.into_iter().map(Piece::Woven))
+                        .chain(selected.type_annotations.into_iter().map(Piece::from))
                         .chain([Piece::Token(selected.name)])
                         .chain(
                             selected
@@ -1790,7 +1791,7 @@ impl Tested {
     }
 }
 
-fn annotated(piece: Piece, annotations: Vec<Woven>) -> Vec<Piece> {
+fn annotated(piece: Piece, annotations: Vec<Annotation>) -> Vec<Piece> {
     match piece {
         Piece::Tree(Tree {
             kind: kind @ (NodeKind::ClassType | NodeKind::PrimitiveType),
@@ -1799,7 +1800,7 @@ fn annotated(piece: Piece, annotations: Vec<Woven>) -> Vec<Piece> {
             kind,
             children: annotations
                 .into_iter()
-                .map(Piece::Woven)
+                .map(Piece::from)
                 .chain(children)
                 .collect(),
         })],
@@ -1820,7 +1821,7 @@ fn annotated(piece: Piece, annotations: Vec<Woven>) -> Vec<Piece> {
         }
         piece => annotations
             .into_iter()
-            .map(Piece::Woven)
+            .map(Piece::from)
             .chain([piece])
             .collect(),
     }

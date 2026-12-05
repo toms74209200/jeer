@@ -5,7 +5,7 @@ use super::grammar::{
     Is, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition,
     Ran, Reason, Refuse, Rule, Seq, Woven,
 };
-use super::modifiers::Modified;
+use super::modifiers::{Annotation, Modified};
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
@@ -47,7 +47,7 @@ pub(super) struct Implicit {
 pub(super) struct Explicit {
     pub(super) modifiers: Woven,
     pub(super) declared: TypeOrVoid,
-    pub(super) varargs: Option<(Vec<Woven>, Lexeme)>,
+    pub(super) varargs: Option<(Vec<Annotation>, Lexeme)>,
     pub(super) name: Option<Lexeme>,
     pub(super) dimensions: Vec<Dimension>,
 }
@@ -206,11 +206,11 @@ impl Grammar for ImplicitParameters {
     }
 }
 
-type VariableArity = Option<(Vec<Woven>, Lexeme)>;
+type VariableArity = Option<(Vec<Annotation>, Lexeme)>;
 
 type VariableArityGrammar = Check<
     Seq<Here, Seq<super::types::AnnotationsGrammar, Opt<OneOf>>>,
-    fn((Position, (Vec<Woven>, Option<Lexeme>))) -> Result<VariableArity, Failure>,
+    fn((Position, (Vec<Annotation>, Option<Lexeme>))) -> Result<VariableArity, Failure>,
 >;
 
 const VARIABLE_ARITY: VariableArityGrammar = Check(

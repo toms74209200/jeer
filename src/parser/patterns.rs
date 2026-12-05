@@ -140,9 +140,9 @@ pub(super) fn patterned<'a>(
                         (PatternModifiers::Final, _) => {
                             Err(failed(Message::ModifierNotAllowed("final"), Rule::Current))
                         }
-                        (PatternModifiers::None, Some(raw)) => Err(failed(
+                        (PatternModifiers::None, Some(annotation)) => Err(failed(
                             Message::RecordPatternAnnotations,
-                            Rule::Earlier(Earlier::Token(raw)),
+                            Rule::Earlier(Earlier::Lexeme(annotation.at.at)),
                         )),
                         (PatternModifiers::None, None) => Ok((
                             Pattern::Record {

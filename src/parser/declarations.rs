@@ -4,9 +4,11 @@ use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
     Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
-    Message, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq, Woven,
+    Message, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
-use super::modifiers::{ElementValue, ElementValueGrammar, Flag, Modifiers, ModifiersGrammar};
+use super::modifiers::{
+    Annotation, ElementValue, ElementValueGrammar, Flag, Modifiers, ModifiersGrammar,
+};
 use super::operators::Expression;
 use super::projection::{Construct, Piece, Term, Tree, project};
 use super::syntax::NodeKind;
@@ -125,7 +127,7 @@ pub(super) struct Method {
 enum Returns {
     Constructor,
     Void {
-        annotations: Vec<Woven>,
+        annotations: Vec<Annotation>,
         keyword: Lexeme,
     },
     Value(Type),
@@ -158,7 +160,7 @@ enum Parameter {
     Formal {
         modifiers: Modifiers,
         ty: TypeOrVoid,
-        annotations: Vec<Woven>,
+        annotations: Vec<Annotation>,
         ellipsis: Option<Lexeme>,
         name: Lexeme,
         dimensions: Vec<Dimension>,
@@ -332,7 +334,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         ) => {
             return Fail(
                 Message::IllegalStartOfType,
-                Rule::Earlier(Earlier::Token(annotation.start)),
+                Rule::Earlier(Earlier::Lexeme(annotation.at.at)),
                 PhantomData,
             )
             .run(typed);
@@ -696,16 +698,16 @@ impl Grammar for ParameterGrammar {
 pub(super) struct ParameterTypeGrammar;
 
 impl Grammar for ParameterTypeGrammar {
-    type Output = (TypeOrVoid, Vec<Woven>, Option<Lexeme>);
+    type Output = (TypeOrVoid, Vec<Annotation>, Option<Lexeme>);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (TypeOrVoid, Vec<Woven>, Option<Lexeme>)> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (TypeOrVoid, Vec<Annotation>, Option<Lexeme>)> {
         let ((Unrestricted(ty), in_type), after) =
             Pushing(UNRESTRICTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
         let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(after)?;
         let nested = in_annotations.or(in_type);
         match (
             kind_at(after, 0),
-            annotations.first().map(|annotation| annotation.start),
+            annotations.first().map(|annotation| annotation.at.at),
             nested,
         ) {
             (TokenKind::Punct(Punct::Ellipsis), _, Some(at)) | (_, None, Some(at)) => Fail(
@@ -718,9 +720,9 @@ impl Grammar for ParameterTypeGrammar {
                 let (ellipsis, rest) = Any.run(after)?;
                 Ok(((ty, annotations, Some(ellipsis)), rest))
             }
-            (_, Some(start), _) => Fail(
+            (_, Some(annotation), _) => Fail(
                 Message::IllegalStartOfType,
-                Rule::Earlier(Earlier::Token(start)),
+                Rule::Earlier(Earlier::Lexeme(annotation)),
                 PhantomData,
             )
             .run(after),
@@ -956,7 +958,7 @@ impl From<Method> for Tree {
                     kind: NodeKind::VoidType,
                     children: annotations
                         .into_iter()
-                        .map(Piece::Woven)
+                        .map(Piece::from)
                         .chain([Piece::Token(keyword)])
                         .collect(),
                 })),
@@ -1030,7 +1032,7 @@ impl From<FormalParameters> for Piece {
                     Piece::Tree(project(Construct::TypeOrVoid(ty))),
                 ]
                 .into_iter()
-                .chain(annotations.into_iter().map(Piece::Woven))
+                .chain(annotations.into_iter().map(Piece::from))
                 .chain(ellipsis.map(Piece::Token))
                 .chain([Piece::Token(name)])
                 .chain(

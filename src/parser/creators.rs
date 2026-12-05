@@ -1,4 +1,5 @@
 use super::declarations::{Initializer, VariableInitializerGrammar};
+use super::modifiers::Annotation;
 use super::type_declarations::{ClassBody, ClassBodyGrammar};
 use std::marker::PhantomData;
 
@@ -41,7 +42,7 @@ pub(super) enum Created {
 }
 
 pub(super) struct Instance<A> {
-    pub(super) annotations: Vec<Woven>,
+    pub(super) annotations: Vec<Annotation>,
     pub(super) class: ClassType<A>,
     pub(super) call: Call,
     pub(super) body: Option<ClassBody>,
@@ -54,7 +55,7 @@ pub(super) struct Inner {
 }
 
 pub(super) struct Sized {
-    pub(super) annotations: Vec<Woven>,
+    pub(super) annotations: Vec<Annotation>,
     pub(super) open: Lexeme,
     pub(super) size: Woven,
     pub(super) close: Lexeme,
@@ -92,7 +93,7 @@ pub(super) enum Bracketed {
 }
 
 pub(super) struct ArrayRest {
-    annotations: Vec<Woven>,
+    annotations: Vec<Annotation>,
     open: Lexeme,
     bracketed: Bracketed,
 }
@@ -107,7 +108,10 @@ pub(super) enum Raw {
     Class(ClassType<CreatorArguments>, Tail),
 }
 
-type Read = (Lexeme, ((Option<Explicit>, (Vec<Woven>, Raw)), Position));
+type Read = (
+    Lexeme,
+    ((Option<Explicit>, (Vec<Annotation>, Raw)), Position),
+);
 
 const NEW: OneOf = OneOf(&[TokenKind::Keyword(Keyword::New)]);
 
@@ -247,7 +251,7 @@ type SizedLevelGrammar = Map<
         Peek<Ahead<Peek<Alt<OneOf, OneOf>>, Ahead<AnnotationsGrammar, Ahead<Any, Not>>>>,
         Seq<AnnotationsGrammar, Seq<Any, Seq<Legacy, Is>>>,
     >,
-    fn(((), (Vec<Woven>, (Lexeme, (Woven, Lexeme))))) -> Sized,
+    fn(((), (Vec<Annotation>, (Lexeme, (Woven, Lexeme))))) -> Sized,
 >;
 
 const SIZED_LEVEL: SizedLevelGrammar = Map(
@@ -271,7 +275,7 @@ const SIZED_LEVEL: SizedLevelGrammar = Map(
 
 type EmptyLevelGrammar = Map<
     Seq<Peek<Alt<OneOf, OneOf>>, Seq<AnnotationsGrammar, Seq<Any, Seq<Is, Brackets>>>>,
-    fn(((), (Vec<Woven>, (Lexeme, (Lexeme, Vec<Dimension>))))) -> Vec<Dimension>,
+    fn(((), (Vec<Annotation>, (Lexeme, (Lexeme, Vec<Dimension>))))) -> Vec<Dimension>,
 >;
 
 const EMPTY_LEVEL: EmptyLevelGrammar = Map(
@@ -360,7 +364,7 @@ const BRACKETED: BracketedGrammar = Alt(
 
 type ArrayRestGrammar = Map<
     Seq<AnnotationsGrammar, Seq<Is, BracketedGrammar>>,
-    fn((Vec<Woven>, (Lexeme, Bracketed))) -> ArrayRest,
+    fn((Vec<Annotation>, (Lexeme, Bracketed))) -> ArrayRest,
 >;
 
 const ARRAY_REST: ArrayRestGrammar = Map(
@@ -402,7 +406,10 @@ type CreatedClassGrammar = Map<
                 Map<
                     Seq<Is, Seq<AnnotationsGrammar, Seq<Name, Opt<SegmentArgumentsGrammar>>>>,
                     fn(
-                        (Lexeme, (Vec<Woven>, (Lexeme, Option<CreatorArguments>))),
+                        (
+                            Lexeme,
+                            (Vec<Annotation>, (Lexeme, Option<CreatorArguments>)),
+                        ),
                     ) -> Member<CreatorArguments>,
                 >,
             >,
@@ -509,9 +516,14 @@ pub(super) type CreatorGrammar = Check<
             Alt<
                 Map<
                     Seq<ExpressionArgumentsGrammar, TypedGrammar>,
-                    fn((Explicit, (Vec<Woven>, Raw))) -> (Option<Explicit>, (Vec<Woven>, Raw)),
+                    fn(
+                        (Explicit, (Vec<Annotation>, Raw)),
+                    ) -> (Option<Explicit>, (Vec<Annotation>, Raw)),
                 >,
-                Map<PlainGrammar, fn((Vec<Woven>, Raw)) -> (Option<Explicit>, (Vec<Woven>, Raw))>,
+                Map<
+                    PlainGrammar,
+                    fn((Vec<Annotation>, Raw)) -> (Option<Explicit>, (Vec<Annotation>, Raw)),
+                >,
             >,
             Here,
         >,
@@ -635,10 +647,10 @@ fn create((new, ((arguments, (annotations, raw)), (at, split))): Read) -> Result
 }
 
 fn tree_position(argument: &TypeOrVoid) -> Earlier {
-    let annotated = |annotations: &[Woven], otherwise: Earlier| {
+    let annotated = |annotations: &[Annotation], otherwise: Earlier| {
         annotations
             .first()
-            .map_or(otherwise, |annotation| Earlier::Token(annotation.start))
+            .map_or(otherwise, |annotation| Earlier::Lexeme(annotation.at.at))
     };
     match argument {
         TypeOrVoid::Void {
@@ -682,7 +694,7 @@ pub(super) type InnerGrammar = Map<
             (
                 Option<Explicit>,
                 (
-                    Vec<Woven>,
+                    Vec<Annotation>,
                     (
                         Lexeme,
                         (

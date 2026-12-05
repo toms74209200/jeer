@@ -3,9 +3,10 @@ use std::marker::PhantomData;
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar,
-    IDENTIFIER, Input, Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
-    Opt, Peek, Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Woven,
+    IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
+    Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
 };
+use super::modifiers::{Annotation, AnnotationGrammar};
 use super::projection::{Construct, project};
 use super::{ParseError, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -79,7 +80,7 @@ pub(super) struct TypeName {
 
 pub(super) struct Member<A> {
     pub(super) dot: Lexeme,
-    pub(super) annotations: Vec<Woven>,
+    pub(super) annotations: Vec<Annotation>,
     pub(super) name: Lexeme,
     pub(super) arguments: Option<A>,
 }
@@ -96,7 +97,7 @@ pub(super) enum BaseKind<A> {
 }
 
 pub(super) struct Base<A> {
-    pub(super) annotations: Vec<Woven>,
+    pub(super) annotations: Vec<Annotation>,
     pub(super) kind: BaseKind<A>,
 }
 
@@ -108,7 +109,7 @@ pub(super) struct Type<A = TypeArguments> {
 pub(super) enum Argument {
     Type(TypeOrVoid),
     Wildcard {
-        annotations: Vec<Woven>,
+        annotations: Vec<Annotation>,
         question: Lexeme,
         bound: Option<(Lexeme, TypeOrVoid)>,
     },
@@ -128,7 +129,7 @@ pub(super) enum CreatorArguments<A = Argument> {
 
 pub(super) enum TypeOrVoid {
     Void {
-        annotations: Vec<Woven>,
+        annotations: Vec<Annotation>,
         keyword: Lexeme,
     },
     Type(Type),
@@ -167,24 +168,19 @@ impl Unrestricted<TypeOrVoid> {
 }
 
 pub(super) trait Annotated {
-    fn annotations(&self) -> Vec<usize>;
+    fn annotations(&self) -> Vec<&Annotation>;
 }
 
 impl Annotated for Unrestricted<Type> {
-    fn annotations(&self) -> Vec<usize> {
+    fn annotations(&self) -> Vec<&Annotation> {
         self.0.annotations()
     }
 }
 
 impl Annotated for Type {
-    fn annotations(&self) -> Vec<usize> {
-        let woven = |annotations: &Vec<Woven>| {
-            annotations
-                .iter()
-                .map(|annotation| annotation.start)
-                .collect::<Vec<_>>()
-        };
-        let arguments = |arguments: &Option<TypeArguments>| {
+    fn annotations<'t>(&'t self) -> Vec<&'t Annotation> {
+        let woven = |annotations: &'t Vec<Annotation>| annotations.iter().collect::<Vec<_>>();
+        let arguments = |arguments: &'t Option<TypeArguments>| {
             arguments
                 .iter()
                 .flat_map(|arguments| arguments.annotations())
@@ -221,7 +217,7 @@ impl Annotated for Type {
 }
 
 impl Annotated for TypeArguments {
-    fn annotations(&self) -> Vec<usize> {
+    fn annotations(&self) -> Vec<&Annotation> {
         std::iter::once(self.first.as_ref())
             .chain(self.rest.iter().map(|(_, argument)| argument))
             .flat_map(Annotated::annotations)
@@ -230,14 +226,13 @@ impl Annotated for TypeArguments {
 }
 
 impl Annotated for Argument {
-    fn annotations(&self) -> Vec<usize> {
+    fn annotations(&self) -> Vec<&Annotation> {
         match self {
             Argument::Type(ty) => ty.annotations(),
             Argument::Wildcard {
                 annotations, bound, ..
             } => annotations
                 .iter()
-                .map(|annotation| annotation.start)
                 .chain(bound.iter().flat_map(|(_, ty)| ty.annotations()))
                 .collect(),
         }
@@ -245,12 +240,9 @@ impl Annotated for Argument {
 }
 
 impl Annotated for TypeOrVoid {
-    fn annotations(&self) -> Vec<usize> {
+    fn annotations(&self) -> Vec<&Annotation> {
         match self {
-            TypeOrVoid::Void { annotations, .. } => annotations
-                .iter()
-                .map(|annotation| annotation.start)
-                .collect(),
+            TypeOrVoid::Void { annotations, .. } => annotations.iter().collect(),
             TypeOrVoid::Type(ty) => ty.annotations(),
         }
     }
@@ -358,7 +350,7 @@ impl Grammar for SimpleName {
 }
 
 pub(super) struct Dimension {
-    pub(super) annotations: Vec<Woven>,
+    pub(super) annotations: Vec<Annotation>,
     pub(super) open: Lexeme,
     pub(super) close: Lexeme,
 }
@@ -376,15 +368,16 @@ pub(super) fn shape(dimensions: &[Dimension]) -> Dimensions {
     }
 }
 
-pub(super) type AnnotationsGrammar = Many<Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Woven>>;
+pub(super) type AnnotationsGrammar =
+    Many<Map<Seq<Peek<Is>, AnnotationGrammar>, fn(((), Annotation)) -> Annotation>>;
 
-pub(super) const ANNOTATIONS: AnnotationsGrammar = Many(Map(
-    Seq(Peek(AT), Legacy(|parser| parser.annotation())),
-    |((), woven)| woven,
-));
+pub(super) const ANNOTATIONS: AnnotationsGrammar =
+    Many(Map(Seq(Peek(AT), AnnotationGrammar), |((), annotation)| {
+        annotation
+    }));
 
 pub(super) type DimensionGrammar =
-    Map<Seq<AnnotationsGrammar, Seq<Is, Is>>, fn((Vec<Woven>, (Lexeme, Lexeme))) -> Dimension>;
+    Map<Seq<AnnotationsGrammar, Seq<Is, Is>>, fn((Vec<Annotation>, (Lexeme, Lexeme))) -> Dimension>;
 
 pub(super) const DIMENSION: DimensionGrammar = Map(
     Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET)),
@@ -454,7 +447,7 @@ type ArgumentGrammar = Map<
             >,
         >,
     >,
-    fn((Vec<Woven>, Argument)) -> Argument,
+    fn((Vec<Annotation>, Argument)) -> Argument,
 >;
 
 const ARGUMENT: ArgumentGrammar = Map(
@@ -679,7 +672,7 @@ type MemberGrammar<A, O> = Map<
         Peek<Ahead<Seq<Is, AnnotationsGrammar>, Alt<OneOf, OneOf>>>,
         Seq<Is, Seq<AnnotationsGrammar, Seq<Name, Opt<A>>>>,
     >,
-    fn(((), (Lexeme, (Vec<Woven>, (Lexeme, Option<O>))))) -> Member<O>,
+    fn(((), (Lexeme, (Vec<Annotation>, (Lexeme, Option<O>))))) -> Member<O>,
 >;
 
 type ClassTypeGrammar<A, O> = Map<
@@ -733,7 +726,7 @@ type BaseGrammar<A, O> = Map<
             >,
         >,
     >,
-    fn((Vec<Woven>, BaseKind<O>)) -> Base<O>,
+    fn((Vec<Annotation>, BaseKind<O>)) -> Base<O>,
 >;
 
 macro_rules! base {
@@ -774,7 +767,7 @@ pub(super) const UNCHECKED_TYPE: UncheckedGrammar =
 
 type ThrownGrammar = Map<
     Seq<Seq<AnnotationsGrammar, ClassTypeGrammar<Arguments, TypeArguments>>, DimensionsGrammar>,
-    fn(((Vec<Woven>, ClassType<TypeArguments>), Vec<Dimension>)) -> Type,
+    fn(((Vec<Annotation>, ClassType<TypeArguments>), Vec<Dimension>)) -> Type,
 >;
 
 pub(super) const THROWN_TYPE: ThrownGrammar = Map(
@@ -813,7 +806,8 @@ pub(super) const TYPE: TypeGrammar = Map(
 
 const VOID: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Void)]);
 
-const ANNOTATED: fn((Vec<Woven>, TypeOrVoid)) -> TypeOrVoid = |(annotations, read)| match read {
+const ANNOTATED: fn((Vec<Annotation>, TypeOrVoid)) -> TypeOrVoid = |(annotations, read)| match read
+{
     TypeOrVoid::Void { keyword, .. } => TypeOrVoid::Void {
         annotations,
         keyword,
@@ -832,7 +826,7 @@ pub(super) type TypeOrVoidGrammar<G> = Map<
         AnnotationsGrammar,
         Alt<Map<OneOf, fn(Lexeme) -> TypeOrVoid>, Map<G, fn(Type) -> TypeOrVoid>>,
     >,
-    fn((Vec<Woven>, TypeOrVoid)) -> TypeOrVoid,
+    fn((Vec<Annotation>, TypeOrVoid)) -> TypeOrVoid,
 >;
 
 macro_rules! type_or_void {
@@ -920,7 +914,7 @@ mod tests {
                 .expect("the annotations read")
                 .into_iter()
                 .flat_map(|annotation| {
-                    parser.thread(super::super::projection::Piece::Woven(annotation))
+                    parser.thread(super::super::projection::Piece::from(annotation))
                 })
                 .collect();
 

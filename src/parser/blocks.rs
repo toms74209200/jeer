@@ -7,7 +7,7 @@ use super::grammar::{
     Woven,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
-use super::modifiers::{Sealed, sealed_modifier};
+use super::modifiers::{Annotation, Sealed, sealed_modifier};
 use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Construct, Piece, Term, Tree, project};
@@ -23,7 +23,7 @@ use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 type Spot = (usize, Option<Token>);
 
-type Segment = (Lexeme, (Vec<Woven>, Lexeme));
+type Segment = (Lexeme, (Vec<Annotation>, Lexeme));
 
 pub(super) enum Modifiers {
     Absent,
@@ -308,7 +308,7 @@ fn type_position(ty: &Type) -> Earlier {
             .annotations
             .first()
             .map_or(Earlier::Lexeme(dimension.open.at), |annotation| {
-                Earlier::Token(annotation.start)
+                Earlier::Lexeme(annotation.at.at)
             }),
         (None, BaseKind::Primitive(keyword)) => Earlier::Lexeme(keyword.at),
         (None, BaseKind::Class(class)) => match class.members.last() {
@@ -321,7 +321,7 @@ fn type_position(ty: &Type) -> Earlier {
             }) => annotations
                 .first()
                 .map_or(Earlier::Lexeme(dot.at), |annotation| {
-                    Earlier::Token(annotation.start)
+                    Earlier::Lexeme(annotation.at.at)
                 }),
             None => Earlier::Lexeme(
                 class
@@ -342,31 +342,46 @@ fn term_position(term: &Term, start: usize) -> Earlier {
         })
         | Term::Node(_)
         | Term::Leaf(_) => Earlier::Lexeme(start),
-        Term::Tree(Tree {
+        Term::Tree(tree) => tree_position(tree, start),
+    }
+}
+
+fn tree_position(tree: &Tree, start: usize) -> Earlier {
+    match tree {
+        Tree {
             kind: NodeKind::MethodCall,
             children,
-        }) => children
+        } => children
             .iter()
             .fold(Earlier::Lexeme(start), |at, piece| match piece {
                 Piece::Woven(arguments) => Earlier::Token(arguments.start),
                 Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) | Piece::Element(_) => at,
             }),
-        Term::Tree(Tree {
+        Tree {
             kind: NodeKind::ClassType,
             children,
-        }) => children
+        } => children
             .iter()
             .rev()
             .take_while(|piece| {
                 !matches!(piece, Piece::Token(dot) if dot.token.kind == TokenKind::Punct(Punct::Dot))
             })
             .filter_map(|piece| match piece {
-                Piece::Woven(annotation) => Some(Earlier::Token(annotation.start)),
-                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) | Piece::Element(_) => None,
+                Piece::Tree(
+                    annotation @ Tree {
+                        kind: NodeKind::Annotation,
+                        ..
+                    },
+                ) => Some(tree_position(annotation, start)),
+                Piece::Token(_)
+                | Piece::Split(_)
+                | Piece::Tree(_)
+                | Piece::Woven(_)
+                | Piece::Element(_) => None,
             })
             .last()
             .unwrap_or(Earlier::Lexeme(start)),
-        Term::Tree(Tree { children, .. }) => children
+        Tree { children, .. } => children
             .iter()
             .find_map(|piece| match piece {
                 Piece::Token(lexeme) | Piece::Split(lexeme) => Some(Earlier::Lexeme(lexeme.at)),
