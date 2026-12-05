@@ -537,10 +537,9 @@ impl<T: Grammar<Failure = Failure>> Grammar for Finished<T> {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T::Output> {
         let (ty, rest) = self.0.run(input)?;
         match rest.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Punct(Punct::Dot)) => {
-                Cut(Seq(DOT, Seq(ANNOTATIONS, Name))).run(rest)?;
-                Ok((ty, rest))
-            }
+            Some(TokenKind::Punct(Punct::Dot)) => Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
+                .run(rest)
+                .and(Ok((ty, rest))),
             Some(TokenKind::Punct(Punct::LBracket)) => Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::Expected(Accept::RightBracket),
