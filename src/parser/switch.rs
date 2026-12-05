@@ -6,8 +6,8 @@ use super::blocks::{
 use super::case_labels::{Allowing, CaseLabel, CaseLabels, labels};
 use super::control::{Condition, ParExpression, Simple, ThrowStatement, Thrown};
 use super::grammar::{
-    Accept, Any, Cut, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, Opt,
-    Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+    Accept, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, Opt, Peek,
+    Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
 use super::projection::Term;
@@ -167,7 +167,7 @@ impl Grammar for SwitchLabel {
         let refused = |guard: &Guard, after: Input<'a>| Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::GuardNotAllowed,
-                rule: Rule::Earlier(Earlier::Lexeme(guard.keyword.at)),
+                rule: Rule::Earlier(guard.keyword.at),
                 at: after.pos,
                 split: after.split,
             }),

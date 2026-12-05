@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    AT, Accept, Ahead, Alt, DOT, Earlier, Fail, Fails, Failure, Grammar, Here, Input, Is,
-    LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition,
-    RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
+    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
+    Reason, Rule, Seq,
 };
 use super::operators::Mode;
 use super::selectors::{
@@ -393,7 +393,7 @@ impl Grammar for NameTerm {
             return Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::InvalidYield,
-                    rule: Rule::Earlier(Earlier::Lexeme(name.at)),
+                    rule: Rule::Earlier(name.at),
                     at: input.pos,
                     split: input.split,
                 }),

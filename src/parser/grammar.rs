@@ -212,12 +212,7 @@ impl Accept {
 pub(super) enum Rule {
     PreviousEnd,
     Current,
-    Earlier(Earlier),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Earlier {
-    Lexeme(usize),
+    Earlier(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,7 +301,7 @@ impl Scan<'_> {
             (Rule::PreviousEnd, Some(rest), _) => rest.start,
             (Rule::PreviousEnd, None, Some(previous)) => self.lexemes[previous].token.end,
             (Rule::PreviousEnd, None, None) => 0,
-            (Rule::Earlier(Earlier::Lexeme(index)), _, _) => self.lexemes[index].token.start,
+            (Rule::Earlier(index), _, _) => self.lexemes[index].token.start,
         };
         let message = match (found, proposition.message) {
             (None, _) => super::PREMATURE_EOF.to_owned(),

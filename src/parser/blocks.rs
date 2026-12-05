@@ -2,8 +2,8 @@ use super::Parser;
 use super::control::{Simple, SimpleStatement};
 use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER, Input,
-    Is, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
+    AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Failure, Grammar, Here, IDENTIFIER, Input, Is,
+    LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
     Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
@@ -298,57 +298,53 @@ impl Grammar for Classify {
     }
 }
 
-fn type_position(ty: &Type) -> Earlier {
+fn type_position(ty: &Type) -> usize {
     match (ty.dimensions.first(), &ty.base.kind) {
-        (Some(dimension), BaseKind::Primitive(_)) => Earlier::Lexeme(dimension.open.at),
+        (Some(dimension), BaseKind::Primitive(_)) => dimension.open.at,
         (Some(dimension), BaseKind::Class(_)) => dimension
             .annotations
             .first()
-            .map_or(Earlier::Lexeme(dimension.open.at), |annotation| {
-                Earlier::Lexeme(annotation.at.at)
-            }),
-        (None, BaseKind::Primitive(keyword)) => Earlier::Lexeme(keyword.at),
+            .map_or(dimension.open.at, |annotation| annotation.at.at),
+        (None, BaseKind::Primitive(keyword)) => keyword.at,
         (None, BaseKind::Class(class)) => match class.members.last() {
             Some(Member {
                 arguments: Some(arguments),
                 ..
-            }) => Earlier::Lexeme(arguments.open.at),
+            }) => arguments.open.at,
             Some(Member {
                 annotations, dot, ..
             }) => annotations
                 .first()
-                .map_or(Earlier::Lexeme(dot.at), |annotation| {
-                    Earlier::Lexeme(annotation.at.at)
-                }),
-            None => Earlier::Lexeme(
+                .map_or(dot.at, |annotation| annotation.at.at),
+            None => {
                 class
                     .arguments
                     .as_ref()
                     .map_or(class.name.lexeme, |arguments| arguments.open)
-                    .at,
-            ),
+                    .at
+            }
         },
     }
 }
 
-fn term_position(term: &Term, start: usize) -> Earlier {
+fn term_position(term: &Term, start: usize) -> usize {
     match term {
         Term::Tree(Tree {
             kind: NodeKind::MethodReference | NodeKind::Lambda,
             ..
-        }) => Earlier::Lexeme(start),
+        }) => start,
         Term::Tree(tree) => tree_position(tree, start),
     }
 }
 
-fn tree_position(tree: &Tree, start: usize) -> Earlier {
+fn tree_position(tree: &Tree, start: usize) -> usize {
     match tree {
         Tree {
             kind: NodeKind::MethodCall,
             children,
         } => children
             .iter()
-            .fold(Earlier::Lexeme(start), |at, piece| match piece {
+            .fold(start, |at, piece| match piece {
                 Piece::Tree(
                     arguments @ Tree {
                         kind: NodeKind::Arguments,
@@ -376,14 +372,14 @@ fn tree_position(tree: &Tree, start: usize) -> Earlier {
                 Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => None,
             })
             .last()
-            .unwrap_or(Earlier::Lexeme(start)),
+            .unwrap_or(start),
         Tree { children, .. } => children
             .iter()
             .find_map(|piece| match piece {
-                Piece::Token(lexeme) | Piece::Split(lexeme) => Some(Earlier::Lexeme(lexeme.at)),
+                Piece::Token(lexeme) | Piece::Split(lexeme) => Some(lexeme.at),
                 Piece::Tree(_) => None,
             })
-            .unwrap_or(Earlier::Lexeme(start)),
+            .unwrap_or(start),
     }
 }
 
@@ -719,7 +715,7 @@ impl Grammar for ResourceGrammar {
     type Output = Resource;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Resource> {
-        let refused = |at: Earlier| Failure {
+        let refused = |at: usize| Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::ResourceNeedsVariable,
                 rule: Rule::Earlier(at),

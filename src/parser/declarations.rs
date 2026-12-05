@@ -3,8 +3,8 @@ use std::marker::PhantomData;
 use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
-    Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
-    Message, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
+    Accept, Alt, Any, COMMA, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, OneOf,
+    Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{
     Annotation, ElementValue, ElementValueGrammar, Flag, Modifiers, ModifiersGrammar,
@@ -277,7 +277,7 @@ impl Grammar for MemberGrammar {
                 BlockStatementGrammar.run(after)?;
                 Fail(
                     Message::StatementNotExpected,
-                    Rule::Earlier(Earlier::Lexeme(after.pos)),
+                    Rule::Earlier(after.pos),
                     PhantomData,
                 )
                 .run(after)
@@ -334,7 +334,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         ) => {
             return Fail(
                 Message::IllegalStartOfType,
-                Rule::Earlier(Earlier::Lexeme(annotation.at.at)),
+                Rule::Earlier(annotation.at.at),
                 PhantomData,
             )
             .run(typed);
@@ -356,7 +356,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         ) => {
             return Fail(
                 Message::InvalidCompactConstructor(record),
-                Rule::Earlier(Earlier::Lexeme(typed.pos + 1)),
+                Rule::Earlier(typed.pos + 1),
                 PhantomData,
             )
             .run(typed);
@@ -458,7 +458,7 @@ fn field(
     match (context, statics) {
         (TypeContext::Record(_), false) => Fail(
             Message::RecordInstanceField,
-            Rule::Earlier(Earlier::Lexeme(input.pos)),
+            Rule::Earlier(input.pos),
             PhantomData,
         )
         .run(rest),
@@ -570,7 +570,7 @@ fn parameters(
     match (kind_at(input, 0), ellipsis) {
         (TokenKind::Punct(Punct::Comma), Some(ellipsis)) => Fail(
             Message::VarargsNotLast,
-            Rule::Earlier(Earlier::Lexeme(ellipsis.at + 1)),
+            Rule::Earlier(ellipsis.at + 1),
             PhantomData,
         )
         .run(input),
@@ -710,19 +710,16 @@ impl Grammar for ParameterTypeGrammar {
             annotations.first().map(|annotation| annotation.at.at),
             nested,
         ) {
-            (TokenKind::Punct(Punct::Ellipsis), _, Some(at)) | (_, None, Some(at)) => Fail(
-                Message::IllegalStartOfType,
-                Rule::Earlier(Earlier::Lexeme(at)),
-                PhantomData,
-            )
-            .run(after),
+            (TokenKind::Punct(Punct::Ellipsis), _, Some(at)) | (_, None, Some(at)) => {
+                Fail(Message::IllegalStartOfType, Rule::Earlier(at), PhantomData).run(after)
+            }
             (TokenKind::Punct(Punct::Ellipsis), _, None) => {
                 let (ellipsis, rest) = Any.run(after)?;
                 Ok(((ty, annotations, Some(ellipsis)), rest))
             }
             (_, Some(annotation), _) => Fail(
                 Message::IllegalStartOfType,
-                Rule::Earlier(Earlier::Lexeme(annotation)),
+                Rule::Earlier(annotation),
                 PhantomData,
             )
             .run(after),

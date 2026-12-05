@@ -3,8 +3,8 @@ use super::blocks::{
     ForUpdateGrammar, LAX_IDENTIFIER, LocalVariable, Resource, ResourceGrammar,
 };
 use super::grammar::{
-    Accept, Ahead, Alt, Any, Cut, Earlier, Failure, Grammar, IDENTIFIER, Input, Is, Lexeme, Many,
-    Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq,
+    Accept, Ahead, Alt, Any, Cut, Failure, Grammar, IDENTIFIER, Input, Is, Lexeme, Many, Map,
+    Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{Modifiers, PatternModifiersGrammar};
 use super::operators::Expression;
@@ -304,7 +304,7 @@ impl Grammar for TryStatement {
         let refused = Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::TryWithoutCatch,
-                rule: Rule::Earlier(Earlier::Lexeme(keyword.at)),
+                rule: Rule::Earlier(keyword.at),
                 at: input.pos,
                 split: input.split,
             }),
@@ -407,7 +407,7 @@ impl Grammar for SimpleStatement {
         let refused = |message: Message, at: Lexeme| Failure {
             reason: Reason::Failed(Proposition {
                 message,
-                rule: Rule::Earlier(Earlier::Lexeme(at.at)),
+                rule: Rule::Earlier(at.at),
                 at: input.pos,
                 split: input.split,
             }),

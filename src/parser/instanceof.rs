@@ -1,5 +1,4 @@
 use super::ParseError;
-use super::grammar::Earlier;
 use super::grammar::{
     Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
     Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
@@ -186,7 +185,7 @@ impl Grammar for TypeTestTarget {
                 (Some(TokenKind::Punct(Punct::ColonColon)), Some(annotation)) => Err(Failure {
                     reason: Reason::Failed(Proposition {
                         message: Message::IllegalStartOfExpression,
-                        rule: Rule::Earlier(Earlier::Lexeme(annotation)),
+                        rule: Rule::Earlier(annotation),
                         at: rest.pos,
                         split: rest.split,
                     }),
@@ -312,7 +311,7 @@ impl Grammar for TypeTestTarget {
                     )),
                     (PatternModifiers::None, Some(annotation)) => Err(failed(
                         Message::RecordPatternAnnotations,
-                        Rule::Earlier(Earlier::Lexeme(annotation.at.at)),
+                        Rule::Earlier(annotation.at.at),
                         (at, split),
                     )),
                     (PatternModifiers::None, None) => {
@@ -341,7 +340,7 @@ impl Grammar for TypeTestTarget {
                             },
                         ) => Err(failed(
                             Message::IllegalStartOfExpression,
-                            Rule::Earlier(Earlier::Lexeme(modifiers_at.0)),
+                            Rule::Earlier(modifiers_at.0),
                             (at, split),
                         )),
                         (_, _) => Ok((Target::Type(tested), rest)),

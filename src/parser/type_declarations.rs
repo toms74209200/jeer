@@ -2,8 +2,8 @@ use super::declarations::{Member, MemberGrammar, ParameterTypeGrammar};
 use std::marker::PhantomData;
 
 use super::grammar::{
-    AT, Accept, Alt, Any, COMMA, Earlier, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme,
-    Many, Map, Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq,
+    AT, Accept, Alt, Any, COMMA, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme, Many, Map,
+    Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq,
 };
 use super::modifiers::{Annotation, Flag, Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
@@ -300,14 +300,12 @@ fn without_type_parameters(input: Input<'_>) -> Result<Input<'_>, Failure> {
         }
         (TokenKind::Punct(Punct::Lt), _) => {
             let (parameters, _) = TypeParametersGrammar.run(input)?;
-            let first = parameters.map_or(Earlier::Lexeme(input.pos), |parameters| {
+            let first = parameters.map_or(input.pos, |parameters| {
                 parameters
                     .first
                     .annotations
                     .first()
-                    .map_or(Earlier::Lexeme(parameters.first.name.at), |annotation| {
-                        Earlier::Lexeme(annotation.at.at)
-                    })
+                    .map_or(parameters.first.name.at, |annotation| annotation.at.at)
             });
             Fail(Message::GenericEnum, Rule::Earlier(first), PhantomData)
                 .run(input)
@@ -750,7 +748,7 @@ fn components(
     ) {
         (TokenKind::Punct(Punct::Comma), Some(ellipsis)) => Fail(
             Message::VarargsNotLast,
-            Rule::Earlier(Earlier::Lexeme(ellipsis.at + 1)),
+            Rule::Earlier(ellipsis.at + 1),
             PhantomData,
         )
         .run(input),
@@ -780,7 +778,7 @@ impl Grammar for ComponentGrammar {
             true => {
                 return Fail(
                     Message::RecordComponentModifiers,
-                    Rule::Earlier(Earlier::Lexeme(input.pos)),
+                    Rule::Earlier(input.pos),
                     PhantomData,
                 )
                 .run(after);

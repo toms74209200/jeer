@@ -2,8 +2,8 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    Accept, Ahead, Alt, Any, COMMA, DOT, Earlier, Fail, Failure, Grammar, Input, Is, Lexeme, Many,
-    Map, Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
+    Accept, Ahead, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
+    Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::operators::{Conditional, UNARY};
 use super::projection::{Piece, Term, Tree};
@@ -453,7 +453,7 @@ impl Grammar for PatternModifiersGrammar {
             (Some((_, name)), _, _) => Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::ModifierNotAllowed(name),
-                    rule: Rule::Earlier(Earlier::Lexeme(refused_at)),
+                    rule: Rule::Earlier(refused_at),
                     at: after.pos,
                     split: after.split,
                 }),
