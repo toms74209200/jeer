@@ -559,7 +559,8 @@ impl Grammar for SimpleStatement {
 
 #[cfg(test)]
 mod tests {
-
+    use crate::parser::blocks::BlockGrammar;
+    use crate::parser::projection::{Construct, project};
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -688,14 +689,8 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .read(crate::parser::blocks::BlockGrammar)
-                .map(|block| {
-                    parser
-                        .weave(crate::parser::projection::project(
-                            crate::parser::projection::Construct::Block(block),
-                        ))
-                        .to_string()
-                })
+                .read(BlockGrammar)
+                .map(|block| parser.weave(project(Construct::Block(block))).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(

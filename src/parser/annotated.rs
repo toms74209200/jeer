@@ -190,7 +190,8 @@ impl Grammar for AnnotatedHead {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::operators::{Assignment, STATEMENT_OPERAND, UNARY};
+    use crate::parser::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
+    use crate::parser::projection::Term;
 
     use crate::parser::{Parser, Scanned};
 
@@ -290,10 +291,9 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .read(crate::parser::operators::Expression)
+                .read(Expression)
                 .map(|read| {
-                    let crate::parser::projection::Term::Tree(tree) =
-                        crate::parser::projection::Term::from(read);
+                    let Term::Tree(tree) = Term::from(read);
                     parser.weave(tree).to_string()
                 })
                 .map_err(|error| (error.offset, error.message));
@@ -351,8 +351,7 @@ mod tests {
             let result = parser
                 .read(Assignment(STATEMENT_OPERAND, UNARY))
                 .map(|read| {
-                    let crate::parser::projection::Term::Tree(tree) =
-                        crate::parser::projection::Term::from(read);
+                    let Term::Tree(tree) = Term::from(read);
                     parser.weave(tree).to_string()
                 })
                 .map_err(|error| (error.offset, error.message));

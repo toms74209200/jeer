@@ -354,7 +354,8 @@ impl Grammar for TypeTestTarget {
 
 #[cfg(test)]
 mod tests {
-
+    use crate::parser::operators::Expression;
+    use crate::parser::projection::Term;
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -665,10 +666,9 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .read(crate::parser::operators::Expression)
+                .read(Expression)
                 .map(|read| {
-                    let crate::parser::projection::Term::Tree(tree) =
-                        crate::parser::projection::Term::from(read);
+                    let Term::Tree(tree) = Term::from(read);
                     parser.weave(tree).to_string()
                 })
                 .map_err(|error| (error.offset, error.message));
