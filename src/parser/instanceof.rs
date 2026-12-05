@@ -285,14 +285,13 @@ impl Grammar for TypeTestTarget {
                             std::iter::once(&bracketed.first)
                                 .chain(&bracketed.dimensions)
                                 .flat_map(|dimension| &dimension.annotations)
-                                .map(|annotation| annotation.at.at)
                         })
-                        .chain(rest.selected.iter().rev().flat_map(|selected| {
-                            selected
-                                .type_annotations
+                        .chain(
+                            rest.selected
                                 .iter()
-                                .map(|annotation| annotation.at.at)
-                        }))
+                                .rev()
+                                .flat_map(|selected| selected.type_annotations.iter()),
+                        )
                         .chain(ty.annotations())
                         .chain(
                             arguments
@@ -322,7 +321,7 @@ impl Grammar for TypeTestTarget {
                     )),
                     (PatternModifiers::None, Some(annotation)) => Err(failed(
                         Message::RecordPatternAnnotations,
-                        Rule::Earlier(Earlier::Lexeme(annotation)),
+                        Rule::Earlier(Earlier::Lexeme(annotation.at.at)),
                         (at, split),
                     )),
                     (PatternModifiers::None, None) => {

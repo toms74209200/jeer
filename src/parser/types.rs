@@ -168,24 +168,19 @@ impl Unrestricted<TypeOrVoid> {
 }
 
 pub(super) trait Annotated {
-    fn annotations(&self) -> Vec<usize>;
+    fn annotations(&self) -> Vec<&Annotation>;
 }
 
 impl Annotated for Unrestricted<Type> {
-    fn annotations(&self) -> Vec<usize> {
+    fn annotations(&self) -> Vec<&Annotation> {
         self.0.annotations()
     }
 }
 
 impl Annotated for Type {
-    fn annotations(&self) -> Vec<usize> {
-        let woven = |annotations: &Vec<Annotation>| {
-            annotations
-                .iter()
-                .map(|annotation| annotation.at.at)
-                .collect::<Vec<_>>()
-        };
-        let arguments = |arguments: &Option<TypeArguments>| {
+    fn annotations<'t>(&'t self) -> Vec<&'t Annotation> {
+        let woven = |annotations: &'t Vec<Annotation>| annotations.iter().collect::<Vec<_>>();
+        let arguments = |arguments: &'t Option<TypeArguments>| {
             arguments
                 .iter()
                 .flat_map(|arguments| arguments.annotations())
@@ -222,7 +217,7 @@ impl Annotated for Type {
 }
 
 impl Annotated for TypeArguments {
-    fn annotations(&self) -> Vec<usize> {
+    fn annotations(&self) -> Vec<&Annotation> {
         std::iter::once(self.first.as_ref())
             .chain(self.rest.iter().map(|(_, argument)| argument))
             .flat_map(Annotated::annotations)
@@ -231,14 +226,13 @@ impl Annotated for TypeArguments {
 }
 
 impl Annotated for Argument {
-    fn annotations(&self) -> Vec<usize> {
+    fn annotations(&self) -> Vec<&Annotation> {
         match self {
             Argument::Type(ty) => ty.annotations(),
             Argument::Wildcard {
                 annotations, bound, ..
             } => annotations
                 .iter()
-                .map(|annotation| annotation.at.at)
                 .chain(bound.iter().flat_map(|(_, ty)| ty.annotations()))
                 .collect(),
         }
@@ -246,12 +240,9 @@ impl Annotated for Argument {
 }
 
 impl Annotated for TypeOrVoid {
-    fn annotations(&self) -> Vec<usize> {
+    fn annotations(&self) -> Vec<&Annotation> {
         match self {
-            TypeOrVoid::Void { annotations, .. } => annotations
-                .iter()
-                .map(|annotation| annotation.at.at)
-                .collect(),
+            TypeOrVoid::Void { annotations, .. } => annotations.iter().collect(),
             TypeOrVoid::Type(ty) => ty.annotations(),
         }
     }
