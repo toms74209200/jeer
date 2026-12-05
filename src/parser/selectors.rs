@@ -7,6 +7,7 @@ use super::grammar::{
     Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
     Reason, Rule, Seq, Woven,
 };
+use super::literals::Literal;
 use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Mode, Unary};
 use super::projection::{Selecting, Term};
@@ -118,6 +119,7 @@ pub(super) struct Qualident {
 
 pub(super) enum Head {
     Literal(Lexeme),
+    Negative(Lexeme, Lexeme),
     This(Lexeme, Option<Call>),
     Super(Lexeme, SuperSuffix),
     Created(Box<Creator>),
@@ -583,17 +585,6 @@ impl Qualify {
     }
 }
 
-const LITERAL: OneOf = OneOf(&[
-    TokenKind::IntegerLiteral,
-    TokenKind::FloatingLiteral,
-    TokenKind::CharLiteral,
-    TokenKind::StringLiteral,
-    TokenKind::TextBlock,
-    TokenKind::True,
-    TokenKind::False,
-    TokenKind::Null,
-]);
-
 const THIS_OR_SUPER: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::This),
     TokenKind::Keyword(Keyword::Super),
@@ -608,7 +599,7 @@ type InvocationGrammar = Map<
 >;
 
 pub(super) type HeadGrammar = Alt<
-    Map<OneOf, fn(Lexeme) -> Head>,
+    Map<Literal, fn(Lexeme) -> Head>,
     Alt<
         Map<Seq<OneOf, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> Head>,
         Alt<
@@ -619,7 +610,7 @@ pub(super) type HeadGrammar = Alt<
 >;
 
 pub(super) const HEAD: HeadGrammar = Alt(
-    Map(LITERAL, Head::Literal),
+    Map(Literal, Head::Literal),
     Alt(
         Map(Seq(THIS, Opt(CALL)), |(keyword, call)| {
             Head::This(keyword, call)

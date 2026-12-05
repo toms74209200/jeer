@@ -1175,6 +1175,16 @@ impl From<Head> for Term {
         };
         match head {
             Head::Literal(literal) => leaf(NodeKind::Literal, literal),
+            Head::Negative(minus, literal) => Term::Tree(Tree {
+                kind: NodeKind::Unary,
+                children: vec![
+                    Piece::Token(minus),
+                    Piece::Tree(Tree {
+                        kind: NodeKind::Literal,
+                        children: vec![Piece::Token(literal)],
+                    }),
+                ],
+            }),
             Head::This(this, call) => call.on(leaf(NodeKind::This, this)),
             Head::Super(super_, suffix) => suffix.on(leaf(NodeKind::Super, super_)),
             Head::Created(creator) => Term::Tree((*creator).tree()),
