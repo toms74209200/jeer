@@ -6,6 +6,7 @@ use super::grammar::{
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
 use super::lambdas::SingleLambda;
+use super::literals::Negative;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
 use super::projection::{Term, Tree};
@@ -156,18 +157,10 @@ const QUESTION: OneOf = OneOf(&[TokenKind::Punct(Punct::Question)]);
 
 const COLON: Is = Is(Accept::Colon);
 
-type Fixed = (Vec<Lexeme>, (Operand, Vec<Lexeme>));
-
-const FIX: fn(Fixed) -> Operand = |(prefixes, (leaf, postfixes))| {
-    let postfixed = postfixes.into_iter().fold(leaf, |operand, operator| {
+const FIX: fn((Operand, Vec<Lexeme>)) -> Operand = |(leaf, postfixes)| {
+    postfixes.into_iter().fold(leaf, |operand, operator| {
         Operand::Postfix(Box::new(operand), operator)
-    });
-    prefixes
-        .into_iter()
-        .rev()
-        .fold(postfixed, |operand, operator| {
-            Operand::Prefix(operator, Box::new(operand))
-        })
+    })
 };
 
 #[derive(Clone, Copy)]
@@ -221,7 +214,22 @@ impl Grammar for Unary {
     type Output = Operand;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
-        Map(Seq(Many(PREFIX), Seq(Term3(self.0), Many(POSTFIX))), FIX).run(input)
+        Alt(
+            Map(
+                Seq(Negative, Seq(Many(RestSelector(self.0)), Many(POSTFIX))),
+                |((minus, literal), (rest, postfixes))| {
+                    let negative = Head::Negative(minus, literal);
+                    FIX((Operand::Headed(Box::new(negative), rest), postfixes))
+                },
+            ),
+            Alt(
+                Map(Seq(PREFIX, *self), |(operator, operand)| {
+                    Operand::Prefix(operator, Box::new(operand))
+                }),
+                Map(Seq(Term3(self.0), Many(POSTFIX)), FIX),
+            ),
+        )
+        .run(input)
     }
 }
 
@@ -235,12 +243,7 @@ pub(super) type StatementOperandGrammar =
 pub(super) const STATEMENT_OPERAND: StatementOperandGrammar = Alt(
     Map(
         Seq(AnnotatedHead(Mode::Lambdas), Many(POSTFIX)),
-        |(head, postfixes)| {
-            FIX((
-                Vec::new(),
-                (Operand::AnnotatedName(Box::new(head)), postfixes),
-            ))
-        },
+        |(head, postfixes)| FIX((Operand::AnnotatedName(Box::new(head)), postfixes)),
     ),
     UNARY,
 );

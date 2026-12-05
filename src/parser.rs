@@ -9,6 +9,7 @@ mod expressions;
 mod grammar;
 mod instanceof;
 mod lambdas;
+mod literals;
 mod modifiers;
 mod names;
 mod operators;
@@ -47,6 +48,7 @@ enum Expected {
 
 struct Scanned<'a> {
     source: &'a str,
+    text: Translated,
     tokens: Vec<Token>,
     significant: Vec<usize>,
     lexemes: Vec<Lexeme>,
@@ -56,6 +58,7 @@ struct Scanned<'a> {
 #[derive(Clone, Copy)]
 struct Scan<'a> {
     source: &'a str,
+    text: &'a Translated,
     tokens: &'a [Token],
     significant: &'a [usize],
     lexemes: &'a [Lexeme],
@@ -104,6 +107,7 @@ impl<'a> From<&'a Scanned<'a>> for Parser<'a> {
         Parser {
             scan: Scan {
                 source: scanned.source,
+                text: &scanned.text,
                 tokens: &scanned.tokens,
                 significant: &scanned.significant,
                 lexemes: &scanned.lexemes,
@@ -153,6 +157,7 @@ impl<'a> Scanned<'a> {
             .collect();
         let scanned = Scanned {
             source,
+            text: text.clone(),
             tokens,
             significant,
             lexemes,
