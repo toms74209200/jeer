@@ -3,9 +3,9 @@ use super::grammar::{
     Any, COMMA, Failure, Grammar, Here, Input, Lexeme, Map, Message, Opt, Proposition, Ran, Reason,
     Rule, Seq,
 };
-use super::modifiers::PatternModifiers;
+use super::modifiers::{PatternModifiers, PatternModifiersGrammar};
 use super::operators::{Assigned, Assignment, Conditioned, NO_LAMBDA_UNARY, Operand, Operation};
-use super::patterns::{MODIFIERS, Modified, Pattern, PatternPosition, patterned};
+use super::patterns::{Modified, Pattern, PatternPosition, patterned};
 use super::selectors::Head;
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
@@ -48,7 +48,7 @@ pub(super) fn labels<'a>(allowing: Allowing, input: Input<'a>) -> Ran<'a, CaseLa
         }
         (Some(TokenKind::Keyword(Keyword::Default)), Allowing::NoDefault) => return Err(refused),
         (_, _) => {
-            let (modified, after): (Modified, _) = Seq(Here, MODIFIERS).run(input)?;
+            let (modified, after): (Modified, _) = Seq(Here, PatternModifiersGrammar).run(input)?;
             let parser = Parser {
                 scan: after.scan,
                 pos: after.pos,

@@ -168,8 +168,6 @@ const CLASS_KEYWORD: OneOf = OneOf(&[
 
 const INTERFACE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Interface)]);
 
-const MODIFIERS: ModifiersGrammar = ModifiersGrammar;
-
 fn sealing(input: Input) -> Sealing {
     let parser = Parser {
         scan: input.scan,
@@ -495,7 +493,7 @@ fn variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, S
 }
 
 fn class(input: Input<'_>) -> Ran<'_, Statement> {
-    let (_, after) = MODIFIERS.run(input)?;
+    let (_, after) = ModifiersGrammar.run(input)?;
     let (declaration, rest) = TypeDeclarationGrammar.run(input)?;
     Ok((
         Statement::Class {
@@ -542,7 +540,7 @@ impl Grammar for LocalStatement {
                 _,
                 _,
             ) => {
-                let (modifiers, after) = MODIFIERS.run(input)?;
+                let (modifiers, after) = ModifiersGrammar.run(input)?;
                 let start = Alt(
                     Map(Peek(CLASS_KEYWORD), |_| ()),
                     Alt(
@@ -648,7 +646,7 @@ impl Grammar for ForInitGrammar {
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Punct(Punct::Semicolon)) => Ok((ForStart::Init(ForInit::Empty), input)),
             Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
-                let ((modifiers, ty), rest) = Seq(MODIFIERS, TYPE_OR_VOID).run(input)?;
+                let ((modifiers, ty), rest) = Seq(ModifiersGrammar, TYPE_OR_VOID).run(input)?;
                 each(Modifiers::Read(modifiers), ty, rest)
             }
             _ => match Classify.run(input)?.0 {
@@ -738,7 +736,7 @@ impl Grammar for ResourceGrammar {
         };
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
-                let ((modifiers, ty), rest) = Seq(MODIFIERS, TYPE_OR_VOID).run(input)?;
+                let ((modifiers, ty), rest) = Seq(ModifiersGrammar, TYPE_OR_VOID).run(input)?;
                 resource_variable(Modifiers::Read(modifiers), ty, rest)
             }
             _ => match Classify.run(input)?.0 {

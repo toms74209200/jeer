@@ -39,8 +39,6 @@ pub(super) type Modified = (Spot, (PatternModifiers, Modifiers));
 
 type Spot = (usize, Option<Token>);
 
-pub(super) const MODIFIERS: PatternModifiersGrammar = PatternModifiersGrammar;
-
 pub(super) const BINDING: Alt<OneOf, Name> =
     Alt(OneOf(&[TokenKind::Keyword(Keyword::Underscore)]), Name);
 
@@ -85,7 +83,7 @@ pub(super) fn patterned<'a>(
     position: PatternPosition,
     input: Input<'a>,
 ) -> Ran<'a, Pattern> {
-    let (modifiers, woven) = modified;
+    let (classified, read) = modified;
     let failed = |message: Message, rule: Rule| Failure {
         reason: Reason::Failed(Proposition {
             message,
@@ -95,7 +93,7 @@ pub(super) fn patterned<'a>(
         }),
         committed: true,
     };
-    match (input.current().map(|lexeme| lexeme.token.kind), modifiers) {
+    match (input.current().map(|lexeme| lexeme.token.kind), classified) {
         (Some(TokenKind::Keyword(Keyword::Underscore)), PatternModifiers::None) => {
             Map(Any, |underscore| Pattern::Any { underscore }).run(input)
         }
@@ -108,7 +106,7 @@ pub(super) fn patterned<'a>(
             }),
             committed: true,
         }),
-        (_, modifiers) => {
+        (_, classified) => {
             let (ty, after) = TYPE_OR_VOID.run(input)?;
             match (ty.restriction(), position) {
                 (Restriction::Unrestricted, _)
@@ -119,7 +117,7 @@ pub(super) fn patterned<'a>(
             match after.current().map(|lexeme| lexeme.token.kind) {
                 Some(TokenKind::Punct(Punct::LParen)) => {
                     let (components, rest) = ComponentsGrammar.run(after)?;
-                    match (modifiers, ty.annotations().into_iter().next()) {
+                    match (classified, ty.annotations().into_iter().next()) {
                         (PatternModifiers::Annotated(offset, _), _) => Err(Failure {
                             reason: Reason::Reported(ParseError {
                                 offset,
@@ -136,7 +134,7 @@ pub(super) fn patterned<'a>(
                         )),
                         (PatternModifiers::None, None) => Ok((
                             Pattern::Record {
-                                modifiers: woven,
+                                modifiers: read,
                                 ty,
                                 components: Box::new(components),
                             },
@@ -148,7 +146,7 @@ pub(super) fn patterned<'a>(
                     let (name, rest) = BINDING.run(after)?;
                     Ok((
                         Pattern::Binding {
-                            modifiers: woven,
+                            modifiers: read,
                             ty,
                             name,
                         },
@@ -167,7 +165,7 @@ impl Grammar for PatternGrammar {
     type Output = Pattern;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Pattern> {
-        let (modified, rest) = Seq(Here, MODIFIERS).run(input)?;
+        let (modified, rest) = Seq(Here, PatternModifiersGrammar).run(input)?;
         patterned(modified, self.0, rest)
     }
 }
