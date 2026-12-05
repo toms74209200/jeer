@@ -10,6 +10,8 @@ Several grammars read modifiers through the first parser's procedures and hold t
 
 This task reads `ModifiersGrammar` and `PatternModifiersGrammar` (task 166a) in their place and keeps their typed output. `Parser::modifiers_node` and `Parser::pattern_modifiers` go.
 
+The small tests that call the two procedures run the two grammars instead, with the same expectations.
+
 ## Done when
 - No grammar reads modifiers through `Legacy` or `Bridge`, no node holds modifiers as `Woven`, and the two procedures are gone
 - Every fixture and the dev corpus pass, as before

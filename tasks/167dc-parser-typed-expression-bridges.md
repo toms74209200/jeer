@@ -11,6 +11,8 @@ The expression grammars still call the first parser in five places. Cut from tas
 
 This task reads them through the typed grammars: `Expression`, a typed argument list projected to `Arguments`, `BlockGrammar`, `SwitchGrammar` with `Fail` for the errors, and `Name`. `Parser::expression`, `block`, `arguments`, `primary`, `select` and `term` go, with `Operand::Leaf` and `Term::Leaf`.
 
+The small tests that call these procedures run the grammars through `Parser::read` and project the result instead, with the same expectations.
+
 ## Done when
 - None of the five reads goes through the first parser, and the procedures named above are gone
 - Every fixture and the dev corpus pass, as before
