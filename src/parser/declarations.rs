@@ -291,13 +291,13 @@ fn initializer(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> 
         (TypeContext::Interface, _) => {
             Fail(Message::InitializerInInterface, Rule::Current, PhantomData).run(input)
         }
-        (TypeContext::Record, false) => Fail(
+        (TypeContext::Record(_), false) => Fail(
             Message::InstanceInitializerInRecord,
             Rule::Current,
             PhantomData,
         )
         .run(input),
-        (TypeContext::Record, true) | (TypeContext::Other, _) => {
+        (TypeContext::Record(_), true) | (TypeContext::Other, _) => {
             let (block, rest) = BlockGrammar.run(input)?;
             Ok((Member::Initializer { modifiers, block }, rest))
         }
@@ -321,13 +321,13 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         (
             TokenKind::Identifier,
             TokenKind::Punct(Punct::LParen),
-            TypeContext::Record | TypeContext::Other,
+            TypeContext::Record(_) | TypeContext::Other,
             Some(annotation),
         )
         | (
             TokenKind::Identifier,
             TokenKind::Punct(Punct::LBrace),
-            TypeContext::Record,
+            TypeContext::Record(_),
             Some(annotation),
         ) => {
             return Fail(
@@ -340,11 +340,24 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         (
             TokenKind::Identifier,
             TokenKind::Punct(Punct::LParen),
-            TypeContext::Record | TypeContext::Other,
+            TypeContext::Record(_) | TypeContext::Other,
             None,
         ) => Head::Constructor,
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record, None) => {
+        (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), None) => {
             Head::Compact
+        }
+        (
+            TokenKind::Identifier,
+            TokenKind::Keyword(Keyword::Throws),
+            TypeContext::Record(record),
+            None,
+        ) => {
+            return Fail(
+                Message::InvalidCompactConstructor(record),
+                Rule::Earlier(Earlier::Lexeme(typed.pos + 1)),
+                PhantomData,
+            )
+            .run(typed);
         }
         (_, _, _, _) => Head::Typed,
     };
@@ -435,19 +448,19 @@ fn field(
 ) -> Ran<'_, Member> {
     let scope = match context {
         TypeContext::Interface => Scope::Constant,
-        TypeContext::Record | TypeContext::Other => Scope::Member,
+        TypeContext::Record(_) | TypeContext::Other => Scope::Member,
     };
     let (declarators, after) = declarators(VariableType::Explicit, scope, input)?;
     let (semicolon, rest) = SEMICOLON.run(after)?;
     let statics = modifiers.flags.contains(&Flag::Keyword(Keyword::Static));
     match (context, statics) {
-        (TypeContext::Record, false) => Fail(
+        (TypeContext::Record(_), false) => Fail(
             Message::RecordInstanceField,
             Rule::Earlier(Earlier::Lexeme(input.pos)),
             PhantomData,
         )
         .run(rest),
-        (TypeContext::Record, true) | (TypeContext::Other | TypeContext::Interface, _) => Ok((
+        (TypeContext::Record(_), true) | (TypeContext::Other | TypeContext::Interface, _) => Ok((
             Member::Field(Box::new(Field {
                 modifiers,
                 ty,

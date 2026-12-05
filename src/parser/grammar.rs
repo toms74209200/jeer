@@ -127,6 +127,7 @@ pub(super) enum Message {
     InstanceInitializerInRecord,
     RecordInstanceField,
     ExpectedOpenBraceOrSemicolon,
+    InvalidCompactConstructor(Lexeme),
     IntegerTooLarge,
     FloatTooLarge,
     FloatTooSmall,
@@ -345,6 +346,10 @@ impl Scan<'_> {
             (Some(_), Message::VarargsReceiver) => {
                 "varargs notation not allowed on receiver parameter".to_owned()
             }
+            (Some(_), Message::InvalidCompactConstructor(record)) => format!(
+                "invalid compact constructor in record {} (...)",
+                &self.source[record.token.start..record.token.end]
+            ),
             (Some(_), Message::IntegerTooLarge) => "integer number too large".to_owned(),
             (Some(_), Message::FloatTooLarge) => "floating-point number too large".to_owned(),
             (Some(_), Message::FloatTooSmall) => "floating-point number too small".to_owned(),

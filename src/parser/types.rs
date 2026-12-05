@@ -436,7 +436,7 @@ const BOUND_KIND: OneOf = OneOf(&[
 ]);
 
 type Bound = Alt<
-    Seq<OneOf, TypeOrVoidGrammar<TypeGrammar>>,
+    Seq<OneOf, Finished<TypeOrVoidGrammar<TypeGrammar>>>,
     Alt<
         Refuse<(Lexeme, TypeOrVoid)>,
         Alt<Refuse<(Lexeme, TypeOrVoid)>, Refuse<(Lexeme, TypeOrVoid)>>,
@@ -450,7 +450,7 @@ type ArgumentGrammar = Map<
             Map<Seq<Peek<Seq<OneOf, Is>>, Cut<Fail<Argument>>>, fn(((), Argument)) -> Argument>,
             Alt<
                 Map<Seq<OneOf, Opt<Bound>>, fn((Lexeme, Option<(Lexeme, TypeOrVoid)>)) -> Argument>,
-                Map<TypeOrVoidGrammar<TypeGrammar>, fn(TypeOrVoid) -> Argument>,
+                Map<Finished<TypeOrVoidGrammar<TypeGrammar>>, fn(TypeOrVoid) -> Argument>,
             >,
         >,
     >,
@@ -477,7 +477,7 @@ const ARGUMENT: ArgumentGrammar = Map(
                     Seq(
                         QUESTION,
                         Opt(Alt(
-                            Seq(BOUND_KIND, TYPE_OR_VOID),
+                            Seq(BOUND_KIND, Finished(TYPE_OR_VOID)),
                             Alt(
                                 Refuse(
                                     TokenKind::Keyword(Keyword::Underscore),
@@ -508,7 +508,7 @@ const ARGUMENT: ArgumentGrammar = Map(
                         bound,
                     },
                 ),
-                Map(TYPE_OR_VOID, Argument::Type),
+                Map(Finished(TYPE_OR_VOID), Argument::Type),
             ),
         ),
     ),
@@ -527,6 +527,32 @@ const ARGUMENT: ArgumentGrammar = Map(
 type ArgumentListGrammar = Seq<ArgumentGrammar, Many<Seq<Is, ArgumentGrammar>>>;
 
 const ARGUMENT_LIST: ArgumentListGrammar = Seq(ARGUMENT, Many(Seq(COMMA, ARGUMENT)));
+
+#[derive(Clone, Copy)]
+pub(super) struct Finished<T>(T);
+
+impl<T: Grammar<Failure = Failure>> Grammar for Finished<T> {
+    type Output = T::Output;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T::Output> {
+        let (ty, rest) = self.0.run(input)?;
+        match rest.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::Dot)) => Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
+                .run(rest)
+                .and(Ok((ty, rest))),
+            Some(TokenKind::Punct(Punct::LBracket)) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::Expected(Accept::RightBracket),
+                    rule: Rule::PreviousEnd,
+                    at: rest.pos + 1,
+                    split: None,
+                }),
+                committed: true,
+            }),
+            Some(_) | None => Ok((ty, rest)),
+        }
+    }
+}
 
 type ListGrammar = Seq<ArgumentListGrammar, Close>;
 
@@ -564,11 +590,21 @@ pub(super) const ACCEPTED_TYPE_ARGUMENTS: AcceptedTypeArgumentsGrammar = Map(
     LISTED,
 );
 
-type ExpressionListGrammar =
-    Seq<Seq<TypeOrVoidGrammar<TypeGrammar>, Many<Seq<Is, TypeOrVoidGrammar<TypeGrammar>>>>, Close>;
+type ExpressionListGrammar = Seq<
+    Seq<
+        Finished<TypeOrVoidGrammar<TypeGrammar>>,
+        Many<Seq<Is, Finished<TypeOrVoidGrammar<TypeGrammar>>>>,
+    >,
+    Close,
+>;
 
-const EXPRESSION_LIST: ExpressionListGrammar =
-    Seq(Seq(TYPE_OR_VOID, Many(Seq(COMMA, TYPE_OR_VOID))), Close);
+const EXPRESSION_LIST: ExpressionListGrammar = Seq(
+    Seq(
+        Finished(TYPE_OR_VOID),
+        Many(Seq(COMMA, Finished(TYPE_OR_VOID))),
+    ),
+    Close,
+);
 
 pub(super) type ExpressionArgumentsGrammar = Map<
     Seq<OneOf, ExpressionListGrammar>,
@@ -1181,6 +1217,13 @@ mod tests {
             ("<? _>", Err((3, "underscore not allowed here"))),
             ("<? assert>", Err((3, crate::parser::ASSERT_KEYWORD))),
             ("<? enum>", Err((3, crate::parser::ENUM_KEYWORD))),
+            ("<a.>", Err((3, "<identifier> expected"))),
+            ("<a. @A>", Err((6, "<identifier> expected"))),
+            ("<a.class>", Err((3, "<identifier> expected"))),
+            ("<? extends a.>", Err((13, "<identifier> expected"))),
+            ("<a[>", Err((3, "']' expected"))),
+            ("<a[1]>", Err((3, "']' expected"))),
+            ("<?[>", Err((2, "> or ',' expected"))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
