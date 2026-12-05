@@ -1591,7 +1591,7 @@ impl From<Lambda> for Term {
             },
         };
         let body = match lambda.body {
-            Body::Block(block) => Piece::Woven(block),
+            Body::Block(block) => Piece::Tree(project(Construct::Block(block))),
             Body::Expression(expression) => Term::from(*expression).into(),
         };
         Term::Tree(Tree {

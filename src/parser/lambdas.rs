@@ -1,9 +1,10 @@
 use std::marker::PhantomData;
 
+use super::blocks::{Block, BlockGrammar};
 use super::grammar::{
-    AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Legacy,
-    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Ran, Reason,
-    Refuse, Rule, Seq, Woven,
+    AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Lexeme, Many,
+    Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Ran, Reason, Refuse, Rule,
+    Seq,
 };
 use super::modifiers::{Annotation, Modified, Modifiers, ModifiersGrammar};
 use super::operators::{Assigned, Expression};
@@ -22,7 +23,7 @@ pub(super) struct Lambda {
 }
 
 pub(super) enum Body {
-    Block(Woven),
+    Block(Block),
     Expression(Box<Assigned>),
 }
 
@@ -442,15 +443,14 @@ impl Grammar for ExplicitParameters {
     }
 }
 
-type BodyGrammar =
-    Alt<Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Body>, Map<Expression, fn(Assigned) -> Body>>;
+type BodyGrammar = Alt<
+    Map<Seq<Peek<Is>, BlockGrammar>, fn(((), Block)) -> Body>,
+    Map<Expression, fn(Assigned) -> Body>,
+>;
 
 const BODY: BodyGrammar = Alt(
     Map(
-        Seq(
-            Peek(super::grammar::LEFT_BRACE),
-            Legacy(|parser| parser.block()),
-        ),
+        Seq(Peek(super::grammar::LEFT_BRACE), BlockGrammar),
         |((), block)| Body::Block(block),
     ),
     Map(Expression, |expression| {

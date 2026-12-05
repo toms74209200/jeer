@@ -581,7 +581,7 @@ impl From<Modifiers> for Tree {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::syntax::Element;
+
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -678,10 +678,13 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .block()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
+                .read(crate::parser::blocks::BlockGrammar)
+                .map(|block| {
+                    parser
+                        .weave(crate::parser::projection::project(
+                            crate::parser::projection::Construct::Block(block),
+                        ))
+                        .to_string()
                 })
                 .map_err(|error| (error.offset, error.message));
 

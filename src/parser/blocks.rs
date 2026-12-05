@@ -1,3 +1,4 @@
+use super::Parser;
 use super::control::{Simple, SimpleStatement};
 use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
@@ -9,15 +10,14 @@ use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
 use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
-use super::projection::{Construct, Piece, Term, Tree, project};
+use super::projection::{Piece, Term, Tree};
 use super::switch::{Yielding, yielding};
-use super::syntax::{Element, NodeKind};
+use super::syntax::NodeKind;
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
 use super::types::{
     ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
 };
-use super::{Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 type Spot = (usize, Option<Token>);
@@ -946,16 +946,9 @@ impl Grammar for BlockGrammar {
     }
 }
 
-impl Parser<'_> {
-    pub(super) fn block(&mut self) -> Parsed {
-        let block = self.read(BlockGrammar)?;
-        Ok(Element::Node(self.weave(project(Construct::Block(block)))))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use crate::parser::syntax::Element;
+
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -1130,10 +1123,13 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .block()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
+                .read(crate::parser::blocks::BlockGrammar)
+                .map(|block| {
+                    parser
+                        .weave(crate::parser::projection::project(
+                            crate::parser::projection::Construct::Block(block),
+                        ))
+                        .to_string()
                 })
                 .map_err(|error| (error.offset, error.message));
 
@@ -1300,10 +1296,13 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .block()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
+                .read(crate::parser::blocks::BlockGrammar)
+                .map(|block| {
+                    parser
+                        .weave(crate::parser::projection::project(
+                            crate::parser::projection::Construct::Block(block),
+                        ))
+                        .to_string()
                 })
                 .map_err(|error| (error.offset, error.message));
 
