@@ -949,12 +949,6 @@ impl Projected for Argument {
     }
 }
 
-impl<A: Selecting, B: Selecting> Selecting for (A, B) {
-    fn on(self, base: Tree) -> Tree {
-        self.1.on(self.0.on(base))
-    }
-}
-
 impl<S: Selecting> Selecting for Option<S> {
     fn on(self, base: Tree) -> Tree {
         match self {
