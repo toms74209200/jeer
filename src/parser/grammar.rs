@@ -1,5 +1,4 @@
-use super::syntax::Element;
-use super::{ParseError, Parsed, Parser, Scan};
+use super::{ParseError, Scan};
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -219,7 +218,6 @@ pub(super) enum Rule {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Earlier {
     Lexeme(usize),
-    Token(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,7 +307,6 @@ impl Scan<'_> {
             (Rule::PreviousEnd, None, Some(previous)) => self.lexemes[previous].token.end,
             (Rule::PreviousEnd, None, None) => 0,
             (Rule::Earlier(Earlier::Lexeme(index)), _, _) => self.lexemes[index].token.start,
-            (Rule::Earlier(Earlier::Token(index)), _, _) => self.tokens[index].start,
         };
         let message = match (found, proposition.message) {
             (None, _) => super::PREMATURE_EOF.to_owned(),
@@ -940,107 +937,6 @@ impl Grammar for Close {
             }),
         }
     }
-}
-
-pub(super) struct Woven {
-    pub(super) element: Element,
-    pub(super) start: usize,
-    pub(super) end: usize,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Legacy(pub(super) for<'p> fn(&mut Parser<'p>) -> Parsed);
-
-impl Grammar for Legacy {
-    type Output = Woven;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Woven> {
-        let start = input
-            .scan
-            .significant
-            .get(input.pos)
-            .copied()
-            .unwrap_or(input.scan.tokens.len());
-        let mut parser = Parser {
-            scan: input.scan,
-            pos: input.pos,
-            raw: start,
-            split: input.split,
-        };
-        let element = (self.0)(&mut parser).map_err(|error| Failure {
-            reason: Reason::Reported(error),
-            committed: true,
-        })?;
-        let woven = Woven {
-            element,
-            start,
-            end: parser.raw,
-        };
-        Ok((
-            woven,
-            Input {
-                scan: parser.scan,
-                pos: parser.pos,
-                split: parser.split,
-            },
-        ))
-    }
-}
-
-pub(super) struct Bridged<T> {
-    pub(super) value: T,
-    pub(super) start: usize,
-    pub(super) end: usize,
-}
-
-pub(super) struct Bridge<T>(pub(super) for<'p> fn(&mut Parser<'p>) -> Result<T, ParseError>);
-
-impl<T> Clone for Bridge<T> {
-    fn clone(&self) -> Self {
-        Bridge(self.0)
-    }
-}
-
-impl<T> Grammar for Bridge<T> {
-    type Output = Bridged<T>;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Bridged<T>> {
-        bridged(input, self.0)
-    }
-}
-
-pub(super) fn bridged<'a, T>(
-    input: Input<'a>,
-    read: impl FnOnce(&mut Parser<'a>) -> Result<T, ParseError>,
-) -> Ran<'a, Bridged<T>> {
-    let start = input
-        .scan
-        .significant
-        .get(input.pos)
-        .copied()
-        .unwrap_or(input.scan.tokens.len());
-    let mut parser = Parser {
-        scan: input.scan,
-        pos: input.pos,
-        raw: start,
-        split: input.split,
-    };
-    let value = read(&mut parser).map_err(|error| Failure {
-        reason: Reason::Reported(error),
-        committed: true,
-    })?;
-    Ok((
-        Bridged {
-            value,
-            start,
-            end: parser.raw,
-        },
-        Input {
-            scan: parser.scan,
-            pos: parser.pos,
-            split: parser.split,
-        },
-    ))
 }
 
 pub(super) const IDENTIFIER: Is = Is(Accept::Identifier);

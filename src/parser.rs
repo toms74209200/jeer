@@ -24,7 +24,7 @@ mod types;
 mod units;
 
 use crate::lexer;
-use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
+use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node};
 use grammar::{Failure, Grammar, Input, Lexeme};
@@ -36,15 +36,7 @@ pub struct ParseError {
     pub message: String,
 }
 
-type Parsed = Result<Element, ParseError>;
-
 const PREMATURE_EOF: &str = "reached end of file while parsing";
-
-#[derive(Debug, Clone, Copy)]
-enum Expected {
-    LParen,
-    RParen,
-}
 
 struct Scanned<'a> {
     source: &'a str,
@@ -84,22 +76,6 @@ pub fn parse(source: &str) -> Result<Unit, ParseError> {
     let mut parser = Parser::from(&scanned);
     let tree = parser.compilation_unit()?;
     Ok(Unit { tree, text })
-}
-
-fn lead(trivia: Vec<Element>, element: Element) -> Vec<Element> {
-    match element {
-        Element::Node(node) => vec![Element::Node(lead_node(trivia, node))],
-        token @ Element::Token(_) => trivia.into_iter().chain([token]).collect(),
-    }
-}
-
-fn lead_node(trivia: Vec<Element>, Node { kind, children }: Node) -> Node {
-    let mut rest = children.into_iter();
-    let children = match rest.next() {
-        Some(first @ Element::Node(_)) => lead(trivia, first).into_iter().chain(rest).collect(),
-        first => trivia.into_iter().chain(first).chain(rest).collect(),
-    };
-    Node { kind, children }
 }
 
 impl<'a> From<&'a Scanned<'a>> for Parser<'a> {
@@ -193,48 +169,6 @@ impl Parser<'_> {
         }
     }
 
-    fn fail<T>(&self, expected: &str) -> Result<T, ParseError> {
-        let offset = self.token(0).map_or(self.scan.source.len(), |t| t.start);
-        self.syntax_error(offset, expected)
-    }
-
-    fn syntax_error<T>(&self, offset: usize, expected: &str) -> Result<T, ParseError> {
-        let message = match self.kind(0) {
-            TokenKind::Eof => PREMATURE_EOF,
-            _ => expected,
-        };
-        Err(ParseError {
-            offset,
-            message: message.to_owned(),
-        })
-    }
-
-    fn missing<T>(&self, expected: &str) -> Result<T, ParseError> {
-        let offset = self.split.map_or_else(
-            || {
-                self.pos
-                    .checked_sub(1)
-                    .and_then(|previous| self.scan.significant.get(previous))
-                    .and_then(|&index| self.scan.tokens.get(index))
-                    .map_or(0, |token| token.end)
-            },
-            |rest| rest.start,
-        );
-        self.syntax_error(offset, expected)
-    }
-
-    fn trivia(&mut self, out: &mut Vec<Element>) {
-        let index = self
-            .scan
-            .significant
-            .get(self.pos)
-            .copied()
-            .unwrap_or(self.scan.tokens.len());
-        let pending = self.scan.tokens.get(self.raw..index).unwrap_or_default();
-        out.extend(pending.iter().map(|t| Element::Token(*t)));
-        self.raw = self.raw.max(index);
-    }
-
     fn read<G: Grammar<Failure = Failure>>(&mut self, grammar: G) -> Result<G::Output, ParseError> {
         let input = Input {
             scan: self.scan,
@@ -289,54 +223,6 @@ impl Parser<'_> {
                 woven
             }
             Piece::Tree(tree) => vec![Element::Node(self.weave(tree))],
-            Piece::Woven(woven) => {
-                let before = self.scan.tokens[self.raw..woven.start]
-                    .iter()
-                    .copied()
-                    .map(Element::Token)
-                    .collect();
-                self.raw = woven.end;
-                lead(before, woven.element)
-            }
-            Piece::Element(element) => vec![element],
-        }
-    }
-
-    fn bump(&mut self, out: &mut Vec<Element>) {
-        self.trivia(out);
-        let current = self.split.take().or_else(|| self.token(0));
-        if let Some(token) = current {
-            out.push(Element::Token(token));
-            self.raw += 1;
-            self.pos += 1;
-        }
-    }
-
-    fn expect(&mut self, expected: Expected, out: &mut Vec<Element>) -> Result<(), ParseError> {
-        let (kind, message) = match expected {
-            Expected::LParen => (TokenKind::Punct(Punct::LParen), "'(' expected"),
-            Expected::RParen => (TokenKind::Punct(Punct::RParen), "')' expected"),
-        };
-        match self.kind(0) == kind {
-            true => {
-                self.bump(out);
-                Ok(())
-            }
-            false => self.missing(message),
-        }
-    }
-
-    fn expect_identifier(
-        &mut self,
-        out: &mut Vec<Element>,
-        absent: fn(&Self, &str) -> Result<(), ParseError>,
-    ) -> Result<(), ParseError> {
-        match self.kind(0) {
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
-                self.bump(out);
-                Ok(())
-            }
-            _ => absent(self, "<identifier> expected"),
         }
     }
 
@@ -810,55 +696,6 @@ mod tests {
     }
 
     #[test]
-    fn when_lead_with_trivia_then_returns_it_before_the_first_token_inside_the_innermost_node() {
-        let token = |start: usize| Token {
-            kind: TokenKind::Identifier,
-            start,
-            end: start + 1,
-        };
-        let space = Element::Token(Token {
-            kind: TokenKind::Whitespace,
-            start: 0,
-            end: 1,
-        });
-        let node = |kind: NodeKind, children: Vec<Element>| Element::Node(Node { kind, children });
-        let cases = [
-            (
-                node(NodeKind::Annotation, vec![Element::Token(token(1))]),
-                vec![node(
-                    NodeKind::Annotation,
-                    vec![space.clone(), Element::Token(token(1))],
-                )],
-            ),
-            (
-                node(
-                    NodeKind::Annotation,
-                    vec![node(
-                        NodeKind::QualifiedName,
-                        vec![Element::Token(token(1))],
-                    )],
-                ),
-                vec![node(
-                    NodeKind::Annotation,
-                    vec![node(
-                        NodeKind::QualifiedName,
-                        vec![space.clone(), Element::Token(token(1))],
-                    )],
-                )],
-            ),
-            (
-                Element::Token(token(1)),
-                vec![space.clone(), Element::Token(token(1))],
-            ),
-        ];
-        for (element, expected) in cases {
-            let led = lead(vec![space.clone()], element);
-
-            assert_eq!(led, expected);
-        }
-    }
-
-    #[test]
     fn when_weave_with_each_piece_then_returns_the_node_with_its_trivia_before_each_token() {
         let source = " a /* c */ b";
         let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -866,7 +703,6 @@ mod tests {
         let tree = Tree {
             kind: NodeKind::PackageDecl,
             children: vec![
-                Piece::Element(Element::Token(tokens[0])),
                 Piece::Token(scanned.lexemes[0]),
                 Piece::Tree(Tree {
                     kind: NodeKind::QualifiedName,
@@ -885,7 +721,6 @@ mod tests {
                 Element::Node(Node {
                     kind: NodeKind::PackageDecl,
                     children: vec![
-                        Element::Token(tokens[0]),
                         Element::Token(tokens[1]),
                         Element::Node(Node {
                             kind: NodeKind::QualifiedName,
@@ -901,25 +736,6 @@ mod tests {
                 6,
             )
         );
-    }
-
-    #[test]
-    fn when_expect_with_each_kind_of_token_then_returns_javac_s_accept_message() {
-        let cases = [
-            (Expected::LParen, "'(' expected"),
-            (Expected::RParen, "')' expected"),
-        ];
-        let literal_no_case_expects = "1";
-
-        for (expected, message) in cases {
-            let (scanned, _) = Scanned::new(literal_no_case_expects).expect("the source lexes");
-            let mut parser = Parser::from(&scanned);
-            let error = parser
-                .expect(expected, &mut Vec::new())
-                .expect_err("a literal is none of the expected tokens");
-
-            assert_eq!(error.message, message, "{expected:?}");
-        }
     }
 
     #[test]

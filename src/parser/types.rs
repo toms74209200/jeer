@@ -1,5 +1,6 @@
 use std::marker::PhantomData;
 
+use super::ParseError;
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar,
@@ -7,28 +8,8 @@ use super::grammar::{
     Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
 };
 use super::modifiers::{Annotation, AnnotationGrammar};
-use super::projection::{Construct, project};
-use super::{ParseError, Parser};
+use super::projection::Construct;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
-use crate::parser::syntax::Element;
-
-impl Parser<'_> {
-    pub(super) fn declarator_dimensions(
-        &mut self,
-        out: &mut Vec<Element>,
-    ) -> Result<DeclaratorShape, ParseError> {
-        let dimensions = self.read(DIMENSIONS)?;
-        let first = dimensions.first().map_or(Dimensions::Absent, |first| {
-            shape(std::slice::from_ref(first))
-        });
-        out.extend(
-            dimensions.into_iter().map(|dimension| {
-                Element::Node(self.weave(project(Construct::Dimension(dimension))))
-            }),
-        );
-        Ok(DeclaratorShape(first))
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dimensions {
@@ -985,7 +966,7 @@ mod tests {
         }
     }
 
-    type Take<'c> = &'c dyn Fn(&mut Parser) -> crate::parser::Parsed;
+    type Take<'c> = &'c dyn Fn(&mut Parser) -> Result<Element, crate::parser::ParseError>;
 
     type Case<'c> = (
         &'c str,

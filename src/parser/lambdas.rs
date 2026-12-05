@@ -1,9 +1,10 @@
 use std::marker::PhantomData;
 
+use super::blocks::{Block, BlockGrammar};
 use super::grammar::{
-    AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Legacy,
-    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Ran, Reason,
-    Refuse, Rule, Seq, Woven,
+    AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Lexeme, Many,
+    Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Ran, Reason, Refuse, Rule,
+    Seq,
 };
 use super::modifiers::{Annotation, Modified, Modifiers, ModifiersGrammar};
 use super::operators::{Assigned, Expression};
@@ -22,7 +23,7 @@ pub(super) struct Lambda {
 }
 
 pub(super) enum Body {
-    Block(Woven),
+    Block(Block),
     Expression(Box<Assigned>),
 }
 
@@ -442,15 +443,14 @@ impl Grammar for ExplicitParameters {
     }
 }
 
-type BodyGrammar =
-    Alt<Map<Seq<Peek<Is>, Legacy>, fn(((), Woven)) -> Body>, Map<Expression, fn(Assigned) -> Body>>;
+type BodyGrammar = Alt<
+    Map<Seq<Peek<Is>, BlockGrammar>, fn(((), Block)) -> Body>,
+    Map<Expression, fn(Assigned) -> Body>,
+>;
 
 const BODY: BodyGrammar = Alt(
     Map(
-        Seq(
-            Peek(super::grammar::LEFT_BRACE),
-            Legacy(|parser| parser.block()),
-        ),
+        Seq(Peek(super::grammar::LEFT_BRACE), BlockGrammar),
         |((), block)| Body::Block(block),
     ),
     Map(Expression, |expression| {
@@ -537,7 +537,7 @@ impl Grammar for LambdaTerm {
 #[cfg(test)]
 mod tests {
     use crate::lexer::token::{Punct, TokenKind};
-    use crate::parser::operators::{Assignment, NO_LAMBDA_UNARY};
+    use crate::parser::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
     use crate::parser::projection::Term;
     use crate::parser::syntax::Element;
     use crate::parser::{ParseError, Parser, Scanned};
@@ -673,10 +673,10 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result: Tree = parser
-                .expression()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
+                .read(Expression)
+                .map(|read| {
+                    let Term::Tree(tree) = Term::from(read);
+                    parser.weave(tree).to_string()
                 })
                 .map_err(|error: ParseError| (error.offset, error.message));
 
@@ -709,7 +709,10 @@ mod tests {
 
             let read: Tree = parser
                 .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
-                .map(|read| Element::Node(parser.term(Term::from(read))))
+                .map(|read| {
+                    let Term::Tree(tree) = Term::from(read);
+                    Element::Node(parser.weave(tree))
+                })
                 .map(|element| match element {
                     Element::Node(node) => node.to_string(),
                     Element::Token(_) => String::new(),

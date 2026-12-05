@@ -1,7 +1,7 @@
 use super::annotated::{AnnotatedHead, AnnotatedName, Monkeys};
 use super::grammar::{
-    Accept, Alt, Bridge, Bridged, Failure, Grammar, Input, Is, Lexeme, Many, Map, Miss, OneOf, Opt,
-    Ran, Seq,
+    Accept, Alt, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, OneOf,
+    Opt, Ran, Rule, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
@@ -10,21 +10,13 @@ use super::literals::Negative;
 use super::modifiers::Annotation;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
-use super::projection::{Term, Tree};
-use super::selectors::{HEAD, Head, Rest, RestSelector};
-use super::syntax::{Element, Node};
-use super::{Parsed, Parser};
+use super::projection::Tree;
+use super::selectors::{HEAD, Head, REST, Rest, RestSelector};
+use super::switch::{SwitchGrammar, Switching};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
-
-impl Parser<'_> {
-    pub(super) fn expression(&mut self) -> Parsed {
-        let read = self.read(Expression)?;
-        Ok(Element::Node(self.term(Term::from(read))))
-    }
-}
+use std::marker::PhantomData;
 
 pub(super) enum Operand {
-    Leaf(Bridged<Node>),
     Lambda(Box<Lambda>, Vec<Rest>),
     Cast(Box<Cast>),
     Named(Box<Named>),
@@ -191,7 +183,7 @@ impl Grammar for Term3 {
                             Map(Seq(HEAD, Many(RestSelector(self.0))), |(head, rest)| {
                                 Operand::Headed(Box::new(head), rest)
                             }),
-                            Map(Bridge(|parser| parser.primary()), Operand::Leaf),
+                            Primary,
                         ),
                     ),
                 ),
@@ -204,6 +196,28 @@ impl Grammar for Term3 {
             )
             .run(input),
             Mode::NoLambda => rest.run(input),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Primary;
+
+impl Grammar for Primary {
+    type Output = Operand;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
+        let refused = |message| Cut(Fail(message, Rule::Current, PhantomData)).run(input);
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Switch)) => Cut(Map(
+                Seq(SwitchGrammar(Switching::Expression), REST),
+                |(switch, rest)| Operand::Headed(Box::new(Head::Switch(Box::new(switch))), rest),
+            ))
+            .run(input),
+            Some(TokenKind::Keyword(Keyword::Underscore)) => refused(Message::UnderscoreName),
+            Some(TokenKind::Keyword(Keyword::Assert)) => refused(Message::AssertName),
+            Some(TokenKind::Keyword(Keyword::Enum)) => refused(Message::EnumName),
+            _ => refused(Message::IllegalStartOfExpression),
         }
     }
 }
@@ -396,7 +410,8 @@ impl Grammar for Expression {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::syntax::Element;
+    use crate::parser::operators::Expression;
+    use crate::parser::projection::Term;
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -520,9 +535,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.expression().map(|element| match element {
-                Element::Node(node) => node.to_string(),
-                Element::Token(_) => String::new(),
+            let result = parser.read(Expression).map(|read| {
+                let Term::Tree(tree) = Term::from(read);
+                parser.weave(tree).to_string()
             });
 
             assert_eq!(

@@ -41,7 +41,7 @@ fn tag(term: Term) -> Tag {
             1 => Tag::Other,
             _ => Tag::Select,
         },
-        Term::Tree(_) | Term::Node(_) | Term::Leaf(_) => Tag::Other,
+        Term::Tree(_) => Tag::Other,
     }
 }
 
@@ -190,9 +190,9 @@ impl Grammar for AnnotatedHead {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::operators::{Assignment, STATEMENT_OPERAND, UNARY};
+    use crate::parser::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
     use crate::parser::projection::Term;
-    use crate::parser::syntax::Element;
+
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -291,10 +291,10 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .expression()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
+                .read(Expression)
+                .map(|read| {
+                    let Term::Tree(tree) = Term::from(read);
+                    parser.weave(tree).to_string()
                 })
                 .map_err(|error| (error.offset, error.message));
 
@@ -350,7 +350,10 @@ mod tests {
 
             let result = parser
                 .read(Assignment(STATEMENT_OPERAND, UNARY))
-                .map(|read| parser.term(Term::from(read)).to_string())
+                .map(|read| {
+                    let Term::Tree(tree) = Term::from(read);
+                    parser.weave(tree).to_string()
+                })
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(

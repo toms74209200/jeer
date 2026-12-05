@@ -6,7 +6,7 @@ use super::blocks::{
 use super::case_labels::{CaseLabel, CaseLabels};
 use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
-use super::grammar::{Bridged, Closing, Lexeme, Woven};
+use super::grammar::{Closing, Lexeme};
 use super::instanceof::{Referenced, Target, Tested, TestedType};
 use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
 use super::modifiers::Annotation;
@@ -19,7 +19,7 @@ use super::selectors::{
     Segment, Select, SuperSuffix,
 };
 use super::switch::{Entry, Label, RuleBody, Switch, SwitchBlock};
-use super::syntax::{Element, Node, NodeKind};
+use super::syntax::NodeKind;
 use super::types::{
     Argument, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type, TypeArguments,
     TypeOrVoid,
@@ -35,26 +35,16 @@ pub(super) enum Piece {
     Token(Lexeme),
     Split(Lexeme),
     Tree(Tree),
-    Woven(Woven),
-    Element(Element),
 }
 
 pub(super) enum Term {
-    Node(Node),
     Tree(Tree),
-    Leaf(Bridged<Node>),
 }
 
 impl From<Term> for Piece {
     fn from(term: Term) -> Self {
         match term {
-            Term::Node(node) => Piece::Element(Element::Node(node)),
             Term::Tree(tree) => Piece::Tree(tree),
-            Term::Leaf(leaf) => Piece::Woven(Woven {
-                element: Element::Node(leaf.value),
-                start: leaf.start,
-                end: leaf.end,
-            }),
         }
     }
 }
@@ -301,23 +291,6 @@ fn declared(variable: LocalVariable) -> Vec<Piece> {
         .collect()
 }
 
-impl From<Bridged<Vec<Element>>> for Vec<Piece> {
-    fn from(Bridged { value, start, end }: Bridged<Vec<Element>>) -> Self {
-        let mut elements = value.into_iter();
-        let first = elements.next().map(|element| {
-            Piece::Woven(Woven {
-                element,
-                start,
-                end,
-            })
-        });
-        first
-            .into_iter()
-            .chain(elements.map(Piece::Element))
-            .collect()
-    }
-}
-
 impl From<Condition> for Piece {
     fn from(parenthesized: Condition) -> Self {
         Piece::Tree(Tree {
@@ -374,7 +347,13 @@ impl From<Catch> for Piece {
                 Piece::Tree(types),
             ]
             .into_iter()
-            .chain(Vec::from(catch.name))
+            .chain(std::iter::once(Piece::Token(catch.name)))
+            .chain(
+                catch
+                    .dimensions
+                    .into_iter()
+                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+            )
             .chain([
                 Piece::Token(catch.close),
                 Piece::Tree(project(Construct::Block(catch.body))),
@@ -998,11 +977,29 @@ impl<S: Selecting> Selecting for Vec<S> {
     }
 }
 
+impl From<Call> for Piece {
+    fn from(call: Call) -> Self {
+        Piece::Tree(Tree {
+            kind: NodeKind::Arguments,
+            children: std::iter::once(Piece::Token(call.open))
+                .chain(call.listed.into_iter().flat_map(|(first, rest)| {
+                    std::iter::once(Piece::from(Term::from(*first))).chain(
+                        rest.into_iter().flat_map(|(comma, argument)| {
+                            [Piece::Token(comma), Piece::from(Term::from(argument))]
+                        }),
+                    )
+                }))
+                .chain([Piece::Token(call.close)])
+                .collect(),
+        })
+    }
+}
+
 impl Selecting for Call {
     fn on(self, base: Term) -> Term {
         Term::Tree(Tree {
             kind: NodeKind::MethodCall,
-            children: vec![base.into(), Piece::Woven(self.0)],
+            children: vec![base.into(), Piece::from(self)],
         })
     }
 }
@@ -1100,7 +1097,7 @@ impl Dotted for Invoked {
                     self.arguments
                         .map(|arguments| Piece::Tree(arguments.tree())),
                 )
-                .chain([Piece::Token(self.name), Piece::Woven(self.call.0)])
+                .chain([Piece::Token(self.name), Piece::from(self.call)])
                 .collect(),
         })
     }
@@ -1175,6 +1172,7 @@ impl From<Head> for Term {
             })
         };
         match head {
+            Head::Switch(switch) => Term::Tree(Tree::from(*switch)),
             Head::Literal(literal) => leaf(NodeKind::Literal, literal),
             Head::Negative(minus, literal) => Term::Tree(Tree {
                 kind: NodeKind::Unary,
@@ -1198,7 +1196,7 @@ impl From<Head> for Term {
                 children: vec![
                     Piece::Tree(arguments.tree()),
                     Piece::Token(keyword),
-                    Piece::Woven(call.0),
+                    Piece::from(call),
                 ],
             }),
         }
@@ -1213,7 +1211,7 @@ impl<A: Projected> IntoIterator for Instance<A> {
             annotations: self.annotations,
             kind: BaseKind::Class(self.class),
         };
-        [Piece::Tree(base.tree()), Piece::Woven(self.call.0)]
+        [Piece::Tree(base.tree()), Piece::from(self.call)]
             .into_iter()
             .chain(self.body.map(|body| Piece::Tree(Tree::from(body))))
             .collect::<Vec<_>>()
@@ -1280,7 +1278,7 @@ impl Projected for Creator {
                             .map(Piece::from)
                             .chain([
                                 Piece::Token(sized.open),
-                                Piece::Woven(sized.size),
+                                Piece::from(Term::from(*sized.size)),
                                 Piece::Token(sized.close),
                             ])
                             .collect(),
@@ -1333,7 +1331,6 @@ impl Projected for ArrayInitializer {
 impl From<Operand> for Term {
     fn from(operand: Operand) -> Self {
         match operand {
-            Operand::Leaf(leaf) => Term::Leaf(leaf),
             Operand::Named(named) => Term::from(*named),
             Operand::Headed(head, rest) => rest
                 .into_iter()
@@ -1581,7 +1578,7 @@ impl From<Lambda> for Term {
             },
         };
         let body = match lambda.body {
-            Body::Block(block) => Piece::Woven(block),
+            Body::Block(block) => Piece::Tree(project(Construct::Block(block))),
             Body::Expression(expression) => Term::from(*expression).into(),
         };
         Term::Tree(Tree {

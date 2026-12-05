@@ -7,10 +7,11 @@ use super::Scan;
 use super::TypeContext;
 use super::grammar::{
     Accept, Ahead, Alt, Any, COMMA, Check, Cut, DOT, Earlier, Fail, Failure, Grammar, Here, Input,
-    Is, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition,
-    PushBack, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, Seq, Woven,
+    Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition,
+    PushBack, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
-use super::selectors::{ARGUMENTS, ArgumentsGrammar, CALL, Call, CallGrammar, Explicit};
+use super::operators::{Assigned, Expression};
+use super::selectors::{ARGUMENTS, ArgumentsGrammar, Call, CallGrammar, Explicit};
 use super::types::{
     ANNOTATIONS, AnnotationsGrammar, Base, BaseKind, CREATOR_ARGUMENTS, ClassType,
     CreatorArguments, CreatorArgumentsGrammar, Dimension, EXPRESSION_ARGUMENTS,
@@ -57,7 +58,7 @@ pub(super) struct Inner {
 pub(super) struct Sized {
     pub(super) annotations: Vec<Annotation>,
     pub(super) open: Lexeme,
-    pub(super) size: Woven,
+    pub(super) size: Box<Assigned>,
     pub(super) close: Lexeme,
 }
 
@@ -84,7 +85,7 @@ pub(super) enum Bracketed {
         initializer: ArrayInitializer,
     },
     Sized {
-        size: Woven,
+        size: Box<Assigned>,
         close: Lexeme,
         more: Vec<Sized>,
         empty: Vec<Dimension>,
@@ -125,7 +126,9 @@ const CLOSE_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::RBracket)]);
 
 const AT: OneOf = OneOf(&[TokenKind::Punct(Punct::At)]);
 
-const EXPRESSION: Legacy = Legacy(|parser| parser.expression());
+type SizeGrammar = Map<Expression, fn(Assigned) -> Box<Assigned>>;
+
+const SIZE: SizeGrammar = Map(Expression, Box::new);
 
 const ELEMENT: VariableInitializerGrammar = VariableInitializerGrammar;
 
@@ -249,9 +252,9 @@ const BRACKETS: Brackets = Brackets;
 type SizedLevelGrammar = Map<
     Seq<
         Peek<Ahead<Peek<Alt<OneOf, OneOf>>, Ahead<AnnotationsGrammar, Ahead<Any, Not>>>>,
-        Seq<AnnotationsGrammar, Seq<Any, Seq<Legacy, Is>>>,
+        Seq<AnnotationsGrammar, Seq<Any, Seq<SizeGrammar, Is>>>,
     >,
-    fn(((), (Vec<Annotation>, (Lexeme, (Woven, Lexeme))))) -> Sized,
+    fn(((), (Vec<Annotation>, (Lexeme, (Box<Assigned>, Lexeme))))) -> Sized,
 >;
 
 const SIZED_LEVEL: SizedLevelGrammar = Map(
@@ -263,7 +266,7 @@ const SIZED_LEVEL: SizedLevelGrammar = Map(
                 Ahead(Any, Not(TokenKind::Punct(Punct::RBracket))),
             ),
         )),
-        Seq(ANNOTATIONS, Seq(Any, Seq(EXPRESSION, RIGHT_BRACKET))),
+        Seq(ANNOTATIONS, Seq(Any, Seq(SIZE, RIGHT_BRACKET))),
     ),
     |((), (annotations, (open, (size, close))))| Sized {
         annotations,
@@ -308,7 +311,7 @@ type BracketedGrammar = Alt<
     >,
     Map<
         Seq<
-            Legacy,
+            SizeGrammar,
             Seq<
                 Is,
                 Seq<
@@ -319,7 +322,7 @@ type BracketedGrammar = Alt<
         >,
         fn(
             (
-                Woven,
+                Box<Assigned>,
                 (
                     Lexeme,
                     (
@@ -343,7 +346,7 @@ const BRACKETED: BracketedGrammar = Alt(
     ),
     Map(
         Seq(
-            EXPRESSION,
+            SIZE,
             Seq(
                 RIGHT_BRACKET,
                 Seq(
@@ -457,7 +460,7 @@ type TailGrammar = Alt<
 const TAIL: TailGrammar = Alt(
     Map(ARRAY_REST, |rest| Tail::Array(Box::new(rest))),
     Alt(
-        Map(Seq(CALL, Opt(BODY)), |(call, body)| {
+        Map(Seq(CallGrammar, Opt(BODY)), |(call, body)| {
             Tail::Instance(call, body)
         }),
         Fail(Message::ExpectedParenOrBracket, Rule::Current, PhantomData),
@@ -740,7 +743,8 @@ pub(super) const INNER: InnerGrammar = Map(
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::syntax::Element;
+    use crate::parser::operators::Expression;
+    use crate::parser::projection::Term;
     use crate::parser::{Parser, Scanned};
 
     #[test]
@@ -926,9 +930,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.expression().map(|element| match element {
-                Element::Node(node) => node.to_string(),
-                Element::Token(_) => String::new(),
+            let result = parser.read(Expression).map(|read| {
+                let Term::Tree(tree) = Term::from(read);
+                parser.weave(tree).to_string()
             });
 
             assert_eq!(

@@ -1,23 +1,23 @@
+use super::Parser;
 use super::control::{Simple, SimpleStatement};
 use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, Bridged, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER,
-    Input, Is, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
+    AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER, Input,
+    Is, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
     Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
 use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
-use super::projection::{Construct, Piece, Term, Tree, project};
+use super::projection::{Piece, Term, Tree};
 use super::switch::{Yielding, yielding};
-use super::syntax::{Element, Node, NodeKind};
+use super::syntax::NodeKind;
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
 use super::types::{
     ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
 };
-use super::{Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 type Spot = (usize, Option<Token>);
@@ -336,9 +336,7 @@ fn term_position(term: &Term, start: usize) -> Earlier {
         Term::Tree(Tree {
             kind: NodeKind::MethodReference | NodeKind::Lambda,
             ..
-        })
-        | Term::Node(_)
-        | Term::Leaf(_) => Earlier::Lexeme(start),
+        }) => Earlier::Lexeme(start),
         Term::Tree(tree) => tree_position(tree, start),
     }
 }
@@ -351,8 +349,13 @@ fn tree_position(tree: &Tree, start: usize) -> Earlier {
         } => children
             .iter()
             .fold(Earlier::Lexeme(start), |at, piece| match piece {
-                Piece::Woven(arguments) => Earlier::Token(arguments.start),
-                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) | Piece::Element(_) => at,
+                Piece::Tree(
+                    arguments @ Tree {
+                        kind: NodeKind::Arguments,
+                        ..
+                    },
+                ) => tree_position(arguments, start),
+                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => at,
             }),
         Tree {
             kind: NodeKind::ClassType,
@@ -370,11 +373,7 @@ fn tree_position(tree: &Tree, start: usize) -> Earlier {
                         ..
                     },
                 ) => Some(tree_position(annotation, start)),
-                Piece::Token(_)
-                | Piece::Split(_)
-                | Piece::Tree(_)
-                | Piece::Woven(_)
-                | Piece::Element(_) => None,
+                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => None,
             })
             .last()
             .unwrap_or(Earlier::Lexeme(start)),
@@ -382,7 +381,7 @@ fn tree_position(tree: &Tree, start: usize) -> Earlier {
             .iter()
             .find_map(|piece| match piece {
                 Piece::Token(lexeme) | Piece::Split(lexeme) => Some(Earlier::Lexeme(lexeme.at)),
-                Piece::Tree(_) | Piece::Woven(_) | Piece::Element(_) => None,
+                Piece::Tree(_) => None,
             })
             .unwrap_or(Earlier::Lexeme(start)),
     }
@@ -404,12 +403,7 @@ fn statement_expression(term: Term, (start, split): Spot) -> Result<StatementExp
             })) => Expressed::Statement,
             _ => Expressed::Other,
         },
-        Term::Tree(Tree { kind, .. })
-        | Term::Node(Node { kind, .. })
-        | Term::Leaf(Bridged {
-            value: Node { kind, .. },
-            ..
-        }) => match kind {
+        Term::Tree(Tree { kind, .. }) => match kind {
             NodeKind::Assignment
             | NodeKind::Postfix
             | NodeKind::MethodCall
@@ -944,16 +938,10 @@ impl Grammar for BlockGrammar {
     }
 }
 
-impl Parser<'_> {
-    pub(super) fn block(&mut self) -> Parsed {
-        let block = self.read(BlockGrammar)?;
-        Ok(Element::Node(self.weave(project(Construct::Block(block)))))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use crate::parser::syntax::Element;
+    use crate::parser::blocks::BlockGrammar;
+    use crate::parser::projection::{Construct, project};
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -1128,11 +1116,8 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .block()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
-                })
+                .read(BlockGrammar)
+                .map(|block| parser.weave(project(Construct::Block(block))).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(
@@ -1298,11 +1283,8 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .block()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
-                })
+                .read(BlockGrammar)
+                .map(|block| parser.weave(project(Construct::Block(block))).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(
