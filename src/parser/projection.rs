@@ -293,7 +293,7 @@ fn declared(variable: LocalVariable) -> Vec<Piece> {
             kind: NodeKind::Modifiers,
             children: Vec::new(),
         }),
-        Modifiers::Read(woven) => Piece::Woven(woven),
+        Modifiers::Read(modifiers) => Piece::from(modifiers),
     };
     [modifiers, Piece::Tree(variable.ty.tree())]
         .into_iter()
@@ -370,7 +370,7 @@ impl From<Catch> for Piece {
             children: [
                 Piece::Token(catch.keyword),
                 Piece::Token(catch.open),
-                Piece::Woven(catch.modifiers),
+                Piece::from(catch.modifiers),
                 Piece::Tree(types),
             ]
             .into_iter()
@@ -397,7 +397,7 @@ impl From<Pattern> for Piece {
             } => (
                 NodeKind::TypePattern,
                 vec![
-                    Piece::Woven(modifiers),
+                    Piece::from(modifiers),
                     Piece::Tree(ty.tree()),
                     Piece::Token(name),
                 ],
@@ -408,7 +408,7 @@ impl From<Pattern> for Piece {
                 components,
             } => (
                 NodeKind::RecordPattern,
-                [Piece::Woven(modifiers), Piece::Tree(ty.tree())]
+                [Piece::from(modifiers), Piece::Tree(ty.tree())]
                     .into_iter()
                     .chain(Vec::from(*components))
                     .collect(),
@@ -1523,7 +1523,7 @@ impl From<Explicit> for Vec<Piece> {
                 (annotations, Some(ellipsis))
             });
         let children = [
-            Piece::Woven(parameter.modifiers),
+            Piece::from(parameter.modifiers),
             Piece::Tree(project(Construct::TypeOrVoid(parameter.declared))),
         ]
         .into_iter()
@@ -1787,7 +1787,7 @@ impl Tested {
                 }
             }
         };
-        (Piece::Woven(modifiers), ty)
+        (Piece::from(modifiers), ty)
     }
 }
 

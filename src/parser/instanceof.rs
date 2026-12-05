@@ -1,10 +1,12 @@
 use super::ParseError;
 use super::grammar::Earlier;
 use super::grammar::{
-    Accept, Bridge, Bridged, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map,
-    Message, Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq, Woven,
+    Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
+    Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
-use super::modifiers::{Annotation, Finality, PatternModifiers};
+use super::modifiers::{
+    Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
+};
 use super::names::BracketsTail;
 use super::operators::POSTFIX;
 use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
@@ -49,7 +51,7 @@ pub(super) enum TestedType {
 }
 
 pub(super) struct Tested {
-    pub(super) modifiers: Woven,
+    pub(super) modifiers: Modifiers,
     pub(super) ty: TestedType,
 }
 
@@ -170,16 +172,12 @@ impl Grammar for TypeTestTarget {
         let ((modifiers_at, (modifiers, ((at, split), ty))), rest) = Seq(
             Here,
             Seq(
-                Bridge(|parser| parser.pattern_modifiers()),
+                PatternModifiersGrammar,
                 Seq(Here, UNRESTRICTED_TYPE_OR_VOID),
             ),
         )
         .run(input)?;
-        let Bridged {
-            value: (modified, element),
-            start,
-            end,
-        } = modifiers;
+        let (modified, modifiers) = modifiers;
         let reference = |first: Option<&Dimension>, rest: Input<'a>| {
             let dropped = first
                 .and_then(|dimension| dimension.annotations.first())
@@ -247,14 +245,7 @@ impl Grammar for TypeTestTarget {
                 )
             }
         };
-        let tested = Box::new(Tested {
-            modifiers: Woven {
-                element,
-                start,
-                end,
-            },
-            ty,
-        });
+        let tested = Box::new(Tested { modifiers, ty });
         let failed = |message: Message, rule: Rule, (at, split): (usize, Option<Token>)| Failure {
             reason: Reason::Failed(Proposition {
                 message,
@@ -350,7 +341,7 @@ impl Grammar for TypeTestTarget {
                             },
                         ) => Err(failed(
                             Message::IllegalStartOfExpression,
-                            Rule::Earlier(Earlier::Token(start)),
+                            Rule::Earlier(Earlier::Lexeme(modifiers_at.0)),
                             (at, split),
                         )),
                         (_, _) => Ok((Target::Type(tested), rest)),

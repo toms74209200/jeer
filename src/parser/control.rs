@@ -4,10 +4,10 @@ use super::blocks::{
     ForUpdateGrammar, LAX_IDENTIFIER, LocalVariable, Resource, ResourceGrammar,
 };
 use super::grammar::{
-    Accept, Ahead, Any, Bridged, Cut, Earlier, Failure, Grammar, Input, Is, Legacy, Lexeme, Many,
-    Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq,
-    Woven, bridged,
+    Accept, Ahead, Any, Bridged, Cut, Earlier, Failure, Grammar, Input, Is, Lexeme, Many, Map,
+    Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, bridged,
 };
+use super::modifiers::{Modifiers, PatternModifiersGrammar};
 use super::operators::Expression;
 use super::projection::Term;
 use super::switch::{Switch, SwitchGrammar, Switching, Yield, YieldStatement};
@@ -73,7 +73,7 @@ pub(super) struct Resources {
 pub(super) struct Catch {
     pub(super) keyword: Lexeme,
     pub(super) open: Lexeme,
-    pub(super) modifiers: Woven,
+    pub(super) modifiers: Modifiers,
     pub(super) first: Unrestricted<TypeOrVoid>,
     pub(super) rest: Vec<(Lexeme, Unrestricted<TypeOrVoid>)>,
     pub(super) name: Bridged<Vec<Element>>,
@@ -188,9 +188,6 @@ const COLON: Is = Is(Accept::Colon);
 
 const WHILE: Is = Is(Accept::While);
 
-const MODIFIERS: Legacy =
-    Legacy(|parser| parser.pattern_modifiers().map(|(_, modifiers)| modifiers));
-
 #[derive(Clone, Copy)]
 pub(super) struct ParExpression;
 
@@ -217,12 +214,12 @@ impl Grammar for CatchClause {
     type Output = Catch;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Catch> {
-        let ((keyword, (open, (modifiers, (first, rest)))), after) = Seq(
+        let ((keyword, (open, ((_, modifiers), (first, rest)))), after) = Seq(
             Any,
             Seq(
                 LEFT_PAREN,
                 Seq(
-                    MODIFIERS,
+                    PatternModifiersGrammar,
                     Seq(
                         UNRESTRICTED_TYPE_OR_VOID,
                         Many(Seq(BAR, UNRESTRICTED_TYPE_OR_VOID)),
