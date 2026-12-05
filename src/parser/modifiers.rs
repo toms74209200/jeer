@@ -249,6 +249,22 @@ pub(super) enum Sealed {
     NonSealed,
 }
 
+pub(super) fn annotation_end(parser: &Parser, at: usize) -> usize {
+    match parser.kind(at + 1) {
+        TokenKind::Punct(Punct::Dot) => annotation_end(parser, at + 2),
+        TokenKind::Punct(Punct::LParen) => parser
+            .scan
+            .closing
+            .get(parser.pos + at + 1)
+            .copied()
+            .flatten()
+            .map_or(parser.scan.significant.len() - parser.pos, |close| {
+                close - parser.pos
+            }),
+        _ => at,
+    }
+}
+
 pub(super) fn sealed_modifier(parser: &Parser) -> Option<(Sealed, usize)> {
     match (
         parser.kind(0),

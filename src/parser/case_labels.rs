@@ -3,7 +3,7 @@ use super::grammar::{
     Any, COMMA, Failure, Grammar, Here, Input, Lexeme, Map, Message, Opt, Proposition, Ran, Reason,
     Rule, Seq,
 };
-use super::modifiers::{PatternModifiers, PatternModifiersGrammar};
+use super::modifiers::{PatternModifiers, PatternModifiersGrammar, annotation_end};
 use super::operators::{Assigned, Assignment, Conditioned, NO_LAMBDA_UNARY, Operand, Operation};
 use super::patterns::{Modified, Pattern, PatternPosition, patterned};
 use super::selectors::Head;
@@ -189,7 +189,7 @@ pub(super) fn analyze(
         }
         TokenKind::Punct(Punct::At) => analyze(
             parser,
-            parser.annotation_end(at + 1) + 1,
+            annotation_end(parser, at + 1) + 1,
             types,
             parens,
             pending,

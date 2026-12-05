@@ -3,6 +3,7 @@ use super::grammar::{
     Accept, Failure, Grammar, Input, Is, Lexeme, Many, Map, Miss, OneOf, Ran, Seq,
 };
 use super::lambdas::LambdaTerm;
+use super::modifiers::annotation_end;
 use super::operators::{Assigned, Assignment, Mode, Operand, Unary};
 use super::selectors::{Rest, RestSelector};
 use super::types::{TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
@@ -152,7 +153,7 @@ fn analyze(
         }
         TokenKind::Punct(Punct::At) => analyze(
             parser,
-            parser.annotation_end(at + 1) + 1,
+            annotation_end(parser, at + 1) + 1,
             depth,
             true,
             default,

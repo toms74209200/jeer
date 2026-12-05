@@ -5,7 +5,6 @@ mod compilation_unit;
 mod control;
 mod creators;
 mod declarations;
-mod expressions;
 mod grammar;
 mod instanceof;
 mod lambdas;
