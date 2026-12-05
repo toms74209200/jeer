@@ -1,9 +1,9 @@
 use super::ParseError;
 use super::grammar::{
-    Accept, Alt, Any, Bridge, Bridged, COMMA, Earlier, Failure, Grammar, Here, Input, Is, Lexeme,
-    Many, Map, Message, Name, OneOf, Peek, Proposition, Ran, Reason, Rule, Seq, Woven,
+    Accept, Alt, Any, COMMA, Earlier, Failure, Grammar, Here, Input, Is, Lexeme, Many, Map,
+    Message, Name, OneOf, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
-use super::modifiers::PatternModifiers;
+use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
 use super::types::{Annotated, Restriction, TYPE_OR_VOID, TypeOrVoid};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
@@ -24,23 +24,22 @@ pub(super) enum Pattern {
         underscore: Lexeme,
     },
     Binding {
-        modifiers: Woven,
+        modifiers: Modifiers,
         ty: TypeOrVoid,
         name: Lexeme,
     },
     Record {
-        modifiers: Woven,
+        modifiers: Modifiers,
         ty: TypeOrVoid,
         components: Box<Components>,
     },
 }
 
-pub(super) type Modified = (Spot, Bridged<(PatternModifiers, super::syntax::Element)>);
+pub(super) type Modified = (Spot, (PatternModifiers, Modifiers));
 
 type Spot = (usize, Option<Token>);
 
-pub(super) const MODIFIERS: Bridge<(PatternModifiers, super::syntax::Element)> =
-    Bridge(|parser| parser.pattern_modifiers());
+pub(super) const MODIFIERS: PatternModifiersGrammar = PatternModifiersGrammar;
 
 pub(super) const BINDING: Alt<OneOf, Name> =
     Alt(OneOf(&[TokenKind::Keyword(Keyword::Underscore)]), Name);
@@ -86,16 +85,7 @@ pub(super) fn patterned<'a>(
     position: PatternPosition,
     input: Input<'a>,
 ) -> Ran<'a, Pattern> {
-    let Bridged {
-        value: (modifiers, element),
-        start,
-        end,
-    } = modified;
-    let woven = Woven {
-        element,
-        start,
-        end,
-    };
+    let (modifiers, woven) = modified;
     let failed = |message: Message, rule: Rule| Failure {
         reason: Reason::Failed(Proposition {
             message,

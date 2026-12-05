@@ -1,13 +1,13 @@
 use std::marker::PhantomData;
 
+use super::Parser;
 use super::grammar::{
     Accept, Ahead, Alt, Any, COMMA, DOT, Earlier, Fail, Failure, Grammar, Input, Is, Lexeme, Many,
     Map, Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::operators::{Conditional, UNARY};
 use super::projection::{Piece, Term, Tree};
-use super::syntax::{Element, NodeKind};
-use super::{ParseError, Parser};
+use super::syntax::NodeKind;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) enum Modified {
@@ -459,22 +459,6 @@ impl Grammar for PatternModifiersGrammar {
     }
 }
 
-impl Parser<'_> {
-    pub(super) fn modifiers_node(&mut self) -> Result<(Modified, Element), ParseError> {
-        let modifiers = self.read(ModifiersGrammar)?;
-        let modified = match modifiers.modifiers.is_empty() {
-            true => Modified::No,
-            false => Modified::Yes,
-        };
-        Ok((modified, Element::Node(self.weave(Tree::from(modifiers)))))
-    }
-
-    pub(super) fn pattern_modifiers(&mut self) -> Result<(PatternModifiers, Element), ParseError> {
-        let (pattern, modifiers) = self.read(PatternModifiersGrammar)?;
-        Ok((pattern, Element::Node(self.weave(Tree::from(modifiers)))))
-    }
-}
-
 impl From<QualifiedName> for Piece {
     fn from(name: QualifiedName) -> Self {
         Piece::Tree(Tree {
@@ -561,6 +545,21 @@ impl From<Annotation> for Tree {
 impl From<Annotation> for Piece {
     fn from(annotation: Annotation) -> Self {
         Piece::Tree(Tree::from(annotation))
+    }
+}
+
+impl Modifiers {
+    pub(super) fn modified(&self) -> Modified {
+        match self.modifiers.is_empty() {
+            true => Modified::No,
+            false => Modified::Yes,
+        }
+    }
+}
+
+impl From<Modifiers> for Piece {
+    fn from(modifiers: Modifiers) -> Self {
+        Piece::Tree(Tree::from(modifiers))
     }
 }
 

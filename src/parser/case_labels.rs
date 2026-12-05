@@ -56,7 +56,7 @@ pub(super) fn labels<'a>(allowing: Allowing, input: Input<'a>) -> Ran<'a, CaseLa
                 split: after.split,
             };
             match (
-                &modified.1.value.0,
+                &modified.1.0,
                 analyze(&parser, 0, 0, 0, Analyzed::Expression),
             ) {
                 (PatternModifiers::None, Analyzed::Expression) => {

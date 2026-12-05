@@ -2,12 +2,11 @@ use super::control::{Simple, SimpleStatement};
 use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
     AT, Accept, Ahead, Alt, Bridged, COMMA, Cut, DOT, Earlier, Failure, Grammar, Here, IDENTIFIER,
-    Input, Is, LEFT_BRACE, LEFT_BRACKET, Legacy, Lexeme, Many, Map, Message, Miss, Name, OneOf,
-    Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
-    Woven,
+    Input, Is, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
+    Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
-use super::modifiers::{Annotation, Sealed, sealed_modifier};
+use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
 use super::names::BracketsTail;
 use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Construct, Piece, Term, Tree, project};
@@ -27,7 +26,7 @@ type Segment = (Lexeme, (Vec<Annotation>, Lexeme));
 
 pub(super) enum Modifiers {
     Absent,
-    Read(Woven),
+    Read(super::modifiers::Modifiers),
 }
 
 pub(super) struct LocalVariable {
@@ -169,7 +168,7 @@ const CLASS_KEYWORD: OneOf = OneOf(&[
 
 const INTERFACE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Interface)]);
 
-const MODIFIERS: Legacy = Legacy(|parser| parser.modifiers_node().map(|(_, node)| node));
+const MODIFIERS: ModifiersGrammar = ModifiersGrammar;
 
 fn sealing(input: Input) -> Sealing {
     let parser = Parser {

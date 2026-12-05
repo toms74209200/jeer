@@ -1,11 +1,11 @@
 use std::marker::PhantomData;
 
 use super::grammar::{
-    AT, Accept, Alt, Bridge, Bridged, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input,
-    Is, Legacy, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition,
-    Ran, Reason, Refuse, Rule, Seq, Woven,
+    AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Legacy,
+    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Ran, Reason,
+    Refuse, Rule, Seq, Woven,
 };
-use super::modifiers::{Annotation, Modified};
+use super::modifiers::{Annotation, Modified, Modifiers, ModifiersGrammar};
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
@@ -45,7 +45,7 @@ pub(super) struct Implicit {
 }
 
 pub(super) struct Explicit {
-    pub(super) modifiers: Woven,
+    pub(super) modifiers: Modifiers,
     pub(super) declared: TypeOrVoid,
     pub(super) varargs: Option<(Vec<Annotation>, Lexeme)>,
     pub(super) name: Option<Lexeme>,
@@ -270,21 +270,7 @@ impl Grammar for ExplicitParameter {
     type Output = (Explicit, Parameter);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
-        let ((modifiers, ty), rest) = Seq(
-            Bridge(|parser| parser.modifiers_node()),
-            UNCHECKED_TYPE_OR_VOID,
-        )
-        .run(input)?;
-        let Bridged {
-            value: (modified, element),
-            start,
-            end,
-        } = modifiers;
-        let modifiers = Woven {
-            element,
-            start,
-            end,
-        };
+        let ((modifiers, ty), rest) = Seq(ModifiersGrammar, UNCHECKED_TYPE_OR_VOID).run(input)?;
         let declared = match ty.restriction() {
             Restriction::Unrestricted => Declared::Explicit,
             Restriction::Var(arrayed, _) => Declared::Var(arrayed),
@@ -301,7 +287,7 @@ impl Grammar for ExplicitParameter {
             committed: true,
             ..failure
         })?;
-        let requirement = match (&modified, &varargs) {
+        let requirement = match (modifiers.modified(), &varargs) {
             (Modified::Yes, _) | (_, Some(_)) => Requirement::Required,
             (Modified::No, None) => Requirement::Optional,
         };
