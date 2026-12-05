@@ -36,8 +36,6 @@ pub struct ParseError {
     pub message: String,
 }
 
-type Parsed = Result<Element, ParseError>;
-
 const PREMATURE_EOF: &str = "reached end of file while parsing";
 
 struct Scanned<'a> {

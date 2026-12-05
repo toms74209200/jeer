@@ -1291,7 +1291,7 @@ impl Projected for Creator {
                             .map(Piece::from)
                             .chain([
                                 Piece::Token(sized.open),
-                                Piece::Woven(sized.size),
+                                Piece::from(Term::from(*sized.size)),
                                 Piece::Token(sized.close),
                             ])
                             .collect(),

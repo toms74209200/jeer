@@ -1,6 +1,5 @@
 use std::marker::PhantomData;
 
-use super::Parser;
 use super::annotated::AnnotatedAfterArguments;
 use super::creators::{CREATOR, Creator, CreatorGrammar, INNER, Inner, InnerGrammar};
 use super::grammar::{
@@ -11,21 +10,11 @@ use super::grammar::{
 use super::literals::Literal;
 use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Expression, Mode, Unary};
-use super::projection::Term;
 use super::switch::Switch;
-use super::syntax::Node;
 use super::types::{
     ANNOTATIONS, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
-
-impl Parser<'_> {
-    pub(super) fn term(&mut self, term: Term) -> Node {
-        match term {
-            Term::Tree(tree) => self.weave(tree),
-        }
-    }
-}
 
 pub(super) type Explicit = TypeArguments<TypeOrVoid>;
 
@@ -663,7 +652,7 @@ pub(super) const HEAD: HeadGrammar = Alt(
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::syntax::Element;
+
     use crate::parser::{Parser, Scanned};
 
     #[test]
@@ -787,10 +776,13 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.expression().map(|element| match element {
-                Element::Node(node) => node.to_string(),
-                Element::Token(_) => String::new(),
-            });
+            let result = parser
+                .read(crate::parser::operators::Expression)
+                .map(|read| {
+                    let crate::parser::projection::Term::Tree(tree) =
+                        crate::parser::projection::Term::from(read);
+                    parser.weave(tree).to_string()
+                });
             assert_eq!(
                 result.map_err(|error| (error.offset, error.message)),
                 expected

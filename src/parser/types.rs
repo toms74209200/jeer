@@ -985,7 +985,7 @@ mod tests {
         }
     }
 
-    type Take<'c> = &'c dyn Fn(&mut Parser) -> crate::parser::Parsed;
+    type Take<'c> = &'c dyn Fn(&mut Parser) -> Result<Element, crate::parser::ParseError>;
 
     type Case<'c> = (
         &'c str,

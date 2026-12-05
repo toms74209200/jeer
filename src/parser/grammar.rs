@@ -1,5 +1,5 @@
 use super::syntax::Element;
-use super::{ParseError, Parsed, Parser, Scan};
+use super::{ParseError, Parser, Scan};
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -944,45 +944,6 @@ pub(super) struct Woven {
     pub(super) element: Element,
     pub(super) start: usize,
     pub(super) end: usize,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Legacy(pub(super) for<'p> fn(&mut Parser<'p>) -> Parsed);
-
-impl Grammar for Legacy {
-    type Output = Woven;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Woven> {
-        let start = input
-            .scan
-            .significant
-            .get(input.pos)
-            .copied()
-            .unwrap_or(input.scan.tokens.len());
-        let mut parser = Parser {
-            scan: input.scan,
-            pos: input.pos,
-            raw: start,
-            split: input.split,
-        };
-        let element = (self.0)(&mut parser).map_err(|error| Failure {
-            reason: Reason::Reported(error),
-            committed: true,
-        })?;
-        let woven = Woven {
-            element,
-            start,
-            end: parser.raw,
-        };
-        Ok((
-            woven,
-            Input {
-                scan: parser.scan,
-                pos: parser.pos,
-                split: parser.split,
-            },
-        ))
-    }
 }
 
 pub(super) struct Bridged<T> {

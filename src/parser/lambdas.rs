@@ -538,7 +538,7 @@ impl Grammar for LambdaTerm {
 mod tests {
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::operators::{Assignment, NO_LAMBDA_UNARY};
-    use crate::parser::projection::Term;
+
     use crate::parser::syntax::Element;
     use crate::parser::{ParseError, Parser, Scanned};
 
@@ -673,10 +673,11 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result: Tree = parser
-                .expression()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
+                .read(crate::parser::operators::Expression)
+                .map(|read| {
+                    let crate::parser::projection::Term::Tree(tree) =
+                        crate::parser::projection::Term::from(read);
+                    parser.weave(tree).to_string()
                 })
                 .map_err(|error: ParseError| (error.offset, error.message));
 
@@ -709,7 +710,11 @@ mod tests {
 
             let read: Tree = parser
                 .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
-                .map(|read| Element::Node(parser.term(Term::from(read))))
+                .map(|read| {
+                    let crate::parser::projection::Term::Tree(tree) =
+                        crate::parser::projection::Term::from(read);
+                    Element::Node(parser.weave(tree))
+                })
                 .map(|element| match element {
                     Element::Node(node) => node.to_string(),
                     Element::Token(_) => String::new(),

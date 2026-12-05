@@ -10,20 +10,11 @@ use super::literals::Negative;
 use super::modifiers::Annotation;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
-use super::projection::{Term, Tree};
+use super::projection::Tree;
 use super::selectors::{HEAD, Head, REST, Rest, RestSelector};
 use super::switch::{SwitchGrammar, Switching};
-use super::syntax::Element;
-use super::{Parsed, Parser};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use std::marker::PhantomData;
-
-impl Parser<'_> {
-    pub(super) fn expression(&mut self) -> Parsed {
-        let read = self.read(Expression)?;
-        Ok(Element::Node(self.term(Term::from(read))))
-    }
-}
 
 pub(super) enum Operand {
     Lambda(Box<Lambda>, Vec<Rest>),
@@ -419,7 +410,7 @@ impl Grammar for Expression {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::syntax::Element;
+
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -543,10 +534,13 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.expression().map(|element| match element {
-                Element::Node(node) => node.to_string(),
-                Element::Token(_) => String::new(),
-            });
+            let result = parser
+                .read(crate::parser::operators::Expression)
+                .map(|read| {
+                    let crate::parser::projection::Term::Tree(tree) =
+                        crate::parser::projection::Term::from(read);
+                    parser.weave(tree).to_string()
+                });
 
             assert_eq!(
                 result.map_err(|error| (error.offset, error.message)),
