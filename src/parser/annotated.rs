@@ -18,8 +18,8 @@ enum Tag {
     Other,
 }
 
-fn tag(term: Tree) -> Tag {
-    match term {
+fn tag(tree: Tree) -> Tag {
+    match tree {
         tree @ Tree {
             kind: NodeKind::MethodReference,
             ..

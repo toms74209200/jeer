@@ -772,7 +772,7 @@ impl From<Resource> for Tree {
     fn from(resource: Resource) -> Self {
         let children = match resource {
             Resource::Variable(variable) => declared(*variable),
-            Resource::Expression(term) => vec![term.into()],
+            Resource::Expression(tree) => vec![tree.into()],
             Resource::Type(class) => vec![Piece::Tree(class.tree())],
         };
         Tree {
@@ -961,7 +961,7 @@ impl<S: Selecting> Selecting for Option<S> {
 impl<S: Selecting> Selecting for Vec<S> {
     fn on(self, base: Tree) -> Tree {
         self.into_iter()
-            .fold(base, |term, selector| selector.on(term))
+            .fold(base, |selected, selector| selector.on(selected))
     }
 }
 
@@ -1070,7 +1070,7 @@ impl Selecting for Qualident {
         let selected = self
             .segments
             .into_iter()
-            .fold(base, |term, (dot, segment)| segment.after(term, dot));
+            .fold(base, |tree, (dot, segment)| segment.after(tree, dot));
         self.end.on(selected)
     }
 }
@@ -1318,7 +1318,7 @@ impl From<Operand> for Tree {
             Operand::Named(named) => Tree::from(*named),
             Operand::Headed(head, rest) => rest
                 .into_iter()
-                .fold(Tree::from(*head), |term, rest| rest.on(term)),
+                .fold(Tree::from(*head), |selected, rest| rest.on(selected)),
             Operand::AnnotatedName(head) => {
                 let AnnotatedName {
                     name,
@@ -1337,7 +1337,7 @@ impl From<Operand> for Tree {
                         .collect(),
                 };
                 rest.into_iter()
-                    .fold(qualident.on(base), |term, rest| rest.on(term))
+                    .fold(qualident.on(base), |selected, rest| rest.on(selected))
             }
             Operand::Annotated(annotations, reference) => {
                 let Tree { kind, children } = *reference;
@@ -1389,11 +1389,12 @@ impl From<Operand> for Tree {
                         Piece::Token(close),
                     ],
                 };
-                rest.into_iter().fold(tree, |term, rest| rest.on(term))
+                rest.into_iter()
+                    .fold(tree, |selected, rest| rest.on(selected))
             }
             Operand::Lambda(lambda, rest) => rest
                 .into_iter()
-                .fold(Tree::from(*lambda), |term, rest| rest.on(term)),
+                .fold(Tree::from(*lambda), |selected, rest| rest.on(selected)),
             Operand::Prefix(operator, operand) => Tree {
                 kind: NodeKind::Unary,
                 children: vec![Piece::Token(operator), Tree::from(*operand).into()],
@@ -1656,7 +1657,8 @@ impl From<Named> for Tree {
             Read::Referenced { fields } => class(fields),
             Read::Qualified(qualident) => qualident.on(named),
         };
-        rest.into_iter().fold(base, |term, rest| rest.on(term))
+        rest.into_iter()
+            .fold(base, |selected, rest| rest.on(selected))
     }
 }
 
@@ -1697,7 +1699,8 @@ impl From<BasicTerm> for Tree {
                 rest,
             } => (literal.on(keyword(NodeKind::VoidType, void)), rest),
         };
-        rest.into_iter().fold(literal, |term, rest| rest.on(term))
+        rest.into_iter()
+            .fold(literal, |selected, rest| rest.on(selected))
     }
 }
 
@@ -1754,9 +1757,9 @@ impl Tested {
                     Some(Referenced { rest, postfixes }) => Piece::from(
                         postfixes
                             .into_iter()
-                            .fold(rest.on(bracketed), |term, operator| Tree {
+                            .fold(rest.on(bracketed), |selected, operator| Tree {
                                 kind: NodeKind::Postfix,
-                                children: vec![term.into(), Piece::Token(operator)],
+                                children: vec![selected.into(), Piece::Token(operator)],
                             }),
                     ),
                     None => Piece::Tree(bracketed),

@@ -327,8 +327,8 @@ fn type_position(ty: &Type) -> usize {
     }
 }
 
-fn term_position(term: &Tree, start: usize) -> usize {
-    match term {
+fn term_position(tree: &Tree, start: usize) -> usize {
+    match tree {
         Tree {
             kind: NodeKind::MethodReference | NodeKind::Lambda,
             ..
@@ -379,8 +379,8 @@ fn tree_position(tree: &Tree, start: usize) -> usize {
     }
 }
 
-fn statement_expression(term: Tree, (start, split): Spot) -> Result<StatementExpression, Failure> {
-    let expressed = match &term {
+fn statement_expression(tree: Tree, (start, split): Spot) -> Result<StatementExpression, Failure> {
+    let expressed = match &tree {
         Tree {
             kind: NodeKind::Unary,
             children,
@@ -404,11 +404,11 @@ fn statement_expression(term: Tree, (start, split): Spot) -> Result<StatementExp
         },
     };
     match expressed {
-        Expressed::Statement => Ok(StatementExpression(term)),
+        Expressed::Statement => Ok(StatementExpression(tree)),
         Expressed::Other => Err(Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::NotAStatement,
-                rule: Rule::Earlier(term_position(&term, start)),
+                rule: Rule::Earlier(term_position(&tree, start)),
                 at: start,
                 split,
             }),
@@ -755,8 +755,8 @@ impl Grammar for ResourceGrammar {
                 }
                 Decision::Label | Decision::Select | Decision::Expression => {
                     let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-                    let term = Tree::from(assigned);
-                    match &term {
+                    let tree = Tree::from(assigned);
+                    match &tree {
                         Tree {
                             kind:
                                 NodeKind::Name
@@ -764,8 +764,8 @@ impl Grammar for ResourceGrammar {
                                 | NodeKind::This
                                 | NodeKind::ClassLiteral,
                             ..
-                        } => Ok((Resource::Expression(term), rest)),
-                        _ => Err(refused(term_position(&term, input.pos))),
+                        } => Ok((Resource::Expression(tree), rest)),
+                        _ => Err(refused(term_position(&tree, input.pos))),
                     }
                 }
             },

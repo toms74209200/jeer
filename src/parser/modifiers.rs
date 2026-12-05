@@ -505,7 +505,7 @@ impl From<ElementValue> for Tree {
                     .chain([Piece::Token(close)])
                     .collect(),
             },
-            ElementValue::Expression(term) => term,
+            ElementValue::Expression(tree) => tree,
         }
     }
 }
