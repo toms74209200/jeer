@@ -17,15 +17,16 @@ use crate::parser::case_labels::CaseLabel;
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
 use crate::parser::control::{Catch, Handled, If, Resources, Simple};
 use crate::parser::declarations::{
-    Body, Declarator as TypedDeclarator, Field, FormalParameters, Initializer, LocalDeclarators,
-    Member, Method, Parameter, Returns,
+    Body, Declarator as TypedDeclarator, Field, Initializer, LocalDeclarators, Member, Method,
+    Parameter, Returns,
 };
 use crate::parser::grammar::Lexeme;
-use crate::parser::modifiers::ElementValue;
+use crate::parser::modifiers::{Annotation, ElementValue};
 use crate::parser::switch::{Entry, Label, RuleBody};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
-    ClassBody, Clause, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration, TypeParameters,
+    ClassBody, Clause, Component, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration,
+    TypeParameters,
 };
 use crate::parser::types::{
     Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
@@ -124,6 +125,61 @@ fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragm
             ),
         })
         .collect()
+}
+
+struct Formal<'a> {
+    ty: &'a TypeOrVoid,
+    varargs: Option<(&'a [Annotation], &'a Lexeme)>,
+    named: Named<'a>,
+}
+
+enum Named<'a> {
+    Name(&'a Lexeme, &'a [Dimension]),
+    Receiver(Option<&'a (Lexeme, Lexeme)>, &'a Lexeme),
+}
+
+impl<'a> From<&'a Parameter> for Formal<'a> {
+    fn from(parameter: &'a Parameter) -> Self {
+        match parameter {
+            Parameter::Formal {
+                ty,
+                annotations,
+                ellipsis,
+                name,
+                dimensions,
+                ..
+            } => Formal {
+                ty,
+                varargs: ellipsis
+                    .as_ref()
+                    .map(|ellipsis| (annotations.as_slice(), ellipsis)),
+                named: Named::Name(name, dimensions),
+            },
+            Parameter::Receiver {
+                ty,
+                qualifier,
+                this,
+                ..
+            } => Formal {
+                ty,
+                varargs: None,
+                named: Named::Receiver(qualifier.as_ref(), this),
+            },
+        }
+    }
+}
+
+impl<'a> From<&'a Component> for Formal<'a> {
+    fn from(component: &'a Component) -> Self {
+        Formal {
+            ty: &component.ty,
+            varargs: component
+                .ellipsis
+                .as_ref()
+                .map(|ellipsis| (component.annotations.as_slice(), ellipsis)),
+            named: Named::Name(&component.name, &[]),
+        }
+    }
 }
 
 struct Declarator<'a> {
@@ -704,9 +760,8 @@ impl<'a> Visitor<'a> {
                 for header_node in
                     of(NodeKind::RecordHeader).filter(|_| header.components.is_some())
                 {
-                    let components = &header_node.children[1..header_node.children.len() - 1];
                     self.builder.add(FILL)?;
-                    self.formals(components)?;
+                    self.typed_formals(&header.components, header_node)?;
                 }
                 self.token(&header.close.token, ZERO, None)?;
                 for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
@@ -1776,13 +1831,16 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    fn typed_formals(
+    fn typed_formals<P>(
         &mut self,
-        formals: &'a FormalParameters,
+        parameters: &'a Option<(P, Vec<(Lexeme, P)>)>,
         node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    ) -> Result<(), Unformatted>
+    where
+        &'a P: Into<Formal<'a>>,
+    {
         self.builder.add(OPEN_ZERO)?;
-        let listed = formals.parameters.iter().flat_map(|(first, rest)| {
+        let listed = parameters.iter().flat_map(|(first, rest)| {
             std::iter::once(first)
                 .chain(rest.iter().map(|(_, parameter)| parameter))
                 .zip(
@@ -1799,21 +1857,19 @@ impl<'a> Visitor<'a> {
                 self.builder.add(SPACE_BREAK)?;
             }
             self.sync(parameter_node)?;
-            self.typed_parameter(parameter, parameter_node, comma)?;
+            self.typed_parameter(parameter.into(), parameter_node, comma)?;
         }
         self.builder.add(CLOSE)
     }
 
     fn typed_parameter(
         &mut self,
-        parameter: &'a Parameter,
+        formal: Formal<'a>,
         node: &'a Node,
         comma: Option<&'a Lexeme>,
     ) -> Result<(), Unformatted> {
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        let ty = match parameter {
-            Parameter::Formal { ty, .. } | Parameter::Receiver { ty, .. } => ty,
-        };
+        let ty = formal.ty;
         for (modifiers, ty_node) in nodes
             .iter()
             .copied()
@@ -1861,12 +1917,7 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                 }
             }
-            if let Parameter::Formal {
-                annotations,
-                ellipsis: Some(ellipsis),
-                ..
-            } = parameter
-            {
+            if let Some((annotations, ellipsis)) = formal.varargs {
                 match annotations.is_empty() {
                     true => self.builder.add(FILL)?,
                     false => {
@@ -1900,16 +1951,12 @@ impl<'a> Visitor<'a> {
                 Box::new(PLUS_FOUR),
                 Box::new(ZERO),
             )))?;
-            match parameter {
-                Parameter::Formal {
-                    name, dimensions, ..
-                } => {
+            match formal.named {
+                Named::Name(name, dimensions) => {
                     self.token(&name.token, ZERO, None)?;
                     self.typed_dimensions(dimensions, node)?;
                 }
-                Parameter::Receiver {
-                    qualifier, this, ..
-                } => {
+                Named::Receiver(qualifier, this) => {
                     if let Some((name, dot)) = qualifier {
                         self.token(&name.token, ZERO, None)?;
                         self.token(&dot.token, ZERO, None)?;
@@ -3443,7 +3490,7 @@ impl<'a> Visitor<'a> {
             of(NodeKind::FormalParameters).filter(|_| method.formals.parameters.is_some())
         {
             self.builder.add(FILL)?;
-            self.typed_formals(&method.formals, formals)?;
+            self.typed_formals(&method.formals.parameters, formals)?;
         }
         self.token(&method.formals.close.token, ZERO, None)?;
         let dimensions = node
