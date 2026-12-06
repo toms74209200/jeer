@@ -1,0 +1,21 @@
+# Format operators and type tests from the typed tree
+
+Bounded context: `gjf` (`src/gjf/`). Part of task 168b, after task 167r exposes the parser's expression types.
+
+GJF's JavaInputAstVisitor over the new parser's types, as tasks 168a1 to 168a4 did for declarations and statements: each visit takes the construct's type, hands what it does not visit yet to the `Node` visitor by its token span, and runs on every fixture and the dev corpus from its first commit.
+
+Unary, binary, conditional and assignment expressions, casts and type tests with their patterns (visitUnary, visitBinary and its flattened operator chains, visitConditionalExpression, visitAssignment, visitCompoundAssignment, visitTypeCast, visitInstanceOf, the patterns of visitCase's labels).
+
+The cases the first parser's visitor tasks held, oracle against it:
+- GJF's token check on a type test's dropped annotations (task 164cb's review, checked on the oracle): javac drops the modifiers' annotations of `a instanceof @A B[].x` and the annotations before term3Rest's `.` in `a instanceof B[].x @A() .y` and `@A(1) .y`, so GJF fails with `did not generate token "@"` and `expected token: '@'; generated . instead`, where jeer formats them or reports `illegal start of type` after its cleanups turn `@A()` into `@A`; oracle fixtures first
+- GJF's failures on a type test's type that term3Rest turns into a method reference, or that takes type arguments after its brackets (task 167b, checked on the oracle). These pass javac's parser, and jeer's parser refuses them at the `@` (`illegal start of expression`, the oracle's line) until this visitor reproduces GJF's failure:
+  - javac drops the annotations before the brackets that `::` follows: `a instanceof B<T> @A []::m` and `a instanceof B<T>.C @A []::m` (`expected token: '@'; generated : instead`)
+  - an annotated type test whose type ends in a method reference: `a instanceof @A B<T>[]::m` and `a instanceof @A B[].x[]::m` (`java.lang.AssertionError: Unexpected type tree: ...`, LINE_UNDEFINED)
+  - an annotated type test with type arguments after its brackets: `a instanceof @A B[]<T>` and `a instanceof @A B[]<T>.x` (`did not generate token "@"`)
+  - fixtures: reject-instanceof-generic-annotated-array-method-reference, reject-instanceof-member-annotated-array-method-reference, reject-instanceof-annotation-generic-array-method-reference, reject-instanceof-annotation-array-select-array-method-reference, reject-instanceof-annotation-array-type-arguments and reject-instanceof-annotation-array-type-arguments-select
+- GJF's token check on modifiers javac drops before an underscore pattern (task 165ca): `case R(final _)` passes javac's parser (parsePattern's AnyPattern drops optFinal's modifiers) and GJF reports `expected token: 'final'; generated _ instead`; the parser rejects them at the underscore, the oracle's line, until this task: then it drops them as javac does, the visitor reports the check, and reject-case-final-underscore-component passes with GJF's message and line
+
+## Done when
+- Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first, and the fixtures above pass with their skip markers deleted, each rejected one with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
+- Every operator expression, cast, type test and pattern is visited from the typed tree, with no deferral
+- Every fixture and the dev corpus pass
