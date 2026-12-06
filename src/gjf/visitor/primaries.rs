@@ -121,7 +121,15 @@ impl<'a> Visitor<'a> {
                     }
                     Ok(())
                 }
-                Created::Initialized { .. } | Created::Sized { .. } => self.scan(node),
+                Created::Initialized {
+                    first,
+                    more,
+                    initializer,
+                    ..
+                } => self.typed_initialized_array(&creator.new, (first, more), initializer, node),
+                Created::Sized {
+                    first, more, empty, ..
+                } => self.typed_sized_array(&creator.new, (first, more), empty, node),
             },
             Head::Negative(minus, literal) => {
                 self.sync(node)?;

@@ -16,6 +16,7 @@ use crate::parser::blocks::{
 use crate::parser::case_labels::CaseLabel;
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
 use crate::parser::control::{Catch, Handled, If, Resources, Simple};
+use crate::parser::creators::ArrayInitializer;
 use crate::parser::declarations::{
     Body, Declarator as TypedDeclarator, Field, Initializer, LocalDeclarators, Member, Method,
     Parameter, Returns,
@@ -68,7 +69,7 @@ fn optional(rest: &[Element], kind: NodeKind) -> (Option<&Node>, &[Element]) {
 
 #[derive(Clone, Copy)]
 enum Value<'a> {
-    Array(&'a Node),
+    Array(&'a ArrayInitializer, &'a Node),
     Expression(&'a Expression, &'a Node),
 }
 
@@ -118,7 +119,7 @@ fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragm
             initializer: declarator.initializer.as_ref().zip(value).map(
                 |((equals, initializer), value)| {
                     let assigned = match initializer {
-                        Initializer::Array(_) => Value::Array(value),
+                        Initializer::Array(array) => Value::Array(array, value),
                         Initializer::Expression(expression) => Value::Expression(expression, value),
                     };
                     (equals, assigned)
@@ -2061,10 +2062,10 @@ impl<'a> Visitor<'a> {
                         self.builder.add(SPACE)?;
                         self.token(&equals.token, ZERO, None)?;
                         match value {
-                            Initializer::Array(_) => {
+                            Initializer::Array(array) => {
                                 self.builder.add(Op::Open(MINUS_FOUR))?;
                                 self.builder.add(SPACE)?;
-                                self.array_initializer(value_node, None)?;
+                                self.typed_array_initializer(array, value_node, None)?;
                             }
                             Initializer::Expression(expression) => {
                                 self.builder.add(Op::Open(Indent::If(
@@ -2113,7 +2114,9 @@ impl<'a> Visitor<'a> {
                             self.builder.add(OPEN_PLUS_FOUR)?;
                             self.builder.add(SPACE_BREAK)?;
                             match initializer {
-                                Initializer::Array(_) => self.scan(value)?,
+                                Initializer::Array(array) => {
+                                    self.typed_array_initializer(array, value, None)?;
+                                }
                                 Initializer::Expression(expression) => {
                                     self.typed_expression(expression, value)?;
                                 }
@@ -2150,7 +2153,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_dimensions(
         &mut self,
-        dimensions: &'a [Dimension],
+        dimensions: impl IntoIterator<Item = &'a Dimension>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         let dimension_nodes = node
@@ -2158,7 +2161,7 @@ impl<'a> Visitor<'a> {
             .iter()
             .filter_map(NODE)
             .filter(|child| child.kind == NodeKind::Dimension);
-        for (dimension, dimension_node) in dimensions.iter().zip(dimension_nodes) {
+        for (dimension, dimension_node) in dimensions.into_iter().zip(dimension_nodes) {
             match dimension.annotations.is_empty() {
                 true => self.builder.add(FILL)?,
                 false => {
@@ -2999,7 +3002,9 @@ impl<'a> Visitor<'a> {
                             self.builder.add(OPEN_PLUS_FOUR)?;
                             self.builder.add(SPACE_BREAK)?;
                             match value {
-                                Value::Array(value) => self.scan(value)?,
+                                Value::Array(array, value) => {
+                                    self.typed_array_initializer(array, value, None)?;
+                                }
                                 Value::Expression(expression, value) => {
                                     self.typed_expression(expression, value)?;
                                 }
@@ -3080,10 +3085,10 @@ impl<'a> Visitor<'a> {
                 self.builder.add(SPACE)?;
                 self.token(&equals.token, ZERO, None)?;
                 match value {
-                    Value::Array(value) => {
+                    Value::Array(array, value) => {
                         self.builder.add(Op::Open(MINUS_FOUR))?;
                         self.builder.add(SPACE)?;
-                        self.array_initializer(value, None)?;
+                        self.typed_array_initializer(array, value, None)?;
                     }
                     Value::Expression(expression, value) => {
                         self.builder.add(Op::Open(Indent::If(
