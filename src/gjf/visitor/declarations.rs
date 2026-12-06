@@ -11,14 +11,16 @@ use super::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use crate::parser::blocks::Block;
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
-use crate::parser::declarations::{Body, Member, Method, Returns};
+use crate::parser::declarations::{
+    Body, Declarator as TypedDeclarator, Field, Initializer, Member, Method, Returns,
+};
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::ElementValue;
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
     ClassBody, Clause, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration, TypeParameters,
 };
-use crate::parser::types::{Base, BaseKind, Type, TypeOrVoid};
+use crate::parser::types::{Base, BaseKind, Dimension, Type, TypeOrVoid};
 use crate::parser::units::{Import, ImportTail};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1000,15 +1002,9 @@ impl<'a> Visitor<'a> {
                     self.type_declaration(declaration, node)?;
                     Ok(Some(gets_blank))
                 }
-                Member::Field(_) => {
+                Member::Field(field) => {
                     let gets_blank = self.member_blank_line(true, last, first_blank_line)?;
-                    for modifiers in node.children.iter().filter_map(NODE).take(1) {
-                        self.variables(
-                            node,
-                            Declaration::Field,
-                            field_annotation_direction(modifiers),
-                        )?;
-                    }
+                    self.typed_field(field, node)?;
                     Ok(Some(gets_blank))
                 }
                 Member::Method(method) => {
@@ -1704,6 +1700,187 @@ impl<'a> Visitor<'a> {
             first = false;
         }
         self.builder.add(CLOSE)
+    }
+
+    fn typed_field(&mut self, field: &'a Field, node: &'a Node) -> Result<(), Unformatted> {
+        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        let declarators = std::iter::once((None, &field.declarators.first)).chain(
+            field
+                .declarators
+                .rest
+                .iter()
+                .map(|(comma, declarator)| (Some(comma), declarator)),
+        );
+        let fragments: Vec<(Option<&'a Lexeme>, &'a TypedDeclarator, &'a Node)> = declarators
+            .zip(nodes.iter().copied().skip(2))
+            .map(|((comma, declarator), fragment)| (comma, declarator, fragment))
+            .collect();
+        if field.declarators.rest.is_empty() {
+            self.markdown_javadoc(node)?;
+        }
+        self.sync(node)?;
+        for (modifiers, ty) in nodes
+            .iter()
+            .copied()
+            .zip(nodes.iter().copied().skip(1))
+            .take(1)
+        {
+            let direction = field_annotation_direction(modifiers);
+            match fragments.as_slice() {
+                [(_, declarator, fragment)] => {
+                    let type_break = self.builder.tag();
+                    let annotation_break = self.builder.tag();
+                    let blank_line = BlankLine::Conditional(vec![annotation_break]);
+                    self.builder.add(Op::BlankLine(blank_line.clone()))?;
+                    self.builder.add(OPEN_ZERO)?;
+                    let annotations =
+                        self.modifiers(modifiers, direction, Some(annotation_break))?;
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    self.builder.add(OPEN_ZERO)?;
+                    self.builder.add(OPEN_ZERO)?;
+                    self.inline_annotations(&annotations)?;
+                    if !annotations.is_empty() {
+                        self.builder.add(FILL_SPACE)?;
+                    }
+                    self.field_type(&field.ty, ty)?;
+                    self.builder.add(CLOSE)?;
+                    self.builder.add(Op::Break {
+                        mode: BreakMode::Fill,
+                        flat: " ",
+                        plus_indent: ZERO,
+                        tag: Some(type_break),
+                    })?;
+                    self.builder.add(Op::Open(Indent::If(
+                        type_break,
+                        Box::new(PLUS_FOUR),
+                        Box::new(ZERO),
+                    )))?;
+                    self.token(&declarator.name.token, ZERO, None)?;
+                    self.typed_dimensions(&declarator.dimensions, fragment)?;
+                    self.builder.add(CLOSE)?;
+                    self.builder.add(CLOSE)?;
+                    for ((equals, value), value_node) in declarator.initializer.iter().zip(
+                        fragment
+                            .children
+                            .iter()
+                            .filter_map(NODE)
+                            .filter(|child| child.kind != NodeKind::Dimension),
+                    ) {
+                        self.builder.add(SPACE)?;
+                        self.token(&equals.token, ZERO, None)?;
+                        match value {
+                            Initializer::Array(_) => {
+                                self.builder.add(Op::Open(MINUS_FOUR))?;
+                                self.builder.add(SPACE)?;
+                                self.array_initializer(value_node, None)?;
+                            }
+                            Initializer::Expression(_) => {
+                                self.builder.add(Op::Open(Indent::If(
+                                    type_break,
+                                    Box::new(PLUS_FOUR),
+                                    Box::new(ZERO),
+                                )))?;
+                                self.builder.add(FILL_SPACE)?;
+                                self.scan(value_node)?;
+                            }
+                        }
+                        self.builder.add(CLOSE)?;
+                    }
+                    self.token(&field.semicolon.token, ZERO, None)?;
+                    self.builder.add(CLOSE)?;
+                    self.builder.add(CLOSE)?;
+                    self.builder.add(Op::BlankLine(blank_line))?;
+                }
+                _ => {
+                    self.builder.add(OPEN_ZERO)?;
+                    let annotations = self.modifiers(modifiers, direction, None)?;
+                    self.inline_annotations(&annotations)?;
+                    if !annotations.is_empty() {
+                        self.builder.add(FILL_SPACE)?;
+                    }
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    self.builder.add(OPEN_ZERO)?;
+                    self.field_type(&field.ty, ty)?;
+                    for (index, &(comma, declarator, fragment)) in fragments.iter().enumerate() {
+                        if let Some(comma) = comma {
+                            self.token(&comma.token, ZERO, None)?;
+                        }
+                        self.builder.add(SPACE_BREAK)?;
+                        self.builder.add(OPEN_ZERO)?;
+                        self.token(&declarator.name.token, ZERO, None)?;
+                        self.typed_dimensions(&declarator.dimensions, fragment)?;
+                        for ((equals, _), value) in declarator.initializer.iter().zip(
+                            fragment
+                                .children
+                                .iter()
+                                .filter_map(NODE)
+                                .filter(|child| child.kind != NodeKind::Dimension),
+                        ) {
+                            self.builder.add(SPACE)?;
+                            self.token(&equals.token, ZERO, None)?;
+                            self.builder.add(OPEN_PLUS_FOUR)?;
+                            self.builder.add(SPACE_BREAK)?;
+                            self.scan(value)?;
+                            self.builder.add(CLOSE)?;
+                        }
+                        self.builder.add(CLOSE)?;
+                        if index == 0 {
+                            self.builder.add(CLOSE)?;
+                        }
+                    }
+                    self.builder.add(CLOSE)?;
+                    self.token(&field.semicolon.token, ZERO, None)?;
+                    self.builder.add(CLOSE)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn field_type(&mut self, ty: &'a Type, node: &'a Node) -> Result<(), Unformatted> {
+        match ty.dimensions.is_empty() {
+            true => self.scan(node)?,
+            false => {
+                for base in node.children.iter().filter_map(NODE).take(1) {
+                    self.scan(base)?;
+                }
+            }
+        }
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        self.typed_dimensions(&ty.dimensions, node)?;
+        self.builder.add(CLOSE)
+    }
+
+    fn typed_dimensions(
+        &mut self,
+        dimensions: &'a [Dimension],
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        let dimension_nodes = node
+            .children
+            .iter()
+            .filter_map(NODE)
+            .filter(|child| child.kind == NodeKind::Dimension);
+        for (dimension, dimension_node) in dimensions.iter().zip(dimension_nodes) {
+            match dimension.annotations.is_empty() {
+                true => self.builder.add(FILL)?,
+                false => {
+                    self.builder.add(FILL_SPACE)?;
+                    for (index, annotation) in
+                        dimension_node.children.iter().filter_map(NODE).enumerate()
+                    {
+                        if index > 0 {
+                            self.builder.add(FILL_SPACE)?;
+                        }
+                        self.annotation(annotation)?;
+                    }
+                    self.builder.add(FILL_SPACE)?;
+                }
+            }
+            self.token(&dimension.open.token, ZERO, None)?;
+            self.token(&dimension.close.token, ZERO, None)?;
+        }
+        Ok(())
     }
 
     fn typed_compact(
