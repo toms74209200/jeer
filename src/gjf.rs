@@ -300,6 +300,22 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-primitive-array-method-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-primitive-array-method-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-class-array-method-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-class-array-method-after-newline/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
             ),
