@@ -16,6 +16,7 @@ use super::types::{
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
+#[derive(Clone)]
 pub(super) struct Selected {
     pub(super) annotations: Vec<Annotation>,
     pub(super) dot: Lexeme,
@@ -24,21 +25,25 @@ pub(super) struct Selected {
     pub(super) arguments: Option<TypeArguments>,
 }
 
+#[derive(Clone)]
 pub(super) struct Bracketed {
     pub(super) first: Dimension,
     pub(super) dimensions: Vec<Dimension>,
 }
 
+#[derive(Clone)]
 pub(super) struct TypeRest {
     pub(super) selected: Vec<Selected>,
     pub(super) bracketed: Option<Bracketed>,
 }
 
+#[derive(Clone)]
 pub(super) struct Referenced {
     pub(super) rest: Vec<Rest>,
     pub(super) postfixes: Vec<Lexeme>,
 }
 
+#[derive(Clone)]
 pub(super) enum TestedType {
     Void(Unrestricted<TypeOrVoid>),
     Type {
@@ -49,11 +54,13 @@ pub(super) enum TestedType {
     },
 }
 
+#[derive(Clone)]
 pub(super) struct Tested {
     pub(super) modifiers: Modifiers,
     pub(super) ty: TestedType,
 }
 
+#[derive(Clone)]
 pub(super) enum Target {
     Type(Box<Tested>),
     Binding(Box<Tested>, Lexeme),

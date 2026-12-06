@@ -16,6 +16,7 @@ use super::switch::{SwitchGrammar, Switching};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use std::marker::PhantomData;
 
+#[derive(Clone)]
 pub(super) enum Operand {
     Lambda(Box<Lambda>, Vec<Rest>),
     Cast(Box<Cast>),
@@ -29,12 +30,14 @@ pub(super) enum Operand {
     Postfix(Box<Operand>, Lexeme),
 }
 
+#[derive(Clone)]
 pub(super) enum Operation {
     Operand(Operand),
     Binary(Box<Operation>, Lexeme, Box<Operation>),
     TypeTest(Box<Operation>, Lexeme, Target),
 }
 
+#[derive(Clone)]
 pub(super) struct Branches {
     pub(super) question: Lexeme,
     pub(super) then: Box<Assigned>,
@@ -42,11 +45,13 @@ pub(super) struct Branches {
     pub(super) otherwise: Box<Conditioned>,
 }
 
+#[derive(Clone)]
 pub(super) struct Conditioned {
     pub(super) condition: Operation,
     pub(super) branches: Option<Branches>,
 }
 
+#[derive(Clone)]
 pub(super) struct Assigned {
     pub(super) target: Conditioned,
     pub(super) value: Option<(Lexeme, Box<Assigned>)>,

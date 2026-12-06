@@ -15,17 +15,20 @@ use super::types::TYPE;
 use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
+#[derive(Clone)]
 pub(super) struct CompilationUnit {
     package: Option<Package>,
     items: Vec<Item>,
 }
 
+#[derive(Clone)]
 struct Package {
     modifiers: Modifiers,
     keyword: Lexeme,
     body: PackageBody,
 }
 
+#[derive(Clone)]
 struct Module {
     modifiers: Modifiers,
     open: Option<Lexeme>,
@@ -33,6 +36,7 @@ struct Module {
     body: ModuleBody,
 }
 
+#[derive(Clone)]
 enum Item {
     Import { keyword: Lexeme, body: Box<Import> },
     Empty(Lexeme),
@@ -588,7 +592,7 @@ mod tests {
         ];
         for (source, expected) in cases {
             let result = crate::parser::parse(source)
-                .map(|unit| unit.tree.to_string())
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(

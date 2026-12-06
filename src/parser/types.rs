@@ -59,6 +59,7 @@ pub(super) struct TypeName {
     pub(super) kind: NameKind,
 }
 
+#[derive(Clone)]
 pub(super) struct Member<A> {
     pub(super) dot: Lexeme,
     pub(super) annotations: Vec<Annotation>,
@@ -66,27 +67,32 @@ pub(super) struct Member<A> {
     pub(super) arguments: Option<A>,
 }
 
+#[derive(Clone)]
 pub(super) struct ClassType<A> {
     pub(super) name: TypeName,
     pub(super) arguments: Option<A>,
     pub(super) members: Vec<Member<A>>,
 }
 
+#[derive(Clone)]
 pub(super) enum BaseKind<A> {
     Primitive(Lexeme),
     Class(ClassType<A>),
 }
 
+#[derive(Clone)]
 pub(super) struct Base<A> {
     pub(super) annotations: Vec<Annotation>,
     pub(super) kind: BaseKind<A>,
 }
 
+#[derive(Clone)]
 pub(super) struct Type<A = TypeArguments> {
     pub(super) base: Base<A>,
     pub(super) dimensions: Vec<Dimension>,
 }
 
+#[derive(Clone)]
 pub(super) enum Argument {
     Type(TypeOrVoid),
     Wildcard {
@@ -96,6 +102,7 @@ pub(super) enum Argument {
     },
 }
 
+#[derive(Clone)]
 pub(super) struct TypeArguments<A = Argument> {
     pub(super) open: Lexeme,
     pub(super) first: Box<A>,
@@ -103,11 +110,13 @@ pub(super) struct TypeArguments<A = Argument> {
     pub(super) close: Closing,
 }
 
+#[derive(Clone)]
 pub(super) enum CreatorArguments<A = Argument> {
     Diamond { open: Lexeme, close: Lexeme },
     Arguments(TypeArguments<A>),
 }
 
+#[derive(Clone)]
 pub(super) enum TypeOrVoid {
     Void {
         annotations: Vec<Annotation>,
@@ -116,6 +125,7 @@ pub(super) enum TypeOrVoid {
     Type(Type),
 }
 
+#[derive(Clone)]
 pub(super) struct Unrestricted<T>(pub(super) T);
 
 pub(super) enum Ending {
@@ -330,6 +340,7 @@ impl Grammar for SimpleName {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Dimension {
     pub(super) annotations: Vec<Annotation>,
     pub(super) open: Lexeme,

@@ -16,12 +16,14 @@ use super::types::{
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
+#[derive(Clone)]
 pub(super) struct Lambda {
     pub(super) parameters: Parameters,
     pub(super) arrow: Lexeme,
     pub(super) body: Body,
 }
 
+#[derive(Clone)]
 pub(super) enum Body {
     Block(Block),
     Expression(Box<Assigned>),
@@ -29,22 +31,26 @@ pub(super) enum Body {
 
 pub(super) type Listed<P> = (P, Vec<(Lexeme, P)>);
 
+#[derive(Clone)]
 pub(super) enum Parameters {
     Single(Lexeme),
     Implicit(Enclosed<Listed<Implicit>>),
     Explicit(Box<Enclosed<Option<Listed<Explicit>>>>),
 }
 
+#[derive(Clone)]
 pub(super) struct Enclosed<L> {
     pub(super) open: Lexeme,
     pub(super) listed: L,
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct Implicit {
     pub(super) name: Option<Lexeme>,
 }
 
+#[derive(Clone)]
 pub(super) struct Explicit {
     pub(super) modifiers: Modifiers,
     pub(super) declared: TypeOrVoid,

@@ -97,6 +97,7 @@ fn parenthesized(
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Yield {
     pub(super) keyword: Lexeme,
     pub(super) value: Tree,
@@ -122,11 +123,13 @@ impl Grammar for YieldStatement {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Guard {
     pub(super) keyword: Lexeme,
     pub(super) condition: Tree,
 }
 
+#[derive(Clone)]
 pub(super) enum Label {
     Default(Lexeme),
     Case {
@@ -205,6 +208,7 @@ impl Grammar for SwitchLabel {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum RuleBody {
     Block(Block),
     Throw(Thrown),
@@ -218,6 +222,7 @@ pub(super) enum RuleBody {
     },
 }
 
+#[derive(Clone)]
 pub(super) enum Entry {
     Rule {
         label: Label,
@@ -342,12 +347,14 @@ impl Grammar for SwitchEntry {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct SwitchBlock {
     pub(super) open: Lexeme,
     pub(super) entries: Vec<Entry>,
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct Switch {
     pub(super) keyword: Lexeme,
     pub(super) selector: Condition,

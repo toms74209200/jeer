@@ -15,6 +15,7 @@ pub(super) enum Analyzed {
     Expression,
 }
 
+#[derive(Clone)]
 pub(super) enum CaseLabel {
     Default(Lexeme),
     Null(Assigned),
@@ -22,6 +23,7 @@ pub(super) enum CaseLabel {
     Constant(Assigned),
 }
 
+#[derive(Clone)]
 pub(super) struct CaseLabels {
     pub(super) first: CaseLabel,
     pub(super) rest: Vec<(Lexeme, CaseLabel)>,

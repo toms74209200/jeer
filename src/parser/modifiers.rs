@@ -55,11 +55,13 @@ pub(super) const JAVAC_FLAG_ORDER: [(Flag, &str); 16] = [
     (Flag::NonSealed, "non-sealed"),
 ];
 
+#[derive(Clone)]
 pub(super) struct QualifiedName {
     first: Lexeme,
     rest: Vec<(Lexeme, Lexeme)>,
 }
 
+#[derive(Clone)]
 pub(super) enum ElementValue {
     Annotation(Box<Annotation>),
     Array {
@@ -70,6 +72,7 @@ pub(super) enum ElementValue {
     Expression(Tree),
 }
 
+#[derive(Clone)]
 pub(super) enum Argument {
     Pair {
         name: Lexeme,
@@ -79,24 +82,27 @@ pub(super) enum Argument {
     Value(ElementValue),
 }
 
+#[derive(Clone)]
 pub(super) struct Arguments {
     open: Lexeme,
     listed: Option<(Argument, Vec<(Lexeme, Argument)>)>,
     close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct Annotation {
     pub(super) at: Lexeme,
     name: QualifiedName,
     arguments: Option<Arguments>,
 }
 
+#[derive(Clone)]
 pub(super) enum Modifier {
     Keyword(Lexeme),
     Annotation(Box<Annotation>),
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Modifiers {
     modifiers: Vec<Modifier>,
     pub(super) flags: Vec<Flag>,

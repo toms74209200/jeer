@@ -120,6 +120,7 @@ type Annotated = (Lexeme, (Vec<Annotation>, Lexeme));
 
 type Ended = (Annotated, (usize, Option<Token>));
 
+#[derive(Clone)]
 pub(super) struct AnnotatedName {
     pub(super) name: Lexeme,
     pub(super) class: Vec<Annotated>,
