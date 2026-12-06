@@ -1255,6 +1255,31 @@ mod tests {
     }
 
     #[test]
+    fn when_format_with_imports_then_returns_the_oracle_output() {
+        let cases = [
+            (
+                "import static a.B.c;\nclass A {}\n",
+                "import static a.B.c;\n\nclass A {}\n",
+            ),
+            (
+                "import static a.B.*;\nclass A {}\n",
+                "import static a.B.*;\n\nclass A {}\n",
+            ),
+            (
+                "import a.B;\nB b;\nvoid main() {}\n",
+                "import a.B;\n\nB b;\n\nvoid main() {}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let unit = parser::parse(input).ok();
+
+            let formatted = unit.map(|unit| format(input, &unit));
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
     fn when_format_with_modules_then_returns_the_oracle_output() {
         let cases = [
             (

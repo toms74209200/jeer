@@ -91,15 +91,11 @@ impl<'a> Visitor<'a> {
             .enumerate()
             .map(|(index, (item, node))| (index, item, node))
             .collect();
-        let members: Vec<&'a Node> = items
+        let (members, emitted): (Vec<_>, Vec<_>) = items
             .iter()
-            .filter(|(_, item, _)| implicit && !matches!(item, Item::Import { .. }))
-            .map(|&(_, _, node)| node)
-            .collect();
-        for &(index, item, node) in items
-            .iter()
-            .filter(|(_, item, _)| !implicit || matches!(item, Item::Import { .. }))
-        {
+            .partition(|(_, item, _)| implicit && !matches!(item, Item::Import { .. }));
+        let members: Vec<&'a Node> = members.into_iter().map(|&(_, _, node)| node).collect();
+        for &(index, item, node) in emitted {
             let after_first = packaged > 0 || index > 0;
             match item {
                 Item::Import { keyword, body } => {
@@ -162,20 +158,23 @@ impl<'a> Visitor<'a> {
 
     fn import(&mut self, keyword: &'a Lexeme, body: &'a Import) -> Result<(), Unformatted> {
         self.builder.add(Op::Sync(keyword.token.start))?;
-        let (tokens, qualifier): (Vec<&'a Token>, bool) = match body {
+        self.token(&keyword.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        match body {
             Import::Module {
                 module,
                 name,
                 semicolon,
-            } => (
-                [keyword, module, &name.first]
-                    .into_iter()
+            } => {
+                self.token(&module.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                for part in std::iter::once(&name.first)
                     .chain(name.rest.iter().flat_map(|(dot, part)| [dot, part]))
-                    .chain([semicolon])
-                    .map(|lexeme| &lexeme.token)
-                    .collect(),
-                true,
-            ),
+                {
+                    self.token(&part.token, ZERO, None)?;
+                }
+                self.token(&semicolon.token, ZERO, None)
+            }
             Import::Type {
                 static_,
                 first,
@@ -183,6 +182,10 @@ impl<'a> Visitor<'a> {
                 tail,
                 semicolon,
             } => {
+                if let Some(keyword) = static_ {
+                    self.token(&keyword.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                }
                 let tail: Vec<&'a Lexeme> = match tail {
                     ImportTail::Star(star) => vec![star],
                     ImportTail::Names { name, more, star } => std::iter::once(name)
@@ -190,40 +193,27 @@ impl<'a> Visitor<'a> {
                         .chain(star.iter().flat_map(|(dot, star)| [dot, star]))
                         .collect(),
                 };
-                (
-                    std::iter::once(keyword)
-                        .chain(static_)
-                        .chain([first, dot])
-                        .chain(tail)
-                        .chain([semicolon])
-                        .map(|lexeme| &lexeme.token)
-                        .collect(),
-                    static_.is_some(),
-                )
-            }
-        };
-        let qualified: String = tokens[1..tokens.len() - 1]
-            .iter()
-            .filter(|token| token.kind != TokenKind::Keyword(Keyword::Static))
-            .map(|token| &self.source[token.start..token.end])
-            .collect();
-        let type_annotations = [
-            "org.jspecify.annotations.NonNull",
-            "org.jspecify.annotations.Nullable",
-            "org.checkerframework.checker.nullness.qual.NonNull",
-            "org.checkerframework.checker.nullness.qual.Nullable",
-        ];
-        if type_annotations.contains(&qualified.as_str()) {
-            let simple = qualified.rsplit('.').next().unwrap_or_default();
-            self.type_annotations.insert(simple.to_owned());
-        }
-        for (position, token) in tokens.iter().enumerate() {
-            self.token(token, ZERO, None)?;
-            if position == 0 || (position == 1 && qualifier) {
-                self.builder.add(SPACE)?;
+                let name: Vec<&'a Lexeme> = [first, dot].into_iter().chain(tail).collect();
+                let qualified: String = name
+                    .iter()
+                    .map(|part| &self.source[part.token.start..part.token.end])
+                    .collect();
+                let type_annotations = [
+                    "org.jspecify.annotations.NonNull",
+                    "org.jspecify.annotations.Nullable",
+                    "org.checkerframework.checker.nullness.qual.NonNull",
+                    "org.checkerframework.checker.nullness.qual.Nullable",
+                ];
+                if type_annotations.contains(&qualified.as_str()) {
+                    let simple = qualified.rsplit('.').next().unwrap_or_default();
+                    self.type_annotations.insert(simple.to_owned());
+                }
+                for part in name {
+                    self.token(&part.token, ZERO, None)?;
+                }
+                self.token(&semicolon.token, ZERO, None)
             }
         }
-        Ok(())
     }
 
     fn markdown_javadoc(&mut self, node: &Node) -> Result<(), Unformatted> {
