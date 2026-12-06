@@ -7,6 +7,7 @@ use super::grammar::{
     IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
     Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
 };
+use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar};
 use super::projection::Construct;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -94,12 +95,18 @@ pub(super) struct Type<A = TypeArguments> {
 
 #[derive(Clone)]
 pub(super) enum Argument {
-    Type(TypeOrVoid),
+    Type(ArgumentType),
     Wildcard {
         annotations: Vec<Annotation>,
         question: Lexeme,
-        bound: Option<(Lexeme, TypeOrVoid)>,
+        bound: Option<(Lexeme, ArgumentType)>,
     },
+}
+
+#[derive(Clone)]
+pub(super) struct ArgumentType {
+    pub(super) ty: TypeOrVoid,
+    pub(super) rest: TypeRest,
 }
 
 #[derive(Clone)]
@@ -128,16 +135,26 @@ pub(super) enum TypeOrVoid {
 #[derive(Clone)]
 pub(super) struct Unrestricted<T>(pub(super) T);
 
-pub(super) enum Ending {
-    Void(Unrestricted<TypeOrVoid>),
-    Open(Unrestricted<Type>),
-    Closed(Unrestricted<Type>),
+pub(super) enum Ending<V = Unrestricted<TypeOrVoid>, T = Unrestricted<Type>> {
+    Void(V),
+    Open(T),
+    Closed(T),
 }
 
 impl Unrestricted<TypeOrVoid> {
     pub(super) fn ending(self) -> Ending {
-        match self.0 {
-            void @ TypeOrVoid::Void { .. } => Ending::Void(Unrestricted(void)),
+        match self.0.ending() {
+            Ending::Void(void) => Ending::Void(Unrestricted(void)),
+            Ending::Open(ty) => Ending::Open(Unrestricted(ty)),
+            Ending::Closed(ty) => Ending::Closed(Unrestricted(ty)),
+        }
+    }
+}
+
+impl TypeOrVoid {
+    fn ending(self) -> Ending<TypeOrVoid, Type> {
+        match self {
+            void @ TypeOrVoid::Void { .. } => Ending::Void(void),
             TypeOrVoid::Type(ty) => {
                 let generic = match &ty.base.kind {
                     BaseKind::Class(class) => {
@@ -150,8 +167,8 @@ impl Unrestricted<TypeOrVoid> {
                     BaseKind::Primitive(_) => false,
                 };
                 match (generic, ty.dimensions.is_empty()) {
-                    (true, false) => Ending::Closed(Unrestricted(ty)),
-                    (_, _) => Ending::Open(Unrestricted(ty)),
+                    (true, false) => Ending::Closed(ty),
+                    (_, _) => Ending::Open(ty),
                 }
             }
         }
@@ -227,6 +244,32 @@ impl Annotated for Argument {
                 .chain(bound.iter().flat_map(|(_, ty)| ty.annotations()))
                 .collect(),
         }
+    }
+}
+
+impl Annotated for ArgumentType {
+    fn annotations(&self) -> Vec<&Annotation> {
+        self.ty
+            .annotations()
+            .into_iter()
+            .chain(self.rest.selected.iter().flat_map(|selected| {
+                selected
+                    .annotations
+                    .iter()
+                    .chain(&selected.type_annotations)
+                    .chain(
+                        selected
+                            .arguments
+                            .iter()
+                            .flat_map(|arguments| arguments.annotations()),
+                    )
+            }))
+            .chain(self.rest.bracketed.iter().flat_map(|bracketed| {
+                std::iter::once(&bracketed.first)
+                    .chain(&bracketed.dimensions)
+                    .flat_map(|dimension| &dimension.annotations)
+            }))
+            .collect()
     }
 }
 
@@ -423,8 +466,8 @@ const BOUND_KIND: OneOf = OneOf(&[
 type Bound = Alt<
     Seq<OneOf, Finished<TypeOrVoidGrammar<TypeGrammar>>>,
     Alt<
-        Refuse<(Lexeme, TypeOrVoid)>,
-        Alt<Refuse<(Lexeme, TypeOrVoid)>, Refuse<(Lexeme, TypeOrVoid)>>,
+        Refuse<(Lexeme, ArgumentType)>,
+        Alt<Refuse<(Lexeme, ArgumentType)>, Refuse<(Lexeme, ArgumentType)>>,
     >,
 >;
 
@@ -434,8 +477,11 @@ type ArgumentGrammar = Map<
         Alt<
             Map<Seq<Peek<Seq<OneOf, Is>>, Cut<Fail<Argument>>>, fn(((), Argument)) -> Argument>,
             Alt<
-                Map<Seq<OneOf, Opt<Bound>>, fn((Lexeme, Option<(Lexeme, TypeOrVoid)>)) -> Argument>,
-                Map<Finished<TypeOrVoidGrammar<TypeGrammar>>, fn(TypeOrVoid) -> Argument>,
+                Map<
+                    Seq<OneOf, Opt<Bound>>,
+                    fn((Lexeme, Option<(Lexeme, ArgumentType)>)) -> Argument,
+                >,
+                Map<Finished<TypeOrVoidGrammar<TypeGrammar>>, fn(ArgumentType) -> Argument>,
             >,
         >,
     >,
@@ -505,7 +551,10 @@ const ARGUMENT: ArgumentGrammar = Map(
             question,
             bound,
         },
-        Argument::Type(ty) => Argument::Type(ANNOTATED((annotations, ty))),
+        Argument::Type(ArgumentType { ty, rest }) => Argument::Type(ArgumentType {
+            ty: ANNOTATED((annotations, ty)),
+            rest,
+        }),
     },
 );
 
@@ -516,16 +565,40 @@ const ARGUMENT_LIST: ArgumentListGrammar = Seq(ARGUMENT, Many(Seq(COMMA, ARGUMEN
 #[derive(Clone, Copy)]
 pub(super) struct Finished<T>(T);
 
-impl<T: Grammar<Failure = Failure>> Grammar for Finished<T> {
-    type Output = T::Output;
+impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T> {
+    type Output = ArgumentType;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T::Output> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ArgumentType> {
         let (ty, rest) = self.0.run(input)?;
-        match rest.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Punct(Punct::Dot)) => Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
-                .run(rest)
-                .and(Ok((ty, rest))),
-            Some(TokenKind::Punct(Punct::LBracket)) => Err(Failure {
+        let unselected = |ty| ArgumentType {
+            ty,
+            rest: TypeRest {
+                selected: Vec::new(),
+                bracketed: None,
+            },
+        };
+        match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
+            (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
+                let (selected, after) = TypeRestGrammar.run(rest)?;
+                Ok((
+                    ArgumentType {
+                        ty: TypeOrVoid::Type(ty),
+                        rest: selected,
+                    },
+                    after,
+                ))
+            }
+            (Ending::Void(void), Some(TokenKind::Punct(Punct::Dot))) => {
+                Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
+                    .run(rest)
+                    .and(Ok((unselected(void), rest)))
+            }
+            (Ending::Closed(ty), Some(TokenKind::Punct(Punct::Dot))) => {
+                Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
+                    .run(rest)
+                    .and(Ok((unselected(TypeOrVoid::Type(ty)), rest)))
+            }
+            (_, Some(TokenKind::Punct(Punct::LBracket))) => Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::Expected(Accept::RightBracket),
                     rule: Rule::PreviousEnd,
@@ -534,7 +607,10 @@ impl<T: Grammar<Failure = Failure>> Grammar for Finished<T> {
                 }),
                 committed: true,
             }),
-            Some(_) | None => Ok((ty, rest)),
+            (Ending::Void(void), Some(_) | None) => Ok((unselected(void), rest)),
+            (Ending::Open(ty) | Ending::Closed(ty), Some(_) | None) => {
+                Ok((unselected(TypeOrVoid::Type(ty)), rest))
+            }
         }
     }
 }
@@ -593,7 +669,7 @@ const EXPRESSION_LIST: ExpressionListGrammar = Seq(
 
 pub(super) type ExpressionArgumentsGrammar = Map<
     Seq<OneOf, ExpressionListGrammar>,
-    fn((Lexeme, Listed<TypeOrVoid>)) -> TypeArguments<TypeOrVoid>,
+    fn((Lexeme, Listed<ArgumentType>)) -> TypeArguments<ArgumentType>,
 >;
 
 pub(super) const EXPRESSION_ARGUMENTS: ExpressionArgumentsGrammar =
@@ -627,11 +703,11 @@ pub(super) type InnerArgumentsGrammar = Map<
     Seq<
         OneOf,
         Alt<
-            Map<OneOf, fn(Lexeme) -> Opened<TypeOrVoid>>,
-            Map<ExpressionListGrammar, fn(Listed<TypeOrVoid>) -> Opened<TypeOrVoid>>,
+            Map<OneOf, fn(Lexeme) -> Opened<ArgumentType>>,
+            Map<ExpressionListGrammar, fn(Listed<ArgumentType>) -> Opened<ArgumentType>>,
         >,
     >,
-    fn((Lexeme, Opened<TypeOrVoid>)) -> CreatorArguments<TypeOrVoid>,
+    fn((Lexeme, Opened<ArgumentType>)) -> CreatorArguments<ArgumentType>,
 >;
 
 pub(super) const INNER_ARGUMENTS: InnerArgumentsGrammar = Map(
@@ -1210,6 +1286,21 @@ mod tests {
             ("<a[>", Err((3, "']' expected"))),
             ("<a[1]>", Err((3, "']' expected"))),
             ("<?[>", Err((2, "> or ',' expected"))),
+            ("<int.x>", Ok(Some("(TypeArguments (ClassType))"))),
+            (
+                "<int[].x.@A y<b>[]>",
+                Ok(Some(
+                    "(TypeArguments (ArrayType (ClassType (ClassType (ArrayType (PrimitiveType) (Dimension))) (Annotation (QualifiedName)) (TypeArguments (ClassType))) (Dimension)))",
+                )),
+            ),
+            (
+                "<? extends int.x>",
+                Ok(Some("(TypeArguments (Wildcard (ClassType)))")),
+            ),
+            ("<int.class>", Err((5, "<identifier> expected"))),
+            ("<int.<b>x>", Err((5, "illegal start of type"))),
+            ("<int.x<b>[].y>", Err((11, "> or ',' expected"))),
+            ("<a<b>[].x>", Err((7, "> or ',' expected"))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");

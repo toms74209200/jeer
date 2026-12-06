@@ -584,7 +584,7 @@ mod tests {
             ),
             (
                 "a instanceof int.x",
-                Ok("(InstanceOf (Name) (Modifiers) (ClassType (PrimitiveType)))"),
+                Ok("(InstanceOf (Name) (Modifiers) (ClassType))"),
             ),
             (
                 "a instanceof Outer.@A R()",
