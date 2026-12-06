@@ -9,7 +9,7 @@ use super::grammar::{
 use super::modifiers::{
     Annotation, ElementValue, ElementValueGrammar, Flag, Modifier, Modifiers, ModifiersGrammar,
 };
-use super::operators::Expression;
+use super::operators::{Assigned, Expression};
 use super::projection::{Construct, Piece, Tree, project};
 use super::syntax::NodeKind;
 use super::type_declarations::{
@@ -82,7 +82,7 @@ pub(super) enum Compound {
 #[derive(Clone)]
 pub(crate) enum Initializer {
     Array(ArrayInitializer),
-    Expression(Tree),
+    Expression(Box<Assigned>),
 }
 
 #[derive(Clone)]
@@ -841,7 +841,7 @@ pub(super) fn resource(variable_type: VariableType, input: Input<'_>) -> Ran<'_,
     let (named, after) = Named.run(input)?;
     let ((assign, value), rest) = Seq(Is(Accept::Assign), Expression).run(after)?;
     let declarator = Declarator {
-        initializer: Some((assign, Initializer::Expression(Tree::from(value)))),
+        initializer: Some((assign, Initializer::Expression(Box::new(value)))),
         ..named
     };
     typed(&declarator, variable_type)?;
@@ -909,7 +909,7 @@ impl Grammar for VariableInitializerGrammar {
         Alt(
             Map(ARRAY_INITIALIZER, Initializer::Array),
             Map(Expression, |assigned| {
-                Initializer::Expression(Tree::from(assigned))
+                Initializer::Expression(Box::new(assigned))
             }),
         )
         .run(input)

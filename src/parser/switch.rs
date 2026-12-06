@@ -9,8 +9,7 @@ use super::grammar::{
     Accept, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, Opt, Peek,
     Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
-use super::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
-use super::projection::Tree;
+use super::operators::{Assigned, Assignment, Expression, NO_LAMBDA_UNARY};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(crate) enum Yielding {
@@ -100,7 +99,7 @@ fn parenthesized(
 #[derive(Clone)]
 pub(crate) struct Yield {
     pub(crate) keyword: Lexeme,
-    pub(crate) value: Tree,
+    pub(crate) value: Box<Assigned>,
     pub(crate) semicolon: Lexeme,
 }
 
@@ -115,7 +114,7 @@ impl Grammar for YieldStatement {
             Seq(Any, Seq(Expression, SEMICOLON)),
             |(keyword, (value, semicolon))| Yield {
                 keyword,
-                value: Tree::from(value),
+                value: Box::new(value),
                 semicolon,
             },
         )
@@ -126,7 +125,7 @@ impl Grammar for YieldStatement {
 #[derive(Clone)]
 pub(crate) struct Guard {
     pub(crate) keyword: Lexeme,
-    pub(crate) condition: Tree,
+    pub(crate) condition: Box<Assigned>,
 }
 
 #[derive(Clone)]
@@ -153,7 +152,7 @@ impl Grammar for GuardGrammar {
             ),
             |((), (keyword, condition))| Guard {
                 keyword,
-                condition: Tree::from(condition),
+                condition: Box::new(condition),
             },
         )
         .run(input)
@@ -217,7 +216,7 @@ pub(crate) enum RuleBody {
         semicolon: Lexeme,
     },
     Value {
-        value: Tree,
+        value: Box<Assigned>,
         semicolon: Lexeme,
     },
 }
@@ -267,7 +266,7 @@ impl Grammar for RuleGrammar {
             }
             (Switching::Expression, _) => Map(Seq(Expression, SEMICOLON), |(value, semicolon)| {
                 RuleBody::Value {
-                    value: Tree::from(value),
+                    value: Box::new(value),
                     semicolon,
                 }
             })

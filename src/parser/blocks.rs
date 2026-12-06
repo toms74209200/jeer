@@ -9,7 +9,7 @@ use super::grammar::{
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
 use super::names::BracketsTail;
-use super::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
+use super::operators::{Assigned, Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Piece, Tree};
 use super::switch::{Yielding, yielding};
 use super::syntax::NodeKind;
@@ -38,7 +38,7 @@ pub(crate) struct LocalVariable {
 }
 
 #[derive(Clone)]
-pub(crate) struct StatementExpression(pub(crate) Tree);
+pub(crate) struct StatementExpression(pub(crate) Box<Assigned>);
 
 impl From<StatementExpression> for Piece {
     fn from(expression: StatementExpression) -> Self {
@@ -73,7 +73,7 @@ pub(crate) enum ForUpdate {
 #[derive(Clone)]
 pub(crate) enum Resource {
     Variable(Box<LocalVariable>),
-    Expression(Tree),
+    Expression(Box<Assigned>),
     Type(Box<ClassType<TypeArguments>>),
 }
 
@@ -392,7 +392,11 @@ fn tree_position(tree: &Tree, start: usize) -> usize {
     }
 }
 
-fn statement_expression(tree: Tree, (start, split): Spot) -> Result<StatementExpression, Failure> {
+fn statement_expression(
+    assigned: Assigned,
+    (start, split): Spot,
+) -> Result<StatementExpression, Failure> {
+    let tree = Tree::from(assigned.clone());
     let expressed = match &tree {
         Tree {
             kind: NodeKind::Unary,
@@ -417,7 +421,7 @@ fn statement_expression(tree: Tree, (start, split): Spot) -> Result<StatementExp
         },
     };
     match expressed {
-        Expressed::Statement => Ok(StatementExpression(tree)),
+        Expressed::Statement => Ok(StatementExpression(Box::new(assigned))),
         Expressed::Other => Err(Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::NotAStatement,
@@ -439,7 +443,7 @@ impl Grammar for CheckedExpression {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, StatementExpression> {
         let (assigned, rest) = Expression.run(input)?;
         Ok((
-            statement_expression(Tree::from(assigned), (input.pos, input.split))?,
+            statement_expression(assigned, (input.pos, input.split))?,
             rest,
         ))
     }
@@ -453,7 +457,7 @@ impl Grammar for ExpressionStatement {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Statement> {
         let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-        let expression = statement_expression(Tree::from(assigned), (input.pos, input.split))?;
+        let expression = statement_expression(assigned, (input.pos, input.split))?;
         let (semicolon, rest) = SEMICOLON.run(rest)?;
         Ok((
             Statement::Executable(Executable::Expression {
@@ -668,8 +672,7 @@ impl Grammar for ForInitGrammar {
                 Decision::Label | Decision::Select => Err(bad),
                 Decision::Expression => {
                     let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-                    let first =
-                        statement_expression(Tree::from(assigned), (input.pos, input.split))?;
+                    let first = statement_expression(assigned, (input.pos, input.split))?;
                     let (rest_expressions, rest) = Many(Seq(COMMA, CheckedExpression)).run(rest)?;
                     Ok((
                         ForStart::Init(ForInit::Expressions(Box::new(StatementExpressions {
@@ -768,7 +771,7 @@ impl Grammar for ResourceGrammar {
                 }
                 Decision::Label | Decision::Select | Decision::Expression => {
                     let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-                    let tree = Tree::from(assigned);
+                    let tree = Tree::from(assigned.clone());
                     match &tree {
                         Tree {
                             kind:
@@ -777,7 +780,7 @@ impl Grammar for ResourceGrammar {
                                 | NodeKind::This
                                 | NodeKind::ClassLiteral,
                             ..
-                        } => Ok((Resource::Expression(tree), rest)),
+                        } => Ok((Resource::Expression(Box::new(assigned)), rest)),
                         _ => Err(refused(term_position(&tree, input.pos))),
                     }
                 }

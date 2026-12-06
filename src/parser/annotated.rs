@@ -12,7 +12,7 @@ use super::types::ANNOTATIONS;
 use crate::lexer::token::Token;
 
 enum Tag {
-    Reference(Box<Tree>),
+    Reference,
     ClassSelect,
     Select,
     Other,
@@ -20,10 +20,10 @@ enum Tag {
 
 fn tag(tree: Tree) -> Tag {
     match tree {
-        tree @ Tree {
+        Tree {
             kind: NodeKind::MethodReference,
             ..
-        } => Tag::Reference(Box::new(tree)),
+        } => Tag::Reference,
         Tree {
             kind: NodeKind::ClassLiteral,
             ..
@@ -71,8 +71,8 @@ impl Grammar for Monkeys {
                         ..failure
                     })
                 })?;
-        match tag(Tree::from(operand)) {
-            Tag::Reference(reference) => Ok((Operand::Annotated(annotations, reference), rest)),
+        match tag(Tree::from(operand.clone())) {
+            Tag::Reference => Ok((Operand::Annotated(annotations, Box::new(operand)), rest)),
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
             Tag::Select => Err(failed(Message::IllegalStartOfExpression, rest)),
             Tag::Other => Err(failed(Message::IllegalStartOfExpression, input)),
@@ -110,7 +110,7 @@ impl Grammar for AnnotatedAfterArguments {
                 })?;
         match tag(Tree::from(operand)) {
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
-            Tag::Select | Tag::Reference(_) => Err(failed(Message::IllegalStartOfExpression, rest)),
+            Tag::Select | Tag::Reference => Err(failed(Message::IllegalStartOfExpression, rest)),
             Tag::Other => Err(failed(Message::IllegalStartOfExpression, input)),
         }
     }

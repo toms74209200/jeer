@@ -5,7 +5,7 @@ use super::grammar::{
     Accept, Ahead, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
     Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
-use super::operators::{Conditional, UNARY};
+use super::operators::{Conditional, Conditioned, UNARY};
 use super::projection::{Piece, Tree};
 use super::syntax::NodeKind;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -69,7 +69,7 @@ pub(crate) enum ElementValue {
         values: Vec<Piece>,
         close: Lexeme,
     },
-    Expression(Tree),
+    Expression(Box<Conditioned>),
 }
 
 #[derive(Clone)]
@@ -218,7 +218,7 @@ impl Grammar for ElementValueGrammar {
                 ))
             }
             _ => Map(Conditional(UNARY, UNARY), |value| {
-                ElementValue::Expression(Tree::from(value))
+                ElementValue::Expression(Box::new(value))
             })
             .run(input),
         }
@@ -511,7 +511,7 @@ impl From<ElementValue> for Tree {
                     .chain([Piece::Token(close)])
                     .collect(),
             },
-            ElementValue::Expression(tree) => tree,
+            ElementValue::Expression(value) => Tree::from(*value),
         }
     }
 }
