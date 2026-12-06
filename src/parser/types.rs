@@ -588,15 +588,17 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                     after,
                 ))
             }
-            (Ending::Void(void), Some(TokenKind::Punct(Punct::Dot))) => {
+            (
+                ending @ (Ending::Void(_) | Ending::Closed(_)),
+                Some(TokenKind::Punct(Punct::Dot)),
+            ) => {
+                let ty = match ending {
+                    Ending::Void(void) => void,
+                    Ending::Open(ty) | Ending::Closed(ty) => TypeOrVoid::Type(ty),
+                };
                 Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
                     .run(rest)
-                    .and(Ok((unselected(void), rest)))
-            }
-            (Ending::Closed(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
-                    .run(rest)
-                    .and(Ok((unselected(TypeOrVoid::Type(ty)), rest)))
+                    .and(Ok((unselected(ty), rest)))
             }
             (_, Some(TokenKind::Punct(Punct::LBracket))) => Err(Failure {
                 reason: Reason::Failed(Proposition {
