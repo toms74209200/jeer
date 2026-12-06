@@ -358,6 +358,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/imports-static-single/input.java"),
+                include_str!("../tests/fixtures/gjf/imports-static-single/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/imports-static-type-wildcard/input.java"),
                 include_str!("../tests/fixtures/gjf/imports-static-type-wildcard/expected.java"),
             ),
