@@ -261,7 +261,8 @@ fn semicolon_range(source: &str, deletions: &[(usize, usize)], semicolon: usize)
 }
 
 pub fn ast_cleanups(source: &str, unit: &Unit) -> String {
-    let tokens = unit.tree.tokens();
+    let tree = Node::from(unit);
+    let tokens = tree.tokens();
     let positions = |kinds: &[TokenKind]| -> Vec<usize> {
         tokens
             .iter()
@@ -280,16 +281,15 @@ pub fn ast_cleanups(source: &str, unit: &Unit) -> String {
         semicolons: &semicolons,
         comments: &comments,
     };
-    let deletions =
-        requests(&context, &unit.tree)
-            .into_iter()
-            .fold(Vec::new(), |deletions, request| {
-                let range = match request {
-                    Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
-                    Request::Range(start, end) => (start, end),
-                };
-                merge(deletions, range)
-            });
+    let deletions = requests(&context, &tree)
+        .into_iter()
+        .fold(Vec::new(), |deletions, request| {
+            let range = match request {
+                Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
+                Request::Range(start, end) => (start, end),
+            };
+            merge(deletions, range)
+        });
     let identifier_part = |c: Option<char>| {
         c.filter(|c| c.len_utf16() == 1)
             .is_some_and(|c| identifier::class(c) != CharClass::Other)
