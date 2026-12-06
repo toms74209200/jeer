@@ -17,34 +17,34 @@ use super::types::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone)]
-pub(super) struct Selected {
-    pub(super) annotations: Vec<Annotation>,
-    pub(super) dot: Lexeme,
-    pub(super) type_annotations: Vec<Annotation>,
-    pub(super) name: Lexeme,
-    pub(super) arguments: Option<TypeArguments>,
+pub(crate) struct Selected {
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) dot: Lexeme,
+    pub(crate) type_annotations: Vec<Annotation>,
+    pub(crate) name: Lexeme,
+    pub(crate) arguments: Option<TypeArguments>,
 }
 
 #[derive(Clone)]
-pub(super) struct Bracketed {
-    pub(super) first: Dimension,
-    pub(super) dimensions: Vec<Dimension>,
+pub(crate) struct Bracketed {
+    pub(crate) first: Dimension,
+    pub(crate) dimensions: Vec<Dimension>,
 }
 
 #[derive(Clone)]
 pub(crate) struct TypeRest {
-    pub(super) selected: Vec<Selected>,
-    pub(super) bracketed: Option<Bracketed>,
+    pub(crate) selected: Vec<Selected>,
+    pub(crate) bracketed: Option<Bracketed>,
 }
 
 #[derive(Clone)]
-pub(super) struct Referenced {
-    pub(super) rest: Vec<Rest>,
-    pub(super) postfixes: Vec<Lexeme>,
+pub(crate) struct Referenced {
+    pub(crate) rest: Vec<Rest>,
+    pub(crate) postfixes: Vec<Lexeme>,
 }
 
 #[derive(Clone)]
-pub(super) enum TestedType {
+pub(crate) enum TestedType {
     Void(Unrestricted<TypeOrVoid>),
     Type {
         ty: Unrestricted<Type>,
@@ -55,13 +55,13 @@ pub(super) enum TestedType {
 }
 
 #[derive(Clone)]
-pub(super) struct Tested {
-    pub(super) modifiers: Modifiers,
-    pub(super) ty: TestedType,
+pub(crate) struct Tested {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) ty: TestedType,
 }
 
 #[derive(Clone)]
-pub(super) enum Target {
+pub(crate) enum Target {
     Type(Box<Tested>),
     Binding(Box<Tested>, Lexeme),
     Record(Box<Tested>, Box<Components>),

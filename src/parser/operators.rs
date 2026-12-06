@@ -16,7 +16,7 @@ use crate::lexer::token::{Keyword, Punct, TokenKind};
 use std::marker::PhantomData;
 
 #[derive(Clone)]
-pub(super) enum Operand {
+pub(crate) enum Operand {
     Lambda(Box<Lambda>, Vec<Rest>),
     Cast(Box<Cast>),
     Named(Box<Named>),
@@ -30,30 +30,30 @@ pub(super) enum Operand {
 }
 
 #[derive(Clone)]
-pub(super) enum Operation {
+pub(crate) enum Operation {
     Operand(Operand),
     Binary(Box<Operation>, Lexeme, Box<Operation>),
     TypeTest(Box<Operation>, Lexeme, Target),
 }
 
 #[derive(Clone)]
-pub(super) struct Branches {
-    pub(super) question: Lexeme,
-    pub(super) then: Box<Assigned>,
-    pub(super) colon: Lexeme,
-    pub(super) otherwise: Box<Conditioned>,
+pub(crate) struct Branches {
+    pub(crate) question: Lexeme,
+    pub(crate) then: Box<Assigned>,
+    pub(crate) colon: Lexeme,
+    pub(crate) otherwise: Box<Conditioned>,
 }
 
 #[derive(Clone)]
 pub(crate) struct Conditioned {
-    pub(super) condition: Operation,
-    pub(super) branches: Option<Branches>,
+    pub(crate) condition: Operation,
+    pub(crate) branches: Option<Branches>,
 }
 
 #[derive(Clone)]
 pub(crate) struct Assigned {
-    pub(super) target: Conditioned,
-    pub(super) value: Option<(Lexeme, Box<Assigned>)>,
+    pub(crate) target: Conditioned,
+    pub(crate) value: Option<(Lexeme, Box<Assigned>)>,
 }
 
 pub(super) enum Stepped {

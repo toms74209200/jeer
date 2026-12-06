@@ -17,14 +17,14 @@ use super::types::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone)]
-pub(super) struct Lambda {
-    pub(super) parameters: Parameters,
-    pub(super) arrow: Lexeme,
-    pub(super) body: Body,
+pub(crate) struct Lambda {
+    pub(crate) parameters: Parameters,
+    pub(crate) arrow: Lexeme,
+    pub(crate) body: Body,
 }
 
 #[derive(Clone)]
-pub(super) enum Body {
+pub(crate) enum Body {
     Block(Block),
     Expression(Box<Assigned>),
 }
@@ -32,31 +32,31 @@ pub(super) enum Body {
 pub(super) type Listed<P> = (P, Vec<(Lexeme, P)>);
 
 #[derive(Clone)]
-pub(super) enum Parameters {
+pub(crate) enum Parameters {
     Single(Lexeme),
     Implicit(Enclosed<Listed<Implicit>>),
     Explicit(Box<Enclosed<Option<Listed<Explicit>>>>),
 }
 
 #[derive(Clone)]
-pub(super) struct Enclosed<L> {
-    pub(super) open: Lexeme,
-    pub(super) listed: L,
-    pub(super) close: Lexeme,
+pub(crate) struct Enclosed<L> {
+    pub(crate) open: Lexeme,
+    pub(crate) listed: L,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct Implicit {
-    pub(super) name: Option<Lexeme>,
+pub(crate) struct Implicit {
+    pub(crate) name: Option<Lexeme>,
 }
 
 #[derive(Clone)]
-pub(super) struct Explicit {
-    pub(super) modifiers: Modifiers,
-    pub(super) declared: TypeOrVoid,
-    pub(super) varargs: Option<(Vec<Annotation>, Lexeme)>,
-    pub(super) name: Option<Lexeme>,
-    pub(super) dimensions: Vec<Dimension>,
+pub(crate) struct Explicit {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) declared: TypeOrVoid,
+    pub(crate) varargs: Option<(Vec<Annotation>, Lexeme)>,
+    pub(crate) name: Option<Lexeme>,
+    pub(crate) dimensions: Vec<Dimension>,
 }
 
 type Position = (usize, Option<Token>);

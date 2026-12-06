@@ -21,14 +21,14 @@ use super::types::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone)]
-pub(super) struct Creator {
-    pub(super) new: Lexeme,
-    pub(super) arguments: Option<Explicit>,
-    pub(super) created: Created,
+pub(crate) struct Creator {
+    pub(crate) new: Lexeme,
+    pub(crate) arguments: Option<Explicit>,
+    pub(crate) created: Created,
 }
 
 #[derive(Clone)]
-pub(super) enum Created {
+pub(crate) enum Created {
     Class(Instance<CreatorArguments>),
     Initialized {
         base: Base<CreatorArguments>,
@@ -45,37 +45,37 @@ pub(super) enum Created {
 }
 
 #[derive(Clone)]
-pub(super) struct Instance<A> {
-    pub(super) annotations: Vec<Annotation>,
-    pub(super) class: ClassType<A>,
-    pub(super) call: Call,
-    pub(super) body: Option<ClassBody>,
+pub(crate) struct Instance<A> {
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) class: ClassType<A>,
+    pub(crate) call: Call,
+    pub(crate) body: Option<ClassBody>,
 }
 
 #[derive(Clone)]
-pub(super) struct Inner {
-    pub(super) new: Lexeme,
-    pub(super) arguments: Option<Explicit>,
-    pub(super) instance: Instance<CreatorArguments<ArgumentType>>,
+pub(crate) struct Inner {
+    pub(crate) new: Lexeme,
+    pub(crate) arguments: Option<Explicit>,
+    pub(crate) instance: Instance<CreatorArguments<ArgumentType>>,
 }
 
 #[derive(Clone)]
-pub(super) struct Sized {
-    pub(super) annotations: Vec<Annotation>,
-    pub(super) open: Lexeme,
-    pub(super) size: Box<Assigned>,
-    pub(super) close: Lexeme,
+pub(crate) struct Sized {
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) open: Lexeme,
+    pub(crate) size: Box<Assigned>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
 pub(crate) struct ArrayInitializer {
-    pub(super) open: Lexeme,
-    pub(super) elements: Elements,
-    pub(super) close: Lexeme,
+    pub(crate) open: Lexeme,
+    pub(crate) elements: Elements,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) enum Elements {
+pub(crate) enum Elements {
     Empty,
     Comma(Lexeme),
     Listed {
