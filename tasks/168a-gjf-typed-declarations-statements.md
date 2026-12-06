@@ -1,6 +1,6 @@
 # Format declarations and statements from the typed tree
 
-Bounded context: `gjf` (`src/gjf/`).
+Bounded context: `gjf` (`src/gjf/`). The parser exposes the declaration and statement types it reads since task 167k (docs/design.md §7.1).
 
 GJF's JavaInputAstVisitor for declarations and statements, ported over the new parser's types (tasks 161 to 167) instead of the first parser's `Node`: each visit takes the construct's type, so a shape it cannot hold is not representable and no visit checks a shape again or defers (`Unformatted::Deferred`). It replaces the visitor's procedures for these constructs as it goes, and reads an expression through the parser's projection into `Node` until task 168b, so it runs on every fixture and the dev corpus from its first commit. Where an expression the `Node` visitor still formats holds a statement or a declaration (a lambda body, an anonymous class body, a switch expression's cases), the `Node` visitor finds the construct's typed node by its token span and hands it to this visitor; task 168b removes that lookup with the `Node` visitor.
 

@@ -27,13 +27,13 @@ use super::types::{
 use super::units::{Directive, Import, ImportTail, ModuleBody, PackageBody, QualifiedName};
 
 #[derive(Clone)]
-pub(super) struct Tree {
+pub(crate) struct Tree {
     pub(super) kind: NodeKind,
     pub(super) children: Vec<Piece>,
 }
 
 #[derive(Clone)]
-pub(super) enum Piece {
+pub(crate) enum Piece {
     Token(Lexeme),
     Split(Lexeme),
     Tree(Tree),

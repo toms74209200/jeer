@@ -1,26 +1,26 @@
 mod annotated;
-mod blocks;
-mod case_labels;
-mod compilation_unit;
-mod control;
+pub(crate) mod blocks;
+pub(crate) mod case_labels;
+pub(crate) mod compilation_unit;
+pub(crate) mod control;
 mod creators;
-mod declarations;
-mod grammar;
+pub(crate) mod declarations;
+pub(crate) mod grammar;
 mod instanceof;
 mod lambdas;
 mod literals;
-mod modifiers;
+pub(crate) mod modifiers;
 mod names;
 mod operators;
 mod parens;
-mod patterns;
-mod projection;
+pub(crate) mod patterns;
+pub(crate) mod projection;
 mod selectors;
-mod switch;
+pub(crate) mod switch;
 pub mod syntax;
-mod type_declarations;
-mod types;
-mod units;
+pub(crate) mod type_declarations;
+pub(crate) mod types;
+pub(crate) mod units;
 
 use crate::lexer;
 use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
@@ -66,7 +66,7 @@ struct Parser<'a> {
 }
 
 pub struct Unit {
-    unit: compilation_unit::CompilationUnit,
+    pub(crate) unit: compilation_unit::CompilationUnit,
     scanned: Scanned,
     pub text: Translated,
 }

@@ -52,7 +52,7 @@ pub(super) struct Conditioned {
 }
 
 #[derive(Clone)]
-pub(super) struct Assigned {
+pub(crate) struct Assigned {
     pub(super) target: Conditioned,
     pub(super) value: Option<(Lexeme, Box<Assigned>)>,
 }

@@ -16,28 +16,28 @@ use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, Packag
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
-pub(super) struct CompilationUnit {
-    package: Option<Package>,
-    items: Vec<Item>,
+pub(crate) struct CompilationUnit {
+    pub(crate) package: Option<Package>,
+    pub(crate) items: Vec<Item>,
 }
 
 #[derive(Clone)]
-struct Package {
-    modifiers: Modifiers,
-    keyword: Lexeme,
-    body: PackageBody,
+pub(crate) struct Package {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) keyword: Lexeme,
+    pub(crate) body: PackageBody,
 }
 
 #[derive(Clone)]
-struct Module {
-    modifiers: Modifiers,
-    open: Option<Lexeme>,
-    keyword: Lexeme,
-    body: ModuleBody,
+pub(crate) struct Module {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) open: Option<Lexeme>,
+    pub(crate) keyword: Lexeme,
+    pub(crate) body: ModuleBody,
 }
 
 #[derive(Clone)]
-enum Item {
+pub(crate) enum Item {
     Import { keyword: Lexeme, body: Box<Import> },
     Empty(Lexeme),
     Module(Box<Module>),
@@ -71,7 +71,7 @@ enum Start {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct CompilationUnitGrammar;
+pub(crate) struct CompilationUnitGrammar;
 
 impl Grammar for CompilationUnitGrammar {
     type Output = CompilationUnit;

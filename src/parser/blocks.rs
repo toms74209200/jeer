@@ -25,20 +25,20 @@ type Spot = (usize, Option<Token>);
 type Segment = (Lexeme, (Vec<Annotation>, Lexeme));
 
 #[derive(Clone)]
-pub(super) enum Modifiers {
+pub(crate) enum Modifiers {
     Absent,
     Read(super::modifiers::Modifiers),
 }
 
 #[derive(Clone)]
-pub(super) struct LocalVariable {
-    pub(super) modifiers: Modifiers,
-    pub(super) ty: TypeOrVoid,
-    pub(super) declarators: LocalDeclarators,
+pub(crate) struct LocalVariable {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) ty: TypeOrVoid,
+    pub(crate) declarators: LocalDeclarators,
 }
 
 #[derive(Clone)]
-pub(super) struct StatementExpression(Tree);
+pub(crate) struct StatementExpression(pub(crate) Tree);
 
 impl From<StatementExpression> for Piece {
     fn from(expression: StatementExpression) -> Self {
@@ -47,45 +47,45 @@ impl From<StatementExpression> for Piece {
 }
 
 #[derive(Clone)]
-pub(super) struct StatementExpressions {
-    pub(super) first: StatementExpression,
-    pub(super) rest: Vec<(Lexeme, StatementExpression)>,
+pub(crate) struct StatementExpressions {
+    pub(crate) first: StatementExpression,
+    pub(crate) rest: Vec<(Lexeme, StatementExpression)>,
 }
 
 #[derive(Clone)]
-pub(super) enum ForInit {
+pub(crate) enum ForInit {
     Empty,
     Variable(Box<LocalVariable>),
     Expressions(Box<StatementExpressions>),
 }
 
-pub(super) enum ForStart {
+pub(crate) enum ForStart {
     Each(Box<LocalVariable>),
     Init(ForInit),
 }
 
 #[derive(Clone)]
-pub(super) enum ForUpdate {
+pub(crate) enum ForUpdate {
     Empty,
     Expressions(Box<StatementExpressions>),
 }
 
 #[derive(Clone)]
-pub(super) enum Resource {
+pub(crate) enum Resource {
     Variable(Box<LocalVariable>),
     Expression(Tree),
     Type(Box<ClassType<TypeArguments>>),
 }
 
 #[derive(Clone)]
-pub(super) struct Labeled {
-    pub(super) label: Lexeme,
-    pub(super) colon: Lexeme,
-    pub(super) statement: EmbeddedStatement,
+pub(crate) struct Labeled {
+    pub(crate) label: Lexeme,
+    pub(crate) colon: Lexeme,
+    pub(crate) statement: EmbeddedStatement,
 }
 
 #[derive(Clone)]
-pub(super) enum Executable {
+pub(crate) enum Executable {
     Labeled(Box<Labeled>),
     Expression {
         expression: StatementExpression,
@@ -94,7 +94,7 @@ pub(super) enum Executable {
 }
 
 #[derive(Clone)]
-pub(super) enum Statement {
+pub(crate) enum Statement {
     Class {
         declaration: Box<TypeDeclaration>,
         at: Spot,
@@ -108,22 +108,22 @@ pub(super) enum Statement {
 }
 
 #[derive(Clone)]
-pub(super) enum EmbeddedStatement {
+pub(crate) enum EmbeddedStatement {
     Simple(Box<Simple>),
     Executable(Executable),
 }
 
 #[derive(Clone)]
-pub(super) enum BlockStatement {
+pub(crate) enum BlockStatement {
     Simple(Box<Simple>),
     Read(Statement),
 }
 
 #[derive(Clone)]
-pub(super) struct Block {
-    pub(super) open: Lexeme,
-    pub(super) statements: Vec<BlockStatement>,
-    pub(super) close: Lexeme,
+pub(crate) struct Block {
+    pub(crate) open: Lexeme,
+    pub(crate) statements: Vec<BlockStatement>,
+    pub(crate) close: Lexeme,
 }
 
 enum Decision {
@@ -504,7 +504,7 @@ fn class(input: Input<'_>) -> Ran<'_, Statement> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct LocalStatement;
+pub(crate) struct LocalStatement;
 
 impl Grammar for LocalStatement {
     type Output = Statement;
@@ -627,7 +627,7 @@ fn each(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, ForSt
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ForInitGrammar;
+pub(crate) struct ForInitGrammar;
 
 impl Grammar for ForInitGrammar {
     type Output = ForStart;
@@ -685,7 +685,7 @@ impl Grammar for ForInitGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ForUpdateGrammar;
+pub(crate) struct ForUpdateGrammar;
 
 impl Grammar for ForUpdateGrammar {
     type Output = ForUpdate;
@@ -718,7 +718,7 @@ fn resource_variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> 
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ResourceGrammar;
+pub(crate) struct ResourceGrammar;
 
 impl Grammar for ResourceGrammar {
     type Output = Resource;
@@ -807,7 +807,7 @@ const SIMPLE_START: OneOf = OneOf(&[
 ]);
 
 #[derive(Clone, Copy)]
-pub(super) struct BlockStatementGrammar;
+pub(crate) struct BlockStatementGrammar;
 
 impl Grammar for BlockStatementGrammar {
     type Output = BlockStatement;
@@ -845,7 +845,7 @@ fn embeddable(statement: Statement) -> Result<Executable, Failure> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Embedded;
+pub(crate) struct Embedded;
 
 impl Grammar for Embedded {
     type Output = EmbeddedStatement;
@@ -875,7 +875,7 @@ impl Grammar for Embedded {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Unclosed;
+pub(crate) struct Unclosed;
 
 impl Grammar for Unclosed {
     type Output = ();
@@ -915,7 +915,7 @@ impl Grammar for Orphaned {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct BlockGrammar;
+pub(crate) struct BlockGrammar;
 
 impl Grammar for BlockGrammar {
     type Output = Block;

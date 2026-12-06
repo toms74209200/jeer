@@ -8,20 +8,20 @@ use super::types::{Annotated, Restriction, TYPE_OR_VOID, TypeOrVoid};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone, Copy)]
-pub(super) enum PatternPosition {
+pub(crate) enum PatternPosition {
     Top,
     Component,
 }
 
 #[derive(Clone)]
-pub(super) struct Components {
-    pub(super) open: Lexeme,
-    pub(super) listed: Option<(Pattern, Vec<(Lexeme, Pattern)>)>,
-    pub(super) close: Lexeme,
+pub(crate) struct Components {
+    pub(crate) open: Lexeme,
+    pub(crate) listed: Option<(Pattern, Vec<(Lexeme, Pattern)>)>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) enum Pattern {
+pub(crate) enum Pattern {
     Any {
         underscore: Lexeme,
     },
@@ -47,7 +47,7 @@ pub(super) const BINDING: Alt<OneOf, Name> =
 pub(super) const RECORD_ANNOTATIONS: &str = "annotations not allowed on record patterns";
 
 #[derive(Clone, Copy)]
-pub(super) struct ComponentsGrammar;
+pub(crate) struct ComponentsGrammar;
 
 impl Grammar for ComponentsGrammar {
     type Output = Components;
@@ -161,7 +161,7 @@ pub(super) fn patterned<'a>(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct PatternGrammar(pub(super) PatternPosition);
+pub(crate) struct PatternGrammar(pub(super) PatternPosition);
 
 impl Grammar for PatternGrammar {
     type Output = Pattern;

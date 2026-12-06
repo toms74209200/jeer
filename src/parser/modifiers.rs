@@ -10,24 +10,24 @@ use super::projection::{Piece, Tree};
 use super::syntax::NodeKind;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
-pub(super) enum Modified {
+pub(crate) enum Modified {
     No,
     Yes,
 }
 
-pub(super) enum PatternModifiers {
+pub(crate) enum PatternModifiers {
     None,
     Final,
     Annotated(usize, Finality),
 }
 
-pub(super) enum Finality {
+pub(crate) enum Finality {
     Final,
     NotFinal,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Flag {
+pub(crate) enum Flag {
     Keyword(Keyword),
     Sealed,
     NonSealed,
@@ -56,13 +56,13 @@ pub(super) const JAVAC_FLAG_ORDER: [(Flag, &str); 16] = [
 ];
 
 #[derive(Clone)]
-pub(super) struct QualifiedName {
-    first: Lexeme,
-    rest: Vec<(Lexeme, Lexeme)>,
+pub(crate) struct QualifiedName {
+    pub(crate) first: Lexeme,
+    pub(crate) rest: Vec<(Lexeme, Lexeme)>,
 }
 
 #[derive(Clone)]
-pub(super) enum ElementValue {
+pub(crate) enum ElementValue {
     Annotation(Box<Annotation>),
     Array {
         open: Lexeme,
@@ -73,7 +73,7 @@ pub(super) enum ElementValue {
 }
 
 #[derive(Clone)]
-pub(super) enum Argument {
+pub(crate) enum Argument {
     Pair {
         name: Lexeme,
         assign: Lexeme,
@@ -83,29 +83,29 @@ pub(super) enum Argument {
 }
 
 #[derive(Clone)]
-pub(super) struct Arguments {
-    open: Lexeme,
-    listed: Option<(Argument, Vec<(Lexeme, Argument)>)>,
-    close: Lexeme,
+pub(crate) struct Arguments {
+    pub(crate) open: Lexeme,
+    pub(crate) listed: Option<(Argument, Vec<(Lexeme, Argument)>)>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct Annotation {
-    pub(super) at: Lexeme,
-    name: QualifiedName,
-    arguments: Option<Arguments>,
+pub(crate) struct Annotation {
+    pub(crate) at: Lexeme,
+    pub(crate) name: QualifiedName,
+    pub(crate) arguments: Option<Arguments>,
 }
 
 #[derive(Clone)]
-pub(super) enum Modifier {
+pub(crate) enum Modifier {
     Keyword(Lexeme),
     Annotation(Box<Annotation>),
 }
 
 #[derive(Default, Clone)]
-pub(super) struct Modifiers {
-    modifiers: Vec<Modifier>,
-    pub(super) flags: Vec<Flag>,
+pub(crate) struct Modifiers {
+    pub(crate) modifiers: Vec<Modifier>,
+    pub(crate) flags: Vec<Flag>,
 }
 
 const LAX_IDENTIFIER: OneOf = OneOf(&[
@@ -118,7 +118,7 @@ const LAX_IDENTIFIER: OneOf = OneOf(&[
 const ASSIGN: OneOf = OneOf(&[TokenKind::Punct(Punct::Assign)]);
 
 #[derive(Clone, Copy)]
-pub(super) struct AnnotationGrammar;
+pub(crate) struct AnnotationGrammar;
 
 impl Grammar for AnnotationGrammar {
     type Output = Annotation;
@@ -193,7 +193,7 @@ impl Grammar for ArgumentGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ElementValueGrammar;
+pub(crate) struct ElementValueGrammar;
 
 impl Grammar for ElementValueGrammar {
     type Output = ElementValue;
@@ -250,7 +250,7 @@ fn elements(mut read: Vec<Piece>, input: Input<'_>) -> Ran<'_, Vec<Piece>> {
     }
 }
 
-pub(super) enum Sealed {
+pub(crate) enum Sealed {
     Sealed,
     NonSealed,
 }
@@ -335,7 +335,7 @@ impl Modifiers {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ModifiersGrammar;
+pub(crate) struct ModifiersGrammar;
 
 impl Grammar for ModifiersGrammar {
     type Output = Modifiers;
@@ -428,7 +428,7 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct PatternModifiersGrammar;
+pub(crate) struct PatternModifiersGrammar;
 
 impl Grammar for PatternModifiersGrammar {
     type Output = (PatternModifiers, Modifiers);

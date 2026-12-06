@@ -10,13 +10,13 @@ use super::selectors::Head;
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Analyzed {
+pub(crate) enum Analyzed {
     Pattern,
     Expression,
 }
 
 #[derive(Clone)]
-pub(super) enum CaseLabel {
+pub(crate) enum CaseLabel {
     Default(Lexeme),
     Null(Assigned),
     Pattern(Box<Pattern>),
@@ -24,12 +24,12 @@ pub(super) enum CaseLabel {
 }
 
 #[derive(Clone)]
-pub(super) struct CaseLabels {
-    pub(super) first: CaseLabel,
-    pub(super) rest: Vec<(Lexeme, CaseLabel)>,
+pub(crate) struct CaseLabels {
+    pub(crate) first: CaseLabel,
+    pub(crate) rest: Vec<(Lexeme, CaseLabel)>,
 }
 
-pub(super) enum Allowing {
+pub(crate) enum Allowing {
     Default,
     NoDefault,
 }

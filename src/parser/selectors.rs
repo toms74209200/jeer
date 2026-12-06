@@ -21,7 +21,7 @@ pub(super) type Explicit = TypeArguments<ArgumentType>;
 type Listed = (Box<Assigned>, Vec<(Lexeme, Assigned)>);
 
 #[derive(Clone)]
-pub(super) struct Call {
+pub(crate) struct Call {
     pub(super) open: Lexeme,
     pub(super) listed: Option<Listed>,
     pub(super) close: Lexeme,

@@ -15,15 +15,15 @@ use super::{Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
-pub(super) struct TypeDeclaration {
-    modifiers: Modifiers,
-    keyword: Lexeme,
-    name: Lexeme,
-    form: Form,
+pub(crate) struct TypeDeclaration {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) keyword: Lexeme,
+    pub(crate) name: Lexeme,
+    pub(crate) form: Form,
 }
 
 #[derive(Clone)]
-enum Form {
+pub(crate) enum Form {
     Class {
         parameters: Option<TypeParameters>,
         extends: Option<Superclass>,
@@ -51,83 +51,83 @@ enum Form {
 }
 
 #[derive(Clone)]
-struct Superclass {
-    keyword: Lexeme,
-    ty: TypeOrVoid,
+pub(crate) struct Superclass {
+    pub(crate) keyword: Lexeme,
+    pub(crate) ty: TypeOrVoid,
 }
 
 #[derive(Clone)]
-struct Clause<T> {
-    keyword: Lexeme,
-    first: T,
-    rest: Vec<(Lexeme, T)>,
+pub(crate) struct Clause<T> {
+    pub(crate) keyword: Lexeme,
+    pub(crate) first: T,
+    pub(crate) rest: Vec<(Lexeme, T)>,
 }
 
 #[derive(Clone)]
-pub(super) struct TypeParameters {
-    open: Lexeme,
-    first: TypeParameter,
-    rest: Vec<(Lexeme, TypeParameter)>,
-    close: Lexeme,
+pub(crate) struct TypeParameters {
+    pub(crate) open: Lexeme,
+    pub(crate) first: TypeParameter,
+    pub(crate) rest: Vec<(Lexeme, TypeParameter)>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-struct TypeParameter {
-    annotations: Vec<Annotation>,
-    name: Lexeme,
-    bound: Option<Bound>,
+pub(crate) struct TypeParameter {
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) name: Lexeme,
+    pub(crate) bound: Option<Bound>,
 }
 
 #[derive(Clone)]
-struct Bound {
-    extends: Lexeme,
-    first: TypeOrVoid,
-    rest: Vec<(Lexeme, TypeOrVoid)>,
+pub(crate) struct Bound {
+    pub(crate) extends: Lexeme,
+    pub(crate) first: TypeOrVoid,
+    pub(crate) rest: Vec<(Lexeme, TypeOrVoid)>,
 }
 
 #[derive(Clone)]
-pub(super) struct ClassBody {
-    open: Lexeme,
-    members: Vec<Member>,
-    close: Lexeme,
+pub(crate) struct ClassBody {
+    pub(crate) open: Lexeme,
+    pub(crate) members: Vec<Member>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-struct EnumBody {
-    open: Lexeme,
-    items: Vec<EnumItem>,
-    close: Lexeme,
+pub(crate) struct EnumBody {
+    pub(crate) open: Lexeme,
+    pub(crate) items: Vec<EnumItem>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-enum EnumItem {
+pub(crate) enum EnumItem {
     Constant(EnumConstant),
     Separator(Lexeme),
     Member(Member),
 }
 
 #[derive(Clone)]
-struct EnumConstant {
-    annotations: Vec<Annotation>,
-    name: Lexeme,
-    arguments: Option<Call>,
-    body: Option<ClassBody>,
+pub(crate) struct EnumConstant {
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) name: Lexeme,
+    pub(crate) arguments: Option<Call>,
+    pub(crate) body: Option<ClassBody>,
 }
 
 #[derive(Clone)]
-struct RecordHeader {
-    open: Lexeme,
-    components: Option<(Component, Vec<(Lexeme, Component)>)>,
-    close: Lexeme,
+pub(crate) struct RecordHeader {
+    pub(crate) open: Lexeme,
+    pub(crate) components: Option<(Component, Vec<(Lexeme, Component)>)>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-struct Component {
-    modifiers: Modifiers,
-    ty: Piece,
-    annotations: Vec<Annotation>,
-    ellipsis: Option<Lexeme>,
-    name: Lexeme,
+pub(crate) struct Component {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) ty: Piece,
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) ellipsis: Option<Lexeme>,
+    pub(crate) name: Lexeme,
 }
 
 const EXTENDS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Extends)]);
@@ -158,7 +158,7 @@ enum Section {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct TypeDeclarationGrammar;
+pub(crate) struct TypeDeclarationGrammar;
 
 impl Grammar for TypeDeclarationGrammar {
     type Output = TypeDeclaration;
@@ -380,7 +380,7 @@ impl Grammar for TypeList {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct TypeParametersGrammar;
+pub(crate) struct TypeParametersGrammar;
 
 impl Grammar for TypeParametersGrammar {
     type Output = Option<TypeParameters>;
@@ -409,7 +409,7 @@ impl Grammar for TypeParametersGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct RecoveredTypeParameters;
+pub(crate) struct RecoveredTypeParameters;
 
 impl Grammar for RecoveredTypeParameters {
     type Output = ();
@@ -486,7 +486,7 @@ impl Grammar for TypeParameterGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ClassBodyGrammar(pub(super) TypeContext);
+pub(crate) struct ClassBodyGrammar(pub(super) TypeContext);
 
 impl Grammar for ClassBodyGrammar {
     type Output = ClassBody;

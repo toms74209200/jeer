@@ -25,7 +25,7 @@ use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
 
-pub(super) enum VariableType {
+pub(crate) enum VariableType {
     Explicit,
     Var(ParseError),
     VarArray(ParseError),
@@ -67,39 +67,39 @@ impl From<&TypeOrVoid> for VariableType {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Scope {
+pub(crate) enum Scope {
     Local,
     Member,
     Constant,
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Compound {
+pub(crate) enum Compound {
     Var(usize),
     Other,
 }
 
 #[derive(Clone)]
-pub(super) enum Initializer {
+pub(crate) enum Initializer {
     Array(ArrayInitializer),
     Expression(Tree),
 }
 
 #[derive(Clone)]
-pub(super) struct Declarator {
-    pub(super) name: Lexeme,
-    pub(super) dimensions: Vec<Dimension>,
-    pub(super) initializer: Option<(Lexeme, Initializer)>,
+pub(crate) struct Declarator {
+    pub(crate) name: Lexeme,
+    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) initializer: Option<(Lexeme, Initializer)>,
 }
 
 #[derive(Clone)]
-pub(super) struct Declarators {
-    first: Declarator,
-    rest: Vec<(Lexeme, Declarator)>,
+pub(crate) struct Declarators {
+    pub(crate) first: Declarator,
+    pub(crate) rest: Vec<(Lexeme, Declarator)>,
 }
 
 #[derive(Clone)]
-pub(super) enum Member {
+pub(crate) enum Member {
     Empty(Lexeme),
     Type(Box<TypeDeclaration>),
     Initializer {
@@ -118,19 +118,19 @@ pub(super) enum Member {
 type Throws = (Lexeme, Type, Vec<(Lexeme, Type)>);
 
 #[derive(Clone)]
-pub(super) struct Method {
-    modifiers: Modifiers,
-    parameters: Option<TypeParameters>,
-    returns: Returns,
-    name: Lexeme,
-    formals: FormalParameters,
-    dimensions: Vec<Dimension>,
-    throws: Option<Throws>,
-    body: Body,
+pub(crate) struct Method {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) parameters: Option<TypeParameters>,
+    pub(crate) returns: Returns,
+    pub(crate) name: Lexeme,
+    pub(crate) formals: FormalParameters,
+    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) throws: Option<Throws>,
+    pub(crate) body: Body,
 }
 
 #[derive(Clone)]
-enum Returns {
+pub(crate) enum Returns {
     Constructor,
     Void {
         annotations: Vec<Annotation>,
@@ -140,7 +140,7 @@ enum Returns {
 }
 
 #[derive(Clone)]
-enum Body {
+pub(crate) enum Body {
     Block(Block),
     Default {
         keyword: Lexeme,
@@ -151,22 +151,22 @@ enum Body {
 }
 
 #[derive(Clone)]
-pub(super) struct Field {
-    modifiers: Modifiers,
-    ty: Type,
-    declarators: Declarators,
-    semicolon: Lexeme,
+pub(crate) struct Field {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) ty: Type,
+    pub(crate) declarators: Declarators,
+    pub(crate) semicolon: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct FormalParameters {
-    open: Lexeme,
-    parameters: Option<(Parameter, Vec<(Lexeme, Parameter)>)>,
-    close: Lexeme,
+pub(crate) struct FormalParameters {
+    pub(crate) open: Lexeme,
+    pub(crate) parameters: Option<(Parameter, Vec<(Lexeme, Parameter)>)>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-enum Parameter {
+pub(crate) enum Parameter {
     Formal {
         modifiers: Modifiers,
         ty: TypeOrVoid,
@@ -217,7 +217,7 @@ fn kind_at(input: Input<'_>, ahead: usize) -> TokenKind {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct MemberGrammar(pub(super) TypeContext);
+pub(crate) struct MemberGrammar(pub(super) TypeContext);
 
 impl Grammar for MemberGrammar {
     type Output = Member;
@@ -535,7 +535,7 @@ fn method<'a>(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct FormalParametersGrammar;
+pub(crate) struct FormalParametersGrammar;
 
 impl Grammar for FormalParametersGrammar {
     type Output = FormalParameters;
@@ -705,7 +705,7 @@ impl Grammar for ParameterGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ParameterTypeGrammar;
+pub(crate) struct ParameterTypeGrammar;
 
 impl Grammar for ParameterTypeGrammar {
     type Output = (TypeOrVoid, Vec<Annotation>, Option<Lexeme>);
@@ -739,7 +739,7 @@ impl Grammar for ParameterTypeGrammar {
 }
 
 #[derive(Clone)]
-pub(super) enum LocalDeclarators {
+pub(crate) enum LocalDeclarators {
     Listed(Declarators),
     Bare(Declarator),
 }
@@ -843,7 +843,7 @@ pub(super) fn resource(variable_type: VariableType, input: Input<'_>) -> Ran<'_,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct DeclaratorGrammar(pub(super) Scope);
+pub(crate) struct DeclaratorGrammar(pub(super) Scope);
 
 impl Grammar for DeclaratorGrammar {
     type Output = Declarator;
@@ -894,7 +894,7 @@ impl Grammar for DeclaratorGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct VariableInitializerGrammar;
+pub(crate) struct VariableInitializerGrammar;
 
 impl Grammar for VariableInitializerGrammar {
     type Output = Initializer;

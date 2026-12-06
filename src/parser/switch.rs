@@ -13,7 +13,7 @@ use super::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
 use super::projection::Tree;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
-pub(super) enum Yielding {
+pub(crate) enum Yielding {
     Statement,
     Expression,
 }
@@ -98,14 +98,14 @@ fn parenthesized(
 }
 
 #[derive(Clone)]
-pub(super) struct Yield {
-    pub(super) keyword: Lexeme,
-    pub(super) value: Tree,
-    pub(super) semicolon: Lexeme,
+pub(crate) struct Yield {
+    pub(crate) keyword: Lexeme,
+    pub(crate) value: Tree,
+    pub(crate) semicolon: Lexeme,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct YieldStatement;
+pub(crate) struct YieldStatement;
 
 impl Grammar for YieldStatement {
     type Output = Yield;
@@ -124,13 +124,13 @@ impl Grammar for YieldStatement {
 }
 
 #[derive(Clone)]
-pub(super) struct Guard {
-    pub(super) keyword: Lexeme,
-    pub(super) condition: Tree,
+pub(crate) struct Guard {
+    pub(crate) keyword: Lexeme,
+    pub(crate) condition: Tree,
 }
 
 #[derive(Clone)]
-pub(super) enum Label {
+pub(crate) enum Label {
     Default(Lexeme),
     Case {
         keyword: Lexeme,
@@ -209,7 +209,7 @@ impl Grammar for SwitchLabel {
 }
 
 #[derive(Clone)]
-pub(super) enum RuleBody {
+pub(crate) enum RuleBody {
     Block(Block),
     Throw(Thrown),
     Expression {
@@ -223,7 +223,7 @@ pub(super) enum RuleBody {
 }
 
 #[derive(Clone)]
-pub(super) enum Entry {
+pub(crate) enum Entry {
     Rule {
         label: Label,
         arrow: Lexeme,
@@ -237,7 +237,7 @@ pub(super) enum Entry {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Switching {
+pub(crate) enum Switching {
     Statement,
     Expression,
 }
@@ -348,21 +348,21 @@ impl Grammar for SwitchEntry {
 }
 
 #[derive(Clone)]
-pub(super) struct SwitchBlock {
-    pub(super) open: Lexeme,
-    pub(super) entries: Vec<Entry>,
-    pub(super) close: Lexeme,
+pub(crate) struct SwitchBlock {
+    pub(crate) open: Lexeme,
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct Switch {
-    pub(super) keyword: Lexeme,
-    pub(super) selector: Condition,
-    pub(super) block: SwitchBlock,
+pub(crate) struct Switch {
+    pub(crate) keyword: Lexeme,
+    pub(crate) selector: Condition,
+    pub(crate) block: SwitchBlock,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct SwitchGrammar(pub(super) Switching);
+pub(crate) struct SwitchGrammar(pub(super) Switching);
 
 impl Grammar for SwitchGrammar {
     type Output = Switch;

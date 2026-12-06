@@ -68,7 +68,7 @@ pub(super) struct Sized {
 }
 
 #[derive(Clone)]
-pub(super) struct ArrayInitializer {
+pub(crate) struct ArrayInitializer {
     pub(super) open: Lexeme,
     pub(super) elements: Elements,
     pub(super) close: Lexeme,

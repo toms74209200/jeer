@@ -42,7 +42,7 @@ impl<P: Grammar> Grammar for Pushing<P> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Lexeme {
+pub(crate) struct Lexeme {
     pub(super) token: Token,
     pub(super) at: usize,
 }
@@ -230,7 +230,7 @@ pub(super) enum Reason {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Failure {
+pub(crate) struct Failure {
     pub(super) reason: Reason,
     pub(super) committed: bool,
 }
@@ -866,7 +866,7 @@ impl<T> Grammar for Fail<T> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Closing {
+pub(crate) enum Closing {
     Whole(Lexeme),
     Split(Lexeme),
 }
