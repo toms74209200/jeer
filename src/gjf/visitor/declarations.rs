@@ -12,7 +12,8 @@ use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use crate::parser::blocks::Block;
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
 use crate::parser::declarations::{
-    Body, Declarator as TypedDeclarator, Field, Initializer, Member, Method, Returns,
+    Body, Declarator as TypedDeclarator, Field, FormalParameters, Initializer, Member, Method,
+    Parameter, Returns,
 };
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::ElementValue;
@@ -1702,6 +1703,158 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
+    fn typed_formals(
+        &mut self,
+        formals: &'a FormalParameters,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        self.builder.add(OPEN_ZERO)?;
+        let listed = formals.parameters.iter().flat_map(|(first, rest)| {
+            std::iter::once(first)
+                .chain(rest.iter().map(|(_, parameter)| parameter))
+                .zip(
+                    rest.iter()
+                        .map(|(comma, _)| Some(comma))
+                        .chain(std::iter::once(None)),
+                )
+        });
+        for (index, ((parameter, comma), parameter_node)) in listed
+            .zip(node.children.iter().filter_map(NODE))
+            .enumerate()
+        {
+            if index > 0 {
+                self.builder.add(SPACE_BREAK)?;
+            }
+            self.sync(parameter_node)?;
+            self.typed_parameter(parameter, parameter_node, comma)?;
+        }
+        self.builder.add(CLOSE)
+    }
+
+    fn typed_parameter(
+        &mut self,
+        parameter: &'a Parameter,
+        node: &'a Node,
+        comma: Option<&'a Lexeme>,
+    ) -> Result<(), Unformatted> {
+        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        let ty = match parameter {
+            Parameter::Formal { ty, .. } | Parameter::Receiver { ty, .. } => ty,
+        };
+        for (modifiers, ty_node) in nodes
+            .iter()
+            .copied()
+            .zip(nodes.iter().copied().skip(1))
+            .take(1)
+        {
+            let type_break = self.builder.tag();
+            let annotation_break = self.builder.tag();
+            match self
+                .split_modifiers(modifiers)
+                .0
+                .iter()
+                .filter_map(NODE)
+                .count()
+            {
+                0 => self.builder.add(OPEN_ZERO)?,
+                _ => self.builder.add(OPEN_PLUS_FOUR)?,
+            }
+            let annotations =
+                self.modifiers(modifiers, Direction::Horizontal, Some(annotation_break))?;
+            self.builder.add(OPEN_PLUS_FOUR)?;
+            self.builder.add(OPEN_ZERO)?;
+            self.builder.add(OPEN_ZERO)?;
+            self.inline_annotations(&annotations)?;
+            if !annotations.is_empty() {
+                self.builder.add(FILL_SPACE)?;
+            }
+            match ty {
+                TypeOrVoid::Type(ty) => {
+                    for base in ty_node
+                        .children
+                        .iter()
+                        .filter_map(NODE)
+                        .take(1)
+                        .filter(|_| !ty.dimensions.is_empty())
+                        .chain(std::iter::once(ty_node).filter(|_| ty.dimensions.is_empty()))
+                    {
+                        self.scan(base)?;
+                    }
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    self.typed_dimensions(&ty.dimensions, ty_node)?;
+                }
+                TypeOrVoid::Void { .. } => {
+                    self.scan(ty_node)?;
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                }
+            }
+            if let Parameter::Formal {
+                annotations,
+                ellipsis: Some(ellipsis),
+                ..
+            } = parameter
+            {
+                match annotations.is_empty() {
+                    true => self.builder.add(FILL)?,
+                    false => {
+                        self.builder.add(FILL_SPACE)?;
+                        for (index, annotation) in nodes
+                            .iter()
+                            .skip(2)
+                            .filter(|child| child.kind == NodeKind::Annotation)
+                            .enumerate()
+                        {
+                            if index > 0 {
+                                self.builder.add(FILL_SPACE)?;
+                            }
+                            self.annotation(annotation)?;
+                        }
+                        self.builder.add(FILL_SPACE)?;
+                    }
+                }
+                self.token(&ellipsis.token, ZERO, None)?;
+            }
+            self.builder.add(CLOSE)?;
+            self.builder.add(CLOSE)?;
+            self.builder.add(Op::Break {
+                mode: BreakMode::Fill,
+                flat: " ",
+                plus_indent: ZERO,
+                tag: Some(type_break),
+            })?;
+            self.builder.add(Op::Open(Indent::If(
+                type_break,
+                Box::new(PLUS_FOUR),
+                Box::new(ZERO),
+            )))?;
+            match parameter {
+                Parameter::Formal {
+                    name, dimensions, ..
+                } => {
+                    self.token(&name.token, ZERO, None)?;
+                    self.typed_dimensions(dimensions, node)?;
+                }
+                Parameter::Receiver {
+                    qualifier, this, ..
+                } => {
+                    if let Some((name, dot)) = qualifier {
+                        self.token(&name.token, ZERO, None)?;
+                        self.token(&dot.token, ZERO, None)?;
+                    }
+                    self.token(&this.token, ZERO, None)?;
+                }
+            }
+            self.builder.add(CLOSE)?;
+            self.builder.add(CLOSE)?;
+            if let Some(comma) = comma {
+                self.token(&comma.token, ZERO, None)?;
+            }
+            self.builder.add(CLOSE)?;
+            self.builder.add(CLOSE)?;
+        }
+        Ok(())
+    }
+
     fn typed_field(&mut self, field: &'a Field, node: &'a Node) -> Result<(), Unformatted> {
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let declarators = std::iter::once((None, &field.declarators.first)).chain(
@@ -2099,7 +2252,7 @@ impl<'a> Visitor<'a> {
             of(NodeKind::FormalParameters).filter(|_| method.formals.parameters.is_some())
         {
             self.builder.add(FILL)?;
-            self.formals(&formals.children[1..formals.children.len() - 1])?;
+            self.typed_formals(&method.formals, formals)?;
         }
         self.token(&method.formals.close.token, ZERO, None)?;
         let dimensions = node
