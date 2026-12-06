@@ -11,7 +11,7 @@ use super::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use crate::parser::blocks::{
     Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, LocalVariable,
-    Resource, Statement, StatementExpressions,
+    Resource, Statement, StatementExpression, StatementExpressions,
 };
 use crate::parser::case_labels::CaseLabel;
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
@@ -23,7 +23,7 @@ use crate::parser::declarations::{
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::{Annotation, ElementValue};
 use crate::parser::operators::Assigned as Expression;
-use crate::parser::switch::{Entry, Label, RuleBody};
+use crate::parser::switch::{Entry, Label, RuleBody, Switch};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
     ClassBody, Clause, Component, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration,
@@ -2601,39 +2601,15 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)
             }
             Simple::Switch(switch) => {
-                self.token(&switch.keyword.token, ZERO, None)?;
-                self.builder.add(SPACE)?;
-                self.token(&switch.selector.open.token, ZERO, None)?;
-                self.builder.add(Op::Header(HeaderMark::Start))?;
-                for inner in parts
+                for (selector, block) in parts
                     .iter()
                     .take(1)
-                    .flat_map(|selector| selector.children.iter().filter_map(NODE))
+                    .flat_map(|condition| condition.children.iter().filter_map(NODE))
+                    .zip(parts.iter().skip(1))
                 {
-                    self.typed_expression(&switch.selector.expression, inner)?;
+                    self.typed_switch(switch, selector, block)?;
                 }
-                self.builder.add(Op::Header(HeaderMark::End))?;
-                self.token(&switch.selector.close.token, ZERO, None)?;
-                self.builder.add(SPACE)?;
-                self.token(&switch.block.open.token, ZERO, Some(PLUS_TWO))?;
-                self.builder.add(Op::BlankLine(BlankLine::No))?;
-                self.builder.add(OPEN_PLUS_TWO)?;
-                let entries = parts
-                    .iter()
-                    .skip(1)
-                    .flat_map(|block| block.children.iter().filter_map(NODE));
-                for (index, (entry, entry_node)) in
-                    switch.block.entries.iter().zip(entries).enumerate()
-                {
-                    if index > 0 {
-                        self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
-                    }
-                    self.typed_case(entry, entry_node)?;
-                }
-                self.builder.add(CLOSE)?;
-                self.builder.add(FORCED)?;
-                self.builder.add(Op::BlankLine(BlankLine::No))?;
-                self.token(&switch.block.close.token, PLUS_FOUR, None)
+                Ok(())
             }
             Simple::Yield(yielded) => {
                 self.token(&yielded.keyword.token, ZERO, None)?;
@@ -2813,6 +2789,36 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
+    pub(super) fn typed_switch(
+        &mut self,
+        switch: &'a Switch,
+        selector: &'a Node,
+        block: &'a Node,
+    ) -> Result<(), Unformatted> {
+        self.token(&switch.keyword.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        self.token(&switch.selector.open.token, ZERO, None)?;
+        self.builder.add(Op::Header(HeaderMark::Start))?;
+        self.typed_expression(&switch.selector.expression, selector)?;
+        self.builder.add(Op::Header(HeaderMark::End))?;
+        self.token(&switch.selector.close.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        self.token(&switch.block.open.token, ZERO, Some(PLUS_TWO))?;
+        self.builder.add(Op::BlankLine(BlankLine::No))?;
+        self.builder.add(OPEN_PLUS_TWO)?;
+        let entries = block.children.iter().filter_map(NODE);
+        for (index, (entry, entry_node)) in switch.block.entries.iter().zip(entries).enumerate() {
+            if index > 0 {
+                self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
+            }
+            self.typed_case(entry, entry_node)?;
+        }
+        self.builder.add(CLOSE)?;
+        self.builder.add(FORCED)?;
+        self.builder.add(Op::BlankLine(BlankLine::No))?;
+        self.token(&switch.block.close.token, PLUS_FOUR, None)
+    }
+
     fn typed_case(&mut self, entry: &'a Entry, node: &'a Node) -> Result<(), Unformatted> {
         let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let label = match entry {
@@ -2911,11 +2917,14 @@ impl<'a> Visitor<'a> {
                                 BlankLine::No,
                             )?;
                         }
-                        RuleBody::Expression { semicolon, .. }
-                        | RuleBody::Value { semicolon, .. } => {
+                        RuleBody::Expression {
+                            expression: StatementExpression(value),
+                            semicolon,
+                        }
+                        | RuleBody::Value { value, semicolon } => {
                             self.builder.add(SPACE_BREAK)?;
                             for expression in body_node.children.iter().filter_map(NODE) {
-                                self.scan(expression)?;
+                                self.typed_expression(value, expression)?;
                             }
                             self.builder.add(CLOSE)?;
                             self.token(&semicolon.token, ZERO, None)?;
