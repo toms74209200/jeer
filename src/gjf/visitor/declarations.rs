@@ -2162,25 +2162,37 @@ impl<'a> Visitor<'a> {
             .filter_map(NODE)
             .filter(|child| child.kind == NodeKind::Dimension);
         for (dimension, dimension_node) in dimensions.into_iter().zip(dimension_nodes) {
-            match dimension.annotations.is_empty() {
-                true => self.builder.add(FILL)?,
-                false => {
-                    self.builder.add(FILL_SPACE)?;
-                    for (index, annotation) in
-                        dimension_node.children.iter().filter_map(NODE).enumerate()
-                    {
-                        if index > 0 {
-                            self.builder.add(FILL_SPACE)?;
-                        }
-                        self.annotation(annotation)?;
-                    }
-                    self.builder.add(FILL_SPACE)?;
-                }
-            }
+            self.bracket_annotations(&dimension.annotations, dimension_node)?;
             self.token(&dimension.open.token, ZERO, None)?;
             self.token(&dimension.close.token, ZERO, None)?;
         }
         Ok(())
+    }
+
+    pub(super) fn bracket_annotations(
+        &mut self,
+        annotations: &[Annotation],
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        match annotations.is_empty() {
+            true => self.builder.add(FILL),
+            false => {
+                self.builder.add(FILL_SPACE)?;
+                for (index, annotation) in node
+                    .children
+                    .iter()
+                    .filter_map(NODE)
+                    .filter(|child| child.kind == NodeKind::Annotation)
+                    .enumerate()
+                {
+                    if index > 0 {
+                        self.builder.add(FILL_SPACE)?;
+                    }
+                    self.annotation(annotation)?;
+                }
+                self.builder.add(FILL_SPACE)
+            }
+        }
     }
 
     fn typed_statements(

@@ -1,7 +1,7 @@
 use super::super::builder::Unformatted;
 use super::declarations::NODE;
 use super::expressions::Braced;
-use super::{CLOSE, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, Visitor, ZERO};
+use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, Visitor, ZERO};
 use crate::parser::creators::{ArrayInitializer, Elements, Sized};
 use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
@@ -112,25 +112,7 @@ impl<'a> Visitor<'a> {
             .chain(sized.1)
             .zip(parts.iter().skip(1))
         {
-            match dimension.annotations.is_empty() {
-                true => self.builder.add(FILL)?,
-                false => {
-                    self.builder.add(FILL_SPACE)?;
-                    for (index, annotation) in dimension_node
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .filter(|child| child.kind == NodeKind::Annotation)
-                        .enumerate()
-                    {
-                        if index > 0 {
-                            self.builder.add(FILL_SPACE)?;
-                        }
-                        self.annotation(annotation)?;
-                    }
-                    self.builder.add(FILL_SPACE)?;
-                }
-            }
+            self.bracket_annotations(&dimension.annotations, dimension_node)?;
             self.token(&dimension.open.token, ZERO, None)?;
             for size in dimension_node
                 .children
@@ -142,7 +124,11 @@ impl<'a> Visitor<'a> {
             }
             self.token(&dimension.close.token, ZERO, None)?;
         }
-        self.typed_dimensions(empty, node)?;
+        for (dimension, dimension_node) in empty.iter().zip(parts.iter().skip(2 + sized.1.len())) {
+            self.bracket_annotations(&dimension.annotations, dimension_node)?;
+            self.token(&dimension.open.token, ZERO, None)?;
+            self.token(&dimension.close.token, ZERO, None)?;
+        }
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)
     }
