@@ -1066,7 +1066,11 @@ impl<'a> Visitor<'a> {
         self.builder.add(OPEN_PLUS_FOUR)
     }
 
-    fn typed_class_body(&mut self, body: &'a ClassBody, node: &'a Node) -> Result<(), Unformatted> {
+    pub(super) fn typed_class_body(
+        &mut self,
+        body: &'a ClassBody,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
         let members: Vec<(&'a Member, &'a Node)> = body
             .members
             .iter()
