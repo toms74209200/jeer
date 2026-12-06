@@ -14,7 +14,7 @@ use crate::parser::blocks::{
     StatementExpressions,
 };
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
-use crate::parser::control::{If, Simple};
+use crate::parser::control::{Catch, Handled, If, Simple};
 use crate::parser::declarations::{
     Body, Declarator as TypedDeclarator, Field, FormalParameters, Initializer, Member, Method,
     Parameter, Returns,
@@ -2394,9 +2394,73 @@ impl<'a> Visitor<'a> {
                 }
                 Ok(())
             }
-            Simple::ForEach(_) | Simple::Try(_) | Simple::Switch(_) | Simple::Yield(_) => {
-                self.scan(node)
+            Simple::Try(typed) => {
+                let (catches, finally): (Vec<&'a Catch>, Option<&'a (Lexeme, Block)>) =
+                    match &typed.handled {
+                        Handled::Resources {
+                            catches, finally, ..
+                        } => (catches.iter().collect(), finally.as_ref()),
+                        Handled::Caught {
+                            first,
+                            rest,
+                            finally,
+                        } => (
+                            std::iter::once(first.as_ref()).chain(rest).collect(),
+                            finally.as_ref(),
+                        ),
+                        Handled::Finally(finally) => (Vec::new(), Some(finally)),
+                    };
+                let clauses = catches.len() + finally.iter().count();
+                let resourced = match &typed.handled {
+                    Handled::Resources { .. } => 1,
+                    Handled::Caught { .. } | Handled::Finally(_) => 0,
+                };
+                self.builder.add(OPEN_ZERO)?;
+                self.token(&typed.keyword.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                for spec in parts.iter().take(resourced) {
+                    self.resources(spec)?;
+                }
+                let (collapse, trailing) = match clauses {
+                    0 => (Collapse::Empty, BlankLine::No),
+                    _ => (Collapse::Never, BlankLine::Preserve),
+                };
+                for body in parts.iter().skip(resourced).take(1) {
+                    self.typed_block(
+                        &typed.body,
+                        body,
+                        collapse,
+                        BlankLine::Preserve,
+                        trailing.clone(),
+                    )?;
+                }
+                let clause_nodes = parts.iter().skip(resourced + 1);
+                for (index, (catch, clause)) in catches.iter().zip(clause_nodes.clone()).enumerate()
+                {
+                    let trailing = match index + 1 < clauses {
+                        true => BlankLine::Preserve,
+                        false => BlankLine::No,
+                    };
+                    self.typed_catch(catch, clause, trailing)?;
+                }
+                for ((word, block), clause) in finally.iter().zip(clause_nodes.skip(catches.len()))
+                {
+                    self.builder.add(SPACE)?;
+                    self.token(&word.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    for block_node in clause.children.iter().filter_map(NODE) {
+                        self.typed_block(
+                            block,
+                            block_node,
+                            Collapse::Never,
+                            BlankLine::Preserve,
+                            BlankLine::No,
+                        )?;
+                    }
+                }
+                self.builder.add(CLOSE)
             }
+            Simple::ForEach(_) | Simple::Switch(_) | Simple::Yield(_) => self.scan(node),
             Simple::Empty(semicolon) => {
                 self.builder.add(FORCED)?;
                 self.token(&semicolon.token, ZERO, None)
@@ -2431,6 +2495,102 @@ impl<'a> Visitor<'a> {
                 self.token(&block.close.token, PLUS_TWO, None)
             }
         }
+    }
+
+    fn typed_catch(
+        &mut self,
+        catch: &'a Catch,
+        clause: &'a Node,
+        trailing: BlankLine,
+    ) -> Result<(), Unformatted> {
+        let parameter = &clause.children[2..clause.children.len() - 2];
+        let nodes: Vec<&'a Node> = clause.children.iter().filter_map(NODE).collect();
+        let dimensions = &clause.children[5..5 + catch.dimensions.len()];
+        self.builder.add(SPACE)?;
+        self.token(&catch.keyword.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        self.token(&catch.open.token, ZERO, None)?;
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        self.builder.add(Op::Fence)?;
+        for (modifiers, types) in nodes
+            .iter()
+            .copied()
+            .zip(nodes.iter().copied().skip(1))
+            .take(1)
+        {
+            let alternatives: Vec<&'a Node> = types.children.iter().filter_map(NODE).collect();
+            match catch.rest.split_last() {
+                None => {
+                    for ty in alternatives.iter().take(1) {
+                        self.builder.add(FILL)?;
+                        self.builder.add(OPEN_ZERO)?;
+                        self.sync_start(parameter)?;
+                        self.declare_one(
+                            Declaration::Local,
+                            field_annotation_direction(modifiers),
+                            Some(modifiers),
+                            ty,
+                            None,
+                            &catch.name.token,
+                            dimensions,
+                            None,
+                            None,
+                        )?;
+                        self.builder.add(CLOSE)?;
+                    }
+                }
+                Some(((last_bar, _), middle)) => {
+                    self.builder.add(OPEN_ZERO)?;
+                    self.builder.add(OPEN_ZERO)?;
+                    self.sync_start(parameter)?;
+                    let annotations = self.modifiers(modifiers, Direction::Horizontal, None)?;
+                    self.inline_annotations(&annotations)?;
+                    if !annotations.is_empty() {
+                        self.builder.add(FILL_SPACE)?;
+                    }
+                    for first in alternatives.iter().take(1) {
+                        self.scan(first)?;
+                    }
+                    for ((bar, _), ty) in middle.iter().zip(alternatives.iter().skip(1)) {
+                        self.builder.add(SPACE_BREAK)?;
+                        self.token(&bar.token, ZERO, None)?;
+                        self.builder.add(SPACE)?;
+                        self.scan(ty)?;
+                    }
+                    self.builder.add(SPACE_BREAK)?;
+                    self.token(&last_bar.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    for last in alternatives.iter().skip(catch.rest.len()) {
+                        self.declare_one(
+                            Declaration::Local,
+                            Direction::Horizontal,
+                            None,
+                            last,
+                            None,
+                            &catch.name.token,
+                            dimensions,
+                            None,
+                            None,
+                        )?;
+                    }
+                    self.builder.add(CLOSE)?;
+                    self.builder.add(CLOSE)?;
+                }
+            }
+        }
+        self.builder.add(CLOSE)?;
+        self.token(&catch.close.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        for block in nodes.iter().skip(2 + catch.dimensions.len()) {
+            self.typed_block(
+                &catch.body,
+                block,
+                Collapse::Never,
+                BlankLine::Preserve,
+                trailing.clone(),
+            )?;
+        }
+        Ok(())
     }
 
     fn typed_expressions(
