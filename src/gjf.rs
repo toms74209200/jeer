@@ -346,6 +346,14 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/decl-void-parameter/expected.java"),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-local-class-method-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-local-class-method-after-newline/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
             ),
