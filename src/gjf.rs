@@ -123,7 +123,7 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
         return Ok(text.to_owned());
     }
     let unit = parser::parse(text).map_err(|_| Unformatted::Deferred)?;
-    let wrapped = reflow::wrap(text, &significant(&unit.tree));
+    let wrapped = reflow::wrap(text, &significant(&Node::from(&unit)));
     if wrapped == text {
         return Ok(wrapped);
     }
@@ -171,7 +171,8 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
 }
 
 fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
-    let input = input::build(source, &unit.tree.tokens());
+    let parsed = Node::from(unit);
+    let input = input::build(source, &parsed.tokens());
     let comments = input
         .tokens
         .iter()
@@ -185,7 +186,7 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
                 .map(|tokens| (tok.text.as_str(), tokens))
         })
         .collect();
-    let tree = significant(&unit.tree);
+    let tree = significant(&parsed);
     let mut visitor = Visitor {
         builder: Builder::from(&input),
         source,
