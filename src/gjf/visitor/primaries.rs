@@ -65,6 +65,7 @@ impl<'a> Visitor<'a> {
                 }
                 self.token(&operator.token, ZERO, None)
             }
+            Operand::Lambda(lambda, rest) if rest.is_empty() => self.typed_lambda(lambda, node),
             _ => self.scan(node),
         }
     }

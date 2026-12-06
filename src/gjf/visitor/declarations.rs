@@ -2144,7 +2144,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    fn typed_dimensions(
+    pub(super) fn typed_dimensions(
         &mut self,
         dimensions: &'a [Dimension],
         node: &'a Node,
@@ -2664,7 +2664,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_block(
+    pub(super) fn typed_block(
         &mut self,
         block: &'a Block,
         node: &'a Node,
