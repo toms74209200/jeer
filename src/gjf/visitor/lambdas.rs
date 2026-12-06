@@ -148,7 +148,7 @@ impl<'a> Visitor<'a> {
                         .filter(|_| !declared.dimensions.is_empty())
                         .chain(std::iter::once(ty).filter(|_| declared.dimensions.is_empty()))
                     {
-                        self.scan(base)?;
+                        self.typed_base(&declared.base, base)?;
                     }
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.typed_dimensions(&declared.dimensions, ty)?;
