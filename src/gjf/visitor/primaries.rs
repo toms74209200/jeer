@@ -76,7 +76,7 @@ impl<'a> Visitor<'a> {
                 self.token(&literal.token, ZERO, None)
             }
             Head::Switch(switch) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(switch.keyword.token.start))?;
                 for (selector, block) in node
                     .children
                     .iter()
