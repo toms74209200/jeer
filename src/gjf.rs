@@ -366,6 +366,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/stmt-labeled-expression/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/stmt-for-expression-lists/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-for-expression-lists/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/expected.java"),
             ),

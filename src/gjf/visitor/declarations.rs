@@ -9,7 +9,10 @@ use super::{
     ZERO,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
-use crate::parser::blocks::{Block, BlockStatement, EmbeddedStatement, Executable, Statement};
+use crate::parser::blocks::{
+    Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, Statement,
+    StatementExpressions,
+};
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
 use crate::parser::control::{If, Simple};
 use crate::parser::declarations::{
@@ -2321,8 +2324,77 @@ impl<'a> Visitor<'a> {
                 self.token(&typed.condition.close.token, ZERO, None)?;
                 self.token(&typed.semicolon.token, ZERO, None)
             }
-            Simple::For(_)
-            | Simple::ForEach(_)
+            Simple::For(typed) => {
+                let conditioned = typed.condition.iter().count();
+                let init = parts.iter().take(1);
+                let condition = parts.iter().skip(1).take(conditioned);
+                let update = parts.iter().skip(1 + conditioned).take(1);
+                let body = parts.iter().skip(2 + conditioned).take(1);
+                self.token(&typed.keyword.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                self.token(&typed.open.token, ZERO, None)?;
+                self.builder.add(Op::Header(HeaderMark::Start))?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.builder.add(Op::Fence)?;
+                match &typed.init {
+                    ForInit::Expressions(expressions) if !expressions.rest.is_empty() => {
+                        self.builder.add(OPEN_PLUS_FOUR)?;
+                    }
+                    ForInit::Empty | ForInit::Variable(_) | ForInit::Expressions(_) => {
+                        self.builder.add(OPEN_ZERO)?;
+                    }
+                }
+                for init in init {
+                    match &typed.init {
+                        ForInit::Empty => self.token(&typed.first.token, ZERO, None)?,
+                        ForInit::Variable(_) => {
+                            for variable in init.children.iter().filter_map(NODE) {
+                                self.variable_list(
+                                    variable,
+                                    &variable.children,
+                                    &typed.first.token,
+                                    Declaration::Local,
+                                    Direction::Horizontal,
+                                )?;
+                            }
+                        }
+                        ForInit::Expressions(expressions) => {
+                            self.builder.add(OPEN_ZERO)?;
+                            self.typed_expressions(expressions, init, SPACE_BREAK)?;
+                            self.token(&typed.first.token, ZERO, None)?;
+                            self.builder.add(CLOSE)?;
+                        }
+                    }
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(SPACE_BREAK)?;
+                for condition in condition {
+                    self.scan(condition)?;
+                }
+                self.token(&typed.second.token, ZERO, None)?;
+                for update in update {
+                    match &typed.update {
+                        ForUpdate::Empty => self.builder.add(SPACE)?,
+                        ForUpdate::Expressions(expressions) => {
+                            self.builder.add(SPACE_BREAK)?;
+                            match expressions.rest.is_empty() {
+                                true => self.builder.add(OPEN_ZERO)?,
+                                false => self.builder.add(OPEN_PLUS_FOUR)?,
+                            }
+                            self.typed_expressions(expressions, update, FILL_SPACE)?;
+                            self.builder.add(CLOSE)?;
+                        }
+                    }
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(Op::Header(HeaderMark::End))?;
+                self.token(&typed.close.token, ZERO, None)?;
+                for body in body {
+                    self.typed_embedded(&typed.body, body, Collapse::Empty, BlankLine::No)?;
+                }
+                Ok(())
+            }
+            Simple::ForEach(_)
             | Simple::Try(_)
             | Simple::Switch(_)
             | Simple::Yield(_)
@@ -2357,6 +2429,24 @@ impl<'a> Visitor<'a> {
                 self.token(&block.close.token, PLUS_TWO, None)
             }
         }
+    }
+
+    fn typed_expressions(
+        &mut self,
+        expressions: &'a StatementExpressions,
+        node: &'a Node,
+        separator: Op<'static>,
+    ) -> Result<(), Unformatted> {
+        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        for first in nodes.iter().take(1) {
+            self.scan(first)?;
+        }
+        for ((comma, _), expression) in expressions.rest.iter().zip(nodes.iter().skip(1)) {
+            self.token(&comma.token, ZERO, None)?;
+            self.builder.add(separator.clone())?;
+            self.scan(expression)?;
+        }
+        Ok(())
     }
 
     fn typed_embedded(
