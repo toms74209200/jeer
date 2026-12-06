@@ -162,7 +162,19 @@ impl<'a> Builder<'a> {
                 tag,
             })),
             Op::Space => self.events.push(Event::Space),
-            Op::Sync(position) => self.input_position = self.input_position.max(position),
+            Op::Sync(position) => {
+                if position > self.input_position {
+                    self.input_position = position;
+                    if let Some(token) = self.input.tokens.get(self.next)
+                        && position > token.tok.position
+                    {
+                        return Err(Unformatted::Rejected {
+                            offset: self.input_position,
+                            message: format!("did not generate token \"{}\"", token.tok.text),
+                        });
+                    }
+                }
+            }
             Op::Fence => self.events.push(Event::Fence),
             Op::Header(mark) => self.events.push(Event::Header(mark)),
             Op::Token {
@@ -729,6 +741,45 @@ mod tests {
             });
 
             assert_eq!(added, Err(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_build_with_a_sync_past_an_unwritten_token_then_returns_gjf_rejection() {
+        let cases: [(&str, &[Op], Result<(), Unformatted>); 3] = [
+            (
+                "a b",
+                &[Op::Sync(2)],
+                Err(Unformatted::Rejected {
+                    offset: 2,
+                    message: "did not generate token \"a\"".to_owned(),
+                }),
+            ),
+            ("a b", &[Op::Sync(0)], Ok(())),
+            (
+                "a b",
+                &[
+                    Op::Token {
+                        text: "a",
+                        comments_indent: Indent::Const(0),
+                        trailing: None,
+                    },
+                    Op::Sync(2),
+                    Op::Sync(1),
+                ],
+                Ok(()),
+            ),
+        ];
+        for (source, ops, expected) in cases {
+            let tokens = lexer::scan(source)
+                .map(|lexed| lexed.tokens)
+                .unwrap_or_default();
+            let input = input::build(source, &tokens);
+            let mut builder = Builder::from(&input);
+
+            let added = ops.iter().try_for_each(|op| builder.add(op.clone()));
+
+            assert_eq!(added, expected, "{source:?}");
         }
     }
 }
