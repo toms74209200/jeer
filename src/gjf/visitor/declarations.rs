@@ -1432,6 +1432,7 @@ impl<'a> Visitor<'a> {
                 let Some(Element::Node(modifiers)) = member.children.first() else {
                     return Err(Unformatted::Deferred);
                 };
+                self.sync(member)?;
                 self.variables(
                     member,
                     Declaration::Field,
@@ -2351,7 +2352,6 @@ impl<'a> Visitor<'a> {
                         ForInit::Variable(_) => {
                             for variable in init.children.iter().filter_map(NODE) {
                                 self.variable_list(
-                                    variable,
                                     &variable.children,
                                     &typed.first.token,
                                     Declaration::Local,
@@ -3429,20 +3429,16 @@ impl<'a> Visitor<'a> {
         if let (Declaration::Field, [_, _, Element::Node(_)]) = (&declaration, declared) {
             self.markdown_javadoc(node)?;
         }
-        self.variable_list(node, declared, semicolon, declaration, direction)
+        self.variable_list(declared, semicolon, declaration, direction)
     }
 
     pub(super) fn variable_list(
         &mut self,
-        node: &'a Node,
         declared: &'a [Element],
         semicolon: &'a Token,
         declaration: Declaration,
         direction: Direction,
     ) -> Result<(), Unformatted> {
-        if !matches!(declaration, Declaration::Local) {
-            self.sync(node)?;
-        }
         let [
             Element::Node(modifiers),
             Element::Node(ty),
