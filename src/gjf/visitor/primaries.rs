@@ -82,6 +82,7 @@ impl<'a> Visitor<'a> {
                     .iter()
                     .filter_map(NODE)
                     .zip(node.children.iter().filter_map(NODE).skip(1))
+                    .take(1)
                 {
                     self.typed_switch(switch, selector, block)?;
                 }
