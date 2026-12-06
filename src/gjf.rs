@@ -247,6 +247,14 @@ mod tests {
         let cases = [
             (
                 include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-void-method-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-void-method-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/annotated-generic-primitive-method-after-newline/input.java"
                 ),
                 include_str!(
@@ -1283,24 +1291,6 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_declarations_then_returns_the_oracle_output() {
-        let cases = [
-            ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
-            (
-                "class A {\n  <T> @Q void m() {}\n}\n",
-                "class A {\n  <T> @Q void m() {}\n}\n",
-            ),
-        ];
-        for (input, expected) in cases {
-            let unit = parser::parse(input).ok();
-
-            let formatted = unit.map(|unit| format(input, &unit));
-
-            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
-        }
-    }
-
-    #[test]
     fn when_format_with_imports_then_returns_the_oracle_output() {
         let cases = [
             (
@@ -1311,6 +1301,7 @@ mod tests {
                 "import static a.B.*;\nclass A {}\n",
                 "import static a.B.*;\n\nclass A {}\n",
             ),
+            ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
             (
                 "import a.B;\nB b;\nvoid main() {}\n",
                 "import a.B;\n\nB b;\n\nvoid main() {}\n",
