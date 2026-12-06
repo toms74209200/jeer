@@ -465,7 +465,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    fn resources(&mut self, spec: &'a Node) -> Result<(), Unformatted> {
+    pub(super) fn resources(&mut self, spec: &'a Node) -> Result<(), Unformatted> {
         let [Element::Token(open), items @ .., Element::Token(close)] = spec.children.as_slice()
         else {
             return Err(Unformatted::Deferred);

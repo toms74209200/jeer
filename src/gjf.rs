@@ -370,6 +370,18 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/stmt-for-expression-lists/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/stmt-annotated-multi-catch/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-annotated-multi-catch/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/stmt-try-finally-multi-catch/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-try-finally-multi-catch/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/try-catch-array-parameter/input.java"),
+                include_str!("../tests/fixtures/gjf/try-catch-array-parameter/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/expected.java"),
             ),
