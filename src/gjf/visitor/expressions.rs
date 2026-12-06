@@ -38,6 +38,14 @@ pub(super) enum Items {
     Long,
 }
 
+pub(super) struct Braced<'a> {
+    pub(super) open: &'a Token,
+    pub(super) commas: Vec<&'a Token>,
+    pub(super) close: &'a Token,
+    pub(super) expressions: Vec<&'a Node>,
+    pub(super) trailing_comma: bool,
+}
+
 pub(super) enum Table {
     Rows(usize),
     No,
@@ -1681,15 +1689,50 @@ impl<'a> Visitor<'a> {
         else {
             return Err(Unformatted::Deferred);
         };
-        let mut expressions = Vec::new();
-        let mut commas = Vec::new();
-        for child in inner {
-            match child {
-                Element::Node(expression) => expressions.push(expression),
-                Element::Token(comma) => commas.push(comma),
-            }
-        }
-        let trailing_comma = matches!(inner.last(), Some(Element::Token(_)));
+        let expressions: Vec<&'a Node> = inner
+            .iter()
+            .filter_map(|child| match child {
+                Element::Node(expression) => Some(expression),
+                Element::Token(_) => None,
+            })
+            .collect();
+        let commas: Vec<&'a Token> = inner
+            .iter()
+            .filter_map(|child| match child {
+                Element::Token(comma) => Some(comma),
+                Element::Node(_) => None,
+            })
+            .collect();
+        let braced = Braced {
+            open,
+            commas,
+            close,
+            expressions,
+            trailing_comma: matches!(inner.last(), Some(Element::Token(_))),
+        };
+        self.array_layout(
+            braced,
+            annotation_distance,
+            |visitor, _, element, nested| visitor.element(element, nested),
+        )
+    }
+
+    pub(super) fn array_layout<V>(
+        &mut self,
+        braced: Braced<'a>,
+        annotation_distance: Option<usize>,
+        visit: V,
+    ) -> Result<(), Unformatted>
+    where
+        V: Fn(&mut Self, usize, &'a Node, Option<usize>) -> Result<(), Unformatted>,
+    {
+        let Braced {
+            open,
+            commas,
+            close,
+            expressions,
+            trailing_comma,
+        } = braced;
         let nested = annotation_distance.map(|distance| distance + 1);
         if expressions.is_empty() {
             self.token(open, ZERO, Some(PLUS_TWO))?;
@@ -1725,7 +1768,7 @@ impl<'a> Visitor<'a> {
                             )?;
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.element(item, nested)?;
+                        visit(self, position, item, nested)?;
                     }
                     if let Some(comma) = commas.get(row * columns + items.len() - 1) {
                         self.token(comma, ZERO, None)?;
@@ -1781,7 +1824,7 @@ impl<'a> Visitor<'a> {
                             tag: None,
                         })?;
                     }
-                    self.element(expression, nested)?;
+                    visit(self, index, expression, nested)?;
                 }
                 if let (true, Some(comma)) = (trailing_comma, commas.last()) {
                     self.token(comma, ZERO, None)?;
