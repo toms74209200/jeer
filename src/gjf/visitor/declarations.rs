@@ -1,5 +1,5 @@
 use super::super::builder::{Op, Unformatted};
-use super::super::doc::{BreakMode, Indent};
+use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
 use super::statements::Collapse;
@@ -11,6 +11,7 @@ use super::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use crate::parser::blocks::{Block, BlockStatement, Executable, Statement};
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
+use crate::parser::control::Simple;
 use crate::parser::declarations::{
     Body, Declarator as TypedDeclarator, Field, FormalParameters, Initializer, Member, Method,
     Parameter, Returns,
@@ -2107,10 +2108,142 @@ impl<'a> Visitor<'a> {
                     };
                     self.variables(node, Declaration::Local, direction)?;
                 }
-                BlockStatement::Simple(_) => self.scan(node)?,
+                BlockStatement::Simple(simple) => self.typed_simple(simple, node)?,
             }
         }
         Ok(())
+    }
+
+    fn typed_simple(&mut self, simple: &'a Simple, node: &'a Node) -> Result<(), Unformatted> {
+        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        self.sync(node)?;
+        match simple {
+            Simple::Block(block) => self.typed_block(block, node),
+            Simple::Synchronized {
+                keyword,
+                lock,
+                body,
+                ..
+            } => {
+                self.token(&keyword.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                self.token(&lock.open.token, ZERO, None)?;
+                self.builder.add(Op::Header(HeaderMark::Start))?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.builder.add(BREAK)?;
+                for inner in parts
+                    .iter()
+                    .take(1)
+                    .flat_map(|condition| condition.children.iter().filter_map(NODE))
+                {
+                    self.scan(inner)?;
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(Op::Header(HeaderMark::End))?;
+                self.token(&lock.close.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                for block in parts.iter().skip(1) {
+                    self.sync(block)?;
+                    self.typed_block(body, block)?;
+                }
+                Ok(())
+            }
+            Simple::Return {
+                keyword, semicolon, ..
+            } => {
+                self.token(&keyword.token, ZERO, None)?;
+                for value in &parts {
+                    self.builder.add(SPACE)?;
+                    self.scan(value)?;
+                }
+                self.token(&semicolon.token, ZERO, None)
+            }
+            Simple::Throw(thrown) => {
+                self.token(&thrown.keyword.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                for value in &parts {
+                    self.scan(value)?;
+                }
+                self.token(&thrown.semicolon.token, ZERO, None)
+            }
+            Simple::Break {
+                keyword,
+                label,
+                semicolon,
+            } => {
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.token(&keyword.token, ZERO, None)?;
+                if let Some(label) = label {
+                    self.builder.add(SPACE_BREAK)?;
+                    self.token(&label.token, ZERO, None)?;
+                }
+                self.builder.add(CLOSE)?;
+                self.token(&semicolon.token, ZERO, None)
+            }
+            Simple::Continue {
+                keyword,
+                label,
+                semicolon,
+            } => {
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.token(&keyword.token, ZERO, None)?;
+                if let Some(label) = label {
+                    self.builder.add(SPACE_BREAK)?;
+                    self.token(&label.token, ZERO, None)?;
+                }
+                self.token(&semicolon.token, ZERO, None)?;
+                self.builder.add(CLOSE)
+            }
+            Simple::Assert {
+                keyword,
+                message,
+                semicolon,
+                ..
+            } => {
+                self.builder.add(OPEN_ZERO)?;
+                self.token(&keyword.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                match message {
+                    Some(_) => self.builder.add(OPEN_PLUS_FOUR)?,
+                    None => self.builder.add(OPEN_ZERO)?,
+                }
+                self.builder.add(Op::Fence)?;
+                for condition in parts.iter().take(1) {
+                    self.scan(condition)?;
+                }
+                for ((colon, _), detail) in message.iter().zip(parts.iter().skip(1)) {
+                    self.builder.add(SPACE_BREAK)?;
+                    self.token(&colon.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    self.scan(detail)?;
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(CLOSE)?;
+                self.token(&semicolon.token, ZERO, None)
+            }
+            Simple::If(_)
+            | Simple::While { .. }
+            | Simple::Do(_)
+            | Simple::For(_)
+            | Simple::ForEach(_)
+            | Simple::Try(_)
+            | Simple::Switch(_)
+            | Simple::Yield(_)
+            | Simple::Empty(_) => self.scan(node),
+        }
+    }
+
+    fn typed_block(&mut self, block: &'a Block, node: &'a Node) -> Result<(), Unformatted> {
+        self.builder.add(OPEN_ZERO)?;
+        self.builder.add(OPEN_PLUS_TWO)?;
+        self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
+        self.builder.add(Op::BlankLine(BlankLine::No))?;
+        self.typed_statements(&block.statements, node)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(FORCED)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(Op::BlankLine(BlankLine::No))?;
+        self.token(&block.close.token, PLUS_TWO, None)
     }
 
     fn typed_compact(

@@ -1395,6 +1395,10 @@ mod tests {
             ),
             ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
             (
+                "class A {\n  void f() {\n    break;\n    break a;\n    continue;\n    continue a;\n  }\n}\n",
+                "class A {\n  void f() {\n    break;\n    break a;\n    continue;\n    continue a;\n  }\n}\n",
+            ),
+            (
                 "class A {\n  void f(a @A @B ... x) {}\n}\n",
                 "class A {\n  void f(a @A @B ... x) {}\n}\n",
             ),
