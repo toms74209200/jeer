@@ -2505,7 +2505,6 @@ impl<'a> Visitor<'a> {
                 self.token(&yielded.semicolon.token, ZERO, None)
             }
             Simple::ForEach(_) => self.scan(node),
-
             Simple::Empty(semicolon) => {
                 self.builder.add(FORCED)?;
                 self.token(&semicolon.token, ZERO, None)
