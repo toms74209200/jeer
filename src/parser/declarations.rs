@@ -233,7 +233,7 @@ impl Grammar for MemberGrammar {
             raw: 0,
             split: after.split,
         };
-        let bare = match modifiers.modifiers.as_slice() {
+        let initializer_static = match modifiers.modifiers.as_slice() {
             [] => Some(None),
             [Modifier::Keyword(keyword)]
                 if keyword.token.kind == TokenKind::Keyword(Keyword::Static) =>
@@ -247,7 +247,7 @@ impl Grammar for MemberGrammar {
             view.kind(0),
             view.text(0),
             view.kind(1),
-            bare,
+            initializer_static,
         ) {
             (TokenKind::Punct(Punct::Semicolon), _, _, _, _) => Start::Empty,
             (
