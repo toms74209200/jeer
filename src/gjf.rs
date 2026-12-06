@@ -458,6 +458,30 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-parenthesized-primaries/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/lambda-varargs-parameters/input.java"),
+                include_str!("../tests/fixtures/gjf/lambda-varargs-parameters/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/lambda-typed-parameters/input.java"),
+                include_str!("../tests/fixtures/gjf/lambda-typed-parameters/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/lambda-annotated-varargs-parameter-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/lambda-annotated-varargs-parameter-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/lambda-annotated-varargs-parameter-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/lambda-annotated-varargs-parameter-after-comment/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/expected.java"),
             ),
