@@ -3440,7 +3440,9 @@ impl<'a> Visitor<'a> {
         declaration: Declaration,
         direction: Direction,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
+        if !matches!(declaration, Declaration::Local) {
+            self.sync(node)?;
+        }
         let [
             Element::Node(modifiers),
             Element::Node(ty),
