@@ -6,5 +6,6 @@ GJF's JavaInputAstVisitor for expressions and types over the new parser's types,
 
 ## Done when
 - Tasks 167r and 168b1 to 168b7 are done
+- Every expression and type is reached from its parent's type, so none is handed to the `Node` visitor
 - The visitor calls the projection no more (cleanups and reflow do until task 168c), and the `Node` visitor's expression and type procedures are deleted
 - Every fixture and the dev corpus pass
