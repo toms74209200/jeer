@@ -156,7 +156,48 @@ impl<'a> Visitor<'a> {
         self.token(&package.body.semicolon.token, ZERO, None)
     }
 
-    fn type_annotation(&mut self, name: &[&'a Lexeme]) {
+    fn import(&mut self, keyword: &'a Lexeme, body: &'a Import) -> Result<(), Unformatted> {
+        self.builder.add(Op::Sync(keyword.token.start))?;
+        self.token(&keyword.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        let (qualifier, name, semicolon): (Option<&'a Lexeme>, Vec<&'a Lexeme>, &'a Lexeme) =
+            match body {
+                Import::Module {
+                    module,
+                    name,
+                    semicolon,
+                } => (
+                    Some(module),
+                    std::iter::once(&name.first)
+                        .chain(name.rest.iter().flat_map(|(dot, part)| [dot, part]))
+                        .collect(),
+                    semicolon,
+                ),
+                Import::Type {
+                    static_,
+                    first,
+                    dot,
+                    tail,
+                    semicolon,
+                } => (
+                    static_.as_ref(),
+                    [first, dot]
+                        .into_iter()
+                        .chain(match tail {
+                            ImportTail::Star(star) => vec![star],
+                            ImportTail::Names { name, more, star } => std::iter::once(name)
+                                .chain(more.iter().flat_map(|(dot, part)| [dot, part]))
+                                .chain(star.iter().flat_map(|(dot, star)| [dot, star]))
+                                .collect(),
+                        })
+                        .collect(),
+                    semicolon,
+                ),
+            };
+        if let Some(qualifier) = qualifier {
+            self.token(&qualifier.token, ZERO, None)?;
+            self.builder.add(SPACE)?;
+        }
         let qualified: String = name
             .iter()
             .map(|part| &self.source[part.token.start..part.token.end])
@@ -171,55 +212,10 @@ impl<'a> Visitor<'a> {
             let simple = qualified.rsplit('.').next().unwrap_or_default();
             self.type_annotations.insert(simple.to_owned());
         }
-    }
-
-    fn import(&mut self, keyword: &'a Lexeme, body: &'a Import) -> Result<(), Unformatted> {
-        self.builder.add(Op::Sync(keyword.token.start))?;
-        self.token(&keyword.token, ZERO, None)?;
-        self.builder.add(SPACE)?;
-        match body {
-            Import::Module {
-                module,
-                name,
-                semicolon,
-            } => {
-                self.token(&module.token, ZERO, None)?;
-                self.builder.add(SPACE)?;
-                let name: Vec<&'a Lexeme> = std::iter::once(&name.first)
-                    .chain(name.rest.iter().flat_map(|(dot, part)| [dot, part]))
-                    .collect();
-                self.type_annotation(&name);
-                for part in name {
-                    self.token(&part.token, ZERO, None)?;
-                }
-                self.token(&semicolon.token, ZERO, None)
-            }
-            Import::Type {
-                static_,
-                first,
-                dot,
-                tail,
-                semicolon,
-            } => {
-                if let Some(keyword) = static_ {
-                    self.token(&keyword.token, ZERO, None)?;
-                    self.builder.add(SPACE)?;
-                }
-                let tail: Vec<&'a Lexeme> = match tail {
-                    ImportTail::Star(star) => vec![star],
-                    ImportTail::Names { name, more, star } => std::iter::once(name)
-                        .chain(more.iter().flat_map(|(dot, part)| [dot, part]))
-                        .chain(star.iter().flat_map(|(dot, star)| [dot, star]))
-                        .collect(),
-                };
-                let name: Vec<&'a Lexeme> = [first, dot].into_iter().chain(tail).collect();
-                self.type_annotation(&name);
-                for part in name {
-                    self.token(&part.token, ZERO, None)?;
-                }
-                self.token(&semicolon.token, ZERO, None)
-            }
+        for part in name {
+            self.token(&part.token, ZERO, None)?;
         }
+        self.token(&semicolon.token, ZERO, None)
     }
 
     fn markdown_javadoc(&mut self, node: &Node) -> Result<(), Unformatted> {
