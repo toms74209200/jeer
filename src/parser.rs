@@ -37,8 +37,8 @@ pub struct ParseError {
 
 const PREMATURE_EOF: &str = "reached end of file while parsing";
 
-struct Scanned<'a> {
-    source: &'a str,
+struct Scanned {
+    source: String,
     text: Translated,
     tokens: Vec<Token>,
     significant: Vec<usize>,
@@ -66,28 +66,41 @@ struct Parser<'a> {
 }
 
 pub struct Unit {
-    pub tree: Node,
+    unit: compilation_unit::CompilationUnit,
+    scanned: Scanned,
     pub text: Translated,
 }
 
 impl From<&Unit> for Node {
     fn from(unit: &Unit) -> Self {
-        unit.tree.clone()
+        let mut parser = Parser::from(&unit.scanned);
+        let Node { kind, children } = parser.weave(Tree::from(unit.unit.clone()));
+        let rest = unit.scanned.tokens.get(parser.raw..).unwrap_or_default();
+        Node {
+            kind,
+            children: children
+                .into_iter()
+                .chain(rest.iter().map(|t| Element::Token(*t)))
+                .collect(),
+        }
     }
 }
 
 pub fn parse(source: &str) -> Result<Unit, ParseError> {
     let (scanned, text) = Scanned::new(source)?;
-    let mut parser = Parser::from(&scanned);
-    let tree = parser.compilation_unit()?;
-    Ok(Unit { tree, text })
+    let unit = Parser::from(&scanned).read(compilation_unit::CompilationUnitGrammar)?;
+    Ok(Unit {
+        unit,
+        scanned,
+        text,
+    })
 }
 
-impl<'a> From<&'a Scanned<'a>> for Parser<'a> {
-    fn from(scanned: &'a Scanned<'a>) -> Self {
+impl<'a> From<&'a Scanned> for Parser<'a> {
+    fn from(scanned: &'a Scanned) -> Self {
         Parser {
             scan: Scan {
-                source: scanned.source,
+                source: &scanned.source,
                 text: &scanned.text,
                 tokens: &scanned.tokens,
                 significant: &scanned.significant,
@@ -103,8 +116,8 @@ impl<'a> From<&'a Scanned<'a>> for Parser<'a> {
     }
 }
 
-impl<'a> Scanned<'a> {
-    fn new(source: &'a str) -> Result<(Self, Translated), ParseError> {
+impl Scanned {
+    fn new(source: &str) -> Result<(Self, Translated), ParseError> {
         let lexer::Lexed { tokens, text } = lexer::scan(source).map_err(|e| ParseError {
             offset: e.offset,
             message: e.kind.to_string(),
@@ -137,7 +150,7 @@ impl<'a> Scanned<'a> {
             })
             .collect();
         let scanned = Scanned {
-            source,
+            source: source.to_owned(),
             text: text.clone(),
             tokens,
             significant,
@@ -229,19 +242,6 @@ impl Parser<'_> {
             }
             Piece::Tree(tree) => vec![Element::Node(self.weave(tree))],
         }
-    }
-
-    fn compilation_unit(&mut self) -> Result<Node, ParseError> {
-        let unit = self.read(compilation_unit::CompilationUnitGrammar)?;
-        let Node { kind, children } = self.weave(Tree::from(unit));
-        let rest = self.scan.tokens.get(self.raw..).unwrap_or_default();
-        Ok(Node {
-            kind,
-            children: children
-                .into_iter()
-                .chain(rest.iter().map(|t| Element::Token(*t)))
-                .collect(),
-        })
     }
 }
 
@@ -10732,7 +10732,7 @@ import a.B;"#,
         for (expression, shape) in cases {
             let source = format!("class A {{ void f() {{ x = {expression}; }} }}");
 
-            let tree = parse(&source).map(|unit| unit.tree.to_string());
+            let tree = parse(&source).map(|unit| Node::from(&unit).to_string());
 
             assert!(
                 tree.as_ref()

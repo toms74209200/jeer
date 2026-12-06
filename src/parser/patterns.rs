@@ -13,12 +13,14 @@ pub(super) enum PatternPosition {
     Component,
 }
 
+#[derive(Clone)]
 pub(super) struct Components {
     pub(super) open: Lexeme,
     pub(super) listed: Option<(Pattern, Vec<(Lexeme, Pattern)>)>,
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) enum Pattern {
     Any {
         underscore: Lexeme,

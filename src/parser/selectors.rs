@@ -20,58 +20,68 @@ pub(super) type Explicit = TypeArguments<TypeOrVoid>;
 
 type Listed = (Box<Assigned>, Vec<(Lexeme, Assigned)>);
 
+#[derive(Clone)]
 pub(super) struct Call {
     pub(super) open: Lexeme,
     pub(super) listed: Option<Listed>,
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct Invoked {
     pub(super) arguments: Option<Explicit>,
     pub(super) name: Lexeme,
     pub(super) call: Call,
 }
 
+#[derive(Clone)]
 pub(super) enum Select {
     Field(Lexeme),
     Invoked(Invoked),
 }
 
+#[derive(Clone)]
 pub(super) struct Index {
     pub(super) open: Lexeme,
     pub(super) index: Box<Assigned>,
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct Reference {
     pub(super) colons: Lexeme,
     pub(super) arguments: Option<Explicit>,
     pub(super) name: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) enum SuperSuffix {
     Call(Call),
     Reference(Reference),
     Select(Lexeme, Select),
 }
 
+#[derive(Clone)]
 pub(super) enum Dotted {
     Super(Lexeme, Call),
     Created(Box<Inner>),
     Select(Select),
 }
 
+#[derive(Clone)]
 pub(super) enum Rest {
     Index(Index),
     Reference(Reference),
     Dotted(Lexeme, Dotted),
 }
 
+#[derive(Clone)]
 pub(super) enum Segment {
     Field(Lexeme),
     Typed(Explicit, Lexeme),
 }
 
+#[derive(Clone)]
 pub(super) enum Qualified {
     Class(Lexeme),
     This(Lexeme),
@@ -80,17 +90,20 @@ pub(super) enum Qualified {
     Invoked(Invoked),
 }
 
+#[derive(Clone)]
 pub(super) enum End {
     Call(Call),
     Index(Index),
     Dotted(Lexeme, Box<Qualified>),
 }
 
+#[derive(Clone)]
 pub(super) struct Qualident {
     pub(super) segments: Vec<(Lexeme, Segment)>,
     pub(super) end: Option<End>,
 }
 
+#[derive(Clone)]
 pub(super) enum Head {
     Literal(Lexeme),
     Negative(Lexeme, Lexeme),
@@ -105,6 +118,7 @@ pub(super) enum Head {
     Switch(Box<Switch>),
 }
 
+#[derive(Clone)]
 pub(super) struct ClassLiteral {
     pub(super) dot: Lexeme,
     pub(super) keyword: Lexeme,

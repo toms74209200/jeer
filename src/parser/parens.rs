@@ -23,6 +23,7 @@ enum Parens {
     Parenthesized,
 }
 
+#[derive(Clone)]
 pub(super) struct Cast {
     pub(super) open: Lexeme,
     pub(super) ty: Unrestricted<TypeOrVoid>,
@@ -31,6 +32,7 @@ pub(super) struct Cast {
     pub(super) operand: Operand,
 }
 
+#[derive(Clone)]
 pub(super) struct Parenthesized {
     pub(super) open: Lexeme,
     pub(super) expression: Assigned,

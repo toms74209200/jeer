@@ -79,22 +79,26 @@ pub(super) enum Compound {
     Other,
 }
 
+#[derive(Clone)]
 pub(super) enum Initializer {
     Array(ArrayInitializer),
     Expression(Tree),
 }
 
+#[derive(Clone)]
 pub(super) struct Declarator {
     pub(super) name: Lexeme,
     pub(super) dimensions: Vec<Dimension>,
     pub(super) initializer: Option<(Lexeme, Initializer)>,
 }
 
+#[derive(Clone)]
 pub(super) struct Declarators {
     first: Declarator,
     rest: Vec<(Lexeme, Declarator)>,
 }
 
+#[derive(Clone)]
 pub(super) enum Member {
     Empty(Lexeme),
     Type(Box<TypeDeclaration>),
@@ -113,6 +117,7 @@ pub(super) enum Member {
 
 type Throws = (Lexeme, Type, Vec<(Lexeme, Type)>);
 
+#[derive(Clone)]
 pub(super) struct Method {
     modifiers: Modifiers,
     parameters: Option<TypeParameters>,
@@ -124,6 +129,7 @@ pub(super) struct Method {
     body: Body,
 }
 
+#[derive(Clone)]
 enum Returns {
     Constructor,
     Void {
@@ -133,6 +139,7 @@ enum Returns {
     Value(Type),
 }
 
+#[derive(Clone)]
 enum Body {
     Block(Block),
     Default {
@@ -143,6 +150,7 @@ enum Body {
     Abstract(Lexeme),
 }
 
+#[derive(Clone)]
 pub(super) struct Field {
     modifiers: Modifiers,
     ty: Type,
@@ -150,12 +158,14 @@ pub(super) struct Field {
     semicolon: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct FormalParameters {
     open: Lexeme,
     parameters: Option<(Parameter, Vec<(Lexeme, Parameter)>)>,
     close: Lexeme,
 }
 
+#[derive(Clone)]
 enum Parameter {
     Formal {
         modifiers: Modifiers,
@@ -728,6 +738,7 @@ impl Grammar for ParameterTypeGrammar {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum LocalDeclarators {
     Listed(Declarators),
     Bare(Declarator),
@@ -1424,7 +1435,7 @@ mod tests {
         ];
         for (source, expected) in cases {
             let result = crate::parser::parse(source)
-                .map(|unit| unit.tree.to_string())
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(

@@ -24,17 +24,20 @@ type Spot = (usize, Option<Token>);
 
 type Segment = (Lexeme, (Vec<Annotation>, Lexeme));
 
+#[derive(Clone)]
 pub(super) enum Modifiers {
     Absent,
     Read(super::modifiers::Modifiers),
 }
 
+#[derive(Clone)]
 pub(super) struct LocalVariable {
     pub(super) modifiers: Modifiers,
     pub(super) ty: TypeOrVoid,
     pub(super) declarators: LocalDeclarators,
 }
 
+#[derive(Clone)]
 pub(super) struct StatementExpression(Tree);
 
 impl From<StatementExpression> for Piece {
@@ -43,11 +46,13 @@ impl From<StatementExpression> for Piece {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct StatementExpressions {
     pub(super) first: StatementExpression,
     pub(super) rest: Vec<(Lexeme, StatementExpression)>,
 }
 
+#[derive(Clone)]
 pub(super) enum ForInit {
     Empty,
     Variable(Box<LocalVariable>),
@@ -59,23 +64,27 @@ pub(super) enum ForStart {
     Init(ForInit),
 }
 
+#[derive(Clone)]
 pub(super) enum ForUpdate {
     Empty,
     Expressions(Box<StatementExpressions>),
 }
 
+#[derive(Clone)]
 pub(super) enum Resource {
     Variable(Box<LocalVariable>),
     Expression(Tree),
     Type(Box<ClassType<TypeArguments>>),
 }
 
+#[derive(Clone)]
 pub(super) struct Labeled {
     pub(super) label: Lexeme,
     pub(super) colon: Lexeme,
     pub(super) statement: EmbeddedStatement,
 }
 
+#[derive(Clone)]
 pub(super) enum Executable {
     Labeled(Box<Labeled>),
     Expression {
@@ -84,6 +93,7 @@ pub(super) enum Executable {
     },
 }
 
+#[derive(Clone)]
 pub(super) enum Statement {
     Class {
         declaration: Box<TypeDeclaration>,
@@ -97,16 +107,19 @@ pub(super) enum Statement {
     Executable(Executable),
 }
 
+#[derive(Clone)]
 pub(super) enum EmbeddedStatement {
     Simple(Box<Simple>),
     Executable(Executable),
 }
 
+#[derive(Clone)]
 pub(super) enum BlockStatement {
     Simple(Box<Simple>),
     Read(Statement),
 }
 
+#[derive(Clone)]
 pub(super) struct Block {
     pub(super) open: Lexeme,
     pub(super) statements: Vec<BlockStatement>,

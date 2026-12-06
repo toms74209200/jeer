@@ -14,6 +14,7 @@ use super::units::{QUALIFIED_NAME, QualifiedName};
 use super::{Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
+#[derive(Clone)]
 pub(super) struct TypeDeclaration {
     modifiers: Modifiers,
     keyword: Lexeme,
@@ -21,6 +22,7 @@ pub(super) struct TypeDeclaration {
     form: Form,
 }
 
+#[derive(Clone)]
 enum Form {
     Class {
         parameters: Option<TypeParameters>,
@@ -48,17 +50,20 @@ enum Form {
     },
 }
 
+#[derive(Clone)]
 struct Superclass {
     keyword: Lexeme,
     ty: TypeOrVoid,
 }
 
+#[derive(Clone)]
 struct Clause<T> {
     keyword: Lexeme,
     first: T,
     rest: Vec<(Lexeme, T)>,
 }
 
+#[derive(Clone)]
 pub(super) struct TypeParameters {
     open: Lexeme,
     first: TypeParameter,
@@ -66,36 +71,42 @@ pub(super) struct TypeParameters {
     close: Lexeme,
 }
 
+#[derive(Clone)]
 struct TypeParameter {
     annotations: Vec<Annotation>,
     name: Lexeme,
     bound: Option<Bound>,
 }
 
+#[derive(Clone)]
 struct Bound {
     extends: Lexeme,
     first: TypeOrVoid,
     rest: Vec<(Lexeme, TypeOrVoid)>,
 }
 
+#[derive(Clone)]
 pub(super) struct ClassBody {
     open: Lexeme,
     members: Vec<Member>,
     close: Lexeme,
 }
 
+#[derive(Clone)]
 struct EnumBody {
     open: Lexeme,
     items: Vec<EnumItem>,
     close: Lexeme,
 }
 
+#[derive(Clone)]
 enum EnumItem {
     Constant(EnumConstant),
     Separator(Lexeme),
     Member(Member),
 }
 
+#[derive(Clone)]
 struct EnumConstant {
     annotations: Vec<Annotation>,
     name: Lexeme,
@@ -103,12 +114,14 @@ struct EnumConstant {
     body: Option<ClassBody>,
 }
 
+#[derive(Clone)]
 struct RecordHeader {
     open: Lexeme,
     components: Option<(Component, Vec<(Lexeme, Component)>)>,
     close: Lexeme,
 }
 
+#[derive(Clone)]
 struct Component {
     modifiers: Modifiers,
     ty: Piece,
@@ -1243,7 +1256,7 @@ mod tests {
         ];
         for (source, expected) in cases {
             let result = crate::parser::parse(source)
-                .map(|unit| unit.tree.to_string())
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string())
                 .map_err(|error| (error.offset, error.message));
 
             assert_eq!(

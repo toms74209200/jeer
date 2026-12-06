@@ -17,12 +17,14 @@ type Else = (Lexeme, EmbeddedStatement);
 
 type IfRead = (Lexeme, (Condition, (EmbeddedStatement, Option<((), Else)>)));
 
+#[derive(Clone)]
 pub(super) struct Condition {
     pub(super) open: Lexeme,
     pub(super) expression: Tree,
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct If {
     pub(super) keyword: Lexeme,
     pub(super) condition: Condition,
@@ -30,6 +32,7 @@ pub(super) struct If {
     pub(super) otherwise: Option<Else>,
 }
 
+#[derive(Clone)]
 pub(super) struct Do {
     pub(super) keyword: Lexeme,
     pub(super) body: EmbeddedStatement,
@@ -38,6 +41,7 @@ pub(super) struct Do {
     pub(super) semicolon: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct For {
     pub(super) keyword: Lexeme,
     pub(super) open: Lexeme,
@@ -50,6 +54,7 @@ pub(super) struct For {
     pub(super) body: EmbeddedStatement,
 }
 
+#[derive(Clone)]
 pub(super) struct ForEach {
     pub(super) keyword: Lexeme,
     pub(super) open: Lexeme,
@@ -60,6 +65,7 @@ pub(super) struct ForEach {
     pub(super) body: EmbeddedStatement,
 }
 
+#[derive(Clone)]
 pub(super) struct Resources {
     pub(super) open: Lexeme,
     pub(super) first: Resource,
@@ -68,6 +74,7 @@ pub(super) struct Resources {
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct Catch {
     pub(super) keyword: Lexeme,
     pub(super) open: Lexeme,
@@ -82,6 +89,7 @@ pub(super) struct Catch {
 
 pub(super) type Finally = (Lexeme, Block);
 
+#[derive(Clone)]
 pub(super) enum Handled {
     Resources {
         resources: Resources,
@@ -96,12 +104,14 @@ pub(super) enum Handled {
     Finally(Finally),
 }
 
+#[derive(Clone)]
 pub(super) struct Try {
     pub(super) keyword: Lexeme,
     pub(super) body: Block,
     pub(super) handled: Handled,
 }
 
+#[derive(Clone)]
 pub(super) enum Simple {
     Block(Block),
     If(Box<If>),
@@ -146,6 +156,7 @@ pub(super) enum Simple {
     },
 }
 
+#[derive(Clone)]
 pub(super) struct Thrown {
     pub(super) keyword: Lexeme,
     pub(super) value: Tree,

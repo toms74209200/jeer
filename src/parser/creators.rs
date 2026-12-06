@@ -20,12 +20,14 @@ use super::types::{
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
+#[derive(Clone)]
 pub(super) struct Creator {
     pub(super) new: Lexeme,
     pub(super) arguments: Option<Explicit>,
     pub(super) created: Created,
 }
 
+#[derive(Clone)]
 pub(super) enum Created {
     Class(Instance<CreatorArguments>),
     Initialized {
@@ -42,6 +44,7 @@ pub(super) enum Created {
     },
 }
 
+#[derive(Clone)]
 pub(super) struct Instance<A> {
     pub(super) annotations: Vec<Annotation>,
     pub(super) class: ClassType<A>,
@@ -49,12 +52,14 @@ pub(super) struct Instance<A> {
     pub(super) body: Option<ClassBody>,
 }
 
+#[derive(Clone)]
 pub(super) struct Inner {
     pub(super) new: Lexeme,
     pub(super) arguments: Option<Explicit>,
     pub(super) instance: Instance<CreatorArguments<TypeOrVoid>>,
 }
 
+#[derive(Clone)]
 pub(super) struct Sized {
     pub(super) annotations: Vec<Annotation>,
     pub(super) open: Lexeme,
@@ -62,12 +67,14 @@ pub(super) struct Sized {
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) struct ArrayInitializer {
     pub(super) open: Lexeme,
     pub(super) elements: Elements,
     pub(super) close: Lexeme,
 }
 
+#[derive(Clone)]
 pub(super) enum Elements {
     Empty,
     Comma(Lexeme),
