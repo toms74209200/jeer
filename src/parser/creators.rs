@@ -85,7 +85,7 @@ pub(crate) enum Elements {
     },
 }
 
-pub(crate) enum Bracketed {
+pub(super) enum Bracketed {
     Empty {
         close: Lexeme,
         more: Vec<Dimension>,
