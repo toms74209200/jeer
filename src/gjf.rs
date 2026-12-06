@@ -246,6 +246,10 @@ mod tests {
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/imports-module-type-annotation/input.java"),
+                include_str!("../tests/fixtures/gjf/imports-module-type-annotation/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/imports-single-name-wildcard/input.java"),
                 include_str!("../tests/fixtures/gjf/imports-single-name-wildcard/expected.java"),
             ),

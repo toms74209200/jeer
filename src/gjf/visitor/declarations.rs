@@ -156,6 +156,23 @@ impl<'a> Visitor<'a> {
         self.token(&package.body.semicolon.token, ZERO, None)
     }
 
+    fn type_annotation(&mut self, name: &[&'a Lexeme]) {
+        let qualified: String = name
+            .iter()
+            .map(|part| &self.source[part.token.start..part.token.end])
+            .collect();
+        let type_annotations = [
+            "org.jspecify.annotations.NonNull",
+            "org.jspecify.annotations.Nullable",
+            "org.checkerframework.checker.nullness.qual.NonNull",
+            "org.checkerframework.checker.nullness.qual.Nullable",
+        ];
+        if type_annotations.contains(&qualified.as_str()) {
+            let simple = qualified.rsplit('.').next().unwrap_or_default();
+            self.type_annotations.insert(simple.to_owned());
+        }
+    }
+
     fn import(&mut self, keyword: &'a Lexeme, body: &'a Import) -> Result<(), Unformatted> {
         self.builder.add(Op::Sync(keyword.token.start))?;
         self.token(&keyword.token, ZERO, None)?;
@@ -168,9 +185,11 @@ impl<'a> Visitor<'a> {
             } => {
                 self.token(&module.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
-                for part in std::iter::once(&name.first)
+                let name: Vec<&'a Lexeme> = std::iter::once(&name.first)
                     .chain(name.rest.iter().flat_map(|(dot, part)| [dot, part]))
-                {
+                    .collect();
+                self.type_annotation(&name);
+                for part in name {
                     self.token(&part.token, ZERO, None)?;
                 }
                 self.token(&semicolon.token, ZERO, None)
@@ -194,20 +213,7 @@ impl<'a> Visitor<'a> {
                         .collect(),
                 };
                 let name: Vec<&'a Lexeme> = [first, dot].into_iter().chain(tail).collect();
-                let qualified: String = name
-                    .iter()
-                    .map(|part| &self.source[part.token.start..part.token.end])
-                    .collect();
-                let type_annotations = [
-                    "org.jspecify.annotations.NonNull",
-                    "org.jspecify.annotations.Nullable",
-                    "org.checkerframework.checker.nullness.qual.NonNull",
-                    "org.checkerframework.checker.nullness.qual.Nullable",
-                ];
-                if type_annotations.contains(&qualified.as_str()) {
-                    let simple = qualified.rsplit('.').next().unwrap_or_default();
-                    self.type_annotations.insert(simple.to_owned());
-                }
+                self.type_annotation(&name);
                 for part in name {
                     self.token(&part.token, ZERO, None)?;
                 }
