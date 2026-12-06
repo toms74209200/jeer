@@ -686,6 +686,7 @@ mod tests {
             ("a.b", Ok("(FieldAccess (Name))")),
             ("a(1)", Ok("(MethodCall (Name) (Arguments (Literal)))")),
             ("a.b()", Ok("(MethodCall (Name) (Arguments))")),
+            ("<T>switch x {}", Err((9, "'(' expected"))),
             (
                 "<T>switch (x) { default -> 1; }",
                 Ok(
