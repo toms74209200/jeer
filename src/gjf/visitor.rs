@@ -5,6 +5,7 @@ mod lambdas;
 mod operators;
 mod primaries;
 mod statements;
+mod types;
 
 use super::builder::{Builder, Op, Unformatted};
 use super::doc::{BreakMode, Indent};

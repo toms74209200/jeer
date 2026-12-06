@@ -510,6 +510,18 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/types-typed-arguments/input.java"),
+                include_str!("../tests/fixtures/gjf/types-typed-arguments/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/types-argument-member-select/input.java"),
+                include_str!("../tests/fixtures/gjf/types-argument-member-select/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/types-void-argument/input.java"),
+                include_str!("../tests/fixtures/gjf/types-void-argument/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/expected.java"),
             ),
@@ -1694,7 +1706,11 @@ mod tests {
 
     #[test]
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
-        let cases = ["/// `a \u{2028}b`\nclass A {}\n"];
+        let cases = [
+            "/// `a \u{2028}b`\nclass A {}\n",
+            include_str!("../tests/fixtures/gjf/types-annotated-arguments/input.java"),
+            include_str!("../tests/fixtures/gjf/types-annotated-wildcard/input.java"),
+        ];
         for input in cases {
             let unit = parser::parse(input).ok();
 

@@ -181,7 +181,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn selected(&mut self, segments: &[Segment<'a>]) -> Result<(), Unformatted> {
+    pub(super) fn selected(&mut self, segments: &[Segment<'a>]) -> Result<(), Unformatted> {
         let [(_, first, _), ..] = segments else {
             return Err(Unformatted::Deferred);
         };

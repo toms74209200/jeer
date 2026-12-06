@@ -1921,7 +1921,7 @@ impl<'a> Visitor<'a> {
                         .filter(|_| !ty.dimensions.is_empty())
                         .chain(std::iter::once(ty_node).filter(|_| ty.dimensions.is_empty()))
                     {
-                        self.scan(base)?;
+                        self.typed_base(&ty.base, base)?;
                     }
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.typed_dimensions(&ty.dimensions, ty_node)?;
@@ -2139,10 +2139,10 @@ impl<'a> Visitor<'a> {
 
     fn field_type(&mut self, ty: &'a Type, node: &'a Node) -> Result<(), Unformatted> {
         match ty.dimensions.is_empty() {
-            true => self.scan(node)?,
+            true => self.typed_base(&ty.base, node)?,
             false => {
                 for base in node.children.iter().filter_map(NODE).take(1) {
-                    self.scan(base)?;
+                    self.typed_base(&ty.base, base)?;
                 }
             }
         }
