@@ -8,8 +8,7 @@ use super::grammar::{
 };
 use super::modifiers::{Modifiers, PatternModifiersGrammar};
 use super::names::BracketsTail;
-use super::operators::Expression;
-use super::projection::Tree;
+use super::operators::{Assigned, Expression};
 use super::switch::{Switch, SwitchGrammar, Switching, Yield, YieldStatement};
 use super::types::{DIMENSIONS, Dimension, TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -21,7 +20,7 @@ type IfRead = (Lexeme, (Condition, (EmbeddedStatement, Option<((), Else)>)));
 #[derive(Clone)]
 pub(crate) struct Condition {
     pub(crate) open: Lexeme,
-    pub(crate) expression: Tree,
+    pub(crate) expression: Box<Assigned>,
     pub(crate) close: Lexeme,
 }
 
@@ -48,7 +47,7 @@ pub(crate) struct For {
     pub(crate) open: Lexeme,
     pub(crate) init: ForInit,
     pub(crate) first: Lexeme,
-    pub(crate) condition: Option<Tree>,
+    pub(crate) condition: Option<Box<Assigned>>,
     pub(crate) second: Lexeme,
     pub(crate) update: ForUpdate,
     pub(crate) close: Lexeme,
@@ -61,7 +60,7 @@ pub(crate) struct ForEach {
     pub(crate) open: Lexeme,
     pub(crate) variable: LocalVariable,
     pub(crate) colon: Lexeme,
-    pub(crate) expression: Tree,
+    pub(crate) expression: Box<Assigned>,
     pub(crate) close: Lexeme,
     pub(crate) body: EmbeddedStatement,
 }
@@ -132,7 +131,7 @@ pub(crate) enum Simple {
     },
     Return {
         keyword: Lexeme,
-        value: Option<Tree>,
+        value: Option<Box<Assigned>>,
         semicolon: Lexeme,
     },
     Throw(Thrown),
@@ -151,8 +150,8 @@ pub(crate) enum Simple {
     Empty(Lexeme),
     Assert {
         keyword: Lexeme,
-        condition: Tree,
-        message: Option<(Lexeme, Tree)>,
+        condition: Box<Assigned>,
+        message: Option<(Lexeme, Box<Assigned>)>,
         semicolon: Lexeme,
     },
 }
@@ -160,7 +159,7 @@ pub(crate) enum Simple {
 #[derive(Clone)]
 pub(crate) struct Thrown {
     pub(crate) keyword: Lexeme,
-    pub(crate) value: Tree,
+    pub(crate) value: Box<Assigned>,
     pub(crate) semicolon: Lexeme,
 }
 
@@ -175,7 +174,7 @@ impl Grammar for ThrowStatement {
             Seq(Any, Seq(Expression, SEMICOLON)),
             |(keyword, (value, semicolon))| Thrown {
                 keyword,
-                value: Tree::from(value),
+                value: Box::new(value),
                 semicolon,
             },
         )
@@ -210,7 +209,7 @@ impl Grammar for ParExpression {
             Seq(LEFT_PAREN, Seq(Expression, RIGHT_PAREN)),
             |(open, (expression, close))| Condition {
                 open,
-                expression: Tree::from(expression),
+                expression: Box::new(expression),
                 close,
             },
         )
@@ -377,7 +376,7 @@ impl Grammar for ForStatement {
                         open,
                         variable: *variable,
                         colon,
-                        expression: Tree::from(expression),
+                        expression: Box::new(expression),
                         close,
                         body,
                     })),
@@ -390,7 +389,7 @@ impl Grammar for ForStatement {
                     Seq(
                         Opt(Map(
                             Seq(Peek(Not(TokenKind::Punct(Punct::Semicolon))), Expression),
-                            |((), condition)| Tree::from(condition),
+                            |((), condition)| Box::new(condition),
                         )),
                         Seq(SEMICOLON, Seq(ForUpdateGrammar, Seq(RIGHT_PAREN, Embedded))),
                     ),
@@ -496,7 +495,7 @@ impl Grammar for SimpleStatement {
                     Seq(
                         Opt(Map(
                             Seq(Peek(Not(TokenKind::Punct(Punct::Semicolon))), Expression),
-                            |((), value)| Tree::from(value),
+                            |((), value)| Box::new(value),
                         )),
                         SEMICOLON,
                     ),
@@ -544,7 +543,7 @@ impl Grammar for SimpleStatement {
                         Seq(
                             Opt(Map(
                                 Seq(Peek(COLON), Seq(COLON, Expression)),
-                                |((), (colon, message))| (colon, Tree::from(message)),
+                                |((), (colon, message))| (colon, Box::new(message)),
                             )),
                             SEMICOLON,
                         ),
@@ -552,7 +551,7 @@ impl Grammar for SimpleStatement {
                 ),
                 |(keyword, (condition, (message, semicolon)))| Simple::Assert {
                     keyword,
-                    condition: Tree::from(condition),
+                    condition: Box::new(condition),
                     message,
                     semicolon,
                 },

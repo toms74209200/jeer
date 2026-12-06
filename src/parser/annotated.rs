@@ -12,18 +12,18 @@ use super::types::ANNOTATIONS;
 use crate::lexer::token::Token;
 
 enum Tag {
-    Reference(Box<Tree>),
+    Reference(Box<Operand>),
     ClassSelect,
     Select,
     Other,
 }
 
-fn tag(tree: Tree) -> Tag {
-    match tree {
-        tree @ Tree {
+fn tag(operand: Operand) -> Tag {
+    match Tree::from(operand.clone()) {
+        Tree {
             kind: NodeKind::MethodReference,
             ..
-        } => Tag::Reference(Box::new(tree)),
+        } => Tag::Reference(Box::new(operand)),
         Tree {
             kind: NodeKind::ClassLiteral,
             ..
@@ -71,7 +71,7 @@ impl Grammar for Monkeys {
                         ..failure
                     })
                 })?;
-        match tag(Tree::from(operand)) {
+        match tag(operand) {
             Tag::Reference(reference) => Ok((Operand::Annotated(annotations, reference), rest)),
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
             Tag::Select => Err(failed(Message::IllegalStartOfExpression, rest)),
@@ -108,7 +108,7 @@ impl Grammar for AnnotatedAfterArguments {
                         ..failure
                     })
                 })?;
-        match tag(Tree::from(operand)) {
+        match tag(operand) {
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
             Tag::Select | Tag::Reference(_) => Err(failed(Message::IllegalStartOfExpression, rest)),
             Tag::Other => Err(failed(Message::IllegalStartOfExpression, input)),

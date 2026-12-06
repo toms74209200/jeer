@@ -1391,7 +1391,7 @@ impl From<Operand> for Tree {
                     .fold(qualident.on(base), |selected, rest| rest.on(selected))
             }
             Operand::Annotated(annotations, reference) => {
-                let Tree { kind, children } = *reference;
+                let Tree { kind, children } = Tree::from(*reference);
                 let mut children = children.into_iter();
                 let first = children
                     .next()
@@ -1522,6 +1522,12 @@ impl From<Conditioned> for Tree {
             },
             None => condition,
         }
+    }
+}
+
+impl From<Box<Assigned>> for Piece {
+    fn from(assigned: Box<Assigned>) -> Self {
+        Piece::Tree(Tree::from(*assigned))
     }
 }
 

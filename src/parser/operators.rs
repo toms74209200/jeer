@@ -10,7 +10,6 @@ use super::literals::Negative;
 use super::modifiers::Annotation;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
-use super::projection::Tree;
 use super::selectors::{HEAD, Head, REST, Rest, RestSelector};
 use super::switch::{SwitchGrammar, Switching};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -24,7 +23,7 @@ pub(super) enum Operand {
     Basic(Box<BasicTerm>),
     Parenthesized(Box<Parenthesized>, Vec<Rest>),
     Headed(Box<Head>, Vec<Rest>),
-    Annotated(Vec<Annotation>, Box<Tree>),
+    Annotated(Vec<Annotation>, Box<Operand>),
     AnnotatedName(Box<AnnotatedName>),
     Prefix(Lexeme, Box<Operand>),
     Postfix(Box<Operand>, Lexeme),
@@ -46,7 +45,7 @@ pub(super) struct Branches {
 }
 
 #[derive(Clone)]
-pub(super) struct Conditioned {
+pub(crate) struct Conditioned {
     pub(super) condition: Operation,
     pub(super) branches: Option<Branches>,
 }
