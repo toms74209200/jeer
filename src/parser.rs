@@ -70,6 +70,12 @@ pub struct Unit {
     pub text: Translated,
 }
 
+impl From<&Unit> for Node {
+    fn from(unit: &Unit) -> Self {
+        unit.tree.clone()
+    }
+}
+
 pub fn parse(source: &str) -> Result<Unit, ParseError> {
     let (scanned, text) = Scanned::new(source)?;
     let mut parser = Parser::from(&scanned);
@@ -609,7 +615,7 @@ mod tests {
             ),
         ];
         for (source, expected) in cases {
-            let tree = parse(source).map(|unit| unit.tree);
+            let tree = parse(source).map(|unit| Node::from(&unit));
 
             let shown = tree.map(|t| {
                 let text: String = t
