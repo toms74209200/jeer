@@ -165,7 +165,7 @@ pub(crate) struct Thrown {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ThrowStatement;
+pub(super) struct ThrowStatement;
 
 impl Grammar for ThrowStatement {
     type Output = Thrown;
@@ -200,7 +200,7 @@ const COLON: Is = Is(Accept::Colon);
 const WHILE: Is = Is(Accept::While);
 
 #[derive(Clone, Copy)]
-pub(crate) struct ParExpression;
+pub(super) struct ParExpression;
 
 impl Grammar for ParExpression {
     type Output = Condition;
@@ -416,7 +416,7 @@ impl Grammar for ForStatement {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct SimpleStatement;
+pub(super) struct SimpleStatement;
 
 impl Grammar for SimpleStatement {
     type Output = Simple;

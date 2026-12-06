@@ -25,7 +25,7 @@ use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
 
-pub(crate) enum VariableType {
+pub(super) enum VariableType {
     Explicit,
     Var(ParseError),
     VarArray(ParseError),
@@ -67,14 +67,14 @@ impl From<&TypeOrVoid> for VariableType {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Scope {
+pub(super) enum Scope {
     Local,
     Member,
     Constant,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Compound {
+pub(super) enum Compound {
     Var(usize),
     Other,
 }
@@ -217,7 +217,7 @@ fn kind_at(input: Input<'_>, ahead: usize) -> TokenKind {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct MemberGrammar(pub(super) TypeContext);
+pub(super) struct MemberGrammar(pub(super) TypeContext);
 
 impl Grammar for MemberGrammar {
     type Output = Member;
@@ -535,7 +535,7 @@ fn method<'a>(
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct FormalParametersGrammar;
+pub(super) struct FormalParametersGrammar;
 
 impl Grammar for FormalParametersGrammar {
     type Output = FormalParameters;
@@ -705,7 +705,7 @@ impl Grammar for ParameterGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ParameterTypeGrammar;
+pub(super) struct ParameterTypeGrammar;
 
 impl Grammar for ParameterTypeGrammar {
     type Output = (TypeOrVoid, Vec<Annotation>, Option<Lexeme>);
@@ -843,7 +843,7 @@ pub(super) fn resource(variable_type: VariableType, input: Input<'_>) -> Ran<'_,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct DeclaratorGrammar(pub(super) Scope);
+pub(super) struct DeclaratorGrammar(pub(super) Scope);
 
 impl Grammar for DeclaratorGrammar {
     type Output = Declarator;
@@ -894,7 +894,7 @@ impl Grammar for DeclaratorGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct VariableInitializerGrammar;
+pub(super) struct VariableInitializerGrammar;
 
 impl Grammar for VariableInitializerGrammar {
     type Output = Initializer;

@@ -118,7 +118,7 @@ const LAX_IDENTIFIER: OneOf = OneOf(&[
 const ASSIGN: OneOf = OneOf(&[TokenKind::Punct(Punct::Assign)]);
 
 #[derive(Clone, Copy)]
-pub(crate) struct AnnotationGrammar;
+pub(super) struct AnnotationGrammar;
 
 impl Grammar for AnnotationGrammar {
     type Output = Annotation;
@@ -193,7 +193,7 @@ impl Grammar for ArgumentGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ElementValueGrammar;
+pub(super) struct ElementValueGrammar;
 
 impl Grammar for ElementValueGrammar {
     type Output = ElementValue;
@@ -335,7 +335,7 @@ impl Modifiers {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ModifiersGrammar;
+pub(super) struct ModifiersGrammar;
 
 impl Grammar for ModifiersGrammar {
     type Output = Modifiers;
@@ -428,7 +428,7 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct PatternModifiersGrammar;
+pub(super) struct PatternModifiersGrammar;
 
 impl Grammar for PatternModifiersGrammar {
     type Output = (PatternModifiers, Modifiers);

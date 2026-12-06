@@ -71,7 +71,7 @@ enum Start {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct CompilationUnitGrammar;
+pub(super) struct CompilationUnitGrammar;
 
 impl Grammar for CompilationUnitGrammar {
     type Output = CompilationUnit;

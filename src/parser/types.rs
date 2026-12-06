@@ -366,7 +366,7 @@ impl TypeOrVoid {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct SimpleName;
+pub(super) struct SimpleName;
 
 impl Grammar for SimpleName {
     type Output = TypeName;
@@ -563,7 +563,7 @@ type ArgumentListGrammar = Seq<ArgumentGrammar, Many<Seq<Is, ArgumentGrammar>>>;
 const ARGUMENT_LIST: ArgumentListGrammar = Seq(ARGUMENT, Many(Seq(COMMA, ARGUMENT)));
 
 #[derive(Clone, Copy)]
-pub(crate) struct Finished<T>(pub(crate) T);
+pub(super) struct Finished<T>(T);
 
 impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T> {
     type Output = ArgumentType;
@@ -727,7 +727,7 @@ pub(super) const INNER_ARGUMENTS: InnerArgumentsGrammar = Map(
 );
 
 #[derive(Clone, Copy)]
-pub(crate) struct Arguments;
+pub(super) struct Arguments;
 
 impl Grammar for Arguments {
     type Output = TypeArguments;

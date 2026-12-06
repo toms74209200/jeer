@@ -504,7 +504,7 @@ fn class(input: Input<'_>) -> Ran<'_, Statement> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct LocalStatement;
+pub(super) struct LocalStatement;
 
 impl Grammar for LocalStatement {
     type Output = Statement;
@@ -627,7 +627,7 @@ fn each(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, ForSt
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ForInitGrammar;
+pub(super) struct ForInitGrammar;
 
 impl Grammar for ForInitGrammar {
     type Output = ForStart;
@@ -685,7 +685,7 @@ impl Grammar for ForInitGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ForUpdateGrammar;
+pub(super) struct ForUpdateGrammar;
 
 impl Grammar for ForUpdateGrammar {
     type Output = ForUpdate;
@@ -718,7 +718,7 @@ fn resource_variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> 
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ResourceGrammar;
+pub(super) struct ResourceGrammar;
 
 impl Grammar for ResourceGrammar {
     type Output = Resource;
@@ -807,7 +807,7 @@ const SIMPLE_START: OneOf = OneOf(&[
 ]);
 
 #[derive(Clone, Copy)]
-pub(crate) struct BlockStatementGrammar;
+pub(super) struct BlockStatementGrammar;
 
 impl Grammar for BlockStatementGrammar {
     type Output = BlockStatement;
@@ -845,7 +845,7 @@ fn embeddable(statement: Statement) -> Result<Executable, Failure> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Embedded;
+pub(super) struct Embedded;
 
 impl Grammar for Embedded {
     type Output = EmbeddedStatement;
@@ -875,7 +875,7 @@ impl Grammar for Embedded {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Unclosed;
+pub(super) struct Unclosed;
 
 impl Grammar for Unclosed {
     type Output = ();
@@ -915,7 +915,7 @@ impl Grammar for Orphaned {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct BlockGrammar;
+pub(super) struct BlockGrammar;
 
 impl Grammar for BlockGrammar {
     type Output = Block;

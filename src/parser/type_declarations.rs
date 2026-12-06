@@ -158,7 +158,7 @@ enum Section {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct TypeDeclarationGrammar;
+pub(super) struct TypeDeclarationGrammar;
 
 impl Grammar for TypeDeclarationGrammar {
     type Output = TypeDeclaration;
@@ -380,7 +380,7 @@ impl Grammar for TypeList {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct TypeParametersGrammar;
+pub(super) struct TypeParametersGrammar;
 
 impl Grammar for TypeParametersGrammar {
     type Output = Option<TypeParameters>;
@@ -409,7 +409,7 @@ impl Grammar for TypeParametersGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct RecoveredTypeParameters;
+pub(super) struct RecoveredTypeParameters;
 
 impl Grammar for RecoveredTypeParameters {
     type Output = ();
@@ -486,7 +486,7 @@ impl Grammar for TypeParameterGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ClassBodyGrammar(pub(super) TypeContext);
+pub(super) struct ClassBodyGrammar(pub(super) TypeContext);
 
 impl Grammar for ClassBodyGrammar {
     type Output = ClassBody;

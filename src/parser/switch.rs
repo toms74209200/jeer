@@ -105,7 +105,7 @@ pub(crate) struct Yield {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct YieldStatement;
+pub(super) struct YieldStatement;
 
 impl Grammar for YieldStatement {
     type Output = Yield;
@@ -362,7 +362,7 @@ pub(crate) struct Switch {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct SwitchGrammar(pub(super) Switching);
+pub(super) struct SwitchGrammar(pub(super) Switching);
 
 impl Grammar for SwitchGrammar {
     type Output = Switch;

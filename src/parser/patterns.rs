@@ -47,7 +47,7 @@ pub(super) const BINDING: Alt<OneOf, Name> =
 pub(super) const RECORD_ANNOTATIONS: &str = "annotations not allowed on record patterns";
 
 #[derive(Clone, Copy)]
-pub(crate) struct ComponentsGrammar;
+pub(super) struct ComponentsGrammar;
 
 impl Grammar for ComponentsGrammar {
     type Output = Components;
@@ -161,7 +161,7 @@ pub(super) fn patterned<'a>(
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct PatternGrammar(pub(super) PatternPosition);
+pub(super) struct PatternGrammar(pub(super) PatternPosition);
 
 impl Grammar for PatternGrammar {
     type Output = Pattern;
