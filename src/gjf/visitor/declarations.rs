@@ -129,12 +129,15 @@ fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragm
 
 struct Formal<'a> {
     ty: &'a TypeOrVoid,
-    varargs: Option<(&'a [Annotation], &'a Lexeme)>,
     named: Named<'a>,
 }
 
 enum Named<'a> {
-    Name(&'a Lexeme, &'a [Dimension]),
+    Name {
+        varargs: Option<(&'a [Annotation], &'a Lexeme)>,
+        name: &'a Lexeme,
+        dimensions: &'a [Dimension],
+    },
     Receiver(Option<&'a (Lexeme, Lexeme)>, &'a Lexeme),
 }
 
@@ -150,10 +153,13 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
                 ..
             } => Formal {
                 ty,
-                varargs: ellipsis
-                    .as_ref()
-                    .map(|ellipsis| (annotations.as_slice(), ellipsis)),
-                named: Named::Name(name, dimensions),
+                named: Named::Name {
+                    varargs: ellipsis
+                        .as_ref()
+                        .map(|ellipsis| (annotations.as_slice(), ellipsis)),
+                    name,
+                    dimensions,
+                },
             },
             Parameter::Receiver {
                 ty,
@@ -162,7 +168,6 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
                 ..
             } => Formal {
                 ty,
-                varargs: None,
                 named: Named::Receiver(qualifier.as_ref(), this),
             },
         }
@@ -173,11 +178,14 @@ impl<'a> From<&'a Component> for Formal<'a> {
     fn from(component: &'a Component) -> Self {
         Formal {
             ty: &component.ty,
-            varargs: component
-                .ellipsis
-                .as_ref()
-                .map(|ellipsis| (component.annotations.as_slice(), ellipsis)),
-            named: Named::Name(&component.name, &[]),
+            named: Named::Name {
+                varargs: component
+                    .ellipsis
+                    .as_ref()
+                    .map(|ellipsis| (component.annotations.as_slice(), ellipsis)),
+                name: &component.name,
+                dimensions: &[],
+            },
         }
     }
 }
@@ -1917,7 +1925,11 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                 }
             }
-            if let Some((annotations, ellipsis)) = formal.varargs {
+            if let Named::Name {
+                varargs: Some((annotations, ellipsis)),
+                ..
+            } = formal.named
+            {
                 match annotations.is_empty() {
                     true => self.builder.add(FILL)?,
                     false => {
@@ -1952,7 +1964,9 @@ impl<'a> Visitor<'a> {
                 Box::new(ZERO),
             )))?;
             match formal.named {
-                Named::Name(name, dimensions) => {
+                Named::Name {
+                    name, dimensions, ..
+                } => {
                     self.token(&name.token, ZERO, None)?;
                     self.typed_dimensions(dimensions, node)?;
                 }
