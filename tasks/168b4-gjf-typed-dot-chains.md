@@ -13,5 +13,5 @@ The cases the first parser's visitor tasks held, oracle against it:
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first, and the fixtures above pass with their skip markers deleted, each rejected one with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
-- Every select, call and argument list is visited from the typed tree, with no deferral
+- Every select, call and argument list the typed visitor reaches is visited from its type, with no deferral: from the typed statements and declarations, and from the constructs the other tasks of 168b port; one inside a construct still handed to the `Node` visitor is reached when the task that ports that construct is done
 - Every fixture and the dev corpus pass
