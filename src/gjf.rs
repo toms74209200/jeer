@@ -354,6 +354,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
             ),
