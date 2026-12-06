@@ -6,8 +6,9 @@ GJF's JavaInputAstVisitor ported over the new parser's types (tasks 161 to 167) 
 
 Local variable declarations (visitVariables for a local: the modifiers' annotations, the type or `var`, the declarators, their dimensions and initializers), in a block, in a for statement's init and as an enhanced for's variable (visitEnhancedForLoop, moved here from task 168a4f as its variable is a local declaration) and as a try statement's resources (the resources of visitTry, moved here from task 168a4c as a resource is a local declaration); the initializers go to the `Node` visitor until task 168b.
 
+GJF's visitStatements declares a block's local variables through visitVariables without visitVariable's sync, so a local declaration takes no sync point (since this task's first part, which made the twenty-one reject-*var-annotated-array-* fixtures pass at GJF's line).
+
 The cases the first parser's visitor tasks held, oracle against it, with their fixtures where they have one:
-- an implicit var with annotated dimensions: the twenty-one reject-*var-annotated-array-* fixtures, reject-var-annotated-array-after-{brace,final,for}-line among them, GJF's token check at its last sync; `final var x @A [] = null;` (`L2 ... expected token: '@'; generated = instead`, no fixture yet) (157d)
 - a try resource's declarator dimensions: `try (A` then `x[] = null) {}` joins to one line (157k, no fixture yet)
 
 ## Done when

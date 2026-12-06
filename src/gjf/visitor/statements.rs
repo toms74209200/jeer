@@ -232,7 +232,6 @@ impl<'a> Visitor<'a> {
         match init.children.as_slice() {
             [] => self.token(first, ZERO, None)?,
             [Element::Node(variable)] if declared => self.variable_list(
-                variable,
                 &variable.children,
                 first,
                 Declaration::Local,
