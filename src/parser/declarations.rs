@@ -7,7 +7,7 @@ use super::grammar::{
     Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{
-    Annotation, ElementValue, ElementValueGrammar, Flag, Modifiers, ModifiersGrammar,
+    Annotation, ElementValue, ElementValueGrammar, Flag, Modifier, Modifiers, ModifiersGrammar,
 };
 use super::operators::Expression;
 use super::projection::{Construct, Piece, Tree, project};
@@ -186,7 +186,7 @@ pub(crate) enum Parameter {
 enum Start {
     Empty,
     Type,
-    Initializer,
+    Initializer(Option<Lexeme>),
     Statement,
     Declared,
 }
@@ -233,10 +233,15 @@ impl Grammar for MemberGrammar {
             raw: 0,
             split: after.split,
         };
-        let bare = modifiers
-            .flags
-            .iter()
-            .all(|flag| matches!(flag, Flag::Keyword(Keyword::Static)));
+        let bare = match modifiers.modifiers.as_slice() {
+            [] => Some(None),
+            [Modifier::Keyword(keyword)]
+                if keyword.token.kind == TokenKind::Keyword(Keyword::Static) =>
+            {
+                Some(Some(*keyword))
+            }
+            _ => None,
+        };
         let start = match (
             kind_at(input, 0),
             view.kind(0),
@@ -254,7 +259,9 @@ impl Grammar for MemberGrammar {
                 _,
             )
             | (_, TokenKind::Identifier, "record", TokenKind::Identifier, _) => Start::Type,
-            (_, TokenKind::Punct(Punct::LBrace), _, _, true) => Start::Initializer,
+            (_, TokenKind::Punct(Punct::LBrace), _, _, Some(static_)) => {
+                Start::Initializer(static_)
+            }
             (
                 _,
                 TokenKind::Keyword(
@@ -282,7 +289,7 @@ impl Grammar for MemberGrammar {
                 Member::Type(Box::new(declaration))
             })
             .run(input),
-            Start::Initializer => initializer(self.0, &modifiers, input, after),
+            Start::Initializer(static_) => initializer(self.0, static_, after),
             Start::Statement => {
                 BlockStatementGrammar.run(after)?;
                 Fail(
@@ -297,29 +304,19 @@ impl Grammar for MemberGrammar {
     }
 }
 
-fn initializer<'a>(
-    context: TypeContext,
-    modifiers: &Modifiers,
-    start: Input<'a>,
-    input: Input<'a>,
-) -> Ran<'a, Member> {
-    let statics = modifiers.flags.contains(&Flag::Keyword(Keyword::Static));
-    match (context, statics) {
+fn initializer(context: TypeContext, static_: Option<Lexeme>, input: Input<'_>) -> Ran<'_, Member> {
+    match (context, static_) {
         (TypeContext::Interface, _) => {
             Fail(Message::InitializerInInterface, Rule::Current, PhantomData).run(input)
         }
-        (TypeContext::Record(_), false) => Fail(
+        (TypeContext::Record(_), None) => Fail(
             Message::InstanceInitializerInRecord,
             Rule::Current,
             PhantomData,
         )
         .run(input),
-        (TypeContext::Record(_), true) | (TypeContext::Other, _) => {
-            let ((static_, block), rest) = Seq(
-                Opt(OneOf(&[TokenKind::Keyword(Keyword::Static)])),
-                BlockGrammar,
-            )
-            .run(start)?;
+        (TypeContext::Record(_), Some(_)) | (TypeContext::Other, _) => {
+            let (block, rest) = BlockGrammar.run(input)?;
             Ok((Member::Initializer { static_, block }, rest))
         }
     }
