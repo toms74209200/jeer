@@ -4,13 +4,13 @@ use super::annotated::AnnotatedAfterArguments;
 use super::creators::{CREATOR, Creator, CreatorGrammar, INNER, Inner, InnerGrammar};
 use super::grammar::{
     Accept, Ahead, Alt, COMMA, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
+    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
     Reason, Rule, Seq,
 };
 use super::literals::Literal;
 use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Expression, Mode, Unary};
-use super::switch::Switch;
+use super::switch::{Switch, SwitchGrammar, Switching};
 use super::types::{
     ANNOTATIONS, ArgumentType, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments,
 };
@@ -604,13 +604,45 @@ const THIS_OR_SUPER: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Super),
 ]);
 
-type InvocationGrammar = Map<
-    Seq<
-        ExpressionArgumentsGrammar,
-        Seq<Alt<OneOf, Alt<AnnotatedAfterArguments, Fail<Lexeme>>>, ArgumentsGrammar>,
-    >,
-    fn((Explicit, (Lexeme, Call))) -> Head,
->;
+#[derive(Clone, Copy)]
+pub(super) struct InvocationGrammar;
+
+impl Grammar for InvocationGrammar {
+    type Output = Head;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Head, Miss> {
+        let (arguments, after) = EXPRESSION_ARGUMENTS.run(input)?;
+        match after.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Switch)) => {
+                let (switch, rest) = Cut(SwitchGrammar(Switching::Expression)).run(after)?;
+                Ok((Head::Switch(Box::new(switch)), rest))
+            }
+            _ => Cut(Map(
+                Seq(
+                    Alt(
+                        THIS_OR_SUPER,
+                        Alt(
+                            AnnotatedAfterArguments,
+                            Fail(
+                                Message::IllegalStartOfExpression,
+                                Rule::Current,
+                                PhantomData,
+                            ),
+                        ),
+                    ),
+                    ARGUMENTS,
+                ),
+                |(keyword, call)| Head::Invocation {
+                    arguments: arguments.clone(),
+                    keyword,
+                    call,
+                },
+            ))
+            .run(after)
+            .map_err(Miss::from),
+        }
+    }
+}
 
 pub(super) type HeadGrammar = Alt<
     Map<Literal, fn(Lexeme) -> Head>,
@@ -635,30 +667,7 @@ pub(super) const HEAD: HeadGrammar = Alt(
             }),
             Alt(
                 Map(CREATOR, |creator| Head::Created(Box::new(creator))),
-                Map(
-                    Seq(
-                        EXPRESSION_ARGUMENTS,
-                        Seq(
-                            Alt(
-                                THIS_OR_SUPER,
-                                Alt(
-                                    AnnotatedAfterArguments,
-                                    Fail(
-                                        Message::IllegalStartOfExpression,
-                                        Rule::Current,
-                                        PhantomData,
-                                    ),
-                                ),
-                            ),
-                            ARGUMENTS,
-                        ),
-                    ),
-                    |(arguments, (keyword, call))| Head::Invocation {
-                        arguments,
-                        keyword,
-                        call,
-                    },
-                ),
+                InvocationGrammar,
             ),
         ),
     ),
@@ -677,6 +686,12 @@ mod tests {
             ("a.b", Ok("(FieldAccess (Name))")),
             ("a(1)", Ok("(MethodCall (Name) (Arguments (Literal)))")),
             ("a.b()", Ok("(MethodCall (Name) (Arguments))")),
+            (
+                "<T>switch (x) { default -> 1; }",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
             (
                 "a.<T>b()",
                 Ok("(MethodCall (Name) (TypeArguments (ClassType)) (Arguments))"),
