@@ -246,6 +246,10 @@ mod tests {
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
+                include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/imports-module-type-annotation/input.java"),
                 include_str!("../tests/fixtures/gjf/imports-module-type-annotation/expected.java"),
             ),
@@ -880,6 +884,18 @@ mod tests {
         let cases = [
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotation-type-type-parameters/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotation-type-type-parameters/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-annotation-type-extends/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-annotation-type-extends/expected.error"),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-super-call-after-field-type-arguments-after-comment/input.java"
                 ),
                 include_str!(
@@ -1269,6 +1285,7 @@ mod tests {
                 "import static a.B.*;\nclass A {}\n",
                 "import static a.B.*;\n\nclass A {}\n",
             ),
+            ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
             (
                 "import a.B;\nB b;\nvoid main() {}\n",
                 "import a.B;\n\nB b;\n\nvoid main() {}\n",
@@ -1405,6 +1422,20 @@ mod tests {
     #[test]
     fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line() {
         let cases = [
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotation-type-type-parameters/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotation-type-type-parameters/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-annotation-type-extends/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-annotation-type-extends/expected.error"),
+            ),
             (
                 crate::pipeline::Profile::Gjf,
                 include_str!(

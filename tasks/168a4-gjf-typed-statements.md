@@ -13,5 +13,5 @@ The cases the first parser's visitor tasks held, oracle against it, with their f
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first, and the fixtures above pass with their skip markers deleted, each rejected one (GJF's token check at its last sync) with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
-- Every block and statement is visited from the typed tree, with no deferral, and no `Node` procedure for a declaration or a statement is left
+- Every block and statement the typed tree reaches is visited from it, with no deferral; the declarations and statements inside an expression (a lambda body, an anonymous class body, a switch expression) stay with the `Node` visitor until task 168b, as the parser holds expressions as `Tree` until task 167m
 - Every fixture and the dev corpus pass

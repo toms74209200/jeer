@@ -1,6 +1,6 @@
 # Format expressions and types from the typed tree
 
-Bounded context: `gjf` (`src/gjf/`).
+Bounded context: `gjf` (`src/gjf/`). Depends on task 167m, which keeps the expressions inside statements typed.
 
 GJF's JavaInputAstVisitor for expressions and types over the new parser's types, replacing the visitor's procedures for these constructs, with no deferral: dot chains, calls and arguments (hugging, tabular arguments, format strings), lambdas and method references, binary, conditional and casts, creators and array initializers, and annotated types through visitAnnotatedType's arms.
 
