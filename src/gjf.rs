@@ -262,6 +262,44 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-field-annotated-type-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-field-annotated-type-dimension/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-field-annotated-name-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-field-annotated-name-dimension/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-field-annotated-dimensions-around-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-field-annotated-dimensions-around-name/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-field-annotated-dimension-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-field-annotated-dimension-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/decl-fields-annotated-dimensions/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-fields-annotated-dimensions/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
             ),
@@ -1427,7 +1465,6 @@ mod tests {
         let cases = [
             "/// `a \u{2028}b`\nclass A {}\n",
             "class A { void f(A this) {} }\n",
-            "class A { int @B [] x; }\n",
         ];
         for input in cases {
             let unit = parser::parse(input).ok();
