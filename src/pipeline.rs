@@ -172,7 +172,7 @@ impl Profile {
             Profile::CstRoundtrip => vec![Box::new(|source: &str| {
                 parser::parse(source)
                     .map(|unit| {
-                        unit.tree
+                        parser::syntax::Node::from(&unit)
                             .tokens()
                             .iter()
                             .map(|t| &source[t.start..t.end])
