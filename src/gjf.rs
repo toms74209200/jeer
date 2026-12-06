@@ -390,6 +390,56 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/local-final-annotated-multiple-declarators/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/local-final-annotated-multiple-declarators/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/local-type-annotated-multiple-declarators/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/local-type-annotated-multiple-declarators/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/local-imported-type-annotation-declarators/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/local-imported-type-annotation-declarators/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/local-annotated-multiple-declarators/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/local-annotated-multiple-declarators/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/stmt-try-resource-expression-trailing-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/stmt-try-resource-expression-trailing-semicolon/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/stmt-try-resource-declarator-dims/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/stmt-try-resource-declarator-dims/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/void-final-local-after-newline/input.java"),
+                include_str!("../tests/fixtures/gjf/void-final-local-after-newline/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/expected.java"),
             ),
