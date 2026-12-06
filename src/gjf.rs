@@ -246,6 +246,22 @@ mod tests {
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-void-method-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-void-method-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-primitive-method-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-primitive-method-after-newline/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
             ),
@@ -1406,7 +1422,6 @@ mod tests {
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
         let cases = [
             "/// `a \u{2028}b`\nclass A {}\n",
-            "class A { <T> @B int f() { return 0; } }\n",
             "class A { void f(A this) {} }\n",
             "class A { int @B [] x; }\n",
         ];
