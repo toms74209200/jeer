@@ -1301,6 +1301,7 @@ mod tests {
             ("<int.<b>x>", Err((5, "illegal start of type"))),
             ("<int.x<b>[].y>", Err((11, "> or ',' expected"))),
             ("<a<b>[].x>", Err((7, "> or ',' expected"))),
+            ("<void.x>", Err((5, "> or ',' expected"))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
