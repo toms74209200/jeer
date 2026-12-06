@@ -1,5 +1,6 @@
 mod declarations;
 mod expressions;
+mod operators;
 mod primaries;
 mod statements;
 

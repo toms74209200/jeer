@@ -33,7 +33,7 @@ enum ExpressionKind {
 }
 
 #[derive(Clone, Copy)]
-enum Items {
+pub(super) enum Items {
     Short,
     Long,
 }
@@ -1588,7 +1588,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    fn short_items(&self, expressions: &[&'a Node]) -> Result<Items, Unformatted> {
+    pub(super) fn short_items(&self, expressions: &[&'a Node]) -> Result<Items, Unformatted> {
         for expression in expressions {
             if self.actual_size(expression)? >= 10 {
                 return Ok(Items::Long);
