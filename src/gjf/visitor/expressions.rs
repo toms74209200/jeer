@@ -1511,7 +1511,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    fn type_argument_list(
+    pub(super) fn type_argument_list(
         &mut self,
         type_arguments: &'a Node,
         opener: Op<'static>,

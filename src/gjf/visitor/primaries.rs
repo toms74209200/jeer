@@ -1,7 +1,8 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
-use super::{SPACE, Visitor, ZERO};
+use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, Visitor, ZERO};
 use crate::lexer::token::{Punct, TokenKind};
+use crate::parser::creators::Created;
 use crate::parser::names::Read;
 use crate::parser::operators::Operand;
 use crate::parser::selectors::{Head, Qualident};
@@ -89,6 +90,39 @@ impl<'a> Visitor<'a> {
                 }
                 Ok(())
             }
+            Head::Created(creator) => match &creator.created {
+                Created::Class(instance) => {
+                    self.sync(node)?;
+                    let generic = creator.arguments.iter().count();
+                    let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+                    self.builder.add(OPEN_ZERO)?;
+                    self.token(&creator.new.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    for type_arguments in parts.iter().take(generic) {
+                        self.type_argument_list(type_arguments, OPEN_PLUS_FOUR)?;
+                    }
+                    for (created, arguments) in parts
+                        .iter()
+                        .skip(generic)
+                        .zip(parts.iter().skip(generic + 1))
+                        .take(1)
+                    {
+                        if instance.body.is_some() {
+                            self.do_not_hug(arguments);
+                        }
+                        self.scan(created)?;
+                        self.arguments(arguments, PLUS_FOUR, ZERO)?;
+                    }
+                    self.builder.add(CLOSE)?;
+                    for (body, body_node) in
+                        instance.body.iter().zip(parts.iter().skip(generic + 2))
+                    {
+                        self.typed_class_body(body, body_node)?;
+                    }
+                    Ok(())
+                }
+                Created::Initialized { .. } | Created::Sized { .. } => self.scan(node),
+            },
             Head::Negative(minus, literal) => {
                 self.sync(node)?;
                 self.token(&minus.token, ZERO, None)?;

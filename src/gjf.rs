@@ -482,6 +482,22 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/anonymous-class-annotated-field-dimension/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/anonymous-class-annotated-field-dimension/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/anonymous-class-method-annotations-after-type-parameters/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/anonymous-class-method-annotations-after-type-parameters/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/expected.java"),
             ),
