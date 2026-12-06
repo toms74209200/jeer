@@ -9,9 +9,9 @@ use super::{
     ZERO,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
-use crate::parser::blocks::{Block, BlockStatement, Executable, Statement};
+use crate::parser::blocks::{Block, BlockStatement, EmbeddedStatement, Executable, Statement};
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
-use crate::parser::control::Simple;
+use crate::parser::control::{Condition, If, Simple};
 use crate::parser::declarations::{
     Body, Declarator as TypedDeclarator, Field, FormalParameters, Initializer, Member, Method,
     Parameter, Returns,
@@ -2057,26 +2057,8 @@ impl<'a> Visitor<'a> {
                         self.type_declaration(declaration, inner)?;
                     }
                 }
-                BlockStatement::Read(Statement::Executable(Executable::Expression {
-                    semicolon,
-                    ..
-                })) => {
-                    self.sync(node)?;
-                    for expression in node.children.iter().filter_map(NODE) {
-                        self.scan(expression)?;
-                    }
-                    self.token(&semicolon.token, ZERO, None)?;
-                }
-                BlockStatement::Read(Statement::Executable(Executable::Labeled(labeled))) => {
-                    self.sync(node)?;
-                    self.builder.add(OPEN_ZERO)?;
-                    self.token(&labeled.label.token, ZERO, None)?;
-                    self.token(&labeled.colon.token, ZERO, None)?;
-                    self.builder.add(FORCED)?;
-                    self.builder.add(CLOSE)?;
-                    for embedded in node.children.iter().filter_map(NODE) {
-                        self.scan(embedded)?;
-                    }
+                BlockStatement::Read(Statement::Executable(executable)) => {
+                    self.typed_executable(executable, node)?;
                 }
                 BlockStatement::Read(Statement::Variable { .. }) => {
                     let annotations: Vec<&'a Node> = node
@@ -2118,7 +2100,9 @@ impl<'a> Visitor<'a> {
         let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         self.sync(node)?;
         match simple {
-            Simple::Block(block) => self.typed_block(block, node),
+            Simple::Block(block) => {
+                self.typed_block(block, node, Collapse::Never, BlankLine::No, BlankLine::No)
+            }
             Simple::Synchronized {
                 keyword,
                 lock,
@@ -2144,7 +2128,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(SPACE)?;
                 for block in parts.iter().skip(1) {
                     self.sync(block)?;
-                    self.typed_block(body, block)?;
+                    self.typed_block(body, block, Collapse::Never, BlankLine::No, BlankLine::No)?;
                 }
                 Ok(())
             }
@@ -2221,10 +2205,103 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)?;
                 self.token(&semicolon.token, ZERO, None)
             }
-            Simple::If(_)
-            | Simple::While { .. }
-            | Simple::Do(_)
-            | Simple::For(_)
+            Simple::If(typed) => {
+                let (clauses, last) = Self::typed_clauses(typed, node, None);
+                let count = clauses.len();
+                self.builder.add(OPEN_ZERO)?;
+                for (index, &(before, clause, clause_node)) in clauses.iter().enumerate() {
+                    let parts: Vec<&'a Node> =
+                        clause_node.children.iter().filter_map(NODE).collect();
+                    if let Some(word) = before {
+                        match index
+                            .checked_sub(1)
+                            .map(|previous| &clauses[previous].1.then)
+                        {
+                            Some(EmbeddedStatement::Simple(previous))
+                                if matches!(previous.as_ref(), Simple::Block(_)) =>
+                            {
+                                self.builder.add(SPACE)?;
+                            }
+                            Some(_) | None => self.builder.add(FORCED)?,
+                        }
+                        self.token(&word.token, ZERO, None)?;
+                        self.builder.add(SPACE)?;
+                    }
+                    self.token(&clause.keyword.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    for condition in parts.iter().take(1) {
+                        self.typed_header(&clause.condition, condition)?;
+                    }
+                    let collapse = match count == 1 && last.is_none() {
+                        true => Collapse::Empty,
+                        false => Collapse::Never,
+                    };
+                    let trailing = match index + 1 < count || last.is_some() {
+                        true => BlankLine::Preserve,
+                        false => BlankLine::No,
+                    };
+                    for then in parts.iter().skip(1).take(1) {
+                        self.typed_embedded(&clause.then, then, collapse, trailing.clone())?;
+                    }
+                }
+                if let Some((word, otherwise, otherwise_node)) = last {
+                    match clauses.last().map(|(_, clause, _)| &clause.then) {
+                        Some(EmbeddedStatement::Simple(previous))
+                            if matches!(previous.as_ref(), Simple::Block(_)) =>
+                        {
+                            self.builder.add(SPACE)?;
+                        }
+                        Some(_) | None => self.builder.add(FORCED)?,
+                    }
+                    self.token(&word.token, ZERO, None)?;
+                    self.typed_embedded(otherwise, otherwise_node, Collapse::Never, BlankLine::No)?;
+                }
+                self.builder.add(CLOSE)
+            }
+            Simple::While {
+                keyword,
+                condition,
+                body,
+            } => {
+                self.token(&keyword.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                for condition_node in parts.iter().take(1) {
+                    self.typed_header(condition, condition_node)?;
+                }
+                for body_node in parts.iter().skip(1) {
+                    self.typed_embedded(body, body_node, Collapse::Empty, BlankLine::No)?;
+                }
+                Ok(())
+            }
+            Simple::Do(typed) => {
+                self.token(&typed.keyword.token, ZERO, None)?;
+                for body in parts.iter().take(1) {
+                    self.typed_embedded(&typed.body, body, Collapse::Empty, BlankLine::Preserve)?;
+                }
+                match &typed.body {
+                    EmbeddedStatement::Simple(body)
+                        if matches!(body.as_ref(), Simple::Block(_)) =>
+                    {
+                        self.builder.add(SPACE)?;
+                    }
+                    EmbeddedStatement::Simple(_) | EmbeddedStatement::Executable(_) => {
+                        self.builder.add(SPACE_BREAK)?;
+                    }
+                }
+                self.token(&typed.until.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                self.token(&typed.condition.open.token, ZERO, None)?;
+                for inner in parts
+                    .iter()
+                    .skip(1)
+                    .flat_map(|condition| condition.children.iter().filter_map(NODE))
+                {
+                    self.scan(inner)?;
+                }
+                self.token(&typed.condition.close.token, ZERO, None)?;
+                self.token(&typed.semicolon.token, ZERO, None)
+            }
+            Simple::For(_)
             | Simple::ForEach(_)
             | Simple::Try(_)
             | Simple::Switch(_)
@@ -2233,17 +2310,144 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_block(&mut self, block: &'a Block, node: &'a Node) -> Result<(), Unformatted> {
-        self.builder.add(OPEN_ZERO)?;
-        self.builder.add(OPEN_PLUS_TWO)?;
-        self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
-        self.builder.add(Op::BlankLine(BlankLine::No))?;
-        self.typed_statements(&block.statements, node)?;
-        self.builder.add(CLOSE)?;
-        self.builder.add(FORCED)?;
-        self.builder.add(CLOSE)?;
-        self.builder.add(Op::BlankLine(BlankLine::No))?;
-        self.token(&block.close.token, PLUS_TWO, None)
+    fn typed_block(
+        &mut self,
+        block: &'a Block,
+        node: &'a Node,
+        collapse: Collapse,
+        leading: BlankLine,
+        trailing: BlankLine,
+    ) -> Result<(), Unformatted> {
+        match (collapse, block.statements.is_empty()) {
+            (Collapse::Empty, true) => {
+                self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
+                self.builder.add(Op::BlankLine(BlankLine::No))?;
+                self.token(&block.close.token, PLUS_TWO, None)
+            }
+            (Collapse::Empty, false) | (Collapse::Never, _) => {
+                self.builder.add(OPEN_ZERO)?;
+                self.builder.add(OPEN_PLUS_TWO)?;
+                self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
+                self.builder.add(Op::BlankLine(leading))?;
+                self.typed_statements(&block.statements, node)?;
+                self.builder.add(CLOSE)?;
+                self.builder.add(FORCED)?;
+                self.builder.add(CLOSE)?;
+                self.builder.add(Op::BlankLine(trailing))?;
+                self.token(&block.close.token, PLUS_TWO, None)
+            }
+        }
+    }
+
+    fn typed_header(
+        &mut self,
+        condition: &'a Condition,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        self.token(&condition.open.token, ZERO, None)?;
+        self.builder.add(Op::Header(HeaderMark::Start))?;
+        for inner in node.children.iter().filter_map(NODE) {
+            self.scan(inner)?;
+        }
+        self.builder.add(Op::Header(HeaderMark::End))?;
+        self.token(&condition.close.token, ZERO, None)
+    }
+
+    fn typed_embedded(
+        &mut self,
+        statement: &'a EmbeddedStatement,
+        node: &'a Node,
+        collapse: Collapse,
+        trailing: BlankLine,
+    ) -> Result<(), Unformatted> {
+        self.sync(node)?;
+        match statement {
+            EmbeddedStatement::Simple(simple) => match simple.as_ref() {
+                Simple::Block(block) => {
+                    self.builder.add(SPACE)?;
+                    self.typed_block(block, node, collapse, BlankLine::Preserve, trailing)
+                }
+                other => {
+                    self.builder.add(OPEN_PLUS_TWO)?;
+                    self.builder.add(SPACE_BREAK)?;
+                    self.typed_simple(other, node)?;
+                    self.builder.add(CLOSE)
+                }
+            },
+            EmbeddedStatement::Executable(executable) => {
+                self.builder.add(OPEN_PLUS_TWO)?;
+                self.builder.add(SPACE_BREAK)?;
+                self.typed_executable(executable, node)?;
+                self.builder.add(CLOSE)
+            }
+        }
+    }
+
+    fn typed_executable(
+        &mut self,
+        executable: &'a Executable,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        self.sync(node)?;
+        match executable {
+            Executable::Expression { semicolon, .. } => {
+                for expression in node.children.iter().filter_map(NODE) {
+                    self.scan(expression)?;
+                }
+                self.token(&semicolon.token, ZERO, None)
+            }
+            Executable::Labeled(labeled) => {
+                self.builder.add(OPEN_ZERO)?;
+                self.token(&labeled.label.token, ZERO, None)?;
+                self.token(&labeled.colon.token, ZERO, None)?;
+                self.builder.add(FORCED)?;
+                self.builder.add(CLOSE)?;
+                for embedded in node.children.iter().filter_map(NODE) {
+                    match &labeled.statement {
+                        EmbeddedStatement::Simple(simple) => self.typed_simple(simple, embedded)?,
+                        EmbeddedStatement::Executable(executable) => {
+                            self.typed_executable(executable, embedded)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    #[expect(
+        clippy::type_complexity,
+        reason = "an if chain's clauses and its last else"
+    )]
+    fn typed_clauses(
+        typed: &'a If,
+        node: &'a Node,
+        before: Option<&'a Lexeme>,
+    ) -> (
+        Vec<(Option<&'a Lexeme>, &'a If, &'a Node)>,
+        Option<(&'a Lexeme, &'a EmbeddedStatement, &'a Node)>,
+    ) {
+        let otherwise = typed
+            .otherwise
+            .iter()
+            .zip(node.children.iter().filter_map(NODE).skip(2))
+            .next();
+        match otherwise {
+            Some(((word, EmbeddedStatement::Simple(chained)), chained_node))
+                if let Simple::If(chained) = chained.as_ref() =>
+            {
+                let (rest, last) = Self::typed_clauses(chained, chained_node, Some(word));
+                (
+                    std::iter::once((before, typed, node)).chain(rest).collect(),
+                    last,
+                )
+            }
+            Some(((word, otherwise), otherwise_node)) => (
+                vec![(before, typed, node)],
+                Some((word, otherwise, otherwise_node)),
+            ),
+            None => (vec![(before, typed, node)], None),
+        }
     }
 
     fn typed_compact(
