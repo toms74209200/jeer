@@ -14,8 +14,9 @@ use crate::parser::declarations::Member;
 use crate::parser::grammar::Lexeme;
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
-    ClassBody, EnumItem, Form, TypeDeclaration, TypeParameters,
+    ClassBody, Clause, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration, TypeParameters,
 };
+use crate::parser::types::TypeOrVoid;
 use crate::parser::units::{Import, ImportTail};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -555,8 +556,9 @@ impl<'a> Visitor<'a> {
                     (None, None, None) => ZERO,
                     (_, _, _) => PLUS_FOUR,
                 };
-                for type_parameters in of(NodeKind::TypeParameters) {
-                    self.type_parameters_rest(type_parameters, indent.clone())?;
+                for (typed, type_parameters) in parameters.iter().zip(of(NodeKind::TypeParameters))
+                {
+                    self.typed_type_parameters(typed, type_parameters, indent.clone())?;
                 }
                 for (superclass, clause) in extends.iter().zip(of(NodeKind::ExtendsClause)) {
                     self.builder.add(FILL_SPACE)?;
@@ -566,8 +568,11 @@ impl<'a> Visitor<'a> {
                         self.scan(ty)?;
                     }
                 }
-                for clause in of(NodeKind::ImplementsClause).chain(of(NodeKind::PermitsClause)) {
-                    self.type_clause(clause)?;
+                for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
+                    self.typed_clause(clause, clause_node)?;
+                }
+                for (clause, clause_node) in permits.iter().zip(of(NodeKind::PermitsClause)) {
+                    self.typed_clause(clause, clause_node)?;
                 }
                 self.builder.add(CLOSE)?;
                 for body_node in of(NodeKind::ClassBody) {
@@ -588,11 +593,15 @@ impl<'a> Visitor<'a> {
                     (None, None) => ZERO,
                     (_, _) => PLUS_FOUR,
                 };
-                for type_parameters in of(NodeKind::TypeParameters) {
-                    self.type_parameters_rest(type_parameters, indent.clone())?;
+                for (typed, type_parameters) in parameters.iter().zip(of(NodeKind::TypeParameters))
+                {
+                    self.typed_type_parameters(typed, type_parameters, indent.clone())?;
                 }
-                for clause in of(NodeKind::ExtendsClause).chain(of(NodeKind::PermitsClause)) {
-                    self.type_clause(clause)?;
+                for (clause, clause_node) in extends.iter().zip(of(NodeKind::ExtendsClause)) {
+                    self.typed_clause(clause, clause_node)?;
+                }
+                for (clause, clause_node) in permits.iter().zip(of(NodeKind::PermitsClause)) {
+                    self.typed_clause(clause, clause_node)?;
                 }
                 self.builder.add(CLOSE)?;
                 for body_node in of(NodeKind::ClassBody) {
@@ -612,8 +621,9 @@ impl<'a> Visitor<'a> {
                     Some(_) => PLUS_FOUR,
                     None => ZERO,
                 };
-                for type_parameters in of(NodeKind::TypeParameters) {
-                    self.type_parameters_rest(type_parameters, indent.clone())?;
+                for (typed, type_parameters) in parameters.iter().zip(of(NodeKind::TypeParameters))
+                {
+                    self.typed_type_parameters(typed, type_parameters, indent.clone())?;
                 }
                 self.token(&header.open.token, ZERO, None)?;
                 for header_node in
@@ -624,8 +634,8 @@ impl<'a> Visitor<'a> {
                     self.formals(components)?;
                 }
                 self.token(&header.close.token, ZERO, None)?;
-                for clause in of(NodeKind::ImplementsClause) {
-                    self.type_clause(clause)?;
+                for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
+                    self.typed_clause(clause, clause_node)?;
                 }
                 self.builder.add(CLOSE)?;
                 for body_node in of(NodeKind::ClassBody) {
@@ -633,116 +643,266 @@ impl<'a> Visitor<'a> {
                 }
                 Ok(())
             }
-            Form::Enum { implements, body } => {
-                let entries: Vec<&'a Node> = of(NodeKind::EnumBody)
-                    .flat_map(|body| body.children.iter().filter_map(NODE))
-                    .collect();
-                let constants: Vec<&'a Node> = body
-                    .items
-                    .iter()
-                    .filter(|item| matches!(item, EnumItem::Constant(_)))
-                    .zip(entries.iter().copied())
-                    .map(|(_, constant)| constant)
-                    .collect();
-                let members: Vec<(&'a Member, &'a Node)> = body
-                    .items
-                    .iter()
-                    .filter_map(|item| match item {
-                        EnumItem::Member(member) => Some(member),
-                        EnumItem::Constant(_) | EnumItem::Separator(_) => None,
-                    })
-                    .zip(entries.iter().copied().skip(constants.len()))
-                    .collect();
-                let (commas, semicolons): (Vec<&'a Lexeme>, Vec<&'a Lexeme>) = body
-                    .items
-                    .iter()
-                    .filter_map(|item| match item {
-                        EnumItem::Separator(separator) => Some(separator),
-                        EnumItem::Constant(_) | EnumItem::Member(_) => None,
-                    })
-                    .partition(|separator| separator.token.kind == TokenKind::Punct(Punct::Comma));
+            Form::Enum { implements, body } => self.typed_enum(typed, implements, body, &children),
+        }
+    }
+
+    fn typed_enum(
+        &mut self,
+        typed: &'a TypeDeclaration,
+        implements: &'a Option<Clause<TypeOrVoid>>,
+        body: &'a EnumBody,
+        children: &[&'a Node],
+    ) -> Result<(), Unformatted> {
+        let of = |kind: NodeKind| {
+            children
+                .iter()
+                .copied()
+                .filter(move |child| child.kind == kind)
+        };
+        let entries: Vec<&'a Node> = of(NodeKind::EnumBody)
+            .flat_map(|body| body.children.iter().filter_map(NODE))
+            .collect();
+        let constants: Vec<(&'a EnumConstant, &'a Node)> = body
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                EnumItem::Constant(constant) => Some(constant),
+                EnumItem::Member(_) | EnumItem::Separator(_) => None,
+            })
+            .zip(entries.iter().copied())
+            .collect();
+        let members: Vec<(&'a Member, &'a Node)> = body
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                EnumItem::Member(member) => Some(member),
+                EnumItem::Constant(_) | EnumItem::Separator(_) => None,
+            })
+            .zip(entries.iter().copied().skip(constants.len()))
+            .collect();
+        let (commas, semicolons): (Vec<&'a Lexeme>, Vec<&'a Lexeme>) = body
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                EnumItem::Separator(separator) => Some(separator),
+                EnumItem::Constant(_) | EnumItem::Member(_) => None,
+            })
+            .partition(|separator| separator.token.kind == TokenKind::Punct(Punct::Comma));
+        self.builder.add(OPEN_ZERO)?;
+        self.modifier_annotations(children)?;
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        self.token(&typed.keyword.token, ZERO, None)?;
+        self.builder.add(SPACE_BREAK)?;
+        self.token(&typed.name.token, ZERO, None)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
+        for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
+            let types: Vec<&'a Node> = clause_node.children.iter().filter_map(NODE).collect();
+            self.builder.add(OPEN_PLUS_FOUR)?;
+            self.builder.add(SPACE_BREAK)?;
+            self.builder.add(OPEN_PLUS_FOUR)?;
+            self.token(&clause.keyword.token, ZERO, None)?;
+            self.builder.add(SPACE_BREAK)?;
+            self.builder.add(OPEN_ZERO)?;
+            for ty in types.iter().take(1) {
+                self.scan(ty)?;
+            }
+            for ((comma, _), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
+                self.token(&comma.token, ZERO, None)?;
+                self.builder.add(FILL_SPACE)?;
+                self.scan(ty)?;
+            }
+            self.builder.add(CLOSE)?;
+            self.builder.add(CLOSE)?;
+            self.builder.add(CLOSE)?;
+        }
+        self.builder.add(SPACE)?;
+        self.token(&body.open.token, ZERO, Some(PLUS_TWO))?;
+        match constants.is_empty() && members.is_empty() {
+            true => {
                 self.builder.add(OPEN_ZERO)?;
-                self.modifier_annotations(&children)?;
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                self.token(&typed.keyword.token, ZERO, None)?;
-                self.builder.add(SPACE_BREAK)?;
-                self.token(&typed.name.token, ZERO, None)?;
-                self.builder.add(CLOSE)?;
-                self.builder.add(CLOSE)?;
-                for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
-                    let types: Vec<&'a Node> =
-                        clause_node.children.iter().filter_map(NODE).collect();
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.builder.add(SPACE_BREAK)?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.token(&clause.keyword.token, ZERO, None)?;
-                    self.builder.add(SPACE_BREAK)?;
-                    self.builder.add(OPEN_ZERO)?;
-                    for ty in types.iter().take(1) {
-                        self.scan(ty)?;
-                    }
-                    for ((comma, _), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
+                self.builder.add(Op::BlankLine(BlankLine::No))?;
+                self.token(&body.close.token, ZERO, None)?;
+                self.builder.add(CLOSE)
+            }
+            false => {
+                self.builder.add(OPEN_PLUS_TWO)?;
+                self.builder.add(Op::BlankLine(BlankLine::No))?;
+                self.builder.add(FORCED)?;
+                self.builder.add(OPEN_ZERO)?;
+                for (index, &(constant, constant_node)) in constants.iter().enumerate() {
+                    if let Some(comma) = index.checked_sub(1).and_then(|i| commas.get(i)) {
                         self.token(&comma.token, ZERO, None)?;
-                        self.builder.add(FILL_SPACE)?;
-                        self.scan(ty)?;
+                        self.builder.add(FORCED)?;
+                        self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                     }
-                    self.builder.add(CLOSE)?;
-                    self.builder.add(CLOSE)?;
+                    self.typed_enum_constant(constant, constant_node)?;
+                }
+                let trailing = match constants.len() {
+                    0 => commas.first(),
+                    count => commas.get(count - 1),
+                };
+                if let Some(comma) = trailing {
+                    self.token(&comma.token, ZERO, None)?;
+                    self.builder.add(FORCED)?;
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(CLOSE)?;
+                for semicolon in semicolons.iter().take(1) {
+                    self.builder.add(OPEN_PLUS_TWO)?;
+                    self.builder.add(Op::Fence)?;
+                    self.token(&semicolon.token, ZERO, None)?;
+                    self.builder.add(FORCED)?;
                     self.builder.add(CLOSE)?;
                 }
-                self.builder.add(SPACE)?;
-                self.token(&body.open.token, ZERO, Some(PLUS_TWO))?;
-                match constants.is_empty() && members.is_empty() {
-                    true => {
-                        self.builder.add(OPEN_ZERO)?;
-                        self.builder.add(Op::BlankLine(BlankLine::No))?;
-                        self.token(&body.close.token, ZERO, None)?;
-                        self.builder.add(CLOSE)
+                self.builder.add(OPEN_ZERO)?;
+                if !members.is_empty() {
+                    self.typed_members(&members, |gets_blank| {
+                        gets_blank.then_some(BlankLine::Yes)
+                    })?;
+                }
+                self.builder.add(FORCED)?;
+                self.builder.add(Op::BlankLine(BlankLine::No))?;
+                self.token(&body.close.token, PLUS_TWO, None)?;
+                self.builder.add(CLOSE)
+            }
+        }
+    }
+
+    fn typed_enum_constant(
+        &mut self,
+        constant: &'a EnumConstant,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        self.markdown_javadoc(node)?;
+        let children: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        for annotation in children
+            .iter()
+            .take(1)
+            .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
+        {
+            self.annotation(annotation)?;
+            self.builder.add(FORCED)?;
+        }
+        self.token(&constant.name.token, ZERO, None)?;
+        for arguments in children
+            .iter()
+            .copied()
+            .filter(|child| child.kind == NodeKind::Arguments)
+        {
+            match arguments.children.as_slice() {
+                [Element::Token(open), Element::Token(close)] => {
+                    self.token(open, ZERO, None)?;
+                    self.token(close, ZERO, None)?;
+                }
+                _ => {
+                    if constant.body.is_some() {
+                        self.do_not_hug(arguments);
                     }
-                    false => {
-                        self.builder.add(OPEN_PLUS_TWO)?;
-                        self.builder.add(Op::BlankLine(BlankLine::No))?;
-                        self.builder.add(FORCED)?;
-                        self.builder.add(OPEN_ZERO)?;
-                        for (index, constant) in constants.iter().enumerate() {
-                            if let Some(comma) = index.checked_sub(1).and_then(|i| commas.get(i)) {
-                                self.token(&comma.token, ZERO, None)?;
-                                self.builder.add(FORCED)?;
-                                self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
-                            }
-                            self.enum_constant(constant)?;
-                        }
-                        let trailing = match constants.len() {
-                            0 => commas.first(),
-                            count => commas.get(count - 1),
-                        };
-                        if let Some(comma) = trailing {
-                            self.token(&comma.token, ZERO, None)?;
-                            self.builder.add(FORCED)?;
-                        }
-                        self.builder.add(CLOSE)?;
-                        self.builder.add(CLOSE)?;
-                        for semicolon in semicolons.iter().take(1) {
-                            self.builder.add(OPEN_PLUS_TWO)?;
-                            self.builder.add(Op::Fence)?;
-                            self.token(&semicolon.token, ZERO, None)?;
-                            self.builder.add(FORCED)?;
-                            self.builder.add(CLOSE)?;
-                        }
-                        self.builder.add(OPEN_ZERO)?;
-                        if !members.is_empty() {
-                            self.typed_members(&members, |gets_blank| {
-                                gets_blank.then_some(BlankLine::Yes)
-                            })?;
-                        }
-                        self.builder.add(FORCED)?;
-                        self.builder.add(Op::BlankLine(BlankLine::No))?;
-                        self.token(&body.close.token, PLUS_TWO, None)?;
-                        self.builder.add(CLOSE)
-                    }
+                    self.arguments(arguments, PLUS_FOUR, ZERO)?;
                 }
             }
         }
+        for (body, body_node) in constant.body.iter().zip(
+            children
+                .iter()
+                .copied()
+                .filter(|child| child.kind == NodeKind::ClassBody),
+        ) {
+            self.typed_class_body(body, body_node)?;
+        }
+        Ok(())
+    }
+
+    fn typed_type_parameters(
+        &mut self,
+        parameters: &'a TypeParameters,
+        node: &'a Node,
+        plus_indent: Indent,
+    ) -> Result<(), Unformatted> {
+        self.builder.add(Op::Open(plus_indent))?;
+        self.builder.add(BREAK)?;
+        self.builder.add(OPEN_ZERO)?;
+        let listed = std::iter::once((None, &parameters.first)).chain(
+            parameters
+                .rest
+                .iter()
+                .map(|(comma, parameter)| (Some(comma), parameter)),
+        );
+        for ((comma, parameter), parameter_node) in
+            listed.zip(node.children.iter().filter_map(NODE))
+        {
+            if let Some(comma) = comma {
+                self.token(&comma.token, ZERO, None)?;
+                self.builder.add(SPACE_BREAK)?;
+            }
+            self.sync(parameter_node)?;
+            let parts: Vec<&'a Node> = parameter_node.children.iter().filter_map(NODE).collect();
+            let annotations: Vec<&'a Node> = parts
+                .iter()
+                .take(1)
+                .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
+                .collect();
+            self.builder.add(OPEN_ZERO)?;
+            for (index, annotation) in annotations.iter().enumerate() {
+                if index > 0 {
+                    self.builder.add(FILL_SPACE)?;
+                }
+                self.annotation(annotation)?;
+            }
+            if !annotations.is_empty() {
+                self.builder.add(FILL_SPACE)?;
+            }
+            self.token(&parameter.name.token, ZERO, None)?;
+            for (bound, bound_node) in parameter.bound.iter().zip(parts.iter().skip(1)) {
+                let types: Vec<&'a Node> = bound_node.children.iter().filter_map(NODE).collect();
+                self.builder.add(SPACE)?;
+                self.token(&bound.extends.token, ZERO, None)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.builder.add(SPACE_BREAK)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                for ty in types.iter().take(1) {
+                    self.scan(ty)?;
+                }
+                for ((amp, _), ty) in bound.rest.iter().zip(types.iter().skip(1)) {
+                    self.builder.add(FILL_SPACE)?;
+                    self.token(&amp.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    self.scan(ty)?;
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(CLOSE)?;
+            }
+            self.builder.add(CLOSE)?;
+        }
+        self.token(&parameters.close.token, ZERO, None)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)
+    }
+
+    fn typed_clause<T>(
+        &mut self,
+        clause: &'a Clause<T>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        let types: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        self.builder.add(FILL_SPACE)?;
+        match clause.rest.is_empty() {
+            true => self.builder.add(OPEN_ZERO)?,
+            false => self.builder.add(OPEN_PLUS_FOUR)?,
+        }
+        self.token(&clause.keyword.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        for ty in types.iter().take(1) {
+            self.scan(ty)?;
+        }
+        for ((comma, _), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
+            self.token(&comma.token, ZERO, None)?;
+            self.builder.add(SPACE_BREAK)?;
+            self.scan(ty)?;
+        }
+        self.builder.add(CLOSE)
     }
 
     fn modifier_annotations(&mut self, children: &[&'a Node]) -> Result<(), Unformatted> {
@@ -796,49 +956,51 @@ impl<'a> Visitor<'a> {
         first_blank_line: fn(bool) -> Option<BlankLine>,
     ) -> Result<(), Unformatted> {
         self.builder.add(OPEN_PLUS_TWO)?;
-        let mut first = true;
-        let mut last_got_blank = false;
-        for &(member, node) in members {
-            self.builder.add(FORCED)?;
-            let javadoc = self
-                .builder
-                .input
-                .tokens
-                .get(self.builder.next)
-                .is_some_and(|token| {
-                    token
-                        .before
-                        .iter()
-                        .any(|tok| tok.text.starts_with("/**") || tok.text.starts_with("///"))
-                });
-            let field = matches!(member, Member::Field(_));
-            let gets_blank = !field || javadoc;
-            let blank_line = match first {
-                true => first_blank_line(gets_blank),
-                false => (gets_blank || last_got_blank).then_some(BlankLine::Yes),
-            };
-            if let Some(blank_line) = blank_line {
-                self.builder.add(Op::BlankLine(blank_line))?;
-            }
-            match member {
-                Member::Type(declaration) => self.type_declaration(declaration, node)?,
-                Member::Field(_) => {
-                    for modifiers in node.children.iter().filter_map(NODE).take(1) {
-                        self.variables(
-                            node,
-                            Declaration::Field,
-                            field_annotation_direction(modifiers),
-                        )?;
-                    }
+        members
+            .iter()
+            .try_fold((true, false), |(first, last_got_blank), &(member, node)| {
+                self.builder.add(FORCED)?;
+                if let Member::Empty(semicolon) = member {
+                    self.token(&semicolon.token, ZERO, None)?;
+                    return Ok((first, last_got_blank));
                 }
-                Member::Empty(_)
-                | Member::Initializer { .. }
-                | Member::Compact { .. }
-                | Member::Method(_) => self.scan(node)?,
-            }
-            first = false;
-            last_got_blank = gets_blank;
-        }
+                let javadoc =
+                    self.builder
+                        .input
+                        .tokens
+                        .get(self.builder.next)
+                        .is_some_and(|token| {
+                            token.before.iter().any(|tok| {
+                                tok.text.starts_with("/**") || tok.text.starts_with("///")
+                            })
+                        });
+                let field = matches!(member, Member::Field(_));
+                let gets_blank = !field || javadoc;
+                let blank_line = match first {
+                    true => first_blank_line(gets_blank),
+                    false => (gets_blank || last_got_blank).then_some(BlankLine::Yes),
+                };
+                if let Some(blank_line) = blank_line {
+                    self.builder.add(Op::BlankLine(blank_line))?;
+                }
+                match member {
+                    Member::Type(declaration) => self.type_declaration(declaration, node)?,
+                    Member::Field(_) => {
+                        for modifiers in node.children.iter().filter_map(NODE).take(1) {
+                            self.variables(
+                                node,
+                                Declaration::Field,
+                                field_annotation_direction(modifiers),
+                            )?;
+                        }
+                    }
+                    Member::Empty(_)
+                    | Member::Initializer { .. }
+                    | Member::Compact { .. }
+                    | Member::Method(_) => self.scan(node)?,
+                }
+                Ok::<_, Unformatted>((false, gets_blank))
+            })?;
         self.builder.add(FORCED)?;
         self.builder.add(CLOSE)?;
         self.builder.add(FORCED)

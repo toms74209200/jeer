@@ -246,6 +246,10 @@ mod tests {
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
+                include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/imports-module-type-annotation/input.java"),
                 include_str!("../tests/fixtures/gjf/imports-module-type-annotation/expected.java"),
             ),
@@ -1281,6 +1285,7 @@ mod tests {
                 "import static a.B.*;\nclass A {}\n",
                 "import static a.B.*;\n\nclass A {}\n",
             ),
+            ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
             (
                 "import a.B;\nB b;\nvoid main() {}\n",
                 "import a.B;\n\nB b;\n\nvoid main() {}\n",
