@@ -2097,7 +2097,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(OPEN_ZERO)?;
                         self.token(&declarator.name.token, ZERO, None)?;
                         self.typed_dimensions(&declarator.dimensions, fragment)?;
-                        for ((equals, _), value) in declarator.initializer.iter().zip(
+                        for ((equals, initializer), value) in declarator.initializer.iter().zip(
                             fragment
                                 .children
                                 .iter()
@@ -2108,7 +2108,12 @@ impl<'a> Visitor<'a> {
                             self.token(&equals.token, ZERO, None)?;
                             self.builder.add(OPEN_PLUS_FOUR)?;
                             self.builder.add(SPACE_BREAK)?;
-                            self.scan(value)?;
+                            match initializer {
+                                Initializer::Array(_) => self.scan(value)?,
+                                Initializer::Expression(expression) => {
+                                    self.typed_expression(expression, value)?;
+                                }
+                            }
                             self.builder.add(CLOSE)?;
                         }
                         self.builder.add(CLOSE)?;
@@ -2921,7 +2926,7 @@ impl<'a> Visitor<'a> {
                             self.token(&thrown.keyword.token, ZERO, None)?;
                             self.builder.add(SPACE)?;
                             for value in body_node.children.iter().filter_map(NODE) {
-                                self.scan(value)?;
+                                self.typed_expression(&thrown.value, value)?;
                             }
                             self.token(&thrown.semicolon.token, ZERO, None)?;
                             self.builder.add(CLOSE)?;
@@ -2975,14 +2980,17 @@ impl<'a> Visitor<'a> {
                         self.builder.add(OPEN_ZERO)?;
                         self.token(&fragment.declarator.name.token, ZERO, None)?;
                         self.typed_dimensions(&fragment.declarator.dimensions, fragment.node)?;
-                        if let Some((equals, Value::Array(value) | Value::Expression(_, value))) =
-                            fragment.initializer
-                        {
+                        if let Some((equals, value)) = fragment.initializer {
                             self.builder.add(SPACE)?;
                             self.token(&equals.token, ZERO, None)?;
                             self.builder.add(OPEN_PLUS_FOUR)?;
                             self.builder.add(SPACE_BREAK)?;
-                            self.scan(value)?;
+                            match value {
+                                Value::Array(value) => self.scan(value)?,
+                                Value::Expression(expression, value) => {
+                                    self.typed_expression(expression, value)?;
+                                }
+                            }
                             self.builder.add(CLOSE)?;
                         }
                         self.builder.add(CLOSE)?;

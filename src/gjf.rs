@@ -450,6 +450,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-primaries-in-declarators/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-primaries-in-declarators/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-parenthesized-primaries/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-parenthesized-primaries/expected.java"),
             ),
