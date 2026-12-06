@@ -1016,9 +1016,31 @@ impl<'a> Visitor<'a> {
                     self.typed_method(method, node)?;
                     Ok(Some(gets_blank))
                 }
-                Member::Initializer { .. } => {
+                Member::Initializer { static_, block } => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.scan(node)?;
+                    self.sync(node)?;
+                    if let Some(keyword) = static_ {
+                        self.token(&keyword.token, ZERO, None)?;
+                        self.builder.add(SPACE)?;
+                    }
+                    let statements: &'a [Element] = node
+                        .children
+                        .iter()
+                        .filter_map(NODE)
+                        .filter(|child| child.kind == NodeKind::Block)
+                        .map(|body| &body.children[1..body.children.len() - 1])
+                        .next()
+                        .unwrap_or_default();
+                    self.builder.add(OPEN_ZERO)?;
+                    self.builder.add(OPEN_PLUS_TWO)?;
+                    self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
+                    self.builder.add(Op::BlankLine(BlankLine::No))?;
+                    self.statements(statements)?;
+                    self.builder.add(CLOSE)?;
+                    self.builder.add(FORCED)?;
+                    self.builder.add(CLOSE)?;
+                    self.builder.add(Op::BlankLine(BlankLine::No))?;
+                    self.token(&block.close.token, PLUS_TWO, None)?;
                     Ok(Some(gets_blank))
                 }
                 Member::Compact { name, block, .. } => {
