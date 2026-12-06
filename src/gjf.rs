@@ -358,6 +358,34 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/imports-static-type-wildcard/input.java"),
+                include_str!("../tests/fixtures/gjf/imports-static-type-wildcard/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/modern-implicit-class-import/input.java"),
+                include_str!("../tests/fixtures/gjf/modern-implicit-class-import/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/decl-type-parameter-annotations/input.java"),
+                include_str!("../tests/fixtures/gjf/decl-type-parameter-annotations/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/decl-varargs-annotations/input.java"),
+                include_str!("../tests/fixtures/gjf/decl-varargs-annotations/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/modern-record-empty-compact-constructor/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/modern-record-empty-compact-constructor/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/imports-module-single/input.java"),
+                include_str!("../tests/fixtures/gjf/imports-module-single/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
             ),
@@ -1387,40 +1415,6 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_imports_then_returns_the_oracle_output() {
-        let cases = [
-            (
-                "import static a.B.c;\nclass A {}\n",
-                "import static a.B.c;\n\nclass A {}\n",
-            ),
-            (
-                "import static a.B.*;\nclass A {}\n",
-                "import static a.B.*;\n\nclass A {}\n",
-            ),
-            ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
-            (
-                "class A {\n  void f(a @A @B ... x) {}\n}\n",
-                "class A {\n  void f(a @A @B ... x) {}\n}\n",
-            ),
-            (
-                "record R(int x) { R {} }\n",
-                "record R(int x) {\n  R {}\n}\n",
-            ),
-            (
-                "import a.B;\nB b;\nvoid main() {}\n",
-                "import a.B;\n\nB b;\n\nvoid main() {}\n",
-            ),
-        ];
-        for (input, expected) in cases {
-            let unit = parser::parse(input).ok();
-
-            let formatted = unit.map(|unit| format(input, &unit));
-
-            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
-        }
-    }
-
-    #[test]
     fn when_format_with_modules_then_returns_the_oracle_output() {
         let cases = [
             (
@@ -1428,10 +1422,6 @@ mod tests {
                 "import com.example.Ann;\n\n/** The app. */\n@Ann\n@Deprecated\nopen module com.example.app {\n  requires static transitive java.sql;\n  requires java.base;\n\n  exports com.example.api to\n      com.example.one,\n      com.example.two;\n\n  provides com.example.Spi with\n      com.example.A,\n      com.example.B;\n\n  uses com.example.Spi;\n}\n",
             ),
             ("module m {}\n", "module m {}\n"),
-            (
-                "import module java.base;\nclass A {}\n",
-                "import module java.base;\n\nclass A {}\n",
-            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
