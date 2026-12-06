@@ -13,7 +13,7 @@ use super::grammar::{
 use super::operators::{Assigned, Expression};
 use super::selectors::{ARGUMENTS, ArgumentsGrammar, Call, CallGrammar, Explicit};
 use super::types::{
-    ANNOTATIONS, AnnotationsGrammar, Base, BaseKind, CREATOR_ARGUMENTS, ClassType,
+    ANNOTATIONS, AnnotationsGrammar, ArgumentType, Base, BaseKind, CREATOR_ARGUMENTS, ClassType,
     CreatorArguments, CreatorArgumentsGrammar, Dimension, EXPRESSION_ARGUMENTS,
     ExpressionArgumentsGrammar, INNER_ARGUMENTS, InnerArgumentsGrammar, Member, NameKind,
     PRIMITIVE, Type, TypeName, TypeOrVoid,
@@ -56,7 +56,7 @@ pub(super) struct Instance<A> {
 pub(super) struct Inner {
     pub(super) new: Lexeme,
     pub(super) arguments: Option<Explicit>,
-    pub(super) instance: Instance<CreatorArguments<TypeOrVoid>>,
+    pub(super) instance: Instance<CreatorArguments<ArgumentType>>,
 }
 
 #[derive(Clone)]
@@ -614,7 +614,7 @@ fn create((new, ((arguments, (annotations, raw)), (at, split))): Read) -> Result
             (Some(open), _) => Err(refused(Message::ArrayWithDiamond, open.at)),
             (None, Some(arguments)) => Err(refused(
                 Message::ArrayWithTypeArguments,
-                tree_position(&arguments.first),
+                tree_position(&arguments.first.ty),
             )),
             (None, None) => Ok(created),
         }
@@ -706,7 +706,7 @@ pub(super) type InnerGrammar = Map<
                     (
                         Lexeme,
                         (
-                            Option<CreatorArguments<TypeOrVoid>>,
+                            Option<CreatorArguments<ArgumentType>>,
                             (Call, Option<ClassBody>),
                         ),
                     ),

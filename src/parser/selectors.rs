@@ -12,11 +12,11 @@ use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Expression, Mode, Unary};
 use super::switch::Switch;
 use super::types::{
-    ANNOTATIONS, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments, TypeOrVoid,
+    ANNOTATIONS, ArgumentType, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
-pub(super) type Explicit = TypeArguments<TypeOrVoid>;
+pub(super) type Explicit = TypeArguments<ArgumentType>;
 
 type Listed = (Box<Assigned>, Vec<(Lexeme, Assigned)>);
 

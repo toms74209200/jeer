@@ -7,7 +7,7 @@ use super::case_labels::{CaseLabel, CaseLabels};
 use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Closing, Lexeme};
-use super::instanceof::{Referenced, Target, Tested, TestedType};
+use super::instanceof::{Referenced, Target, Tested, TestedType, TypeRest};
 use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
 use super::modifiers::Annotation;
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
@@ -21,8 +21,8 @@ use super::selectors::{
 use super::switch::{Entry, Label, RuleBody, Switch, SwitchBlock};
 use super::syntax::NodeKind;
 use super::types::{
-    Argument, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type, TypeArguments,
-    TypeOrVoid,
+    Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type,
+    TypeArguments, TypeOrVoid,
 };
 use super::units::{Directive, Import, ImportTail, ModuleBody, PackageBody, QualifiedName};
 
@@ -928,25 +928,74 @@ impl<A: Projected> Projected for CreatorArguments<A> {
 impl Projected for Argument {
     fn tree(self) -> Tree {
         match self {
-            Argument::Type(ty) => project(Construct::TypeOrVoid(ty)),
+            Argument::Type(ty) => ty.tree(),
             Argument::Wildcard {
                 annotations,
                 question,
                 bound,
-            } => Tree {
-                kind: NodeKind::Wildcard,
-                children: annotations
-                    .into_iter()
-                    .map(Piece::from)
-                    .chain([Piece::Token(question)])
-                    .chain(bound.into_iter().flat_map(|(keyword, ty)| {
-                        [
-                            Piece::Token(keyword),
-                            Piece::Tree(project(Construct::TypeOrVoid(ty))),
-                        ]
-                    }))
-                    .collect(),
+            } => {
+                Tree {
+                    kind: NodeKind::Wildcard,
+                    children: annotations
+                        .into_iter()
+                        .map(Piece::from)
+                        .chain([Piece::Token(question)])
+                        .chain(bound.into_iter().flat_map(|(keyword, ty)| {
+                            [Piece::Token(keyword), Piece::Tree(ty.tree())]
+                        }))
+                        .collect(),
+                }
+            }
+        }
+    }
+}
+
+impl Projected for ArgumentType {
+    fn tree(self) -> Tree {
+        self.rest.on(project(Construct::TypeOrVoid(self.ty)))
+    }
+}
+
+impl Selecting for TypeRest {
+    fn on(self, base: Tree) -> Tree {
+        let selected = self.selected.into_iter().fold(base, |base, selected| Tree {
+            kind: NodeKind::ClassType,
+            children: match base {
+                Tree {
+                    kind: NodeKind::PrimitiveType,
+                    children,
+                } => children,
+                base => vec![Piece::Tree(base)],
+            }
+            .into_iter()
+            .chain(selected.annotations.into_iter().map(Piece::from))
+            .chain([Piece::Token(selected.dot)])
+            .chain(selected.type_annotations.into_iter().map(Piece::from))
+            .chain([Piece::Token(selected.name)])
+            .chain(
+                selected
+                    .arguments
+                    .map(|arguments| Piece::Tree(arguments.tree())),
+            )
+            .collect(),
+        });
+        match self.bracketed {
+            Some(bracketed) => Tree {
+                kind: NodeKind::ArrayType,
+                children: [
+                    Piece::Tree(selected),
+                    Piece::Tree(project(Construct::Dimension(bracketed.first))),
+                ]
+                .into_iter()
+                .chain(
+                    bracketed
+                        .dimensions
+                        .into_iter()
+                        .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+                )
+                .collect(),
             },
+            None => selected,
         }
     }
 }
@@ -1725,36 +1774,7 @@ impl Tested {
                     },
                     None => projected,
                 };
-                let selected = rest.selected.into_iter().fold(base, |base, selected| Tree {
-                    kind: NodeKind::ClassType,
-                    children: std::iter::once(Piece::Tree(base))
-                        .chain(selected.annotations.into_iter().map(Piece::from))
-                        .chain([Piece::Token(selected.dot)])
-                        .chain(selected.type_annotations.into_iter().map(Piece::from))
-                        .chain([Piece::Token(selected.name)])
-                        .chain(
-                            selected
-                                .arguments
-                                .map(|arguments| Piece::Tree(arguments.tree())),
-                        )
-                        .collect(),
-                });
-                let bracketed =
-                    match rest.bracketed {
-                        Some(bracketed) => Tree {
-                            kind: NodeKind::ArrayType,
-                            children: [
-                                Piece::Tree(selected),
-                                Piece::Tree(project(Construct::Dimension(bracketed.first))),
-                            ]
-                            .into_iter()
-                            .chain(bracketed.dimensions.into_iter().map(|dimension| {
-                                Piece::Tree(project(Construct::Dimension(dimension)))
-                            }))
-                            .collect(),
-                        },
-                        None => selected,
-                    };
+                let bracketed = rest.on(base);
                 match referenced {
                     Some(Referenced { rest, postfixes }) => Piece::from(
                         postfixes

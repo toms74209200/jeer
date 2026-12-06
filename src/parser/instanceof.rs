@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 67] = [
+        let cases: [Case; 70] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -378,6 +378,18 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m()",
                 Err((13, "annotations not allowed on record patterns")),
+            ),
+            (
+                "a instanceof R<int.@A x>(var y)",
+                Err((19, "annotations not allowed on record patterns")),
+            ),
+            (
+                "a instanceof R<int.x @A []>(var y)",
+                Err((21, "annotations not allowed on record patterns")),
+            ),
+            (
+                "a instanceof R<int.x<@A b>>(var y)",
+                Err((21, "annotations not allowed on record patterns")),
             ),
             (
                 "a instanceof B<T>[]::m",
@@ -584,7 +596,7 @@ mod tests {
             ),
             (
                 "a instanceof int.x",
-                Ok("(InstanceOf (Name) (Modifiers) (ClassType (PrimitiveType)))"),
+                Ok("(InstanceOf (Name) (Modifiers) (ClassType))"),
             ),
             (
                 "a instanceof Outer.@A R()",
