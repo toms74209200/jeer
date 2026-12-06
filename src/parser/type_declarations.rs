@@ -124,7 +124,7 @@ pub(crate) struct RecordHeader {
 #[derive(Clone)]
 pub(crate) struct Component {
     pub(crate) modifiers: Modifiers,
-    pub(crate) ty: Piece,
+    pub(crate) ty: TypeOrVoid,
     pub(crate) annotations: Vec<Annotation>,
     pub(crate) ellipsis: Option<Lexeme>,
     pub(crate) name: Lexeme,
@@ -816,7 +816,7 @@ impl Grammar for ComponentGrammar {
         Ok((
             Component {
                 modifiers,
-                ty: Piece::Tree(project(Construct::TypeOrVoid(ty))),
+                ty,
                 annotations,
                 ellipsis,
                 name,
@@ -1067,12 +1067,15 @@ impl From<RecordHeader> for Piece {
         let component = |component: Component| {
             Piece::Tree(Tree {
                 kind: NodeKind::RecordComponent,
-                children: [Piece::Tree(Tree::from(component.modifiers)), component.ty]
-                    .into_iter()
-                    .chain(component.annotations.into_iter().map(Piece::from))
-                    .chain(component.ellipsis.map(Piece::Token))
-                    .chain([Piece::Token(component.name)])
-                    .collect(),
+                children: [
+                    Piece::Tree(Tree::from(component.modifiers)),
+                    Piece::Tree(project(Construct::TypeOrVoid(component.ty))),
+                ]
+                .into_iter()
+                .chain(component.annotations.into_iter().map(Piece::from))
+                .chain(component.ellipsis.map(Piece::Token))
+                .chain([Piece::Token(component.name)])
+                .collect(),
             })
         };
         Piece::Tree(Tree {

@@ -66,10 +66,21 @@ pub(crate) enum ElementValue {
     Annotation(Box<Annotation>),
     Array {
         open: Lexeme,
-        values: Vec<Piece>,
+        elements: Elements,
         close: Lexeme,
     },
     Expression(Box<Conditioned>),
+}
+
+#[derive(Clone)]
+pub(crate) enum Elements {
+    Empty,
+    Comma(Lexeme),
+    Values {
+        first: Box<ElementValue>,
+        rest: Vec<(Lexeme, ElementValue)>,
+        trailing: Option<Lexeme>,
+    },
 }
 
 #[derive(Clone)]
@@ -206,12 +217,12 @@ impl Grammar for ElementValueGrammar {
             .run(input),
             Some(TokenKind::Punct(Punct::LBrace)) => {
                 let (open, after) = Any.run(input)?;
-                let (values, after) = elements(Vec::new(), after)?;
+                let (elements, after) = elements(after)?;
                 let (close, rest) = Is(Accept::RightBrace).run(after)?;
                 Ok((
                     ElementValue::Array {
                         open,
-                        values,
+                        elements,
                         close,
                     },
                     rest,
@@ -225,28 +236,45 @@ impl Grammar for ElementValueGrammar {
     }
 }
 
-fn elements(mut read: Vec<Piece>, input: Input<'_>) -> Ran<'_, Vec<Piece>> {
-    match (
-        input.current().map(|lexeme| lexeme.token.kind),
-        read.is_empty(),
-    ) {
-        (Some(TokenKind::Punct(Punct::RBrace)), _) => Ok((read, input)),
-        (Some(TokenKind::Punct(Punct::Comma)), true) => {
-            let (comma, rest) = Any.run(input)?;
-            read.push(Piece::Token(comma));
-            Ok((read, rest))
+fn elements(input: Input<'_>) -> Ran<'_, Elements> {
+    match input.current().map(|lexeme| lexeme.token.kind) {
+        Some(TokenKind::Punct(Punct::RBrace)) => Ok((Elements::Empty, input)),
+        Some(TokenKind::Punct(Punct::Comma)) => Map(Any, Elements::Comma).run(input),
+        _ => {
+            let (first, rest) = ElementValueGrammar.run(input)?;
+            listed(first, Vec::new(), rest)
         }
-        (_, _) => {
-            let (value, rest) = ElementValueGrammar.run(input)?;
-            read.push(value.into());
-            match Opt(COMMA).run(rest)? {
-                (Some(comma), rest) => {
-                    read.push(Piece::Token(comma));
-                    elements(read, rest)
-                }
-                (None, rest) => Ok((read, rest)),
-            }
+    }
+}
+
+fn listed(
+    first: ElementValue,
+    mut rest: Vec<(Lexeme, ElementValue)>,
+    input: Input<'_>,
+) -> Ran<'_, Elements> {
+    let (comma, after) = Opt(COMMA).run(input)?;
+    match (comma, after.current().map(|lexeme| lexeme.token.kind)) {
+        (Some(comma), Some(TokenKind::Punct(Punct::RBrace))) => Ok((
+            Elements::Values {
+                first: Box::new(first),
+                rest,
+                trailing: Some(comma),
+            },
+            after,
+        )),
+        (Some(comma), _) => {
+            let (value, after) = ElementValueGrammar.run(after)?;
+            rest.push((comma, value));
+            listed(first, rest, after)
         }
+        (None, _) => Ok((
+            Elements::Values {
+                first: Box::new(first),
+                rest,
+                trailing: None,
+            },
+            after,
+        )),
     }
 }
 
@@ -502,16 +530,36 @@ impl From<ElementValue> for Tree {
             ElementValue::Annotation(annotation) => Tree::from(*annotation),
             ElementValue::Array {
                 open,
-                values,
+                elements,
                 close,
             } => Tree {
                 kind: NodeKind::ElementValueArray,
                 children: std::iter::once(Piece::Token(open))
-                    .chain(values)
+                    .chain(Vec::from(elements))
                     .chain([Piece::Token(close)])
                     .collect(),
             },
             ElementValue::Expression(value) => Tree::from(*value),
+        }
+    }
+}
+
+impl From<Elements> for Vec<Piece> {
+    fn from(elements: Elements) -> Self {
+        match elements {
+            Elements::Empty => Vec::new(),
+            Elements::Comma(comma) => vec![Piece::Token(comma)],
+            Elements::Values {
+                first,
+                rest,
+                trailing,
+            } => std::iter::once(Piece::from(*first))
+                .chain(
+                    rest.into_iter()
+                        .flat_map(|(comma, value)| [Piece::Token(comma), Piece::from(value)]),
+                )
+                .chain(trailing.map(Piece::Token))
+                .collect(),
         }
     }
 }
