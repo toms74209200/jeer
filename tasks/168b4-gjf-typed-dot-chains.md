@@ -4,7 +4,7 @@ Bounded context: `gjf` (`src/gjf/`). Part of task 168b, after task 167r exposes 
 
 GJF's JavaInputAstVisitor over the new parser's types, as tasks 168a1 to 168a4 did for declarations and statements: each visit takes the construct's type, hands what it does not visit yet to the `Node` visitor by its token span, and runs on every fixture and the dev corpus from its first commit.
 
-Field accesses, method calls and their arguments (visitMemberSelect, visitMethodInvocation, visitDotWithPrefix and the dot chain rules, argument hugging, tabular arguments, format strings), and term3Rest's selectors after a primary.
+Field accesses, method calls and their arguments (visitMemberSelect, visitMethodInvocation, visitDotWithPrefix and the dot chain rules, argument hugging, tabular arguments, format strings), and term3Rest's selectors after a primary, among them class literals and array access (visitArrayAccess).
 
 The cases the first parser's visitor tasks held, oracle against it:
 - an annotated select in an expression, `a.` then `@A` then `B.c();` (157h; annotated-qualified-statement-*)
