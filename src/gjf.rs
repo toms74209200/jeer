@@ -382,6 +382,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/try-catch-array-parameter/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/stmt-switch-guard/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-switch-guard/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/expected.java"),
             ),

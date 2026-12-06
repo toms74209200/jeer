@@ -13,6 +13,7 @@ use crate::parser::blocks::{
     Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, Statement,
     StatementExpressions,
 };
+use crate::parser::case_labels::CaseLabel;
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
 use crate::parser::control::{Catch, Handled, If, Simple};
 use crate::parser::declarations::{
@@ -21,6 +22,7 @@ use crate::parser::declarations::{
 };
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::ElementValue;
+use crate::parser::switch::{Entry, Label, RuleBody};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
     ClassBody, Clause, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration, TypeParameters,
@@ -1034,7 +1036,10 @@ impl<'a> Visitor<'a> {
                         .filter_map(NODE)
                         .filter(|child| child.kind == NodeKind::Block)
                     {
-                        self.typed_statements(&block.statements, body)?;
+                        self.typed_statements(
+                            &block.statements,
+                            body.children.iter().filter_map(NODE),
+                        )?;
                     }
                     self.builder.add(CLOSE)?;
                     self.builder.add(FORCED)?;
@@ -2042,13 +2047,9 @@ impl<'a> Visitor<'a> {
     fn typed_statements(
         &mut self,
         statements: &'a [BlockStatement],
-        block: &'a Node,
+        nodes: impl Iterator<Item = &'a Node>,
     ) -> Result<(), Unformatted> {
-        for (index, (statement, node)) in statements
-            .iter()
-            .zip(block.children.iter().filter_map(NODE))
-            .enumerate()
-        {
+        for (index, (statement, node)) in statements.iter().zip(nodes).enumerate() {
             self.builder.add(FORCED)?;
             if index > 0 {
                 self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
@@ -2460,7 +2461,43 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(CLOSE)
             }
-            Simple::ForEach(_) | Simple::Switch(_) | Simple::Yield(_) => self.scan(node),
+            Simple::Switch(switch) => {
+                self.token(&switch.keyword.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                self.token(&switch.selector.open.token, ZERO, None)?;
+                self.builder.add(Op::Header(HeaderMark::Start))?;
+                for inner in parts
+                    .iter()
+                    .take(1)
+                    .flat_map(|selector| selector.children.iter().filter_map(NODE))
+                {
+                    self.scan(inner)?;
+                }
+                self.builder.add(Op::Header(HeaderMark::End))?;
+                self.token(&switch.selector.close.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                self.token(&switch.block.open.token, ZERO, Some(PLUS_TWO))?;
+                self.builder.add(Op::BlankLine(BlankLine::No))?;
+                self.builder.add(OPEN_PLUS_TWO)?;
+                let entries = parts
+                    .iter()
+                    .skip(1)
+                    .flat_map(|block| block.children.iter().filter_map(NODE));
+                for (index, (entry, entry_node)) in
+                    switch.block.entries.iter().zip(entries).enumerate()
+                {
+                    if index > 0 {
+                        self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
+                    }
+                    self.typed_case(entry, entry_node)?;
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(FORCED)?;
+                self.builder.add(Op::BlankLine(BlankLine::No))?;
+                self.token(&switch.block.close.token, PLUS_FOUR, None)
+            }
+            Simple::ForEach(_) | Simple::Yield(_) => self.scan(node),
+
             Simple::Empty(semicolon) => {
                 self.builder.add(FORCED)?;
                 self.token(&semicolon.token, ZERO, None)
@@ -2487,7 +2524,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
                 self.builder.add(Op::BlankLine(leading))?;
-                self.typed_statements(&block.statements, node)?;
+                self.typed_statements(&block.statements, node.children.iter().filter_map(NODE))?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(FORCED)?;
                 self.builder.add(CLOSE)?;
@@ -2591,6 +2628,126 @@ impl<'a> Visitor<'a> {
             )?;
         }
         Ok(())
+    }
+
+    fn typed_case(&mut self, entry: &'a Entry, node: &'a Node) -> Result<(), Unformatted> {
+        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        let label = match entry {
+            Entry::Rule { label, .. } | Entry::Group { label, .. } => label,
+        };
+        self.sync(node)?;
+        self.builder.add(FORCED)?;
+        match entry {
+            Entry::Rule { .. } => self.builder.add(OPEN_PLUS_FOUR)?,
+            Entry::Group { .. } => self.builder.add(OPEN_ZERO)?,
+        }
+        for label_node in parts.iter().take(1) {
+            let mut nodes = label_node
+                .children
+                .iter()
+                .filter_map(NODE)
+                .filter(|child| child.kind != NodeKind::Guard);
+            match label {
+                Label::Default(keyword) => self.token(&keyword.token, ZERO, None)?,
+                Label::Case {
+                    keyword,
+                    labels,
+                    guard,
+                } => {
+                    self.token(&keyword.token, ZERO, None)?;
+                    self.builder.add(OPEN_ZERO)?;
+                    self.builder.add(SPACE)?;
+                    let listed = std::iter::once((None, &labels.first)).chain(
+                        labels
+                            .rest
+                            .iter()
+                            .map(|(comma, label)| (Some(comma), label)),
+                    );
+                    for (comma, case) in listed {
+                        if let Some(comma) = comma {
+                            self.token(&comma.token, ZERO, None)?;
+                            self.builder.add(SPACE_BREAK)?;
+                        }
+                        match case {
+                            CaseLabel::Default(keyword) => {
+                                self.token(&keyword.token, ZERO, None)?
+                            }
+                            CaseLabel::Null(_) | CaseLabel::Pattern(_) | CaseLabel::Constant(_) => {
+                                for label in nodes.by_ref().take(1) {
+                                    self.scan(label)?;
+                                }
+                            }
+                        }
+                    }
+                    self.builder.add(CLOSE)?;
+                    for (guard, guard_node) in guard.iter().zip(
+                        label_node
+                            .children
+                            .iter()
+                            .filter_map(NODE)
+                            .filter(|child| child.kind == NodeKind::Guard),
+                    ) {
+                        self.builder.add(FILL_SPACE)?;
+                        self.token(&guard.keyword.token, ZERO, None)?;
+                        self.builder.add(SPACE)?;
+                        for condition in guard_node.children.iter().filter_map(NODE) {
+                            self.scan(condition)?;
+                        }
+                    }
+                }
+            }
+        }
+        match entry {
+            Entry::Group {
+                colon, statements, ..
+            } => {
+                self.token(&colon.token, ZERO, None)?;
+                self.builder.add(OPEN_PLUS_TWO)?;
+                self.typed_statements(statements, parts.iter().copied().skip(1))?;
+                self.builder.add(CLOSE)?;
+                self.builder.add(CLOSE)
+            }
+            Entry::Rule { arrow, body, .. } => {
+                self.builder.add(SPACE)?;
+                self.token(&arrow.token, ZERO, None)?;
+                for body_node in parts.iter().skip(1).take(1) {
+                    match body {
+                        RuleBody::Block(block) => {
+                            self.builder.add(CLOSE)?;
+                            self.builder.add(SPACE)?;
+                            self.typed_block(
+                                block,
+                                body_node,
+                                Collapse::Empty,
+                                BlankLine::No,
+                                BlankLine::No,
+                            )?;
+                        }
+                        RuleBody::Expression { semicolon, .. }
+                        | RuleBody::Value { semicolon, .. } => {
+                            self.builder.add(SPACE_BREAK)?;
+                            for expression in body_node.children.iter().filter_map(NODE) {
+                                self.scan(expression)?;
+                            }
+                            self.builder.add(CLOSE)?;
+                            self.token(&semicolon.token, ZERO, None)?;
+                        }
+                        RuleBody::Throw(thrown) => {
+                            self.builder.add(SPACE_BREAK)?;
+                            self.sync(body_node)?;
+                            self.token(&thrown.keyword.token, ZERO, None)?;
+                            self.builder.add(SPACE)?;
+                            for value in body_node.children.iter().filter_map(NODE) {
+                                self.scan(value)?;
+                            }
+                            self.token(&thrown.semicolon.token, ZERO, None)?;
+                            self.builder.add(CLOSE)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
     }
 
     fn typed_expressions(
@@ -2752,7 +2909,10 @@ impl<'a> Visitor<'a> {
                 self.builder.add(FORCED)?;
                 self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                 for body in nodes.iter().filter(|child| child.kind == NodeKind::Block) {
-                    self.typed_statements(&block.statements, body)?;
+                    self.typed_statements(
+                        &block.statements,
+                        body.children.iter().filter_map(NODE),
+                    )?;
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(FORCED)?;
@@ -2986,7 +3146,10 @@ impl<'a> Visitor<'a> {
                         self.builder.add(FORCED)?;
                         self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                         for body in of(NodeKind::Block) {
-                            self.typed_statements(&block.statements, body)?;
+                            self.typed_statements(
+                                &block.statements,
+                                body.children.iter().filter_map(NODE),
+                            )?;
                         }
                         self.builder.add(CLOSE)?;
                         self.builder.add(FORCED)?;
