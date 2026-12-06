@@ -745,7 +745,7 @@ mod tests {
     }
 
     #[test]
-    fn when_build_with_a_sync_past_an_unwritten_token_then_returns_gjf_rejection() {
+    fn when_build_with_a_sync_then_returns_gjf_rejection_only_past_an_unwritten_token() {
         let cases: [(&str, &[Op], Result<(), Unformatted>); 3] = [
             (
                 "a b",
