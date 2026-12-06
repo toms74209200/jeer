@@ -196,7 +196,7 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
         type_annotations: std::collections::HashSet::new(),
         markdown_positions: std::collections::HashMap::new(),
     };
-    visitor.compilation_unit(&tree)?;
+    visitor.compilation_unit(&unit.unit, &tree)?;
     let (doc, blank_lines) = visitor.builder.build()?;
     let markdown = visitor.markdown_positions;
     let rewrite = |text: &str, position: usize, max_width: usize, column: usize| {
@@ -245,6 +245,10 @@ mod tests {
     #[test]
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/imports-single-name-wildcard/input.java"),
+                include_str!("../tests/fixtures/gjf/imports-single-name-wildcard/expected.java"),
+            ),
             (
                 include_str!("../tests/fixtures/gjf/accept-implicit-class-field/input.java"),
                 include_str!("../tests/fixtures/gjf/accept-implicit-class-field/expected.java"),
@@ -1258,6 +1262,10 @@ mod tests {
                 "import com.example.Ann;\n\n/** The app. */\n@Ann\n@Deprecated\nopen module com.example.app {\n  requires static transitive java.sql;\n  requires java.base;\n\n  exports com.example.api to\n      com.example.one,\n      com.example.two;\n\n  provides com.example.Spi with\n      com.example.A,\n      com.example.B;\n\n  uses com.example.Spi;\n}\n",
             ),
             ("module m {}\n", "module m {}\n"),
+            (
+                "import module java.base;\nclass A {}\n",
+                "import module java.base;\n\nclass A {}\n",
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();

@@ -9,7 +9,10 @@ use super::{
     ZERO,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
+use crate::parser::grammar::Lexeme;
 use crate::parser::syntax::{Element, Node, NodeKind};
+use crate::parser::units::{Import, ImportTail};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Declaration {
@@ -65,128 +68,160 @@ fn declarator(node: &Node) -> Result<Declarator<'_>, Unformatted> {
 }
 
 impl<'a> Visitor<'a> {
-    pub fn compilation_unit(&mut self, unit: &'a Node) -> Result<(), Unformatted> {
+    pub fn compilation_unit(
+        &mut self,
+        typed: &'a CompilationUnit,
+        unit: &'a Node,
+    ) -> Result<(), Unformatted> {
         self.markdown_javadoc(unit)?;
-        let implicit = unit.children.iter().any(|child| {
-            matches!(
-                child,
-                Element::Node(Node {
-                    kind: NodeKind::MethodDecl | NodeKind::FieldDecl | NodeKind::Initializer,
-                    ..
-                })
-            )
-        });
-        let mut after_first = false;
-        let mut members = Vec::new();
-        for (index, child) in unit.children.iter().enumerate() {
-            let Element::Node(node) = child else {
-                return Err(Unformatted::Deferred);
-            };
-            if implicit && !matches!(node.kind, NodeKind::PackageDecl | NodeKind::ImportDecl) {
-                members.push(node);
-                continue;
-            }
-            if node.kind == NodeKind::PackageDecl {
-                let [
-                    Element::Node(modifiers),
-                    Element::Token(keyword),
-                    Element::Node(name),
-                    Element::Token(semicolon),
-                ] = node.children.as_slice()
-                else {
-                    return Err(Unformatted::Deferred);
-                };
-                let mut annotated = false;
-                for annotation in &modifiers.children {
-                    let Element::Node(annotation) = annotation else {
-                        return Err(Unformatted::Deferred);
-                    };
-                    self.builder.add(FORCED)?;
-                    self.annotation(annotation)?;
-                    annotated = true;
-                }
-                if annotated {
-                    self.builder.add(FORCED)?;
-                }
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                self.token(keyword, ZERO, None)?;
-                self.builder.add(SPACE)?;
-                for part in &name.children {
-                    let Element::Token(part) = part else {
-                        return Err(Unformatted::Deferred);
-                    };
-                    self.token(part, ZERO, None)?;
-                }
-                self.builder.add(CLOSE)?;
-                self.token(semicolon, ZERO, None)?;
-            } else if node.kind == NodeKind::ImportDecl {
-                let after_import = index > 0
-                    && matches!(
-                        &unit.children[index - 1],
-                        Element::Node(Node {
-                            kind: NodeKind::ImportDecl,
-                            ..
-                        })
-                    );
-                if after_first && !after_import {
-                    self.builder.add(Op::BlankLine(BlankLine::Yes))?;
-                }
-                self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
-                self.sync(node)?;
-                let tokens = node
-                    .children
-                    .iter()
-                    .map(|child| match child {
-                        Element::Token(token) => Ok(token),
-                        Element::Node(_) => Err(Unformatted::Deferred),
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                let qualified: String = tokens[1..tokens.len() - 1]
-                    .iter()
-                    .filter(|token| token.kind != TokenKind::Keyword(Keyword::Static))
-                    .map(|token| &self.source[token.start..token.end])
-                    .collect();
-                let type_annotations = [
-                    "org.jspecify.annotations.NonNull",
-                    "org.jspecify.annotations.Nullable",
-                    "org.checkerframework.checker.nullness.qual.NonNull",
-                    "org.checkerframework.checker.nullness.qual.Nullable",
-                ];
-                if type_annotations.contains(&qualified.as_str()) {
-                    let simple = qualified.rsplit('.').next().unwrap_or_default();
-                    self.type_annotations.insert(simple.to_owned());
-                }
-                let qualifier = match tokens.as_slice() {
-                    [_, second, third, ..] => {
-                        second.kind == TokenKind::Keyword(Keyword::Static)
-                            || (&self.source[second.start..second.end] == "module"
-                                && third.kind == TokenKind::Identifier)
+        let nodes: Vec<&'a Node> = unit.children.iter().filter_map(NODE).collect();
+        let packaged = typed.package.iter().count();
+        let implicit = typed
+            .items
+            .iter()
+            .any(|item| matches!(item, Item::Member(_)));
+        for (package, node) in typed.package.iter().zip(&nodes) {
+            self.package(package, node)?;
+            self.builder.add(FORCED)?;
+        }
+        let items: Vec<(usize, &'a Item, &'a Node)> = typed
+            .items
+            .iter()
+            .zip(nodes.iter().skip(packaged).copied())
+            .enumerate()
+            .map(|(index, (item, node))| (index, item, node))
+            .collect();
+        let members: Vec<&'a Node> = items
+            .iter()
+            .filter(|(_, item, _)| implicit && !matches!(item, Item::Import { .. }))
+            .map(|&(_, _, node)| node)
+            .collect();
+        for &(index, item, node) in items
+            .iter()
+            .filter(|(_, item, _)| !implicit || matches!(item, Item::Import { .. }))
+        {
+            let after_first = packaged > 0 || index > 0;
+            match item {
+                Item::Import { keyword, body } => {
+                    let after_import =
+                        index > 0 && matches!(typed.items[index - 1], Item::Import { .. });
+                    if after_first && !after_import {
+                        self.builder.add(Op::BlankLine(BlankLine::Yes))?;
                     }
-                    _ => false,
-                };
-                for (position, token) in tokens.iter().enumerate() {
-                    self.token(token, ZERO, None)?;
-                    if position == 0 || (position == 1 && qualifier) {
-                        self.builder.add(SPACE)?;
+                    self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
+                    self.import(keyword, body)?;
+                }
+                Item::Empty(_) | Item::Module(_) | Item::Declaration(_) | Item::Member(_) => {
+                    if after_first {
+                        self.builder.add(Op::BlankLine(BlankLine::Yes))?;
                     }
+                    self.scan(node)?;
                 }
-            } else {
-                if after_first {
-                    self.builder.add(Op::BlankLine(BlankLine::Yes))?;
-                }
-                self.scan(node)?;
             }
             self.builder.add(FORCED)?;
-            after_first = true;
         }
         if !members.is_empty() {
-            if after_first {
+            if packaged > 0 || items.len() > members.len() {
                 self.builder.add(Op::BlankLine(BlankLine::Yes))?;
             }
             self.builder.add(Op::Open(MINUS_TWO))?;
             self.members(&members, |_| Some(BlankLine::Preserve))?;
             self.builder.add(CLOSE)?;
             self.builder.add(FORCED)?;
+        }
+        Ok(())
+    }
+
+    fn package(&mut self, package: &'a Package, node: &'a Node) -> Result<(), Unformatted> {
+        let annotations: Vec<&'a Node> = node
+            .children
+            .iter()
+            .filter_map(NODE)
+            .take(1)
+            .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
+            .collect();
+        for annotation in &annotations {
+            self.builder.add(FORCED)?;
+            self.annotation(annotation)?;
+        }
+        if !annotations.is_empty() {
+            self.builder.add(FORCED)?;
+        }
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        self.token(&package.keyword.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        let name = &package.body.name;
+        for part in
+            std::iter::once(&name.first).chain(name.rest.iter().flat_map(|(dot, part)| [dot, part]))
+        {
+            self.token(&part.token, ZERO, None)?;
+        }
+        self.builder.add(CLOSE)?;
+        self.token(&package.body.semicolon.token, ZERO, None)
+    }
+
+    fn import(&mut self, keyword: &'a Lexeme, body: &'a Import) -> Result<(), Unformatted> {
+        self.builder.add(Op::Sync(keyword.token.start))?;
+        let (tokens, qualifier): (Vec<&'a Token>, bool) = match body {
+            Import::Module {
+                module,
+                name,
+                semicolon,
+            } => (
+                [keyword, module, &name.first]
+                    .into_iter()
+                    .chain(name.rest.iter().flat_map(|(dot, part)| [dot, part]))
+                    .chain([semicolon])
+                    .map(|lexeme| &lexeme.token)
+                    .collect(),
+                true,
+            ),
+            Import::Type {
+                static_,
+                first,
+                dot,
+                tail,
+                semicolon,
+            } => {
+                let tail: Vec<&'a Lexeme> = match tail {
+                    ImportTail::Star(star) => vec![star],
+                    ImportTail::Names { name, more, star } => std::iter::once(name)
+                        .chain(more.iter().flat_map(|(dot, part)| [dot, part]))
+                        .chain(star.iter().flat_map(|(dot, star)| [dot, star]))
+                        .collect(),
+                };
+                (
+                    std::iter::once(keyword)
+                        .chain(static_)
+                        .chain([first, dot])
+                        .chain(tail)
+                        .chain([semicolon])
+                        .map(|lexeme| &lexeme.token)
+                        .collect(),
+                    static_.is_some(),
+                )
+            }
+        };
+        let qualified: String = tokens[1..tokens.len() - 1]
+            .iter()
+            .filter(|token| token.kind != TokenKind::Keyword(Keyword::Static))
+            .map(|token| &self.source[token.start..token.end])
+            .collect();
+        let type_annotations = [
+            "org.jspecify.annotations.NonNull",
+            "org.jspecify.annotations.Nullable",
+            "org.checkerframework.checker.nullness.qual.NonNull",
+            "org.checkerframework.checker.nullness.qual.Nullable",
+        ];
+        if type_annotations.contains(&qualified.as_str()) {
+            let simple = qualified.rsplit('.').next().unwrap_or_default();
+            self.type_annotations.insert(simple.to_owned());
+        }
+        for (position, token) in tokens.iter().enumerate() {
+            self.token(token, ZERO, None)?;
+            if position == 0 || (position == 1 && qualifier) {
+                self.builder.add(SPACE)?;
+            }
         }
         Ok(())
     }
