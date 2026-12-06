@@ -1,30 +1,18 @@
 use super::super::builder::{Op, Unformatted};
-use super::{Visitor, ZERO};
+use super::declarations::NODE;
+use super::{SPACE, Visitor, ZERO};
+use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::names::Read;
-use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
+use crate::parser::operators::Operand;
 use crate::parser::selectors::{Head, Qualident};
 use crate::parser::syntax::{Element, Node};
 
 impl<'a> Visitor<'a> {
-    pub(super) fn typed_expression(
+    pub(super) fn typed_operand(
         &mut self,
-        assigned: &'a Assigned,
+        operand: &'a Operand,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        match assigned {
-            Assigned {
-                target:
-                    Conditioned {
-                        condition: Operation::Operand(operand),
-                        branches: None,
-                    },
-                value: None,
-            } => self.typed_operand(operand, node),
-            Assigned { .. } => self.scan(node),
-        }
-    }
-
-    fn typed_operand(&mut self, operand: &'a Operand, node: &'a Node) -> Result<(), Unformatted> {
         match operand {
             Operand::Headed(head, rest) if rest.is_empty() => self.typed_head(head, node),
             Operand::Named(named)
@@ -47,6 +35,35 @@ impl<'a> Visitor<'a> {
                     self.typed_expression(&parenthesized.expression, inner)?;
                 }
                 self.token(&parenthesized.close.token, ZERO, None)
+            }
+            Operand::Prefix(operator, operand) => {
+                self.sync(node)?;
+                self.token(&operator.token, ZERO, None)?;
+                let signed = matches!(
+                    operator.token.kind,
+                    TokenKind::Punct(Punct::Minus | Punct::Plus)
+                );
+                let unary = match operand.as_ref() {
+                    Operand::Prefix(..) => true,
+                    Operand::Headed(head, rest) => {
+                        rest.is_empty() && matches!(head.as_ref(), Head::Negative(..))
+                    }
+                    _ => false,
+                };
+                if signed && unary {
+                    self.builder.add(SPACE)?;
+                }
+                for inner in node.children.iter().filter_map(NODE) {
+                    self.typed_operand(operand, inner)?;
+                }
+                Ok(())
+            }
+            Operand::Postfix(operand, operator) => {
+                self.sync(node)?;
+                for inner in node.children.iter().filter_map(NODE) {
+                    self.typed_operand(operand, inner)?;
+                }
+                self.token(&operator.token, ZERO, None)
             }
             _ => self.scan(node),
         }

@@ -41,7 +41,7 @@ pub(super) enum Declaration {
     Parameter,
 }
 
-const NODE: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
+pub(super) const NODE: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
     Element::Node(node) => Some(node),
     Element::Token(_) => None,
 };
@@ -3200,12 +3200,14 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         for first in nodes.iter().take(1) {
-            self.scan(first)?;
+            self.typed_expression(&expressions.first.0, first)?;
         }
-        for ((comma, _), expression) in expressions.rest.iter().zip(nodes.iter().skip(1)) {
+        for ((comma, expression), expression_node) in
+            expressions.rest.iter().zip(nodes.iter().skip(1))
+        {
             self.token(&comma.token, ZERO, None)?;
             self.builder.add(separator.clone())?;
-            self.scan(expression)?;
+            self.typed_expression(&expression.0, expression_node)?;
         }
         Ok(())
     }
@@ -3247,9 +3249,12 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         self.sync(node)?;
         match executable {
-            Executable::Expression { semicolon, .. } => {
-                for expression in node.children.iter().filter_map(NODE) {
-                    self.scan(expression)?;
+            Executable::Expression {
+                expression,
+                semicolon,
+            } => {
+                for expression_node in node.children.iter().filter_map(NODE) {
+                    self.typed_expression(&expression.0, expression_node)?;
                 }
                 self.token(&semicolon.token, ZERO, None)
             }
