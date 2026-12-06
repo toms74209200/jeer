@@ -9,6 +9,7 @@ use super::{
     ZERO,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+use crate::parser::blocks::Block;
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
 use crate::parser::declarations::{Body, Member, Method, Returns};
 use crate::parser::grammar::Lexeme;
@@ -1015,9 +1016,15 @@ impl<'a> Visitor<'a> {
                     self.typed_method(method, node)?;
                     Ok(Some(gets_blank))
                 }
-                Member::Initializer { .. } | Member::Compact { .. } => {
+                Member::Initializer { .. } => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
                     self.scan(node)?;
+                    Ok(Some(gets_blank))
+                }
+                Member::Compact { name, block, .. } => {
+                    let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
+                    self.sync(node)?;
+                    self.typed_compact(name, block, node)?;
                     Ok(Some(gets_blank))
                 }
             })?;
@@ -1675,6 +1682,60 @@ impl<'a> Visitor<'a> {
             first = false;
         }
         self.builder.add(CLOSE)
+    }
+
+    fn typed_compact(
+        &mut self,
+        name: &'a Lexeme,
+        block: &'a Block,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        self.markdown_javadoc(node)?;
+        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        for modifiers in nodes.iter().take(1) {
+            let annotations = self.modifiers(modifiers, Direction::Vertical, None)?;
+            self.vertical_annotations(&annotations)?;
+        }
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        let before_name = self.builder.tag();
+        let before_type = self.builder.tag();
+        self.builder.add(OPEN_ZERO)?;
+        self.builder.add(OPEN_ZERO)?;
+        self.token(&name.token, ZERO, None)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(Op::Open(Indent::If(
+            before_name,
+            Box::new(PLUS_FOUR),
+            Box::new(ZERO),
+        )))?;
+        self.builder.add(Op::Open(Indent::If(
+            before_type,
+            Box::new(PLUS_FOUR),
+            Box::new(ZERO),
+        )))?;
+        self.builder.add(OPEN_ZERO)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(SPACE)?;
+        self.token(&block.open.token, PLUS_TWO, Some(PLUS_TWO))?;
+        self.builder.add(CLOSE)?;
+        match block.statements.is_empty() {
+            true => self.builder.add(Op::BlankLine(BlankLine::No))?,
+            false => {
+                self.builder.add(OPEN_PLUS_TWO)?;
+                self.builder.add(FORCED)?;
+                self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
+                for body in nodes.iter().filter(|child| child.kind == NodeKind::Block) {
+                    self.statements(&body.children[1..body.children.len() - 1])?;
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(FORCED)?;
+                self.builder.add(Op::BlankLine(BlankLine::No))?;
+            }
+        }
+        self.token(&block.close.token, PLUS_TWO, None)
     }
 
     fn typed_method(&mut self, method: &'a Method, node: &'a Node) -> Result<(), Unformatted> {

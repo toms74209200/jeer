@@ -1303,6 +1303,10 @@ mod tests {
             ),
             ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
             (
+                "record R(int x) { R {} }\n",
+                "record R(int x) {\n  R {}\n}\n",
+            ),
+            (
                 "import a.B;\nB b;\nvoid main() {}\n",
                 "import a.B;\n\nB b;\n\nvoid main() {}\n",
             ),
