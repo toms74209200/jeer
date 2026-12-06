@@ -9,7 +9,7 @@ use super::{
     ZERO,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
-use crate::parser::blocks::Block;
+use crate::parser::blocks::{Block, BlockStatement, Executable, Statement};
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
 use crate::parser::declarations::{
     Body, Declarator as TypedDeclarator, Field, FormalParameters, Initializer, Member, Method,
@@ -1020,19 +1020,18 @@ impl<'a> Visitor<'a> {
                         self.token(&keyword.token, ZERO, None)?;
                         self.builder.add(SPACE)?;
                     }
-                    let statements: &'a [Element] = node
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .filter(|child| child.kind == NodeKind::Block)
-                        .map(|body| &body.children[1..body.children.len() - 1])
-                        .next()
-                        .unwrap_or_default();
                     self.builder.add(OPEN_ZERO)?;
                     self.builder.add(OPEN_PLUS_TWO)?;
                     self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
                     self.builder.add(Op::BlankLine(BlankLine::No))?;
-                    self.statements(statements)?;
+                    for body in node
+                        .children
+                        .iter()
+                        .filter_map(NODE)
+                        .filter(|child| child.kind == NodeKind::Block)
+                    {
+                        self.typed_statements(&block.statements, body)?;
+                    }
                     self.builder.add(CLOSE)?;
                     self.builder.add(FORCED)?;
                     self.builder.add(CLOSE)?;
@@ -2036,6 +2035,84 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
+    fn typed_statements(
+        &mut self,
+        statements: &'a [BlockStatement],
+        block: &'a Node,
+    ) -> Result<(), Unformatted> {
+        for (index, (statement, node)) in statements
+            .iter()
+            .zip(block.children.iter().filter_map(NODE))
+            .enumerate()
+        {
+            self.builder.add(FORCED)?;
+            if index > 0 {
+                self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
+            }
+            match statement {
+                BlockStatement::Read(Statement::Class { declaration, .. }) => {
+                    self.sync(node)?;
+                    for inner in node.children.iter().filter_map(NODE) {
+                        self.type_declaration(declaration, inner)?;
+                    }
+                }
+                BlockStatement::Read(Statement::Executable(Executable::Expression {
+                    semicolon,
+                    ..
+                })) => {
+                    self.sync(node)?;
+                    for expression in node.children.iter().filter_map(NODE) {
+                        self.scan(expression)?;
+                    }
+                    self.token(&semicolon.token, ZERO, None)?;
+                }
+                BlockStatement::Read(Statement::Executable(Executable::Labeled(labeled))) => {
+                    self.sync(node)?;
+                    self.builder.add(OPEN_ZERO)?;
+                    self.token(&labeled.label.token, ZERO, None)?;
+                    self.token(&labeled.colon.token, ZERO, None)?;
+                    self.builder.add(FORCED)?;
+                    self.builder.add(CLOSE)?;
+                    for embedded in node.children.iter().filter_map(NODE) {
+                        self.scan(embedded)?;
+                    }
+                }
+                BlockStatement::Read(Statement::Variable { .. }) => {
+                    let annotations: Vec<&'a Node> = node
+                        .children
+                        .iter()
+                        .filter_map(NODE)
+                        .take(1)
+                        .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
+                        .collect();
+                    let parameterless = annotations
+                        .iter()
+                        .filter(|annotation| {
+                            !annotation
+                                .children
+                                .iter()
+                                .filter_map(NODE)
+                                .any(|arguments| {
+                                    arguments.kind == NodeKind::AnnotationArguments
+                                        && arguments
+                                            .children
+                                            .iter()
+                                            .any(|value| matches!(value, Element::Node(_)))
+                                })
+                        })
+                        .count();
+                    let direction = match parameterless <= 1 && parameterless == annotations.len() {
+                        true => Direction::Horizontal,
+                        false => Direction::Vertical,
+                    };
+                    self.variables(node, Declaration::Local, direction)?;
+                }
+                BlockStatement::Simple(_) => self.scan(node)?,
+            }
+        }
+        Ok(())
+    }
+
     fn typed_compact(
         &mut self,
         name: &'a Lexeme,
@@ -2080,7 +2157,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(FORCED)?;
                 self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                 for body in nodes.iter().filter(|child| child.kind == NodeKind::Block) {
-                    self.statements(&body.children[1..body.children.len() - 1])?;
+                    self.typed_statements(&block.statements, body)?;
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(FORCED)?;
@@ -2314,7 +2391,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(FORCED)?;
                         self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                         for body in of(NodeKind::Block) {
-                            self.statements(&body.children[1..body.children.len() - 1])?;
+                            self.typed_statements(&block.statements, body)?;
                         }
                         self.builder.add(CLOSE)?;
                         self.builder.add(FORCED)?;
