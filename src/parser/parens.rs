@@ -24,19 +24,19 @@ enum Parens {
 }
 
 #[derive(Clone)]
-pub(super) struct Cast {
-    pub(super) open: Lexeme,
-    pub(super) ty: Unrestricted<TypeOrVoid>,
-    pub(super) bounds: Vec<(Lexeme, Unrestricted<TypeOrVoid>)>,
-    pub(super) close: Lexeme,
-    pub(super) operand: Operand,
+pub(crate) struct Cast {
+    pub(crate) open: Lexeme,
+    pub(crate) ty: Unrestricted<TypeOrVoid>,
+    pub(crate) bounds: Vec<(Lexeme, Unrestricted<TypeOrVoid>)>,
+    pub(crate) close: Lexeme,
+    pub(crate) operand: Operand,
 }
 
 #[derive(Clone)]
-pub(super) struct Parenthesized {
-    pub(super) open: Lexeme,
-    pub(super) expression: Assigned,
-    pub(super) close: Lexeme,
+pub(crate) struct Parenthesized {
+    pub(crate) open: Lexeme,
+    pub(crate) expression: Assigned,
+    pub(crate) close: Lexeme,
 }
 
 fn analyze(

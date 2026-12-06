@@ -20,27 +20,27 @@ use crate::lexer::token::{Keyword, Punct, TokenKind};
 type Fields = Vec<(Lexeme, Lexeme)>;
 
 #[derive(Clone)]
-pub(super) struct Arrayed {
-    pub(super) first: Dimension,
-    pub(super) dimensions: Vec<Dimension>,
-    pub(super) suffix: Option<ClassLiteral>,
+pub(crate) struct Arrayed {
+    pub(crate) first: Dimension,
+    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) suffix: Option<ClassLiteral>,
 }
 
 #[derive(Clone)]
-pub(super) struct Generic {
-    pub(super) arguments: TypeArguments,
-    pub(super) members: Vec<(Lexeme, (Lexeme, Option<TypeArguments>))>,
-    pub(super) dimensions: Vec<Dimension>,
+pub(crate) struct Generic {
+    pub(crate) arguments: TypeArguments,
+    pub(crate) members: Vec<(Lexeme, (Lexeme, Option<TypeArguments>))>,
+    pub(crate) dimensions: Vec<Dimension>,
 }
 
 #[derive(Clone)]
-pub(super) enum Typed {
+pub(crate) enum Typed {
     Array(Arrayed),
     Generic(Generic),
 }
 
 #[derive(Clone)]
-pub(super) enum Read {
+pub(crate) enum Read {
     Typed {
         fields: Fields,
         typed: Typed,
@@ -64,14 +64,14 @@ enum Reading {
 }
 
 #[derive(Clone)]
-pub(super) struct Named {
-    pub(super) name: Lexeme,
-    pub(super) read: Read,
-    pub(super) rest: Vec<Rest>,
+pub(crate) struct Named {
+    pub(crate) name: Lexeme,
+    pub(crate) read: Read,
+    pub(crate) rest: Vec<Rest>,
 }
 
 #[derive(Clone)]
-pub(super) enum BasicTerm {
+pub(crate) enum BasicTerm {
     Primitive {
         keyword: Lexeme,
         dimensions: Vec<Dimension>,
