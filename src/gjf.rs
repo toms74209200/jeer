@@ -354,6 +354,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
             ),
@@ -1394,10 +1398,6 @@ mod tests {
                 "import static a.B.*;\n\nclass A {}\n",
             ),
             ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
-            (
-                "class A {\n  void f() {\n    break;\n    break a;\n    continue;\n    continue a;\n  }\n}\n",
-                "class A {\n  void f() {\n    break;\n    break a;\n    continue;\n    continue a;\n  }\n}\n",
-            ),
             (
                 "class A {\n  void f(a @A @B ... x) {}\n}\n",
                 "class A {\n  void f(a @A @B ... x) {}\n}\n",
