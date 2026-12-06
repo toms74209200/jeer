@@ -2496,7 +2496,15 @@ impl<'a> Visitor<'a> {
                 self.builder.add(Op::BlankLine(BlankLine::No))?;
                 self.token(&switch.block.close.token, PLUS_FOUR, None)
             }
-            Simple::ForEach(_) | Simple::Yield(_) => self.scan(node),
+            Simple::Yield(yielded) => {
+                self.token(&yielded.keyword.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                for value in &parts {
+                    self.scan(value)?;
+                }
+                self.token(&yielded.semicolon.token, ZERO, None)
+            }
+            Simple::ForEach(_) => self.scan(node),
 
             Simple::Empty(semicolon) => {
                 self.builder.add(FORCED)?;
