@@ -2,7 +2,7 @@
 
 Bounded context: `gjf` (`src/gjf/`), with the parser reading the form first in a parser task.
 
-Split from task 168b7, which visits switch expressions from the typed tree: this case needs two things that task did not have, the parser dropping the type arguments as javac does, and GJF's sync check (OpsBuilder.sync's `did not generate token "..."` when the input position passes a token never written), which jeer's builder does not report yet.
+Split from task 168b7, which visits switch expressions from the typed tree: this case needs two things that task did not have, the parser dropping the type arguments as javac does, and GJF's sync check (OpsBuilder.sync's `did not generate token "..."` when the input position passes a token never written), which jeer's builder reports since this task's first part.
 
 The case, oracle against the first parser's visitor:
 - GJF's token check on type arguments javac drops before a switch expression (task 165c): `return <T>switch (x) { default -> 1; };` passes javac's parser and GJF reports `did not generate token "<"`; the parser rejects them with `illegal start of expression` at `switch`, the oracle's line, until this task: then it drops them as javac does, the visitor reports the check, and reject-type-arguments-switch-expression-after-newline passes with GJF's message and line
