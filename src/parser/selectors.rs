@@ -614,7 +614,7 @@ impl Grammar for InvocationGrammar {
         let (arguments, after) = EXPRESSION_ARGUMENTS.run(input)?;
         match after.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Keyword(Keyword::Switch)) => {
-                let (switch, rest) = Cut(SwitchGrammar(Switching::Expression)).run(after)?;
+                let (switch, rest) = SwitchGrammar(Switching::Expression).run(after)?;
                 Ok((Head::Switch(Box::new(switch)), rest))
             }
             _ => Cut(Map(
