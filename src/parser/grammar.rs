@@ -43,7 +43,7 @@ impl<P: Grammar> Grammar for Pushing<P> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Lexeme {
-    pub(super) token: Token,
+    pub(crate) token: Token,
     pub(super) at: usize,
 }
 
