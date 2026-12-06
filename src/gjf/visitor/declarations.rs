@@ -950,6 +950,35 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
+    fn member_blank_line(
+        &mut self,
+        field: bool,
+        last: Option<bool>,
+        first_blank_line: fn(bool) -> Option<BlankLine>,
+    ) -> Result<bool, Unformatted> {
+        self.builder.add(FORCED)?;
+        let javadoc = self
+            .builder
+            .input
+            .tokens
+            .get(self.builder.next)
+            .is_some_and(|token| {
+                token
+                    .before
+                    .iter()
+                    .any(|tok| tok.text.starts_with("/**") || tok.text.starts_with("///"))
+            });
+        let gets_blank = !field || javadoc;
+        let blank_line = match last {
+            None => first_blank_line(gets_blank),
+            Some(last_got_blank) => (gets_blank || last_got_blank).then_some(BlankLine::Yes),
+        };
+        if let Some(blank_line) = blank_line {
+            self.builder.add(Op::BlankLine(blank_line))?;
+        }
+        Ok(gets_blank)
+    }
+
     fn typed_members(
         &mut self,
         members: &[(&'a Member, &'a Node)],
@@ -958,48 +987,33 @@ impl<'a> Visitor<'a> {
         self.builder.add(OPEN_PLUS_TWO)?;
         members
             .iter()
-            .try_fold((true, false), |(first, last_got_blank), &(member, node)| {
-                self.builder.add(FORCED)?;
-                if let Member::Empty(semicolon) = member {
+            .try_fold(None, |last, &(member, node)| match member {
+                Member::Empty(semicolon) => {
+                    self.builder.add(FORCED)?;
                     self.token(&semicolon.token, ZERO, None)?;
-                    return Ok((first, last_got_blank));
+                    Ok::<_, Unformatted>(last)
                 }
-                let javadoc =
-                    self.builder
-                        .input
-                        .tokens
-                        .get(self.builder.next)
-                        .is_some_and(|token| {
-                            token.before.iter().any(|tok| {
-                                tok.text.starts_with("/**") || tok.text.starts_with("///")
-                            })
-                        });
-                let field = matches!(member, Member::Field(_));
-                let gets_blank = !field || javadoc;
-                let blank_line = match first {
-                    true => first_blank_line(gets_blank),
-                    false => (gets_blank || last_got_blank).then_some(BlankLine::Yes),
-                };
-                if let Some(blank_line) = blank_line {
-                    self.builder.add(Op::BlankLine(blank_line))?;
+                Member::Type(declaration) => {
+                    let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
+                    self.type_declaration(declaration, node)?;
+                    Ok(Some(gets_blank))
                 }
-                match member {
-                    Member::Type(declaration) => self.type_declaration(declaration, node)?,
-                    Member::Field(_) => {
-                        for modifiers in node.children.iter().filter_map(NODE).take(1) {
-                            self.variables(
-                                node,
-                                Declaration::Field,
-                                field_annotation_direction(modifiers),
-                            )?;
-                        }
+                Member::Field(_) => {
+                    let gets_blank = self.member_blank_line(true, last, first_blank_line)?;
+                    for modifiers in node.children.iter().filter_map(NODE).take(1) {
+                        self.variables(
+                            node,
+                            Declaration::Field,
+                            field_annotation_direction(modifiers),
+                        )?;
                     }
-                    Member::Empty(_)
-                    | Member::Initializer { .. }
-                    | Member::Compact { .. }
-                    | Member::Method(_) => self.scan(node)?,
+                    Ok(Some(gets_blank))
                 }
-                Ok::<_, Unformatted>((false, gets_blank))
+                Member::Initializer { .. } | Member::Compact { .. } | Member::Method(_) => {
+                    let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
+                    self.scan(node)?;
+                    Ok(Some(gets_blank))
+                }
             })?;
         self.builder.add(FORCED)?;
         self.builder.add(CLOSE)?;
