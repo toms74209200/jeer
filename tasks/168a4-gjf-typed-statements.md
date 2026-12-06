@@ -11,7 +11,7 @@ The cases the first parser's visitor tasks held, oracle against it, with their f
 - a try resource's declarator dimensions: `try (A` then `x[] = null) {}` joins to one line (157k, no fixture yet)
 - a catch parameter's declarator dimensions (task 165b's parser reads them, as javac's variableDeclaratorId does): `try {} catch (E e[]) {}` breaks its blocks as GJF does, where the visitor, finding a dimension after the name, leaves the statement as written; try-catch-array-parameter
 
-A local class's methods go through the typed method visit once this task reaches the local class declaration: `class L { <T> @Q int m() ... }` inside a method still defers on the annotations after its type parameters until then (found in the review of task 168a3); an anonymous class's methods are task 168b's.
+An instance or static initializer is its `static` keyword and a block, so it moves with the block (task 168a3c left it to the `Node` visitor). A local class's methods go through the typed method visit once this task reaches the local class declaration: `class L { <T> @Q int m() ... }` inside a method still defers on the annotations after its type parameters until then (found in the review of task 168a3); an anonymous class's methods are task 168b's.
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first, and the fixtures above pass with their skip markers deleted, each rejected one (GJF's token check at its last sync) with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
