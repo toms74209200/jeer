@@ -80,26 +80,26 @@ pub(super) enum Compound {
 }
 
 #[derive(Clone)]
-pub(super) enum Initializer {
+pub(crate) enum Initializer {
     Array(ArrayInitializer),
     Expression(Tree),
 }
 
 #[derive(Clone)]
-pub(super) struct Declarator {
-    pub(super) name: Lexeme,
-    pub(super) dimensions: Vec<Dimension>,
-    pub(super) initializer: Option<(Lexeme, Initializer)>,
+pub(crate) struct Declarator {
+    pub(crate) name: Lexeme,
+    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) initializer: Option<(Lexeme, Initializer)>,
 }
 
 #[derive(Clone)]
-pub(super) struct Declarators {
-    first: Declarator,
-    rest: Vec<(Lexeme, Declarator)>,
+pub(crate) struct Declarators {
+    pub(crate) first: Declarator,
+    pub(crate) rest: Vec<(Lexeme, Declarator)>,
 }
 
 #[derive(Clone)]
-pub(super) enum Member {
+pub(crate) enum Member {
     Empty(Lexeme),
     Type(Box<TypeDeclaration>),
     Initializer {
@@ -118,19 +118,19 @@ pub(super) enum Member {
 type Throws = (Lexeme, Type, Vec<(Lexeme, Type)>);
 
 #[derive(Clone)]
-pub(super) struct Method {
-    modifiers: Modifiers,
-    parameters: Option<TypeParameters>,
-    returns: Returns,
-    name: Lexeme,
-    formals: FormalParameters,
-    dimensions: Vec<Dimension>,
-    throws: Option<Throws>,
-    body: Body,
+pub(crate) struct Method {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) parameters: Option<TypeParameters>,
+    pub(crate) returns: Returns,
+    pub(crate) name: Lexeme,
+    pub(crate) formals: FormalParameters,
+    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) throws: Option<Throws>,
+    pub(crate) body: Body,
 }
 
 #[derive(Clone)]
-enum Returns {
+pub(crate) enum Returns {
     Constructor,
     Void {
         annotations: Vec<Annotation>,
@@ -140,7 +140,7 @@ enum Returns {
 }
 
 #[derive(Clone)]
-enum Body {
+pub(crate) enum Body {
     Block(Block),
     Default {
         keyword: Lexeme,
@@ -151,22 +151,22 @@ enum Body {
 }
 
 #[derive(Clone)]
-pub(super) struct Field {
-    modifiers: Modifiers,
-    ty: Type,
-    declarators: Declarators,
-    semicolon: Lexeme,
+pub(crate) struct Field {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) ty: Type,
+    pub(crate) declarators: Declarators,
+    pub(crate) semicolon: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct FormalParameters {
-    open: Lexeme,
-    parameters: Option<(Parameter, Vec<(Lexeme, Parameter)>)>,
-    close: Lexeme,
+pub(crate) struct FormalParameters {
+    pub(crate) open: Lexeme,
+    pub(crate) parameters: Option<(Parameter, Vec<(Lexeme, Parameter)>)>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-enum Parameter {
+pub(crate) enum Parameter {
     Formal {
         modifiers: Modifiers,
         ty: TypeOrVoid,
@@ -739,7 +739,7 @@ impl Grammar for ParameterTypeGrammar {
 }
 
 #[derive(Clone)]
-pub(super) enum LocalDeclarators {
+pub(crate) enum LocalDeclarators {
     Listed(Declarators),
     Bare(Declarator),
 }

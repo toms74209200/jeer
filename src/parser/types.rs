@@ -13,13 +13,13 @@ use super::projection::Construct;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Dimensions {
+pub(crate) enum Dimensions {
     Absent,
     Plain,
     Annotated,
 }
 
-pub(super) struct DeclaratorShape(pub(super) Dimensions);
+pub(crate) struct DeclaratorShape(pub(super) Dimensions);
 
 impl DeclaratorShape {
     pub(super) fn declare(self, ty: VariableType) -> Result<Compound, ParseError> {
@@ -36,65 +36,65 @@ impl DeclaratorShape {
     }
 }
 
-pub(super) enum Restriction {
+pub(crate) enum Restriction {
     Unrestricted,
     Var(Arrayed, Failure),
     Restricted(Failure),
 }
 
-pub(super) enum Arrayed {
+pub(crate) enum Arrayed {
     No,
     Yes,
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum NameKind {
+pub(crate) enum NameKind {
     Plain,
     Var,
     Restricted(&'static str),
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct TypeName {
-    pub(super) lexeme: Lexeme,
-    pub(super) kind: NameKind,
+pub(crate) struct TypeName {
+    pub(crate) lexeme: Lexeme,
+    pub(crate) kind: NameKind,
 }
 
 #[derive(Clone)]
-pub(super) struct Member<A> {
-    pub(super) dot: Lexeme,
-    pub(super) annotations: Vec<Annotation>,
-    pub(super) name: Lexeme,
-    pub(super) arguments: Option<A>,
+pub(crate) struct Member<A> {
+    pub(crate) dot: Lexeme,
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) name: Lexeme,
+    pub(crate) arguments: Option<A>,
 }
 
 #[derive(Clone)]
-pub(super) struct ClassType<A> {
-    pub(super) name: TypeName,
-    pub(super) arguments: Option<A>,
-    pub(super) members: Vec<Member<A>>,
+pub(crate) struct ClassType<A> {
+    pub(crate) name: TypeName,
+    pub(crate) arguments: Option<A>,
+    pub(crate) members: Vec<Member<A>>,
 }
 
 #[derive(Clone)]
-pub(super) enum BaseKind<A> {
+pub(crate) enum BaseKind<A> {
     Primitive(Lexeme),
     Class(ClassType<A>),
 }
 
 #[derive(Clone)]
-pub(super) struct Base<A> {
-    pub(super) annotations: Vec<Annotation>,
-    pub(super) kind: BaseKind<A>,
+pub(crate) struct Base<A> {
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) kind: BaseKind<A>,
 }
 
 #[derive(Clone)]
-pub(super) struct Type<A = TypeArguments> {
-    pub(super) base: Base<A>,
-    pub(super) dimensions: Vec<Dimension>,
+pub(crate) struct Type<A = TypeArguments> {
+    pub(crate) base: Base<A>,
+    pub(crate) dimensions: Vec<Dimension>,
 }
 
 #[derive(Clone)]
-pub(super) enum Argument {
+pub(crate) enum Argument {
     Type(ArgumentType),
     Wildcard {
         annotations: Vec<Annotation>,
@@ -104,27 +104,27 @@ pub(super) enum Argument {
 }
 
 #[derive(Clone)]
-pub(super) struct ArgumentType {
-    pub(super) ty: TypeOrVoid,
-    pub(super) rest: TypeRest,
+pub(crate) struct ArgumentType {
+    pub(crate) ty: TypeOrVoid,
+    pub(crate) rest: TypeRest,
 }
 
 #[derive(Clone)]
-pub(super) struct TypeArguments<A = Argument> {
-    pub(super) open: Lexeme,
-    pub(super) first: Box<A>,
-    pub(super) rest: Vec<(Lexeme, A)>,
-    pub(super) close: Closing,
+pub(crate) struct TypeArguments<A = Argument> {
+    pub(crate) open: Lexeme,
+    pub(crate) first: Box<A>,
+    pub(crate) rest: Vec<(Lexeme, A)>,
+    pub(crate) close: Closing,
 }
 
 #[derive(Clone)]
-pub(super) enum CreatorArguments<A = Argument> {
+pub(crate) enum CreatorArguments<A = Argument> {
     Diamond { open: Lexeme, close: Lexeme },
     Arguments(TypeArguments<A>),
 }
 
 #[derive(Clone)]
-pub(super) enum TypeOrVoid {
+pub(crate) enum TypeOrVoid {
     Void {
         annotations: Vec<Annotation>,
         keyword: Lexeme,
@@ -133,9 +133,9 @@ pub(super) enum TypeOrVoid {
 }
 
 #[derive(Clone)]
-pub(super) struct Unrestricted<T>(pub(super) T);
+pub(crate) struct Unrestricted<T>(pub(super) T);
 
-pub(super) enum Ending<V = Unrestricted<TypeOrVoid>, T = Unrestricted<Type>> {
+pub(crate) enum Ending<V = Unrestricted<TypeOrVoid>, T = Unrestricted<Type>> {
     Void(V),
     Open(T),
     Closed(T),
@@ -384,10 +384,10 @@ impl Grammar for SimpleName {
 }
 
 #[derive(Clone)]
-pub(super) struct Dimension {
-    pub(super) annotations: Vec<Annotation>,
-    pub(super) open: Lexeme,
-    pub(super) close: Lexeme,
+pub(crate) struct Dimension {
+    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) open: Lexeme,
+    pub(crate) close: Lexeme,
 }
 
 pub(super) fn shape(dimensions: &[Dimension]) -> Dimensions {
@@ -677,7 +677,7 @@ pub(super) type ExpressionArgumentsGrammar = Map<
 pub(super) const EXPRESSION_ARGUMENTS: ExpressionArgumentsGrammar =
     Map(Seq(LESS_THAN, EXPRESSION_LIST), listed!());
 
-pub(super) enum Opened<A = Argument> {
+pub(crate) enum Opened<A = Argument> {
     Diamond(Lexeme),
     Listed(Box<Listed<A>>),
 }

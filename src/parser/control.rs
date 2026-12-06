@@ -19,79 +19,79 @@ type Else = (Lexeme, EmbeddedStatement);
 type IfRead = (Lexeme, (Condition, (EmbeddedStatement, Option<((), Else)>)));
 
 #[derive(Clone)]
-pub(super) struct Condition {
-    pub(super) open: Lexeme,
-    pub(super) expression: Tree,
-    pub(super) close: Lexeme,
+pub(crate) struct Condition {
+    pub(crate) open: Lexeme,
+    pub(crate) expression: Tree,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct If {
-    pub(super) keyword: Lexeme,
-    pub(super) condition: Condition,
-    pub(super) then: EmbeddedStatement,
-    pub(super) otherwise: Option<Else>,
+pub(crate) struct If {
+    pub(crate) keyword: Lexeme,
+    pub(crate) condition: Condition,
+    pub(crate) then: EmbeddedStatement,
+    pub(crate) otherwise: Option<Else>,
 }
 
 #[derive(Clone)]
-pub(super) struct Do {
-    pub(super) keyword: Lexeme,
-    pub(super) body: EmbeddedStatement,
-    pub(super) until: Lexeme,
-    pub(super) condition: Condition,
-    pub(super) semicolon: Lexeme,
+pub(crate) struct Do {
+    pub(crate) keyword: Lexeme,
+    pub(crate) body: EmbeddedStatement,
+    pub(crate) until: Lexeme,
+    pub(crate) condition: Condition,
+    pub(crate) semicolon: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct For {
-    pub(super) keyword: Lexeme,
-    pub(super) open: Lexeme,
-    pub(super) init: ForInit,
-    pub(super) first: Lexeme,
-    pub(super) condition: Option<Tree>,
-    pub(super) second: Lexeme,
-    pub(super) update: ForUpdate,
-    pub(super) close: Lexeme,
-    pub(super) body: EmbeddedStatement,
+pub(crate) struct For {
+    pub(crate) keyword: Lexeme,
+    pub(crate) open: Lexeme,
+    pub(crate) init: ForInit,
+    pub(crate) first: Lexeme,
+    pub(crate) condition: Option<Tree>,
+    pub(crate) second: Lexeme,
+    pub(crate) update: ForUpdate,
+    pub(crate) close: Lexeme,
+    pub(crate) body: EmbeddedStatement,
 }
 
 #[derive(Clone)]
-pub(super) struct ForEach {
-    pub(super) keyword: Lexeme,
-    pub(super) open: Lexeme,
-    pub(super) variable: LocalVariable,
-    pub(super) colon: Lexeme,
-    pub(super) expression: Tree,
-    pub(super) close: Lexeme,
-    pub(super) body: EmbeddedStatement,
+pub(crate) struct ForEach {
+    pub(crate) keyword: Lexeme,
+    pub(crate) open: Lexeme,
+    pub(crate) variable: LocalVariable,
+    pub(crate) colon: Lexeme,
+    pub(crate) expression: Tree,
+    pub(crate) close: Lexeme,
+    pub(crate) body: EmbeddedStatement,
 }
 
 #[derive(Clone)]
-pub(super) struct Resources {
-    pub(super) open: Lexeme,
-    pub(super) first: Resource,
-    pub(super) rest: Vec<(Lexeme, Resource)>,
-    pub(super) trailing: Option<Lexeme>,
-    pub(super) close: Lexeme,
+pub(crate) struct Resources {
+    pub(crate) open: Lexeme,
+    pub(crate) first: Resource,
+    pub(crate) rest: Vec<(Lexeme, Resource)>,
+    pub(crate) trailing: Option<Lexeme>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct Catch {
-    pub(super) keyword: Lexeme,
-    pub(super) open: Lexeme,
-    pub(super) modifiers: Modifiers,
-    pub(super) first: Unrestricted<TypeOrVoid>,
-    pub(super) rest: Vec<(Lexeme, Unrestricted<TypeOrVoid>)>,
-    pub(super) name: Lexeme,
-    pub(super) dimensions: Vec<Dimension>,
-    pub(super) close: Lexeme,
-    pub(super) body: Block,
+pub(crate) struct Catch {
+    pub(crate) keyword: Lexeme,
+    pub(crate) open: Lexeme,
+    pub(crate) modifiers: Modifiers,
+    pub(crate) first: Unrestricted<TypeOrVoid>,
+    pub(crate) rest: Vec<(Lexeme, Unrestricted<TypeOrVoid>)>,
+    pub(crate) name: Lexeme,
+    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) close: Lexeme,
+    pub(crate) body: Block,
 }
 
 pub(super) type Finally = (Lexeme, Block);
 
 #[derive(Clone)]
-pub(super) enum Handled {
+pub(crate) enum Handled {
     Resources {
         resources: Resources,
         catches: Vec<Catch>,
@@ -106,14 +106,14 @@ pub(super) enum Handled {
 }
 
 #[derive(Clone)]
-pub(super) struct Try {
-    pub(super) keyword: Lexeme,
-    pub(super) body: Block,
-    pub(super) handled: Handled,
+pub(crate) struct Try {
+    pub(crate) keyword: Lexeme,
+    pub(crate) body: Block,
+    pub(crate) handled: Handled,
 }
 
 #[derive(Clone)]
-pub(super) enum Simple {
+pub(crate) enum Simple {
     Block(Block),
     If(Box<If>),
     While {
@@ -158,10 +158,10 @@ pub(super) enum Simple {
 }
 
 #[derive(Clone)]
-pub(super) struct Thrown {
-    pub(super) keyword: Lexeme,
-    pub(super) value: Tree,
-    pub(super) semicolon: Lexeme,
+pub(crate) struct Thrown {
+    pub(crate) keyword: Lexeme,
+    pub(crate) value: Tree,
+    pub(crate) semicolon: Lexeme,
 }
 
 #[derive(Clone, Copy)]

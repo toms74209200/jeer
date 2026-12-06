@@ -8,19 +8,19 @@ use super::grammar::{
 use crate::lexer::token::{Punct, TokenKind};
 
 #[derive(Clone)]
-pub(super) struct QualifiedName {
-    pub(super) first: Lexeme,
-    pub(super) rest: Vec<(Lexeme, Lexeme)>,
+pub(crate) struct QualifiedName {
+    pub(crate) first: Lexeme,
+    pub(crate) rest: Vec<(Lexeme, Lexeme)>,
 }
 
 #[derive(Clone)]
-pub(super) struct PackageBody {
-    pub(super) name: QualifiedName,
-    pub(super) semicolon: Lexeme,
+pub(crate) struct PackageBody {
+    pub(crate) name: QualifiedName,
+    pub(crate) semicolon: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) enum Import {
+pub(crate) enum Import {
     Module {
         module: Lexeme,
         name: QualifiedName,
@@ -36,7 +36,7 @@ pub(super) enum Import {
 }
 
 #[derive(Clone)]
-pub(super) enum ImportTail {
+pub(crate) enum ImportTail {
     Star(Lexeme),
     Names {
         name: Lexeme,
@@ -46,22 +46,22 @@ pub(super) enum ImportTail {
 }
 
 #[derive(Clone)]
-pub(super) struct ModuleBody {
-    pub(super) name: QualifiedName,
-    pub(super) left: Lexeme,
-    pub(super) directives: Vec<Directive>,
-    pub(super) right: Lexeme,
+pub(crate) struct ModuleBody {
+    pub(crate) name: QualifiedName,
+    pub(crate) left: Lexeme,
+    pub(crate) directives: Vec<Directive>,
+    pub(crate) right: Lexeme,
 }
 
 #[derive(Clone)]
-pub(super) struct Targets {
-    pub(super) to: Lexeme,
-    pub(super) first: QualifiedName,
-    pub(super) rest: Vec<(Lexeme, QualifiedName)>,
+pub(crate) struct Targets {
+    pub(crate) to: Lexeme,
+    pub(crate) first: QualifiedName,
+    pub(crate) rest: Vec<(Lexeme, QualifiedName)>,
 }
 
 #[derive(Clone)]
-pub(super) enum Directive {
+pub(crate) enum Directive {
     Requires {
         word: Lexeme,
         modifiers: Vec<Lexeme>,

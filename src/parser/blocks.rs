@@ -25,20 +25,20 @@ type Spot = (usize, Option<Token>);
 type Segment = (Lexeme, (Vec<Annotation>, Lexeme));
 
 #[derive(Clone)]
-pub(super) enum Modifiers {
+pub(crate) enum Modifiers {
     Absent,
     Read(super::modifiers::Modifiers),
 }
 
 #[derive(Clone)]
-pub(super) struct LocalVariable {
-    pub(super) modifiers: Modifiers,
-    pub(super) ty: TypeOrVoid,
-    pub(super) declarators: LocalDeclarators,
+pub(crate) struct LocalVariable {
+    pub(crate) modifiers: Modifiers,
+    pub(crate) ty: TypeOrVoid,
+    pub(crate) declarators: LocalDeclarators,
 }
 
 #[derive(Clone)]
-pub(super) struct StatementExpression(Tree);
+pub(crate) struct StatementExpression(pub(crate) Tree);
 
 impl From<StatementExpression> for Piece {
     fn from(expression: StatementExpression) -> Self {
@@ -47,45 +47,45 @@ impl From<StatementExpression> for Piece {
 }
 
 #[derive(Clone)]
-pub(super) struct StatementExpressions {
-    pub(super) first: StatementExpression,
-    pub(super) rest: Vec<(Lexeme, StatementExpression)>,
+pub(crate) struct StatementExpressions {
+    pub(crate) first: StatementExpression,
+    pub(crate) rest: Vec<(Lexeme, StatementExpression)>,
 }
 
 #[derive(Clone)]
-pub(super) enum ForInit {
+pub(crate) enum ForInit {
     Empty,
     Variable(Box<LocalVariable>),
     Expressions(Box<StatementExpressions>),
 }
 
-pub(super) enum ForStart {
+pub(crate) enum ForStart {
     Each(Box<LocalVariable>),
     Init(ForInit),
 }
 
 #[derive(Clone)]
-pub(super) enum ForUpdate {
+pub(crate) enum ForUpdate {
     Empty,
     Expressions(Box<StatementExpressions>),
 }
 
 #[derive(Clone)]
-pub(super) enum Resource {
+pub(crate) enum Resource {
     Variable(Box<LocalVariable>),
     Expression(Tree),
     Type(Box<ClassType<TypeArguments>>),
 }
 
 #[derive(Clone)]
-pub(super) struct Labeled {
-    pub(super) label: Lexeme,
-    pub(super) colon: Lexeme,
-    pub(super) statement: EmbeddedStatement,
+pub(crate) struct Labeled {
+    pub(crate) label: Lexeme,
+    pub(crate) colon: Lexeme,
+    pub(crate) statement: EmbeddedStatement,
 }
 
 #[derive(Clone)]
-pub(super) enum Executable {
+pub(crate) enum Executable {
     Labeled(Box<Labeled>),
     Expression {
         expression: StatementExpression,
@@ -94,7 +94,7 @@ pub(super) enum Executable {
 }
 
 #[derive(Clone)]
-pub(super) enum Statement {
+pub(crate) enum Statement {
     Class {
         declaration: Box<TypeDeclaration>,
         at: Spot,
@@ -108,22 +108,22 @@ pub(super) enum Statement {
 }
 
 #[derive(Clone)]
-pub(super) enum EmbeddedStatement {
+pub(crate) enum EmbeddedStatement {
     Simple(Box<Simple>),
     Executable(Executable),
 }
 
 #[derive(Clone)]
-pub(super) enum BlockStatement {
+pub(crate) enum BlockStatement {
     Simple(Box<Simple>),
     Read(Statement),
 }
 
 #[derive(Clone)]
-pub(super) struct Block {
-    pub(super) open: Lexeme,
-    pub(super) statements: Vec<BlockStatement>,
-    pub(super) close: Lexeme,
+pub(crate) struct Block {
+    pub(crate) open: Lexeme,
+    pub(crate) statements: Vec<BlockStatement>,
+    pub(crate) close: Lexeme,
 }
 
 enum Decision {

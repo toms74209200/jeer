@@ -32,7 +32,7 @@ pub(super) struct Bracketed {
 }
 
 #[derive(Clone)]
-pub(super) struct TypeRest {
+pub(crate) struct TypeRest {
     pub(super) selected: Vec<Selected>,
     pub(super) bracketed: Option<Bracketed>,
 }
