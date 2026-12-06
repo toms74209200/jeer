@@ -316,6 +316,36 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotated-varargs-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotated-varargs-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-parameter-annotated-dimensions/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-parameter-annotated-dimensions/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/decl-qualified-receiver-parameter/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-qualified-receiver-parameter/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/decl-receiver-parameter/input.java"),
+                include_str!("../tests/fixtures/gjf/decl-receiver-parameter/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/decl-void-parameter/input.java"),
+                include_str!("../tests/fixtures/gjf/decl-void-parameter/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-enum-constant-body/expected.java"),
             ),
@@ -1357,6 +1387,10 @@ mod tests {
             ),
             ("class A<@X @Y T> {}\n", "class A<@X @Y T> {}\n"),
             (
+                "class A {\n  void f(a @A @B ... x) {}\n}\n",
+                "class A {\n  void f(a @A @B ... x) {}\n}\n",
+            ),
+            (
                 "record R(int x) { R {} }\n",
                 "record R(int x) {\n  R {}\n}\n",
             ),
@@ -1478,10 +1512,7 @@ mod tests {
 
     #[test]
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
-        let cases = [
-            "/// `a \u{2028}b`\nclass A {}\n",
-            "class A { void f(A this) {} }\n",
-        ];
+        let cases = ["/// `a \u{2028}b`\nclass A {}\n"];
         for input in cases {
             let unit = parser::parse(input).ok();
 
