@@ -2394,11 +2394,13 @@ impl<'a> Visitor<'a> {
                 }
                 Ok(())
             }
-            Simple::ForEach(_)
-            | Simple::Try(_)
-            | Simple::Switch(_)
-            | Simple::Yield(_)
-            | Simple::Empty(_) => self.scan(node),
+            Simple::ForEach(_) | Simple::Try(_) | Simple::Switch(_) | Simple::Yield(_) => {
+                self.scan(node)
+            }
+            Simple::Empty(semicolon) => {
+                self.builder.add(FORCED)?;
+                self.token(&semicolon.token, ZERO, None)
+            }
         }
     }
 
