@@ -11,7 +11,7 @@ use super::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use crate::parser::blocks::{Block, BlockStatement, EmbeddedStatement, Executable, Statement};
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
-use crate::parser::control::{Condition, If, Simple};
+use crate::parser::control::{If, Simple};
 use crate::parser::declarations::{
     Body, Declarator as TypedDeclarator, Field, FormalParameters, Initializer, Member, Method,
     Parameter, Returns,
@@ -2206,53 +2206,41 @@ impl<'a> Visitor<'a> {
                 self.token(&semicolon.token, ZERO, None)
             }
             Simple::If(typed) => {
-                let (clauses, last) = Self::typed_clauses(typed, node, None);
-                let count = clauses.len();
+                let (chained, last) = Self::typed_clauses(typed, node);
+                let count = 1 + chained.len();
+                let collapse = match count == 1 && last.is_none() {
+                    true => Collapse::Empty,
+                    false => Collapse::Never,
+                };
+                let trailing = |position: usize| match position + 1 < count || last.is_some() {
+                    true => BlankLine::Preserve,
+                    false => BlankLine::No,
+                };
+                let separator = |previous: &If| match &previous.then {
+                    EmbeddedStatement::Simple(then)
+                        if matches!(then.as_ref(), Simple::Block(_)) =>
+                    {
+                        SPACE
+                    }
+                    EmbeddedStatement::Simple(_) | EmbeddedStatement::Executable(_) => FORCED,
+                };
                 self.builder.add(OPEN_ZERO)?;
-                for (index, &(before, clause, clause_node)) in clauses.iter().enumerate() {
-                    let parts: Vec<&'a Node> =
-                        clause_node.children.iter().filter_map(NODE).collect();
-                    if let Some(word) = before {
-                        match index
-                            .checked_sub(1)
-                            .map(|previous| &clauses[previous].1.then)
-                        {
-                            Some(EmbeddedStatement::Simple(previous))
-                                if matches!(previous.as_ref(), Simple::Block(_)) =>
-                            {
-                                self.builder.add(SPACE)?;
-                            }
-                            Some(_) | None => self.builder.add(FORCED)?,
-                        }
-                        self.token(&word.token, ZERO, None)?;
-                        self.builder.add(SPACE)?;
-                    }
-                    self.token(&clause.keyword.token, ZERO, None)?;
+                self.typed_if_clause(typed, node, collapse, trailing(0))?;
+                let previous = std::iter::once(typed.as_ref())
+                    .chain(chained.iter().map(|(_, clause, _)| *clause));
+                for (position, (&(word, clause, clause_node), previous)) in
+                    chained.iter().zip(previous).enumerate()
+                {
+                    self.builder.add(separator(previous))?;
+                    self.token(&word.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    for condition in parts.iter().take(1) {
-                        self.typed_header(&clause.condition, condition)?;
-                    }
-                    let collapse = match count == 1 && last.is_none() {
-                        true => Collapse::Empty,
-                        false => Collapse::Never,
-                    };
-                    let trailing = match index + 1 < count || last.is_some() {
-                        true => BlankLine::Preserve,
-                        false => BlankLine::No,
-                    };
-                    for then in parts.iter().skip(1).take(1) {
-                        self.typed_embedded(&clause.then, then, collapse, trailing.clone())?;
-                    }
+                    self.typed_if_clause(clause, clause_node, collapse, trailing(position + 1))?;
                 }
                 if let Some((word, otherwise, otherwise_node)) = last {
-                    match clauses.last().map(|(_, clause, _)| &clause.then) {
-                        Some(EmbeddedStatement::Simple(previous))
-                            if matches!(previous.as_ref(), Simple::Block(_)) =>
-                        {
-                            self.builder.add(SPACE)?;
-                        }
-                        Some(_) | None => self.builder.add(FORCED)?,
-                    }
+                    let previous = chained
+                        .last()
+                        .map_or(typed.as_ref(), |(_, clause, _)| *clause);
+                    self.builder.add(separator(previous))?;
                     self.token(&word.token, ZERO, None)?;
                     self.typed_embedded(otherwise, otherwise_node, Collapse::Never, BlankLine::No)?;
                 }
@@ -2265,9 +2253,17 @@ impl<'a> Visitor<'a> {
             } => {
                 self.token(&keyword.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
-                for condition_node in parts.iter().take(1) {
-                    self.typed_header(condition, condition_node)?;
+                self.token(&condition.open.token, ZERO, None)?;
+                self.builder.add(Op::Header(HeaderMark::Start))?;
+                for inner in parts
+                    .iter()
+                    .take(1)
+                    .flat_map(|condition| condition.children.iter().filter_map(NODE))
+                {
+                    self.scan(inner)?;
                 }
+                self.builder.add(Op::Header(HeaderMark::End))?;
+                self.token(&condition.close.token, ZERO, None)?;
                 for body_node in parts.iter().skip(1) {
                     self.typed_embedded(body, body_node, Collapse::Empty, BlankLine::No)?;
                 }
@@ -2339,20 +2335,6 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_header(
-        &mut self,
-        condition: &'a Condition,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
-        self.token(&condition.open.token, ZERO, None)?;
-        self.builder.add(Op::Header(HeaderMark::Start))?;
-        for inner in node.children.iter().filter_map(NODE) {
-            self.scan(inner)?;
-        }
-        self.builder.add(Op::Header(HeaderMark::End))?;
-        self.token(&condition.close.token, ZERO, None)
-    }
-
     fn typed_embedded(
         &mut self,
         statement: &'a EmbeddedStatement,
@@ -2402,7 +2384,7 @@ impl<'a> Visitor<'a> {
                 self.token(&labeled.colon.token, ZERO, None)?;
                 self.builder.add(FORCED)?;
                 self.builder.add(CLOSE)?;
-                for embedded in node.children.iter().filter_map(NODE) {
+                for embedded in node.children.iter().filter_map(NODE).take(1) {
                     match &labeled.statement {
                         EmbeddedStatement::Simple(simple) => self.typed_simple(simple, embedded)?,
                         EmbeddedStatement::Executable(executable) => {
@@ -2417,14 +2399,13 @@ impl<'a> Visitor<'a> {
 
     #[expect(
         clippy::type_complexity,
-        reason = "an if chain's clauses and its last else"
+        reason = "an if chain's else-if clauses and its last else"
     )]
     fn typed_clauses(
         typed: &'a If,
         node: &'a Node,
-        before: Option<&'a Lexeme>,
     ) -> (
-        Vec<(Option<&'a Lexeme>, &'a If, &'a Node)>,
+        Vec<(&'a Lexeme, &'a If, &'a Node)>,
         Option<(&'a Lexeme, &'a EmbeddedStatement, &'a Node)>,
     ) {
         let otherwise = typed
@@ -2436,18 +2417,46 @@ impl<'a> Visitor<'a> {
             Some(((word, EmbeddedStatement::Simple(chained)), chained_node))
                 if let Simple::If(chained) = chained.as_ref() =>
             {
-                let (rest, last) = Self::typed_clauses(chained, chained_node, Some(word));
+                let (rest, last) = Self::typed_clauses(chained, chained_node);
                 (
-                    std::iter::once((before, typed, node)).chain(rest).collect(),
+                    std::iter::once((word, chained.as_ref(), chained_node))
+                        .chain(rest)
+                        .collect(),
                     last,
                 )
             }
-            Some(((word, otherwise), otherwise_node)) => (
-                vec![(before, typed, node)],
-                Some((word, otherwise, otherwise_node)),
-            ),
-            None => (vec![(before, typed, node)], None),
+            Some(((word, otherwise), otherwise_node)) => {
+                (Vec::new(), Some((word, otherwise, otherwise_node)))
+            }
+            None => (Vec::new(), None),
         }
+    }
+
+    fn typed_if_clause(
+        &mut self,
+        clause: &'a If,
+        node: &'a Node,
+        collapse: Collapse,
+        trailing: BlankLine,
+    ) -> Result<(), Unformatted> {
+        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        self.token(&clause.keyword.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        self.token(&clause.condition.open.token, ZERO, None)?;
+        self.builder.add(Op::Header(HeaderMark::Start))?;
+        for inner in parts
+            .iter()
+            .take(1)
+            .flat_map(|condition| condition.children.iter().filter_map(NODE))
+        {
+            self.scan(inner)?;
+        }
+        self.builder.add(Op::Header(HeaderMark::End))?;
+        self.token(&clause.condition.close.token, ZERO, None)?;
+        for then in parts.iter().skip(1).take(1) {
+            self.typed_embedded(&clause.then, then, collapse, trailing.clone())?;
+        }
+        Ok(())
     }
 
     fn typed_compact(
