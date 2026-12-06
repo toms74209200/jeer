@@ -880,6 +880,18 @@ mod tests {
         let cases = [
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotation-type-type-parameters/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotation-type-type-parameters/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-annotation-type-extends/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-annotation-type-extends/expected.error"),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-super-call-after-field-type-arguments-after-comment/input.java"
                 ),
                 include_str!(
@@ -1405,6 +1417,20 @@ mod tests {
     #[test]
     fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line() {
         let cases = [
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotation-type-type-parameters/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotation-type-type-parameters/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-annotation-type-extends/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-annotation-type-extends/expected.error"),
+            ),
             (
                 crate::pipeline::Profile::Gjf,
                 include_str!(
