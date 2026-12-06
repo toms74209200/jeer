@@ -75,6 +75,18 @@ impl<'a> Visitor<'a> {
                 self.sync(node)?;
                 self.token(&literal.token, ZERO, None)
             }
+            Head::Switch(switch) => {
+                self.sync(node)?;
+                for (selector, block) in node
+                    .children
+                    .iter()
+                    .filter_map(NODE)
+                    .zip(node.children.iter().filter_map(NODE).skip(1))
+                {
+                    self.typed_switch(switch, selector, block)?;
+                }
+                Ok(())
+            }
             Head::Negative(minus, literal) => {
                 self.sync(node)?;
                 self.token(&minus.token, ZERO, None)?;
