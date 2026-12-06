@@ -22,6 +22,7 @@ use crate::parser::declarations::{
 };
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::{Annotation, ElementValue};
+use crate::parser::operators::Assigned as Expression;
 use crate::parser::switch::{Entry, Label, RuleBody};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
@@ -66,9 +67,9 @@ fn optional(rest: &[Element], kind: NodeKind) -> (Option<&Node>, &[Element]) {
 }
 
 #[derive(Clone, Copy)]
-enum Assigned<'a> {
+enum Value<'a> {
     Array(&'a Node),
-    Expression(&'a Node),
+    Expression(&'a Expression, &'a Node),
 }
 
 #[derive(Clone, Copy)]
@@ -76,7 +77,7 @@ struct Fragment<'a> {
     comma: Option<&'a Lexeme>,
     declarator: &'a TypedDeclarator,
     node: &'a Node,
-    initializer: Option<(&'a Lexeme, Assigned<'a>)>,
+    initializer: Option<(&'a Lexeme, Value<'a>)>,
 }
 
 fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragment<'a>> {
@@ -117,8 +118,8 @@ fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragm
             initializer: declarator.initializer.as_ref().zip(value).map(
                 |((equals, initializer), value)| {
                     let assigned = match initializer {
-                        Initializer::Array(_) => Assigned::Array(value),
-                        Initializer::Expression(_) => Assigned::Expression(value),
+                        Initializer::Array(_) => Value::Array(value),
+                        Initializer::Expression(expression) => Value::Expression(expression, value),
                     };
                     (equals, assigned)
                 },
@@ -2061,14 +2062,14 @@ impl<'a> Visitor<'a> {
                                 self.builder.add(SPACE)?;
                                 self.array_initializer(value_node, None)?;
                             }
-                            Initializer::Expression(_) => {
+                            Initializer::Expression(expression) => {
                                 self.builder.add(Op::Open(Indent::If(
                                     type_break,
                                     Box::new(PLUS_FOUR),
                                     Box::new(ZERO),
                                 )))?;
                                 self.builder.add(FILL_SPACE)?;
-                                self.scan(value_node)?;
+                                self.typed_expression(expression, value_node)?;
                             }
                         }
                         self.builder.add(CLOSE)?;
@@ -2254,7 +2255,7 @@ impl<'a> Visitor<'a> {
                     .take(1)
                     .flat_map(|condition| condition.children.iter().filter_map(NODE))
                 {
-                    self.scan(inner)?;
+                    self.typed_expression(&lock.expression, inner)?;
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(Op::Header(HeaderMark::End))?;
@@ -2267,20 +2268,22 @@ impl<'a> Visitor<'a> {
                 Ok(())
             }
             Simple::Return {
-                keyword, semicolon, ..
+                keyword,
+                value,
+                semicolon,
             } => {
                 self.token(&keyword.token, ZERO, None)?;
-                for value in &parts {
+                for (value, value_node) in value.iter().zip(&parts) {
                     self.builder.add(SPACE)?;
-                    self.scan(value)?;
+                    self.typed_expression(value, value_node)?;
                 }
                 self.token(&semicolon.token, ZERO, None)
             }
             Simple::Throw(thrown) => {
                 self.token(&thrown.keyword.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
-                for value in &parts {
-                    self.scan(value)?;
+                for value in parts.iter().take(1) {
+                    self.typed_expression(&thrown.value, value)?;
                 }
                 self.token(&thrown.semicolon.token, ZERO, None)
             }
@@ -2314,9 +2317,9 @@ impl<'a> Visitor<'a> {
             }
             Simple::Assert {
                 keyword,
+                condition,
                 message,
                 semicolon,
-                ..
             } => {
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&keyword.token, ZERO, None)?;
@@ -2326,14 +2329,14 @@ impl<'a> Visitor<'a> {
                     None => self.builder.add(OPEN_ZERO)?,
                 }
                 self.builder.add(Op::Fence)?;
-                for condition in parts.iter().take(1) {
-                    self.scan(condition)?;
+                for condition_node in parts.iter().take(1) {
+                    self.typed_expression(condition, condition_node)?;
                 }
-                for ((colon, _), detail) in message.iter().zip(parts.iter().skip(1)) {
+                for ((colon, detail), detail_node) in message.iter().zip(parts.iter().skip(1)) {
                     self.builder.add(SPACE_BREAK)?;
                     self.token(&colon.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.scan(detail)?;
+                    self.typed_expression(detail, detail_node)?;
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
@@ -2386,7 +2389,7 @@ impl<'a> Visitor<'a> {
                         .take(1)
                         .flat_map(|condition| condition.children.iter().filter_map(NODE))
                     {
-                        self.scan(inner)?;
+                        self.typed_expression(&clause.condition.expression, inner)?;
                     }
                     self.builder.add(Op::Header(HeaderMark::End))?;
                     self.token(&clause.condition.close.token, ZERO, None)?;
@@ -2418,7 +2421,7 @@ impl<'a> Visitor<'a> {
                     .take(1)
                     .flat_map(|condition| condition.children.iter().filter_map(NODE))
                 {
-                    self.scan(inner)?;
+                    self.typed_expression(&condition.expression, inner)?;
                 }
                 self.builder.add(Op::Header(HeaderMark::End))?;
                 self.token(&condition.close.token, ZERO, None)?;
@@ -2450,7 +2453,7 @@ impl<'a> Visitor<'a> {
                     .skip(1)
                     .flat_map(|condition| condition.children.iter().filter_map(NODE))
                 {
-                    self.scan(inner)?;
+                    self.typed_expression(&typed.condition.expression, inner)?;
                 }
                 self.token(&typed.condition.close.token, ZERO, None)?;
                 self.token(&typed.semicolon.token, ZERO, None)
@@ -2498,8 +2501,8 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(SPACE_BREAK)?;
-                for condition in condition {
-                    self.scan(condition)?;
+                for (typed_condition, condition) in typed.condition.iter().zip(condition) {
+                    self.typed_expression(typed_condition, condition)?;
                 }
                 self.token(&typed.second.token, ZERO, None)?;
                 for update in update {
@@ -2602,7 +2605,7 @@ impl<'a> Visitor<'a> {
                     .take(1)
                     .flat_map(|selector| selector.children.iter().filter_map(NODE))
                 {
-                    self.scan(inner)?;
+                    self.typed_expression(&switch.selector.expression, inner)?;
                 }
                 self.builder.add(Op::Header(HeaderMark::End))?;
                 self.token(&switch.selector.close.token, ZERO, None)?;
@@ -2630,8 +2633,8 @@ impl<'a> Visitor<'a> {
             Simple::Yield(yielded) => {
                 self.token(&yielded.keyword.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
-                for value in &parts {
-                    self.scan(value)?;
+                for value in parts.iter().take(1) {
+                    self.typed_expression(&yielded.value, value)?;
                 }
                 self.token(&yielded.semicolon.token, ZERO, None)
             }
@@ -2656,7 +2659,10 @@ impl<'a> Visitor<'a> {
                             &each.variable,
                             variable,
                             Fragment {
-                                initializer: Some((&each.colon, Assigned::Expression(iterable))),
+                                initializer: Some((
+                                    &each.colon,
+                                    Value::Expression(&each.expression, iterable),
+                                )),
                                 ..fragment
                             },
                             None,
@@ -2844,7 +2850,12 @@ impl<'a> Visitor<'a> {
                             CaseLabel::Default(keyword) => {
                                 self.token(&keyword.token, ZERO, None)?
                             }
-                            CaseLabel::Null(_) | CaseLabel::Pattern(_) | CaseLabel::Constant(_) => {
+                            CaseLabel::Null(constant) | CaseLabel::Constant(constant) => {
+                                for label in nodes.by_ref().take(1) {
+                                    self.typed_expression(constant, label)?;
+                                }
+                            }
+                            CaseLabel::Pattern(_) => {
                                 for label in nodes.by_ref().take(1) {
                                     self.scan(label)?;
                                 }
@@ -2863,7 +2874,7 @@ impl<'a> Visitor<'a> {
                         self.token(&guard.keyword.token, ZERO, None)?;
                         self.builder.add(SPACE)?;
                         for condition in guard_node.children.iter().filter_map(NODE) {
-                            self.scan(condition)?;
+                            self.typed_expression(&guard.condition, condition)?;
                         }
                     }
                 }
@@ -2964,10 +2975,8 @@ impl<'a> Visitor<'a> {
                         self.builder.add(OPEN_ZERO)?;
                         self.token(&fragment.declarator.name.token, ZERO, None)?;
                         self.typed_dimensions(&fragment.declarator.dimensions, fragment.node)?;
-                        if let Some((
-                            equals,
-                            Assigned::Array(value) | Assigned::Expression(value),
-                        )) = fragment.initializer
+                        if let Some((equals, Value::Array(value) | Value::Expression(_, value))) =
+                            fragment.initializer
                         {
                             self.builder.add(SPACE)?;
                             self.token(&equals.token, ZERO, None)?;
@@ -3050,19 +3059,19 @@ impl<'a> Visitor<'a> {
                 self.builder.add(SPACE)?;
                 self.token(&equals.token, ZERO, None)?;
                 match value {
-                    Assigned::Array(value) => {
+                    Value::Array(value) => {
                         self.builder.add(Op::Open(MINUS_FOUR))?;
                         self.builder.add(SPACE)?;
                         self.array_initializer(value, None)?;
                     }
-                    Assigned::Expression(value) => {
+                    Value::Expression(expression, value) => {
                         self.builder.add(Op::Open(Indent::If(
                             type_break,
                             Box::new(PLUS_FOUR),
                             Box::new(ZERO),
                         )))?;
                         self.builder.add(FILL_SPACE)?;
-                        self.scan(value)?;
+                        self.typed_expression(expression, value)?;
                     }
                 }
                 self.builder.add(CLOSE)?;
@@ -3153,7 +3162,12 @@ impl<'a> Visitor<'a> {
                         )?;
                     }
                 }
-                Resource::Expression(_) | Resource::Type(_) => {
+                Resource::Expression(expression) => {
+                    for expression_node in resource_node.children.iter().filter_map(NODE) {
+                        self.typed_expression(expression, expression_node)?;
+                    }
+                }
+                Resource::Type(_) => {
                     for expression in resource_node.children.iter().filter_map(NODE) {
                         self.scan(expression)?;
                     }

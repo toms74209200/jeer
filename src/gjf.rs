@@ -450,6 +450,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-parenthesized-primaries/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-parenthesized-primaries/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/expected.java"),
             ),
@@ -1128,6 +1132,14 @@ mod tests {
         let cases = [
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-negative-literal-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-negative-literal-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotation-type-type-parameters/input.java"
                 ),
                 include_str!(
@@ -1631,6 +1643,15 @@ mod tests {
     #[test]
     fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line() {
         let cases = [
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-negative-literal-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-negative-literal-after-comment/expected.error"
+                ),
+            ),
             (
                 crate::pipeline::Profile::Gjf,
                 include_str!(
