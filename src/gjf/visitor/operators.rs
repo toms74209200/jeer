@@ -30,35 +30,50 @@ const PRECEDENCE: [(Punct, u8); 19] = [
     (Punct::Percent, 13),
 ];
 
-enum Link<'a> {
-    Operand(&'a Operation, &'a Node),
-    Operator(&'a Lexeme),
-}
+type Operated<'a> = (&'a Operation, &'a Node);
 
-fn chain<'a>(operation: &'a Operation, node: &'a Node, root: Option<u8>) -> Vec<Link<'a>> {
+type Infix<'a> = (Operated<'a>, Vec<(&'a Lexeme, Operated<'a>)>);
+
+fn infix<'a>(operation: &'a Operation, node: &'a Node, root: Option<u8>) -> Infix<'a> {
     match operation {
         Operation::Binary(left, operator, right)
             if PRECEDENCE.iter().any(|(punct, level)| {
                 operator.token.kind == TokenKind::Punct(*punct) && Some(*level) == root
             }) =>
         {
-            node.children
-                .iter()
-                .filter_map(NODE)
-                .zip(node.children.iter().filter_map(NODE).skip(1))
-                .take(1)
-                .flat_map(|(left_node, right_node)| {
-                    chain(left, left_node, root)
-                        .into_iter()
-                        .chain([Link::Operator(operator)])
-                        .chain(chain(right, right_node, root))
-                })
-                .collect()
+            split(left, operator, right, node, root)
         }
         Operation::Operand(_) | Operation::Binary(..) | Operation::TypeTest(..) => {
-            vec![Link::Operand(operation, node)]
+            ((operation, node), Vec::new())
         }
     }
+}
+
+fn split<'a>(
+    left: &'a Operation,
+    operator: &'a Lexeme,
+    right: &'a Operation,
+    node: &'a Node,
+    root: Option<u8>,
+) -> Infix<'a> {
+    let sides = node
+        .children
+        .iter()
+        .filter_map(NODE)
+        .zip(node.children.iter().filter_map(NODE).skip(1));
+    sides
+        .map(|(left_node, right_node)| {
+            let (first, before) = infix(left, left_node, root);
+            let (second, after) = infix(right, right_node, root);
+            let rest = before
+                .into_iter()
+                .chain([(operator, second)])
+                .chain(after)
+                .collect();
+            (first, rest)
+        })
+        .next()
+        .unwrap_or(((left, node), Vec::new()))
 }
 
 impl<'a> Visitor<'a> {
@@ -130,29 +145,14 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         match operation {
             Operation::Operand(operand) => self.typed_operand(operand, node),
-            Operation::Binary(_, operator, _) => {
+            Operation::Binary(left, operator, right) => {
                 let root = PRECEDENCE
                     .iter()
                     .find(|(punct, _)| operator.token.kind == TokenKind::Punct(*punct))
                     .map(|(_, level)| *level);
-                let links = chain(operation, node, root);
-                let operands: Vec<(&'a Operation, &'a Node)> = links
-                    .iter()
-                    .filter_map(|link| match link {
-                        Link::Operand(operand, operand_node) => Some((*operand, *operand_node)),
-                        Link::Operator(_) => None,
-                    })
-                    .collect();
-                let operators: Vec<&'a Lexeme> = links
-                    .iter()
-                    .filter_map(|link| match link {
-                        Link::Operator(operator) => Some(*operator),
-                        Link::Operand(..) => None,
-                    })
-                    .collect();
-                let operand_nodes: Vec<&'a Node> = operands
-                    .iter()
-                    .map(|(_, operand_node)| *operand_node)
+                let ((first, first_node), rest) = split(left, operator, right, node, root);
+                let operand_nodes: Vec<&'a Node> = std::iter::once(first_node)
+                    .chain(rest.iter().map(|(_, (_, operand_node))| *operand_node))
                     .collect();
                 let mode = match self.short_items(&operand_nodes)? {
                     Items::Short => BreakMode::Fill,
@@ -160,17 +160,16 @@ impl<'a> Visitor<'a> {
                 };
                 self.sync(node)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for (index, (operand, operand_node)) in operands.iter().enumerate() {
-                    for operator in operators.iter().take(index).skip(index.saturating_sub(1)) {
-                        self.builder.add(Op::Break {
-                            mode,
-                            flat: " ",
-                            plus_indent: ZERO,
-                            tag: None,
-                        })?;
-                        self.token(&operator.token, ZERO, None)?;
-                        self.builder.add(SPACE)?;
-                    }
+                self.typed_operation(first, first_node)?;
+                for (operator, (operand, operand_node)) in rest {
+                    self.builder.add(Op::Break {
+                        mode,
+                        flat: " ",
+                        plus_indent: ZERO,
+                        tag: None,
+                    })?;
+                    self.token(&operator.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
                     self.typed_operation(operand, operand_node)?;
                 }
                 self.builder.add(CLOSE)
