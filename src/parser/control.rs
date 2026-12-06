@@ -7,6 +7,7 @@ use super::grammar::{
     Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{Modifiers, PatternModifiersGrammar};
+use super::names::BracketsTail;
 use super::operators::Expression;
 use super::projection::Tree;
 use super::switch::{Switch, SwitchGrammar, Switching, Yield, YieldStatement};
@@ -238,12 +239,18 @@ impl Grammar for CatchClause {
             ),
         )
         .run(input)?;
-        let ((name, (dimensions, (close, body))), remaining) = Cut(Seq(
+        let ((name, (dimensions, ((), (close, body)))), remaining) = Cut(Seq(
             Alt(
                 OneOf(&[TokenKind::Keyword(Keyword::Underscore)]),
                 IDENTIFIER,
             ),
-            Seq(DIMENSIONS, Seq(RIGHT_PAREN, BlockGrammar)),
+            Seq(
+                DIMENSIONS,
+                Seq(
+                    BracketsTail(Message::IllegalStartOfType),
+                    Seq(RIGHT_PAREN, BlockGrammar),
+                ),
+            ),
         ))
         .run(after)?;
         Ok((
@@ -578,7 +585,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_control_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 34] = [
+        let cases: [Case; 37] = [
             (
                 "{ if (a) b(); else c(); }",
                 Ok(
@@ -672,6 +679,12 @@ mod tests {
             ("{ else a(); }", Err((2, "'else' without 'if'"))),
             ("{ finally {} }", Err((2, "'finally' without 'try'"))),
             ("{ catch (E e) {} }", Err((2, "'catch' without 'try'"))),
+            ("{ try {} catch (E e[) {} }", Err((20, "']' expected"))),
+            ("{ try {} catch (E e[][) {} }", Err((22, "']' expected"))),
+            (
+                "{ try {} catch (E e @A) {} }",
+                Err((20, "illegal start of type")),
+            ),
             ("{ case 1: }", Err((2, "orphaned case"))),
             ("{ default: }", Err((2, "orphaned default"))),
             ("{ if (a) }", Err((9, "illegal start of statement"))),
