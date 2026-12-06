@@ -1957,8 +1957,8 @@ impl<'a> Visitor<'a> {
             .collect();
         let own = match &method.returns {
             Returns::Void { annotations, .. } => annotations.len(),
-            Returns::Value(ty) if ty.dimensions.is_empty() => ty.base.annotations.len(),
-            Returns::Constructor | Returns::Value(_) => 0,
+            Returns::Value(ty) => ty.base.annotations.len(),
+            Returns::Constructor => 0,
         };
         let type_annotations: Vec<&'a Node> = nodes
             .iter()
@@ -1966,9 +1966,24 @@ impl<'a> Visitor<'a> {
             .map(|modifiers| self.modifiers(modifiers, Direction::Vertical, None))
             .collect::<Result<Vec<_>, _>>()?
             .concat();
-        let own_annotations: Vec<&'a Node> = returned
+        let arrayed = match &method.returns {
+            Returns::Value(ty) => !ty.dimensions.is_empty(),
+            Returns::Constructor | Returns::Void { .. } => false,
+        };
+        let bases: Vec<&'a Node> = returned
             .iter()
-            .flat_map(|ty| ty.children.iter().take(own).filter_map(NODE))
+            .map(|&ty| {
+                ty.children
+                    .iter()
+                    .filter_map(NODE)
+                    .next()
+                    .filter(|_| arrayed)
+                    .unwrap_or(ty)
+            })
+            .collect();
+        let own_annotations: Vec<&'a Node> = bases
+            .iter()
+            .flat_map(|base| base.children.iter().take(own).filter_map(NODE))
             .collect();
         let (leading, return_annotations) = match (&method.parameters, &method.returns, own) {
             (_, Returns::Constructor, _) => {
@@ -1998,7 +2013,7 @@ impl<'a> Visitor<'a> {
             self.token(&parameters.open.token, ZERO, None)?;
             self.typed_type_parameters(parameters, parameters_node, PLUS_FOUR)?;
         }
-        for ty in &returned {
+        for (&ty, &base) in returned.iter().zip(&bases) {
             if after_parameters {
                 self.builder.add(Op::Break {
                     mode: BreakMode::Fill,
@@ -2026,10 +2041,13 @@ impl<'a> Visitor<'a> {
                                 kind: BaseKind::Primitive(keyword),
                                 ..
                             },
-                        ..
+                        dimensions,
                     }),
                     1..,
-                ) => self.token(&keyword.token, ZERO, None)?,
+                ) => {
+                    self.token(&keyword.token, ZERO, None)?;
+                    self.typed_dimensions(dimensions, ty)?;
+                }
                 (
                     Returns::Value(Type {
                         base:
@@ -2037,12 +2055,13 @@ impl<'a> Visitor<'a> {
                                 kind: BaseKind::Class(_),
                                 ..
                             },
-                        ..
+                        dimensions,
                     }),
                     1..,
                 ) => {
-                    let segments = self.segments(&ty.children[own..])?;
+                    let segments = self.segments(&base.children[own..])?;
                     self.parameterized(&segments)?;
+                    self.typed_dimensions(dimensions, ty)?;
                 }
                 (Returns::Constructor | Returns::Void { .. } | Returns::Value(_), _) => {
                     self.typed(ty)?;
