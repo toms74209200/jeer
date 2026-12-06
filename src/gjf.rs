@@ -354,6 +354,18 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/stmt-if-else-unbraced/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-if-else-unbraced/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/stmt-do-unbraced/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-do-unbraced/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/stmt-labeled-expression/input.java"),
+                include_str!("../tests/fixtures/gjf/stmt-labeled-expression/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-jumps-in-block/expected.java"),
             ),
