@@ -7,7 +7,7 @@ use super::grammar::{
     Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{
-    Annotation, ElementValue, ElementValueGrammar, Flag, Modifiers, ModifiersGrammar,
+    Annotation, ElementValue, ElementValueGrammar, Flag, Modifier, Modifiers, ModifiersGrammar,
 };
 use super::operators::Expression;
 use super::projection::{Construct, Piece, Tree, project};
@@ -103,7 +103,7 @@ pub(crate) enum Member {
     Empty(Lexeme),
     Type(Box<TypeDeclaration>),
     Initializer {
-        modifiers: Modifiers,
+        static_: Option<Lexeme>,
         block: Block,
     },
     Compact {
@@ -186,7 +186,7 @@ pub(crate) enum Parameter {
 enum Start {
     Empty,
     Type,
-    Initializer,
+    Initializer(Option<Lexeme>),
     Statement,
     Declared,
 }
@@ -233,16 +233,21 @@ impl Grammar for MemberGrammar {
             raw: 0,
             split: after.split,
         };
-        let bare = modifiers
-            .flags
-            .iter()
-            .all(|flag| matches!(flag, Flag::Keyword(Keyword::Static)));
+        let initializer_static = match modifiers.modifiers.as_slice() {
+            [] => Some(None),
+            [Modifier::Keyword(keyword)]
+                if keyword.token.kind == TokenKind::Keyword(Keyword::Static) =>
+            {
+                Some(Some(*keyword))
+            }
+            _ => None,
+        };
         let start = match (
             kind_at(input, 0),
             view.kind(0),
             view.text(0),
             view.kind(1),
-            bare,
+            initializer_static,
         ) {
             (TokenKind::Punct(Punct::Semicolon), _, _, _, _) => Start::Empty,
             (
@@ -254,7 +259,9 @@ impl Grammar for MemberGrammar {
                 _,
             )
             | (_, TokenKind::Identifier, "record", TokenKind::Identifier, _) => Start::Type,
-            (_, TokenKind::Punct(Punct::LBrace), _, _, true) => Start::Initializer,
+            (_, TokenKind::Punct(Punct::LBrace), _, _, Some(static_)) => {
+                Start::Initializer(static_)
+            }
             (
                 _,
                 TokenKind::Keyword(
@@ -282,7 +289,7 @@ impl Grammar for MemberGrammar {
                 Member::Type(Box::new(declaration))
             })
             .run(input),
-            Start::Initializer => initializer(self.0, modifiers, after),
+            Start::Initializer(static_) => initializer(self.0, static_, after),
             Start::Statement => {
                 BlockStatementGrammar.run(after)?;
                 Fail(
@@ -297,21 +304,20 @@ impl Grammar for MemberGrammar {
     }
 }
 
-fn initializer(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran<'_, Member> {
-    let statics = modifiers.flags.contains(&Flag::Keyword(Keyword::Static));
-    match (context, statics) {
+fn initializer(context: TypeContext, static_: Option<Lexeme>, input: Input<'_>) -> Ran<'_, Member> {
+    match (context, static_) {
         (TypeContext::Interface, _) => {
             Fail(Message::InitializerInInterface, Rule::Current, PhantomData).run(input)
         }
-        (TypeContext::Record(_), false) => Fail(
+        (TypeContext::Record(_), None) => Fail(
             Message::InstanceInitializerInRecord,
             Rule::Current,
             PhantomData,
         )
         .run(input),
-        (TypeContext::Record(_), true) | (TypeContext::Other, _) => {
+        (TypeContext::Record(_), Some(_)) | (TypeContext::Other, _) => {
             let (block, rest) = BlockGrammar.run(input)?;
-            Ok((Member::Initializer { modifiers, block }, rest))
+            Ok((Member::Initializer { static_, block }, rest))
         }
     }
 }
@@ -918,10 +924,13 @@ impl From<Member> for Tree {
                 children: vec![Piece::Token(semicolon)],
             },
             Member::Type(declaration) => Tree::from(*declaration),
-            Member::Initializer { modifiers, block } => Tree {
+            Member::Initializer { static_, block } => Tree {
                 kind: NodeKind::Initializer,
                 children: vec![
-                    Piece::Tree(Tree::from(modifiers)),
+                    Piece::Tree(Tree {
+                        kind: NodeKind::Modifiers,
+                        children: static_.into_iter().map(Piece::Token).collect(),
+                    }),
                     Piece::Tree(project(Construct::Block(block))),
                 ],
             },
