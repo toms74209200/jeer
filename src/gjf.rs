@@ -752,6 +752,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-tabular-arguments/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-tabular-typed-arguments/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-tabular-typed-arguments/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-unary/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-unary/expected.java"),
             ),

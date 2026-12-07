@@ -8,7 +8,7 @@ src/gjf/visitor/declarations.rs	enum_declaration	4
 src/gjf/visitor/expressions.rs	binary	3
 src/gjf/visitor/expressions.rs	chain	9
 src/gjf/visitor/expressions.rs	dot	3
-src/gjf/visitor/expressions.rs	tabular	8
+src/gjf/visitor/expressions.rs	tabular	3
 src/lexer/unicode_escapes.rs	translate	7
 src/steps/import_order.rs	apply	9
 src/steps/unused_imports.rs	apply	10
