@@ -7,8 +7,70 @@ use crate::parser::grammar::Closing;
 use crate::parser::modifiers::Annotation;
 use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{
-    Argument, ArgumentType, Base, BaseKind, ClassType, Type, TypeArguments, TypeOrVoid,
+    Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Type, TypeArguments,
+    TypeOrVoid,
 };
+
+pub(super) trait TypedArgument<'a> {
+    fn typed(&'a self, visitor: &mut Visitor<'a>, node: &'a Node) -> Result<(), Unformatted>;
+}
+
+impl<'a> TypedArgument<'a> for Argument {
+    fn typed(&'a self, visitor: &mut Visitor<'a>, node: &'a Node) -> Result<(), Unformatted> {
+        visitor.typed_argument(self, node)
+    }
+}
+
+impl<'a> TypedArgument<'a> for ArgumentType {
+    fn typed(&'a self, visitor: &mut Visitor<'a>, node: &'a Node) -> Result<(), Unformatted> {
+        visitor.typed_argument_type(self, node)
+    }
+}
+
+pub(super) trait ClassArguments<'a> {
+    fn typed_parameterized<C>(
+        &'a self,
+        visitor: &mut Visitor<'a>,
+        annotations: &'a [Annotation],
+        class: &'a ClassType<C>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted>;
+}
+
+impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for TypeArguments<X> {
+    fn typed_parameterized<C>(
+        &'a self,
+        visitor: &mut Visitor<'a>,
+        annotations: &'a [Annotation],
+        class: &'a ClassType<C>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        visitor.builder.add(OPEN_PLUS_FOUR)?;
+        visitor.typed_class_name(annotations, class, node)?;
+        visitor.typed_type_arguments(self, node)
+    }
+}
+
+impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for CreatorArguments<X> {
+    fn typed_parameterized<C>(
+        &'a self,
+        visitor: &mut Visitor<'a>,
+        annotations: &'a [Annotation],
+        class: &'a ClassType<C>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        match self {
+            CreatorArguments::Diamond { open, close } => {
+                visitor.typed_class_name(annotations, class, node)?;
+                visitor.token(&open.token, ZERO, None)?;
+                visitor.token(&close.token, ZERO, None)
+            }
+            CreatorArguments::Arguments(arguments) => {
+                arguments.typed_parameterized(visitor, annotations, class, node)
+            }
+        }
+    }
+}
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_type(&mut self, ty: &'a Type, node: &'a Node) -> Result<(), Unformatted> {
@@ -58,10 +120,10 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    fn typed_class_type(
+    pub(super) fn typed_class_type<A: ClassArguments<'a>>(
         &mut self,
         annotations: &'a [Annotation],
-        class: &'a ClassType<TypeArguments>,
+        class: &'a ClassType<A>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         let plain = class
@@ -83,17 +145,15 @@ impl<'a> Visitor<'a> {
         match (plain, last) {
             (true, None) => self.typed_class_name(annotations, class, node),
             (true, Some(arguments)) => {
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                self.typed_class_name(annotations, class, node)?;
-                self.typed_type_arguments(arguments, node)
+                arguments.typed_parameterized(self, annotations, class, node)
             }
             (false, _) => self.scan(node),
         }
     }
 
-    pub(super) fn typed_type_arguments(
+    pub(super) fn typed_type_arguments<X: TypedArgument<'a>>(
         &mut self,
-        arguments: &'a TypeArguments,
+        arguments: &'a TypeArguments<X>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         let listed = std::iter::once((None, arguments.first.as_ref())).chain(
@@ -120,7 +180,7 @@ impl<'a> Visitor<'a> {
                     self.token(&comma.token, ZERO, None)?;
                     self.builder.add(SPACE_BREAK)?;
                 }
-                self.typed_argument(argument, argument_node)?;
+                argument.typed(self, argument_node)?;
             }
         }
         self.builder.add(CLOSE)?;
@@ -130,10 +190,10 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_class_name(
+    fn typed_class_name<C>(
         &mut self,
         annotations: &'a [Annotation],
-        class: &'a ClassType<TypeArguments>,
+        class: &'a ClassType<C>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         match class.members.is_empty() {

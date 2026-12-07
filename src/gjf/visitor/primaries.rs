@@ -2,20 +2,20 @@ use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::expressions::Argued;
 use super::selectors::{Base, Named};
+use super::types::ClassArguments;
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::Created;
-use crate::parser::creators::Creator;
+use crate::parser::creators::{Creator, Instance};
 use crate::parser::grammar::Lexeme;
 use crate::parser::names::{Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
-use crate::parser::selectors::{Call, Head, Qualident, Reference, Rest, SuperSuffix};
+use crate::parser::selectors::{Head, Qualident, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
-use crate::parser::type_declarations::ClassBody;
 use crate::parser::types::{ArgumentType, Dimension, TypeArguments};
 
 #[derive(Clone, Copy)]
@@ -258,12 +258,11 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    pub(super) fn typed_class_creation(
+    pub(super) fn typed_class_creation<A: ClassArguments<'a>>(
         &mut self,
         new: &'a Lexeme,
         explicit: &'a Option<TypeArguments<ArgumentType>>,
-        call: &'a Call,
-        body: &'a Option<ClassBody>,
+        instance: &'a Instance<A>,
         parts: &[&'a Node],
         enclosing: &dyn Fn(&mut Visitor<'a>) -> Result<(), Unformatted>,
     ) -> Result<(), Unformatted> {
@@ -281,14 +280,15 @@ impl<'a> Visitor<'a> {
             .zip(parts.iter().skip(generic + 1))
             .take(1)
         {
-            if body.is_some() {
+            if instance.body.is_some() {
                 self.do_not_hug(arguments);
             }
-            self.scan(created)?;
-            self.arguments(&Argued::Typed(call, arguments), PLUS_FOUR, ZERO)?;
+            self.sync(created)?;
+            self.typed_class_type(&instance.annotations, &instance.class, created)?;
+            self.arguments(&Argued::Typed(&instance.call, arguments), PLUS_FOUR, ZERO)?;
         }
         self.builder.add(CLOSE)?;
-        for (body, body_node) in body.iter().zip(parts.iter().skip(generic + 2)) {
+        for (body, body_node) in instance.body.iter().zip(parts.iter().skip(generic + 2)) {
             self.typed_class_body(body, body_node)?;
         }
         Ok(())
@@ -324,8 +324,7 @@ impl<'a> Visitor<'a> {
                     self.typed_class_creation(
                         &creator.new,
                         &creator.arguments,
-                        &instance.call,
-                        &instance.body,
+                        instance,
                         &parts,
                         &|_| Ok(()),
                     )
