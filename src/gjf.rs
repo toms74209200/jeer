@@ -1486,6 +1486,44 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-inner-creation/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-inner-creation/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-this/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-this/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-super-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-super-select/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-super-call/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-super-call/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-super-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-super-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-generic-call/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-generic-call/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-type-arguments-switch-expression-after-newline/input.java"
                 ),
                 include_str!(
@@ -2005,6 +2043,50 @@ mod tests {
     #[test]
     fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line() {
         let cases = [
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-inner-creation/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-inner-creation/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-this/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-this/expected.error"),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-super-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-super-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-super-call/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-super-call/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-super-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-super-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-generic-call/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-generic-call/expected.error"
+                ),
+            ),
             (
                 crate::pipeline::Profile::Gjf,
                 include_str!(
