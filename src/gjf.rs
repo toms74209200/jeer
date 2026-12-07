@@ -874,6 +874,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-qualified-super-selects/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-class-literal-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-class-literal-selects/expected.java"),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/expr-qualified-creation-after-selects/input.java"
                 ),
