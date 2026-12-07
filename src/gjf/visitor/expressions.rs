@@ -173,6 +173,50 @@ fn listed<'n>(arguments: &Argued<'n>) -> Result<Listed<'n>, Unformatted> {
     }
 }
 
+enum Bodied {
+    Block,
+    Expression,
+}
+
+enum Lone<'n> {
+    Lambda(&'n Node, Bodied),
+    Other,
+}
+
+fn lone<'n>(items: &[Indexed<'n>]) -> Lone<'n> {
+    match items {
+        [Indexed::Node(only)] => match (only.kind, only.children.last()) {
+            (
+                NodeKind::Lambda,
+                Some(Element::Node(Node {
+                    kind: NodeKind::Block,
+                    ..
+                })),
+            ) => Lone::Lambda(only, Bodied::Block),
+            (NodeKind::Lambda, _) => Lone::Lambda(only, Bodied::Expression),
+            (_, _) => Lone::Other,
+        },
+        [
+            Indexed::Typed(
+                Assigned {
+                    target:
+                        Conditioned {
+                            condition: Operation::Operand(Operand::Lambda(lambda, rest)),
+                            branches: None,
+                        },
+                    value: None,
+                },
+                only,
+            ),
+        ] => match (&lambda.body, rest.as_slice()) {
+            (Body::Block(_), []) => Lone::Lambda(only, Bodied::Block),
+            (Body::Expression(_), []) => Lone::Lambda(only, Bodied::Expression),
+            (Body::Block(_) | Body::Expression(_), [_, ..]) => Lone::Other,
+        },
+        _ => Lone::Other,
+    }
+}
+
 enum Hugged<'n> {
     Lambda(&'n Node, Indent),
     Not,
@@ -1357,38 +1401,11 @@ impl<'a> Visitor<'a> {
     }
 
     pub(super) fn do_not_hug(&mut self, arguments: &Argued<'a>) -> Result<(), Unformatted> {
-        match listed(arguments)?.items.as_slice() {
-            [Indexed::Node(only)]
-                if only.kind == NodeKind::Lambda
-                    && matches!(
-                        only.children.last(),
-                        Some(Element::Node(Node {
-                            kind: NodeKind::Block,
-                            ..
-                        }))
-                    ) =>
-            {
-                self.not_huggable.insert(std::ptr::from_ref(*only).addr());
+        match lone(&listed(arguments)?.items) {
+            Lone::Lambda(only, Bodied::Block) => {
+                self.not_huggable.insert(std::ptr::from_ref(only).addr());
             }
-            [
-                Indexed::Typed(
-                    Assigned {
-                        target:
-                            Conditioned {
-                                condition: Operation::Operand(Operand::Lambda(lambda, rest)),
-                                branches: None,
-                            },
-                        value: None,
-                    },
-                    only,
-                ),
-            ] => match (&lambda.body, rest.as_slice()) {
-                (Body::Block(_), []) => {
-                    self.not_huggable.insert(std::ptr::from_ref(*only).addr());
-                }
-                (Body::Block(_) | Body::Expression(_), _) => {}
-            },
-            _ => {}
+            Lone::Lambda(_, Bodied::Expression) | Lone::Other => {}
         }
         Ok(())
     }
@@ -1429,50 +1446,19 @@ impl<'a> Visitor<'a> {
             }),
             Concatenation::Other => false,
         };
-        let huggable = match items.as_slice() {
-            [Indexed::Node(only)]
-                if only.kind == NodeKind::Lambda
-                    && !self
-                        .not_huggable
-                        .contains(&std::ptr::from_ref(*only).addr()) =>
+        let huggable = match lone(&items) {
+            Lone::Lambda(only, bodied)
+                if !self.not_huggable.contains(&std::ptr::from_ref(only).addr()) =>
             {
                 Hugged::Lambda(
                     only,
-                    match only.children.last() {
-                        Some(Element::Node(Node {
-                            kind: NodeKind::Block,
-                            ..
-                        })) => ZERO,
-                        Some(_) | None => hugged_plus_indent,
+                    match bodied {
+                        Bodied::Block => ZERO,
+                        Bodied::Expression => hugged_plus_indent,
                     },
                 )
             }
-            [
-                Indexed::Typed(
-                    Assigned {
-                        target:
-                            Conditioned {
-                                condition: Operation::Operand(Operand::Lambda(lambda, rest)),
-                                branches: None,
-                            },
-                        value: None,
-                    },
-                    only,
-                ),
-            ] if rest.is_empty()
-                && !self
-                    .not_huggable
-                    .contains(&std::ptr::from_ref(*only).addr()) =>
-            {
-                Hugged::Lambda(
-                    only,
-                    match lambda.body {
-                        Body::Block(_) => ZERO,
-                        Body::Expression(_) => hugged_plus_indent,
-                    },
-                )
-            }
-            _ => Hugged::Not,
+            Lone::Lambda(..) | Lone::Other => Hugged::Not,
         };
         let opener = match huggable {
             Hugged::Lambda(only, hugged_plus_indent) => {
