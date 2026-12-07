@@ -11,6 +11,7 @@ use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::Created;
 use crate::parser::creators::{Creator, Instance};
 use crate::parser::grammar::Lexeme;
+use crate::parser::lambdas::Lambda;
 use crate::parser::names::{Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
@@ -27,6 +28,7 @@ pub(super) enum Primary<'a> {
     Switch(&'a Switch),
     SuperReference(&'a Lexeme, &'a Reference),
     Parenthesized(&'a Parenthesized),
+    Lambda(&'a Lambda),
     Type(TypeHead<'a>),
 }
 
@@ -248,7 +250,9 @@ impl<'a> Visitor<'a> {
                 }
                 self.token(&operator.token, ZERO, None)
             }
-            Operand::Lambda(lambda, rest) if rest.is_empty() => self.typed_lambda(lambda, node),
+            Operand::Lambda(lambda, rest) => {
+                self.typed_selectors(rest, node, &Base::Primary(Primary::Lambda(lambda)))
+            }
             Operand::Cast(cast) => {
                 self.sync(node)?;
                 let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
@@ -392,6 +396,7 @@ impl<'a> Visitor<'a> {
                     visitor.token(&keyword.token, ZERO, None)
                 })
             }
+            Primary::Lambda(lambda) => self.typed_lambda(lambda, node),
             Primary::Parenthesized(parenthesized) => {
                 self.sync(node)?;
                 self.token(&parenthesized.open.token, ZERO, None)?;
