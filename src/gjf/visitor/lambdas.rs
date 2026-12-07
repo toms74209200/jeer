@@ -4,13 +4,28 @@ use super::super::output::BlankLine;
 use super::declarations::{NODE, field_annotation_direction};
 use super::statements::Collapse;
 use super::{
-    CLOSE, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor,
-    ZERO,
+    CLOSE, Direction, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK,
+    Visitor, ZERO,
 };
 
+use crate::parser::grammar::Lexeme;
 use crate::parser::lambdas::{Body, Explicit, Lambda, Parameters};
+use crate::parser::modifiers::Annotation;
 use crate::parser::syntax::{Node, NodeKind};
-use crate::parser::types::{Base, BaseKind, ClassType, NameKind, Type, TypeName, TypeOrVoid};
+use crate::parser::types::{
+    Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
+};
+
+pub(super) struct Declared<'a> {
+    pub(super) modifiers: Option<&'a Node>,
+    pub(super) direction: Direction,
+    pub(super) ty: &'a TypeOrVoid,
+    pub(super) ty_node: &'a Node,
+    pub(super) varargs: Option<(&'a [Annotation], &'a Lexeme)>,
+    pub(super) name: Option<&'a Lexeme>,
+    pub(super) dimensions: &'a [Dimension],
+    pub(super) node: &'a Node,
+}
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_lambda(
@@ -104,14 +119,36 @@ impl<'a> Visitor<'a> {
             .zip(node.children.iter().filter_map(NODE).skip(1))
             .take(1)
         {
+            self.typed_declared(Declared {
+                modifiers: Some(modifiers),
+                direction: field_annotation_direction(modifiers),
+                ty: &parameter.declared,
+                ty_node: ty,
+                varargs: parameter
+                    .varargs
+                    .as_ref()
+                    .map(|(annotations, ellipsis)| (annotations.as_slice(), ellipsis)),
+                name: parameter.name.as_ref(),
+                dimensions: &parameter.dimensions,
+                node,
+            })?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn typed_declared(&mut self, declared: Declared<'a>) -> Result<(), Unformatted> {
+        let ty = declared.ty_node;
+        let node = declared.node;
+        {
             let type_break = self.builder.tag();
             let annotation_break = self.builder.tag();
             self.builder.add(OPEN_ZERO)?;
-            let annotations = self.modifiers(
-                modifiers,
-                field_annotation_direction(modifiers),
-                Some(annotation_break),
-            )?;
+            let annotations = match declared.modifiers {
+                Some(modifiers) => {
+                    self.modifiers(modifiers, declared.direction, Some(annotation_break))?
+                }
+                None => Vec::new(),
+            };
             self.builder.add(OPEN_PLUS_FOUR)?;
             self.builder.add(OPEN_ZERO)?;
             self.builder.add(OPEN_ZERO)?;
@@ -119,7 +156,7 @@ impl<'a> Visitor<'a> {
             if !annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
-            match &parameter.declared {
+            match declared.ty {
                 TypeOrVoid::Type(Type {
                     base:
                         Base {
@@ -139,26 +176,26 @@ impl<'a> Visitor<'a> {
                 }) if annotations.is_empty() && members.is_empty() => {
                     self.token(&lexeme.token, ZERO, None)?;
                 }
-                TypeOrVoid::Type(declared) => {
+                TypeOrVoid::Type(typed) => {
                     for base in ty
                         .children
                         .iter()
                         .filter_map(NODE)
                         .take(1)
-                        .filter(|_| !declared.dimensions.is_empty())
-                        .chain(std::iter::once(ty).filter(|_| declared.dimensions.is_empty()))
+                        .filter(|_| !typed.dimensions.is_empty())
+                        .chain(std::iter::once(ty).filter(|_| typed.dimensions.is_empty()))
                     {
-                        self.typed_base(&declared.base, base)?;
+                        self.typed_base(&typed.base, base)?;
                     }
                     self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.typed_dimensions(&declared.dimensions, ty)?;
-                    self.lambda_varargs(parameter, node)?;
+                    self.typed_dimensions(&typed.dimensions, ty)?;
+                    self.lambda_varargs(declared.varargs, node)?;
                     self.builder.add(CLOSE)?;
                 }
                 TypeOrVoid::Void { .. } => {
                     self.scan(ty)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.lambda_varargs(parameter, node)?;
+                    self.lambda_varargs(declared.varargs, node)?;
                     self.builder.add(CLOSE)?;
                 }
             }
@@ -174,11 +211,11 @@ impl<'a> Visitor<'a> {
                 Box::new(PLUS_FOUR),
                 Box::new(ZERO),
             )))?;
-            parameter
+            declared
                 .name
                 .iter()
                 .try_for_each(|name| self.token(&name.token, ZERO, None))?;
-            self.typed_dimensions(&parameter.dimensions, node)?;
+            self.typed_dimensions(declared.dimensions, node)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
@@ -189,10 +226,10 @@ impl<'a> Visitor<'a> {
 
     fn lambda_varargs(
         &mut self,
-        parameter: &'a Explicit,
+        varargs: Option<(&'a [Annotation], &'a Lexeme)>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        if let Some((annotations, ellipsis)) = &parameter.varargs {
+        if let Some((annotations, ellipsis)) = varargs {
             match annotations.is_empty() {
                 true => self.builder.add(FILL)?,
                 false => {
