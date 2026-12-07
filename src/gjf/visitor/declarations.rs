@@ -928,21 +928,22 @@ impl<'a> Visitor<'a> {
             self.builder.add(FORCED)?;
         }
         self.token(&constant.name.token, ZERO, None)?;
-        for arguments in children
-            .iter()
-            .copied()
-            .filter(|child| child.kind == NodeKind::Arguments)
-        {
-            match arguments.children.as_slice() {
-                [Element::Token(open), Element::Token(close)] => {
-                    self.token(open, ZERO, None)?;
-                    self.token(close, ZERO, None)?;
+        for (call, arguments) in constant.arguments.iter().zip(
+            children
+                .iter()
+                .copied()
+                .filter(|child| child.kind == NodeKind::Arguments),
+        ) {
+            match &call.listed {
+                None => {
+                    self.token(&call.open.token, ZERO, None)?;
+                    self.token(&call.close.token, ZERO, None)?;
                 }
-                _ => {
+                Some(_) => {
                     if constant.body.is_some() {
                         self.do_not_hug(arguments);
                     }
-                    self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
+                    self.arguments(&Argued::Typed(call, arguments), PLUS_FOUR, ZERO)?;
                 }
             }
         }

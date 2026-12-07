@@ -684,6 +684,7 @@ impl<'a> Visitor<'a> {
             self.typed_class_creation(
                 &enclosed.inner.new,
                 enclosed.inner.arguments.iter().count(),
+                &enclosed.inner.instance.call,
                 &enclosed.inner.instance.body,
                 parts.split_at(1).1,
                 &|visitor| {
