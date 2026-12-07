@@ -832,6 +832,16 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-method-ref/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-array-access/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-array-access/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-array-access-anonymous-class/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-array-access-anonymous-class/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-method-reference-qualifiers/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/expr-method-reference-qualifiers/expected.java"
@@ -2612,5 +2622,28 @@ mod tests {
 
             assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
         }
+    }
+
+    #[test]
+    fn when_compilation_unit_with_an_index_over_a_node_of_another_shape_then_returns_deferred() {
+        let indexed = parser::parse("class A{void f(){x=a[0];}}").unwrap();
+        let called = parser::parse("class A{void f(){x=a(0);}}").unwrap();
+        let source = "class A{void f(){x=a(0);}}";
+        let parsed = Node::from(&called);
+        let input = input::build(source, &parsed.tokens());
+        let tree = significant(&parsed);
+        let mut visitor = Visitor {
+            builder: Builder::from(&input),
+            source,
+            decoded: &called.text,
+            hug_points: HashMap::new(),
+            not_huggable: std::collections::HashSet::new(),
+            type_annotations: std::collections::HashSet::new(),
+            markdown_positions: HashMap::new(),
+        };
+
+        let visited = visitor.compilation_unit(&indexed.unit, &tree);
+
+        assert_eq!(visited, Err(Unformatted::Deferred));
     }
 }

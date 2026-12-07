@@ -1,14 +1,31 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
+use super::selectors::Base;
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::creators::Created;
+use crate::parser::creators::Creator;
+use crate::parser::grammar::Lexeme;
 use crate::parser::names::Read;
 use crate::parser::operators::Operand;
-use crate::parser::selectors::{Head, Qualident, SuperSuffix};
+use crate::parser::selectors::{End, Head, Qualident, Reference, SuperSuffix};
+use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
+
+enum Primary<'a> {
+    Literal(&'a Lexeme),
+    Negative(&'a Lexeme, &'a Lexeme),
+    Created(&'a Creator),
+    Switch(&'a Switch),
+    SuperReference(&'a Lexeme, &'a Reference),
+}
+
+enum Started<'a, 'q> {
+    Primary(Primary<'a>),
+    Based(Base<'a, 'q>),
+}
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_operand(
@@ -18,37 +35,62 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         match operand {
             Operand::Headed(head, rest) => {
-                self.typed_selectors(rest, node, &|visitor, base| visitor.typed_head(head, base))
+                let started = match head.as_ref() {
+                    Head::This(keyword, None) => Started::Based(Base::Name(&keyword.token, None)),
+                    Head::This(_, Some(_))
+                    | Head::Super(_, SuperSuffix::Call(_) | SuperSuffix::Select(..))
+                    | Head::Invocation { .. } => Started::Based(Base::Selected),
+                    Head::Literal(literal) => Started::Primary(Primary::Literal(literal)),
+                    Head::Negative(minus, literal) => {
+                        Started::Primary(Primary::Negative(minus, literal))
+                    }
+                    Head::Created(creator) => Started::Primary(Primary::Created(creator)),
+                    Head::Switch(switch) => Started::Primary(Primary::Switch(switch)),
+                    Head::Super(keyword, SuperSuffix::Reference(reference)) => {
+                        Started::Primary(Primary::SuperReference(keyword, reference))
+                    }
+                };
+                match started {
+                    Started::Primary(primary) => self.typed_selectors(
+                        rest,
+                        node,
+                        &Base::Primary(&|visitor, base| visitor.typed_head(&primary, base)),
+                    ),
+                    Started::Based(base) => self.typed_selectors(rest, node, &base),
+                }
             }
             Operand::Named(named) => {
-                self.typed_selectors(&named.rest, node, &|visitor, base| match &named.read {
+                let base = match &named.read {
                     Read::Qualified(Qualident {
                         segments,
                         end: None,
-                    }) if segments.is_empty() => {
-                        visitor.sync(base)?;
-                        visitor.token(&named.name.token, ZERO, None)
-                    }
+                    }) if segments.is_empty() => Base::Name(&named.name.token, None),
+                    Read::Qualified(Qualident {
+                        segments,
+                        end: Some(End::Index(index)),
+                    }) if segments.is_empty() => Base::Name(&named.name.token, Some(index)),
                     Read::Referenced { fields } if fields.is_empty() => {
-                        visitor.sync(base)?;
-                        visitor.token(&named.name.token, ZERO, None)
+                        Base::Name(&named.name.token, None)
                     }
                     Read::Qualified(_)
                     | Read::Referenced { .. }
                     | Read::Typed { .. }
-                    | Read::ClassLiteral { .. } => visitor.scan(base),
-                })
+                    | Read::ClassLiteral { .. } => Base::Selected,
+                };
+                self.typed_selectors(&named.rest, node, &base)
             }
-            Operand::Parenthesized(parenthesized, rest) => {
-                self.typed_selectors(rest, node, &|visitor, base| {
+            Operand::Parenthesized(parenthesized, rest) => self.typed_selectors(
+                rest,
+                node,
+                &Base::Primary(&|visitor, base| {
                     visitor.sync(base)?;
                     visitor.token(&parenthesized.open.token, ZERO, None)?;
                     for inner in base.children.iter().filter_map(NODE) {
                         visitor.typed_expression(&parenthesized.expression, inner)?;
                     }
                     visitor.token(&parenthesized.close.token, ZERO, None)
-                })
-            }
+                }),
+            ),
             Operand::Prefix(operator, operand) => {
                 self.sync(node)?;
                 self.token(&operator.token, ZERO, None)?;
@@ -110,13 +152,13 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_head(&mut self, head: &'a Head, node: &'a Node) -> Result<(), Unformatted> {
-        match head {
-            Head::Literal(literal) | Head::This(literal, None) => {
+    fn typed_head(&mut self, primary: &Primary<'a>, node: &'a Node) -> Result<(), Unformatted> {
+        match *primary {
+            Primary::Literal(literal) => {
                 self.sync(node)?;
                 self.token(&literal.token, ZERO, None)
             }
-            Head::Switch(switch) => {
+            Primary::Switch(switch) => {
                 self.builder.add(Op::Sync(switch.keyword.token.start))?;
                 for (selector, block) in node
                     .children
@@ -129,7 +171,7 @@ impl<'a> Visitor<'a> {
                 }
                 Ok(())
             }
-            Head::Created(creator) => match &creator.created {
+            Primary::Created(creator) => match &creator.created {
                 Created::Class(instance) => {
                     self.sync(node)?;
                     let generic = creator.arguments.iter().count();
@@ -170,13 +212,13 @@ impl<'a> Visitor<'a> {
                     first, more, empty, ..
                 } => self.typed_sized_array(&creator.new, (first, more), empty, node),
             },
-            Head::Super(keyword, SuperSuffix::Reference(reference)) => {
+            Primary::SuperReference(keyword, reference) => {
                 self.typed_reference(reference, node, &|visitor, base| {
                     visitor.sync(base)?;
                     visitor.token(&keyword.token, ZERO, None)
                 })
             }
-            Head::Negative(minus, literal) => {
+            Primary::Negative(minus, literal) => {
                 self.sync(node)?;
                 self.token(&minus.token, ZERO, None)?;
                 self.builder.add(Op::Token {
@@ -185,7 +227,6 @@ impl<'a> Visitor<'a> {
                     trailing: None,
                 })
             }
-            _ => self.scan(node),
         }
     }
 }

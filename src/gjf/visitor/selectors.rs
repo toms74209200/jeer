@@ -1,28 +1,104 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
+use super::expressions::{self, Indexed, Link};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
+use crate::lexer::token::Token;
 use crate::parser::grammar::Closing;
-use crate::parser::selectors::{Reference, Rest};
-use crate::parser::syntax::Node;
+use crate::parser::selectors::{Index, Reference, Rest};
+use crate::parser::syntax::{Element, Node};
 
 pub(super) type Qualifier<'a, 'q> =
     &'q dyn Fn(&mut Visitor<'a>, &'a Node) -> Result<(), Unformatted>;
+
+pub(super) enum Base<'a, 'q> {
+    Name(&'a Token, Option<&'a Index>),
+    Primary(Qualifier<'a, 'q>),
+    Selected,
+}
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_selectors(
         &mut self,
         rest: &'a [Rest],
         node: &'a Node,
-        base: Qualifier<'a, '_>,
+        base: &Base<'a, '_>,
     ) -> Result<(), Unformatted> {
+        let trailing: Vec<&'a Index> = rest
+            .iter()
+            .rev()
+            .map_while(|selector| match selector {
+                Rest::Index(index) => Some(index),
+                Rest::Reference(_) | Rest::Dotted(..) => None,
+            })
+            .collect();
+        let before = &rest[..rest.len() - trailing.len()];
+        let indices: Vec<&'a Index> = match (base, before) {
+            (Base::Name(_, leading), []) => leading.iter().copied().collect(),
+            (Base::Name(..), [_, ..]) | (Base::Primary(_) | Base::Selected, _) => Vec::new(),
+        }
+        .into_iter()
+        .chain(trailing.iter().rev().copied())
+        .collect();
         match rest {
-            [] => base(self, node),
             [before @ .., Rest::Reference(reference)] => {
                 self.typed_reference(reference, node, &|visitor, qualifier| {
                     visitor.typed_selectors(before, qualifier, base)
                 })
             }
-            [.., Rest::Index(_) | Rest::Dotted(..)] => self.scan(node),
+            [] | [.., Rest::Index(_) | Rest::Dotted(..)] => {
+                let (primary, visited) = indices.iter().rev().try_fold(
+                    (node, Vec::new()),
+                    |(access, visited), index| match access.children.as_slice() {
+                        [
+                            Element::Node(inner_base),
+                            Element::Token(_),
+                            Element::Node(inner),
+                            Element::Token(_),
+                        ] => Ok((
+                            inner_base,
+                            std::iter::once(expressions::Index {
+                                open: &index.open.token,
+                                index: Indexed::Typed(&index.index, inner),
+                                close: &index.close.token,
+                            })
+                            .chain(visited)
+                            .collect(),
+                        )),
+                        _ => Err(Unformatted::Deferred),
+                    },
+                )?;
+                match (before, base, indices.as_slice()) {
+                    ([], Base::Name(name, _), []) => {
+                        self.sync(node)?;
+                        self.token(name, ZERO, None)
+                    }
+                    ([], Base::Name(name, _), [_, ..]) => {
+                        self.sync(node)?;
+                        let (_, end) = self.span(node)?;
+                        self.chain(
+                            None,
+                            vec![Link {
+                                dot: None,
+                                name,
+                                call: None,
+                                indices: visited,
+                                end,
+                            }],
+                            name.start,
+                        )
+                    }
+                    ([], Base::Primary(qualifier), []) => qualifier(self, node),
+                    ([], Base::Primary(qualifier), [_, ..]) => {
+                        self.sync(node)?;
+                        self.builder.add(OPEN_PLUS_FOUR)?;
+                        qualifier(self, primary)?;
+                        self.builder.add(BREAK)?;
+                        self.indices(&visited)?;
+                        self.builder.add(CLOSE)
+                    }
+                    (_, Base::Selected, _) | ([_, ..], _, _) => self.scan(node),
+                }
+            }
         }
     }
 

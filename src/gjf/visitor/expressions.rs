@@ -8,6 +8,7 @@ use super::{
     OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
+use crate::parser::operators::Assigned;
 use crate::parser::syntax::{Element, Node, NodeKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,28 +52,33 @@ pub(super) enum Table {
     No,
 }
 
-struct Call<'n> {
+pub(super) struct Call<'n> {
     type_arguments: Option<&'n Node>,
     arguments: &'n Node,
 }
 
-struct Index<'n> {
-    open: &'n Token,
-    index: &'n Node,
-    close: &'n Token,
+pub(super) enum Indexed<'n> {
+    Node(&'n Node),
+    Typed(&'n Assigned, &'n Node),
 }
 
-struct Link<'n> {
-    dot: Option<&'n Token>,
-    name: &'n Token,
-    call: Option<Call<'n>>,
-    indices: Vec<Index<'n>>,
-    end: usize,
+pub(super) struct Index<'n> {
+    pub(super) open: &'n Token,
+    pub(super) index: Indexed<'n>,
+    pub(super) close: &'n Token,
+}
+
+pub(super) struct Link<'n> {
+    pub(super) dot: Option<&'n Token>,
+    pub(super) name: &'n Token,
+    pub(super) call: Option<Call<'n>>,
+    pub(super) indices: Vec<Index<'n>>,
+    pub(super) end: usize,
 }
 
 pub(super) type Segment<'n> = (Option<&'n Token>, &'n Token, Option<&'n Node>);
 
-enum Head<'n> {
+pub(super) enum Head<'n> {
     Node(&'n Node, Vec<Index<'n>>),
     Type(Vec<Segment<'n>>),
 }
@@ -226,7 +232,11 @@ impl<'a> Visitor<'a> {
                 else {
                     return Err(Unformatted::Deferred);
                 };
-                indices.push(Index { open, index, close });
+                indices.push(Index {
+                    open,
+                    index: Indexed::Node(index),
+                    close,
+                });
                 current = base;
             }
             indices.reverse();
@@ -535,7 +545,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn chain(
+    pub(super) fn chain(
         &mut self,
         head: Option<Head<'a>>,
         links: Vec<Link<'a>>,
@@ -928,7 +938,7 @@ impl<'a> Visitor<'a> {
         self.indices(&link.indices)
     }
 
-    fn indices(&mut self, indices: &[Index<'a>]) -> Result<(), Unformatted> {
+    pub(super) fn indices(&mut self, indices: &[Index<'a>]) -> Result<(), Unformatted> {
         if indices.is_empty() {
             return Ok(());
         }
@@ -936,7 +946,10 @@ impl<'a> Visitor<'a> {
         for index in indices {
             self.token(index.open, ZERO, None)?;
             self.builder.add(FILL)?;
-            self.scan(index.index)?;
+            match index.index {
+                Indexed::Node(node) => self.scan(node)?,
+                Indexed::Typed(expression, node) => self.typed_expression(expression, node)?,
+            }
             self.token(index.close, ZERO, None)?;
         }
         self.builder.add(CLOSE)
