@@ -938,6 +938,18 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-typed-creator-class-types/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-typed-creator-class-types/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-creator-type-argument-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-creator-type-argument-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/expr-node-anonymous-creation-selects/input.java"
                 ),

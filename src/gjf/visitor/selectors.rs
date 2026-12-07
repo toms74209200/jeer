@@ -701,8 +701,7 @@ impl<'a> Visitor<'a> {
             self.typed_class_creation(
                 &enclosed.inner.new,
                 &enclosed.inner.arguments,
-                &enclosed.inner.instance.call,
-                &enclosed.inner.instance.body,
+                &enclosed.inner.instance,
                 parts.split_at(1).1,
                 &|visitor| {
                     visitor.typed_qualifier(&enclosed.qualifier, outer)?;
