@@ -1,5 +1,6 @@
 mod arrays;
 mod declarations;
+mod declared;
 mod expressions;
 mod lambdas;
 mod operators;

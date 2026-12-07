@@ -1,16 +1,11 @@
-use super::super::builder::{Op, Unformatted};
-use super::super::doc::{BreakMode, Indent};
+use super::super::builder::Unformatted;
 use super::super::output::BlankLine;
 use super::declarations::{NODE, field_annotation_direction};
+use super::declared::Declared;
 use super::statements::Collapse;
-use super::{
-    CLOSE, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor,
-    ZERO,
-};
-
+use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::lambdas::{Body, Explicit, Lambda, Parameters};
-use crate::parser::syntax::{Node, NodeKind};
-use crate::parser::types::{Base, BaseKind, ClassType, NameKind, Type, TypeName, TypeOrVoid};
+use crate::parser::syntax::Node;
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_lambda(
@@ -104,116 +99,18 @@ impl<'a> Visitor<'a> {
             .zip(node.children.iter().filter_map(NODE).skip(1))
             .take(1)
         {
-            let type_break = self.builder.tag();
-            let annotation_break = self.builder.tag();
-            self.builder.add(OPEN_ZERO)?;
-            let annotations = self.modifiers(
-                modifiers,
-                field_annotation_direction(modifiers),
-                Some(annotation_break),
-            )?;
-            self.builder.add(OPEN_PLUS_FOUR)?;
-            self.builder.add(OPEN_ZERO)?;
-            self.builder.add(OPEN_ZERO)?;
-            self.inline_annotations(&annotations)?;
-            if !annotations.is_empty() {
-                self.builder.add(FILL_SPACE)?;
-            }
-            match &parameter.declared {
-                TypeOrVoid::Type(Type {
-                    base:
-                        Base {
-                            annotations,
-                            kind:
-                                BaseKind::Class(ClassType {
-                                    name:
-                                        TypeName {
-                                            lexeme,
-                                            kind: NameKind::Var,
-                                        },
-                                    arguments: None,
-                                    members,
-                                }),
-                        },
-                    ..
-                }) if annotations.is_empty() && members.is_empty() => {
-                    self.token(&lexeme.token, ZERO, None)?;
-                }
-                TypeOrVoid::Type(declared) => {
-                    for base in ty
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .take(1)
-                        .filter(|_| !declared.dimensions.is_empty())
-                        .chain(std::iter::once(ty).filter(|_| declared.dimensions.is_empty()))
-                    {
-                        self.typed_base(&declared.base, base)?;
-                    }
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.typed_dimensions(&declared.dimensions, ty)?;
-                    self.lambda_varargs(parameter, node)?;
-                    self.builder.add(CLOSE)?;
-                }
-                TypeOrVoid::Void { .. } => {
-                    self.scan(ty)?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.lambda_varargs(parameter, node)?;
-                    self.builder.add(CLOSE)?;
-                }
-            }
-            self.builder.add(CLOSE)?;
-            self.builder.add(Op::Break {
-                mode: BreakMode::Fill,
-                flat: " ",
-                plus_indent: ZERO,
-                tag: Some(type_break),
+            self.typed_declared(Declared {
+                modifiers: Some((modifiers, field_annotation_direction(modifiers))),
+                ty: &parameter.declared,
+                ty_node: ty,
+                varargs: parameter
+                    .varargs
+                    .as_ref()
+                    .map(|(annotations, ellipsis)| (annotations.as_slice(), ellipsis)),
+                name: parameter.name.as_ref(),
+                dimensions: &parameter.dimensions,
+                node,
             })?;
-            self.builder.add(Op::Open(Indent::If(
-                type_break,
-                Box::new(PLUS_FOUR),
-                Box::new(ZERO),
-            )))?;
-            parameter
-                .name
-                .iter()
-                .try_for_each(|name| self.token(&name.token, ZERO, None))?;
-            self.typed_dimensions(&parameter.dimensions, node)?;
-            self.builder.add(CLOSE)?;
-            self.builder.add(CLOSE)?;
-            self.builder.add(CLOSE)?;
-            self.builder.add(CLOSE)?;
-        }
-        Ok(())
-    }
-
-    fn lambda_varargs(
-        &mut self,
-        parameter: &'a Explicit,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
-        if let Some((annotations, ellipsis)) = &parameter.varargs {
-            match annotations.is_empty() {
-                true => self.builder.add(FILL)?,
-                false => {
-                    self.builder.add(FILL_SPACE)?;
-                    for (index, annotation) in node
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .skip(2)
-                        .filter(|child| child.kind == NodeKind::Annotation)
-                        .enumerate()
-                    {
-                        if index > 0 {
-                            self.builder.add(FILL_SPACE)?;
-                        }
-                        self.annotation(annotation)?;
-                    }
-                    self.builder.add(FILL_SPACE)?;
-                }
-            }
-            self.token(&ellipsis.token, ZERO, None)?;
         }
         Ok(())
     }

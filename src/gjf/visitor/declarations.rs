@@ -2,6 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
+use super::declared::Declared;
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
@@ -2724,7 +2725,6 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         let parameter = &clause.children[2..clause.children.len() - 2];
         let nodes: Vec<&'a Node> = clause.children.iter().filter_map(NODE).collect();
-        let dimensions = &clause.children[5..5 + catch.dimensions.len()];
         self.builder.add(SPACE)?;
         self.token(&catch.keyword.token, ZERO, None)?;
         self.builder.add(SPACE)?;
@@ -2744,21 +2744,19 @@ impl<'a> Visitor<'a> {
                         self.builder.add(FILL)?;
                         self.builder.add(OPEN_ZERO)?;
                         self.sync_start(parameter)?;
-                        self.declare_one(
-                            Declaration::Local,
-                            field_annotation_direction(modifiers),
-                            Some(modifiers),
-                            ty,
-                            None,
-                            &catch.name.token,
-                            dimensions,
-                            None,
-                            None,
-                        )?;
+                        self.typed_declared(Declared {
+                            modifiers: Some((modifiers, field_annotation_direction(modifiers))),
+                            ty: catch.first.as_ref(),
+                            ty_node: ty,
+                            varargs: None,
+                            name: Some(&catch.name),
+                            dimensions: &catch.dimensions,
+                            node: clause,
+                        })?;
                         self.builder.add(CLOSE)?;
                     }
                 }
-                Some(((last_bar, _), middle)) => {
+                Some(((last_bar, last_type), middle)) => {
                     self.builder.add(OPEN_ZERO)?;
                     self.builder.add(OPEN_ZERO)?;
                     self.sync_start(parameter)?;
@@ -2768,29 +2766,27 @@ impl<'a> Visitor<'a> {
                         self.builder.add(FILL_SPACE)?;
                     }
                     for first in alternatives.iter().take(1) {
-                        self.scan(first)?;
+                        self.typed_type_or_void(catch.first.as_ref(), first)?;
                     }
-                    for ((bar, _), ty) in middle.iter().zip(alternatives.iter().skip(1)) {
+                    for ((bar, alternative), ty) in middle.iter().zip(alternatives.iter().skip(1)) {
                         self.builder.add(SPACE_BREAK)?;
                         self.token(&bar.token, ZERO, None)?;
                         self.builder.add(SPACE)?;
-                        self.scan(ty)?;
+                        self.typed_type_or_void(alternative.as_ref(), ty)?;
                     }
                     self.builder.add(SPACE_BREAK)?;
                     self.token(&last_bar.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
                     for last in alternatives.iter().skip(catch.rest.len()) {
-                        self.declare_one(
-                            Declaration::Local,
-                            Direction::Horizontal,
-                            None,
-                            last,
-                            None,
-                            &catch.name.token,
-                            dimensions,
-                            None,
-                            None,
-                        )?;
+                        self.typed_declared(Declared {
+                            modifiers: None,
+                            ty: last_type.as_ref(),
+                            ty_node: last,
+                            varargs: None,
+                            name: Some(&catch.name),
+                            dimensions: &catch.dimensions,
+                            node: clause,
+                        })?;
                     }
                     self.builder.add(CLOSE)?;
                     self.builder.add(CLOSE)?;
@@ -3529,7 +3525,16 @@ impl<'a> Visitor<'a> {
                     self.parameterized(&segments)?;
                     self.typed_dimensions(dimensions, ty)?;
                 }
-                (Returns::Constructor | Returns::Void { .. } | Returns::Value(_), _) => {
+                (Returns::Value(value), _) => match value.dimensions.is_empty() {
+                    true => self.typed_base(&value.base, ty)?,
+                    false => {
+                        for base in ty.children.iter().filter_map(NODE).take(1) {
+                            self.typed_base(&value.base, base)?;
+                        }
+                        self.typed_dimensions(&value.dimensions, ty)?;
+                    }
+                },
+                (Returns::Constructor | Returns::Void { .. }, _) => {
                     self.typed(ty)?;
                 }
             }
