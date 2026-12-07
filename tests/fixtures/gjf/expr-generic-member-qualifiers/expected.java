@@ -7,6 +7,8 @@ class A {
     y = A<B>.C<D>[][]::new;
     y = A<B>.C::m.f();
     y = A<B>.C<@X D>::m[0];
+    y = A<B>.C<D>.E<F>::m;
+    y = a.B<C>.D.E<F>::m;
     y =
         someVeryLongQualifiedPackage.AnotherLongTypeName<FirstTypeArgument>.InnerTypeName<
                     SecondTypeArgument>
