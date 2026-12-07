@@ -1095,7 +1095,7 @@ mod tests {
         let unrestricted: Take = &|p| {
             p.read(super::UNRESTRICTED_TYPE).map(|output| {
                 Element::Node(p.weave(super::super::projection::project(
-                    super::super::projection::Construct::from(output),
+                    super::super::projection::Construct::Type(output.as_ref().clone()),
                 )))
             })
         };
