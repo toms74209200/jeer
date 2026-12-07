@@ -1321,6 +1321,14 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/instanceof-annotated-type/input.java"),
                 include_str!("../tests/fixtures/gjf/instanceof-annotated-type/expected.java"),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-array-method-reference/expected.java"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();

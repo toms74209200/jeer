@@ -5,10 +5,10 @@ use super::expressions::Items;
 use super::{CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::grammar::Lexeme;
-use crate::parser::instanceof::{Target, TestedType};
+use crate::parser::instanceof::{Target, Tested, TestedType};
 use crate::parser::modifiers::Modifier;
 use crate::parser::operators::{Assigned, Conditioned, Operation};
-use crate::parser::syntax::Node;
+use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::BaseKind;
 
 const PRECEDENCE: [(Punct, u8); 19] = [
@@ -177,61 +177,79 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(CLOSE)
             }
-            Operation::TypeTest(left, keyword, Target::Type(tested))
-                if tested
-                    .modifiers
-                    .modifiers
-                    .iter()
-                    .all(|modifier| matches!(modifier, Modifier::Annotation(_)))
-                    && (matches!(&tested.ty, TestedType::Void(_))
-                        || matches!(
-                            &tested.ty,
-                            TestedType::Type {
-                                ty,
-                                arguments: None,
-                                rest,
-                                referenced: None,
-                            } if rest.selected.is_empty()
-                                && rest.bracketed.is_none()
-                                && (tested.modifiers.modifiers.is_empty()
-                                    || ty.as_ref().dimensions.is_empty()
-                                        && match &ty.as_ref().base.kind {
-                                            BaseKind::Class(class) => {
-                                                class.members.is_empty()
-                                                    && class.arguments.is_none()
-                                            }
-                                            BaseKind::Primitive(_) => true,
-                                        })
-                        )) =>
-            {
-                self.sync(node)?;
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                for ((expression, modifiers), target) in node
-                    .children
-                    .iter()
-                    .filter_map(NODE)
-                    .zip(node.children.iter().filter_map(NODE).skip(1))
-                    .zip(node.children.iter().filter_map(NODE).skip(2))
-                    .take(1)
-                {
-                    self.typed_operation(left, expression)?;
-                    self.builder.add(SPACE_BREAK)?;
-                    self.builder.add(OPEN_ZERO)?;
-                    self.token(&keyword.token, ZERO, None)?;
-                    self.builder.add(SPACE_BREAK)?;
-                    for annotation in modifiers.children.iter().filter_map(NODE) {
-                        self.annotation(annotation)?;
-                        self.builder.add(FILL_SPACE)?;
-                    }
-                    match &tested.ty {
-                        TestedType::Type { ty, .. } => self.typed_type(ty.as_ref(), target)?,
-                        TestedType::Void(void) => self.typed_type_or_void(void.as_ref(), target)?,
-                    }
-                    self.builder.add(CLOSE)?;
+            Operation::TypeTest(left, keyword, Target::Type(tested)) => match &tested.ty {
+                TestedType::Void(void) => {
+                    self.typed_type_test(left, keyword, tested, node, |visitor, target| {
+                        visitor.typed_type_or_void(void.as_ref(), target)
+                    })
                 }
-                self.builder.add(CLOSE)
-            }
+                TestedType::Type {
+                    ty,
+                    arguments: None,
+                    rest,
+                    referenced: None,
+                } if rest.selected.is_empty()
+                    && rest.bracketed.is_none()
+                    && (tested.modifiers.modifiers.is_empty()
+                        || ty.as_ref().dimensions.is_empty()
+                            && match &ty.as_ref().base.kind {
+                                BaseKind::Class(class) => {
+                                    class.members.is_empty() && class.arguments.is_none()
+                                }
+                                BaseKind::Primitive(_) => true,
+                            }) =>
+                {
+                    self.typed_type_test(left, keyword, tested, node, |visitor, target| {
+                        visitor.typed_type(ty.as_ref(), target)
+                    })
+                }
+                TestedType::Type { .. } => self.scan(node),
+            },
             Operation::TypeTest(..) => self.scan(node),
         }
+    }
+
+    fn typed_type_test(
+        &mut self,
+        left: &'a Operation,
+        keyword: &'a Lexeme,
+        tested: &'a Tested,
+        node: &'a Node,
+        visit: impl Fn(&mut Self, &'a Node) -> Result<(), Unformatted>,
+    ) -> Result<(), Unformatted> {
+        self.sync(node)?;
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        for ((expression, modifiers), target) in node
+            .children
+            .iter()
+            .filter_map(NODE)
+            .zip(node.children.iter().filter_map(NODE).skip(1))
+            .zip(node.children.iter().filter_map(NODE).skip(2))
+            .take(1)
+        {
+            self.typed_operation(left, expression)?;
+            self.builder.add(SPACE_BREAK)?;
+            self.builder.add(OPEN_ZERO)?;
+            self.token(&keyword.token, ZERO, None)?;
+            self.builder.add(SPACE_BREAK)?;
+            let annotation_nodes = modifiers
+                .children
+                .iter()
+                .filter_map(NODE)
+                .filter(|child| child.kind == NodeKind::Annotation);
+            for (_, annotation) in tested
+                .modifiers
+                .modifiers
+                .iter()
+                .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
+                .zip(annotation_nodes)
+            {
+                self.annotation(annotation)?;
+                self.builder.add(FILL_SPACE)?;
+            }
+            visit(self, target)?;
+            self.builder.add(CLOSE)?;
+        }
+        self.builder.add(CLOSE)
     }
 }
