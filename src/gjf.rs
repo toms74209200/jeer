@@ -1309,6 +1309,18 @@ mod tests {
                     "../tests/fixtures/gjf/void-wildcard-bound-annotated-after-newline/expected.java"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-instanceof-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-instanceof-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/instanceof-annotated-type/input.java"),
+                include_str!("../tests/fixtures/gjf/instanceof-annotated-type/expected.java"),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();

@@ -2,12 +2,14 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::BreakMode;
 use super::declarations::NODE;
 use super::expressions::Items;
-use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
+use super::{CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Target, TestedType};
+use crate::parser::modifiers::Modifier;
 use crate::parser::operators::{Assigned, Conditioned, Operation};
 use crate::parser::syntax::Node;
+use crate::parser::types::BaseKind;
 
 const PRECEDENCE: [(Punct, u8); 19] = [
     (Punct::PipePipe, 4),
@@ -176,36 +178,58 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)
             }
             Operation::TypeTest(left, keyword, Target::Type(tested))
-                if tested.modifiers.modifiers.is_empty() =>
+                if tested
+                    .modifiers
+                    .modifiers
+                    .iter()
+                    .all(|modifier| matches!(modifier, Modifier::Annotation(_)))
+                    && (matches!(&tested.ty, TestedType::Void(_))
+                        || matches!(
+                            &tested.ty,
+                            TestedType::Type {
+                                ty,
+                                arguments: None,
+                                rest,
+                                referenced: None,
+                            } if rest.selected.is_empty()
+                                && rest.bracketed.is_none()
+                                && (tested.modifiers.modifiers.is_empty()
+                                    || ty.as_ref().dimensions.is_empty()
+                                        && match &ty.as_ref().base.kind {
+                                            BaseKind::Class(class) => {
+                                                class.members.is_empty()
+                                                    && class.arguments.is_none()
+                                            }
+                                            BaseKind::Primitive(_) => true,
+                                        })
+                        )) =>
             {
-                match &tested.ty {
-                    TestedType::Type {
-                        ty,
-                        arguments: None,
-                        rest,
-                        referenced: None,
-                    } if rest.selected.is_empty() && rest.bracketed.is_none() => {
-                        self.sync(node)?;
-                        self.builder.add(OPEN_PLUS_FOUR)?;
-                        for (expression, target) in node
-                            .children
-                            .iter()
-                            .filter_map(NODE)
-                            .zip(node.children.iter().filter_map(NODE).skip(2))
-                            .take(1)
-                        {
-                            self.typed_operation(left, expression)?;
-                            self.builder.add(SPACE_BREAK)?;
-                            self.builder.add(OPEN_ZERO)?;
-                            self.token(&keyword.token, ZERO, None)?;
-                            self.builder.add(SPACE_BREAK)?;
-                            self.typed_type(ty.as_ref(), target)?;
-                            self.builder.add(CLOSE)?;
-                        }
-                        self.builder.add(CLOSE)
+                self.sync(node)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                for ((expression, modifiers), target) in node
+                    .children
+                    .iter()
+                    .filter_map(NODE)
+                    .zip(node.children.iter().filter_map(NODE).skip(1))
+                    .zip(node.children.iter().filter_map(NODE).skip(2))
+                    .take(1)
+                {
+                    self.typed_operation(left, expression)?;
+                    self.builder.add(SPACE_BREAK)?;
+                    self.builder.add(OPEN_ZERO)?;
+                    self.token(&keyword.token, ZERO, None)?;
+                    self.builder.add(SPACE_BREAK)?;
+                    for annotation in modifiers.children.iter().filter_map(NODE) {
+                        self.annotation(annotation)?;
+                        self.builder.add(FILL_SPACE)?;
                     }
-                    TestedType::Type { .. } | TestedType::Void(_) => self.scan(node),
+                    match &tested.ty {
+                        TestedType::Type { ty, .. } => self.typed_type(ty.as_ref(), target)?,
+                        TestedType::Void(void) => self.typed_type_or_void(void.as_ref(), target)?,
+                    }
+                    self.builder.add(CLOSE)?;
                 }
+                self.builder.add(CLOSE)
             }
             Operation::TypeTest(..) => self.scan(node),
         }
