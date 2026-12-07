@@ -932,6 +932,12 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-typed-creator-arguments/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-typed-creator-type-arguments/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-typed-creator-type-arguments/expected.java"
+                ),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/expr-node-anonymous-creation-selects/input.java"
                 ),

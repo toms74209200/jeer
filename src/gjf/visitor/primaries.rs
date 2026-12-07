@@ -16,7 +16,7 @@ use crate::parser::selectors::{Call, Head, Qualident, Reference, Rest, SuperSuff
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
 use crate::parser::type_declarations::ClassBody;
-use crate::parser::types::{Dimension, TypeArguments};
+use crate::parser::types::{ArgumentType, Dimension, TypeArguments};
 
 #[derive(Clone, Copy)]
 pub(super) enum Primary<'a> {
@@ -261,7 +261,7 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_class_creation(
         &mut self,
         new: &'a Lexeme,
-        generic: usize,
+        explicit: &'a Option<TypeArguments<ArgumentType>>,
         call: &'a Call,
         body: &'a Option<ClassBody>,
         parts: &[&'a Node],
@@ -271,9 +271,10 @@ impl<'a> Visitor<'a> {
         enclosing(self)?;
         self.token(&new.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        for type_arguments in parts.iter().take(generic) {
-            self.type_argument_list(type_arguments, OPEN_PLUS_FOUR)?;
+        for (explicit, type_arguments) in explicit.iter().zip(parts) {
+            self.typed_type_argument_list(explicit, type_arguments, OPEN_PLUS_FOUR)?;
         }
+        let generic = explicit.iter().count();
         for (created, arguments) in parts
             .iter()
             .skip(generic)
@@ -322,7 +323,7 @@ impl<'a> Visitor<'a> {
                     let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
                     self.typed_class_creation(
                         &creator.new,
-                        creator.arguments.iter().count(),
+                        &creator.arguments,
                         &instance.call,
                         &instance.body,
                         &parts,
