@@ -522,6 +522,16 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/types-void-argument/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-instanceof-void-member-types/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-instanceof-void-member-types/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-instanceof-generic-array/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-instanceof-generic-array/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/input.java"),
                 include_str!("../tests/fixtures/gjf/stmt-switch-guard/expected.java"),
             ),
