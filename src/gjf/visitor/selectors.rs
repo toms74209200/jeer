@@ -6,7 +6,7 @@ use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::selectors::{
-    Call, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
+    Call, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select, SuperSuffix,
 };
 use crate::parser::syntax::{Element, Node};
 use crate::parser::types::{ArgumentType, TypeArguments};
@@ -36,6 +36,7 @@ enum Ending<'a> {
     Call(Called<'a>),
     Selected(&'a Token, &'a Token),
     Invoked(&'a Token, &'a Token, Called<'a>),
+    Through(&'a Token, &'a Token, &'a Token, &'a Select),
 }
 
 struct Field<'a> {
@@ -213,51 +214,73 @@ impl<'a> Visitor<'a> {
                                     (arguments.as_ref(), call),
                                 ),
                             ),
+                            Qualified::This(this) => {
+                                (segments, Ending::Selected(&dot.token, &this.token))
+                            }
+                            Qualified::Super(keyword, SuperSuffix::Select(selected, select)) => (
+                                segments,
+                                Ending::Through(
+                                    &dot.token,
+                                    &keyword.token,
+                                    &selected.token,
+                                    select,
+                                ),
+                            ),
                             Qualified::Class(_)
-                            | Qualified::This(_)
-                            | Qualified::Super(..)
+                            | Qualified::Super(
+                                _,
+                                SuperSuffix::Call(_) | SuperSuffix::Reference(_),
+                            )
                             | Qualified::Created(_) => return self.scan(node),
                         }
                     }
                 };
-                let named: Vec<(&'a Token, &'a Token)> = segments
+                let named: Option<Vec<(&'a Token, &'a Token)>> = segments
                     .iter()
-                    .try_fold(
-                        Vec::new(),
-                        |named: Vec<(&'a Token, &'a Token)>, (dot, segment)| {
-                            let name = match segment {
-                                Segment::Field(name) => name,
-                                Segment::Typed(..) => {
-                                    return Err(Unformatted::Deferred);
-                                }
-                            };
-                            Ok(named
-                                .into_iter()
-                                .chain(std::iter::once((&dot.token, &name.token)))
-                                .collect())
-                        },
-                    )?
-                    .into_iter()
-                    .chain(match ending {
-                        Ending::Invoked(dot, name, _) | Ending::Selected(dot, name) => {
-                            Some((dot, name))
-                        }
-                        Ending::Named | Ending::Index(_) | Ending::Call(_) => None,
+                    .map(|(dot, segment)| match segment {
+                        Segment::Field(name) => Some((&dot.token, &name.token)),
+                        Segment::Typed(..) => None,
                     })
+                    .chain(
+                        match ending {
+                            Ending::Invoked(dot, name, _) | Ending::Selected(dot, name) => {
+                                vec![(dot, name)]
+                            }
+                            Ending::Through(
+                                dot,
+                                keyword,
+                                selected,
+                                Select::Field(name) | Select::Invoked(Invoked { name, .. }),
+                            ) => vec![(dot, keyword), (selected, &name.token)],
+                            Ending::Named | Ending::Index(_) | Ending::Call(_) => Vec::new(),
+                        }
+                        .into_iter()
+                        .map(Some),
+                    )
                     .collect();
                 let called = match ending {
                     Ending::Call(call) | Ending::Invoked(_, _, call) => Some(call),
-                    Ending::Named | Ending::Index(_) | Ending::Selected(..) => None,
+                    Ending::Through(
+                        ..,
+                        Select::Invoked(Invoked {
+                            arguments, call, ..
+                        }),
+                    ) => Some((arguments.as_ref(), call)),
+                    Ending::Named
+                    | Ending::Index(_)
+                    | Ending::Selected(..)
+                    | Ending::Through(.., Select::Field(_)) => None,
                 };
-                match selected() {
-                    None => self.scan(node),
-                    Some((pending, later)) => {
+                match (named, selected()) {
+                    (None, _) | (_, None) => self.scan(node),
+                    (Some(named), Some((pending, later))) => {
                         let trailing: Vec<&'a Index> = match ending {
                             Ending::Index(index) => Some(index),
                             Ending::Named
                             | Ending::Call(_)
                             | Ending::Selected(..)
-                            | Ending::Invoked(..) => None,
+                            | Ending::Invoked(..)
+                            | Ending::Through(..) => None,
                         }
                         .into_iter()
                         .chain(pending)
