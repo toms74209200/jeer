@@ -9,12 +9,13 @@ use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::creators::Created;
 use crate::parser::creators::Creator;
 use crate::parser::grammar::Lexeme;
-use crate::parser::names::Read;
+use crate::parser::names::{BasicTerm, Read};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{Head, Qualident, Reference, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
+use crate::parser::types::Dimension;
 
 #[derive(Clone, Copy)]
 pub(super) enum Primary<'a> {
@@ -24,6 +25,7 @@ pub(super) enum Primary<'a> {
     Switch(&'a Switch),
     SuperReference(&'a Lexeme, &'a Reference),
     Parenthesized(&'a Parenthesized),
+    Basic(&'a Lexeme, &'a [Dimension]),
 }
 
 enum Started<'a> {
@@ -90,6 +92,29 @@ impl<'a> Visitor<'a> {
                 };
                 self.typed_selectors(&named.rest, node, &base)
             }
+            Operand::Basic(term) => match term.as_ref() {
+                BasicTerm::Primitive {
+                    keyword,
+                    dimensions,
+                    suffix: Some(literal),
+                    rest,
+                } => self.typed_selectors(rest, node, &Base::Classed(keyword, dimensions, literal)),
+                BasicTerm::Primitive {
+                    keyword,
+                    dimensions,
+                    suffix: None,
+                    rest,
+                } => self.typed_selectors(
+                    rest,
+                    node,
+                    &Base::Primary(Primary::Basic(keyword, dimensions)),
+                ),
+                BasicTerm::Void {
+                    keyword,
+                    literal,
+                    rest,
+                } => self.typed_selectors(rest, node, &Base::Classed(keyword, &[], literal)),
+            },
             Operand::Parenthesized(parenthesized, rest) => self.typed_selectors(
                 rest,
                 node,
@@ -233,6 +258,20 @@ impl<'a> Visitor<'a> {
                     self.typed_expression(&parenthesized.expression, inner)?;
                 }
                 self.token(&parenthesized.close.token, ZERO, None)
+            }
+            Primary::Basic(keyword, []) => {
+                self.sync(node)?;
+                self.token(&keyword.token, ZERO, None)
+            }
+            Primary::Basic(keyword, dimensions @ [_, ..]) => {
+                self.sync(node)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                for base in node.children.iter().filter_map(NODE).take(1) {
+                    self.sync(base)?;
+                    self.token(&keyword.token, ZERO, None)?;
+                }
+                self.typed_dimensions(dimensions, node)?;
+                self.builder.add(CLOSE)
             }
             Primary::Negative(minus, literal) => {
                 self.sync(node)?;

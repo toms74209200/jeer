@@ -10,7 +10,7 @@ use crate::parser::selectors::{
     SuperSuffix,
 };
 use crate::parser::syntax::{Element, Node};
-use crate::parser::types::{ArgumentType, TypeArguments};
+use crate::parser::types::{ArgumentType, Dimension, TypeArguments};
 
 pub(super) type Qualifier<'a, 'q> =
     &'q dyn Fn(&mut Visitor<'a>, &'a Node) -> Result<(), Unformatted>;
@@ -30,6 +30,7 @@ pub(super) enum Base<'a> {
     Name(&'a Token, Named<'a>),
     Primary(Primary<'a>),
     Literal(&'a Token, &'a [(Lexeme, Lexeme)], &'a ClassLiteral),
+    Classed(&'a Lexeme, &'a [Dimension], &'a ClassLiteral),
     Selected,
 }
 
@@ -435,6 +436,44 @@ impl<'a> Visitor<'a> {
                     .collect();
                     self.sync(node)?;
                     self.dotted(None, named, name.start)
+                }
+            },
+            (
+                [] | [.., Rest::Index(_) | Rest::Dotted(..)],
+                Base::Classed(keyword, dimensions, literal),
+            ) => match selected() {
+                None => self.scan(node),
+                Some((pending, later)) => {
+                    let (start, _) = self.span(node)?;
+                    let (receiver, links) = typed_links(self, &later, node)?;
+                    let (_, end) = self.span(receiver)?;
+                    let (classed, indices) = typed_indices(&pending, receiver)?;
+                    self.sync(node)?;
+                    for (ty, (indices, links)) in classed
+                        .children
+                        .iter()
+                        .filter_map(NODE)
+                        .zip(std::iter::once((indices, links)))
+                    {
+                        self.dotted(
+                            Some(Head::Primary(
+                                Primary::Basic(keyword, dimensions),
+                                ty,
+                                Vec::new(),
+                            )),
+                            std::iter::once(Link {
+                                dot: Some(&literal.dot.token),
+                                name: &literal.keyword.token,
+                                call: None,
+                                indices,
+                                end,
+                            })
+                            .chain(links)
+                            .collect(),
+                            start,
+                        )?;
+                    }
+                    Ok(())
                 }
             },
             ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Selected) => self.scan(node),
