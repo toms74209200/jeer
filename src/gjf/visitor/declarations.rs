@@ -706,14 +706,14 @@ impl<'a> Visitor<'a> {
                     self.token(&superclass.keyword.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
                     for ty in clause.children.iter().filter_map(NODE) {
-                        self.scan(ty)?;
+                        self.typed_type_or_void(&superclass.ty, ty)?;
                     }
                 }
                 for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
-                    self.typed_clause(clause, clause_node)?;
+                    self.typed_clause(clause, clause_node, Self::typed_type_or_void)?;
                 }
                 for (clause, clause_node) in permits.iter().zip(of(NodeKind::PermitsClause)) {
-                    self.typed_clause(clause, clause_node)?;
+                    self.typed_clause(clause, clause_node, |visitor, _, name| visitor.scan(name))?;
                 }
                 self.builder.add(CLOSE)?;
                 for body_node in of(NodeKind::ClassBody) {
@@ -739,10 +739,10 @@ impl<'a> Visitor<'a> {
                     self.typed_type_parameters(typed, type_parameters, indent.clone())?;
                 }
                 for (clause, clause_node) in extends.iter().zip(of(NodeKind::ExtendsClause)) {
-                    self.typed_clause(clause, clause_node)?;
+                    self.typed_clause(clause, clause_node, Self::typed_type_or_void)?;
                 }
                 for (clause, clause_node) in permits.iter().zip(of(NodeKind::PermitsClause)) {
-                    self.typed_clause(clause, clause_node)?;
+                    self.typed_clause(clause, clause_node, |visitor, _, name| visitor.scan(name))?;
                 }
                 self.builder.add(CLOSE)?;
                 for body_node in of(NodeKind::ClassBody) {
@@ -775,7 +775,7 @@ impl<'a> Visitor<'a> {
                 }
                 self.token(&header.close.token, ZERO, None)?;
                 for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
-                    self.typed_clause(clause, clause_node)?;
+                    self.typed_clause(clause, clause_node, Self::typed_type_or_void)?;
                 }
                 self.builder.add(CLOSE)?;
                 for body_node in of(NodeKind::ClassBody) {
@@ -846,12 +846,12 @@ impl<'a> Visitor<'a> {
             self.builder.add(SPACE_BREAK)?;
             self.builder.add(OPEN_ZERO)?;
             for ty in types.iter().take(1) {
-                self.scan(ty)?;
+                self.typed_type_or_void(&clause.first, ty)?;
             }
-            for ((comma, _), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
+            for ((comma, typed), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(FILL_SPACE)?;
-                self.scan(ty)?;
+                self.typed_type_or_void(typed, ty)?;
             }
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
@@ -1003,13 +1003,13 @@ impl<'a> Visitor<'a> {
                 self.builder.add(SPACE_BREAK)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 for ty in types.iter().take(1) {
-                    self.scan(ty)?;
+                    self.typed_type_or_void(&bound.first, ty)?;
                 }
-                for ((amp, _), ty) in bound.rest.iter().zip(types.iter().skip(1)) {
+                for ((amp, typed), ty) in bound.rest.iter().zip(types.iter().skip(1)) {
                     self.builder.add(FILL_SPACE)?;
                     self.token(&amp.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.scan(ty)?;
+                    self.typed_type_or_void(typed, ty)?;
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
@@ -1021,11 +1021,15 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    fn typed_clause<T>(
+    fn typed_clause<T, V>(
         &mut self,
         clause: &'a Clause<T>,
         node: &'a Node,
-    ) -> Result<(), Unformatted> {
+        visit: V,
+    ) -> Result<(), Unformatted>
+    where
+        V: Fn(&mut Self, &'a T, &'a Node) -> Result<(), Unformatted>,
+    {
         let types: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         self.builder.add(FILL_SPACE)?;
         match clause.rest.is_empty() {
@@ -1035,12 +1039,12 @@ impl<'a> Visitor<'a> {
         self.token(&clause.keyword.token, ZERO, None)?;
         self.builder.add(SPACE)?;
         for ty in types.iter().take(1) {
-            self.scan(ty)?;
+            visit(self, &clause.first, ty)?;
         }
-        for ((comma, _), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
+        for ((comma, typed), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
             self.token(&comma.token, ZERO, None)?;
             self.builder.add(SPACE_BREAK)?;
-            self.scan(ty)?;
+            visit(self, typed, ty)?;
         }
         self.builder.add(CLOSE)
     }
@@ -3572,19 +3576,20 @@ impl<'a> Visitor<'a> {
                 &node.children[start..start + method.dimensions.len()]
             });
         self.dimensions(dimensions)?;
-        for ((keyword, _, rest), clause) in method.throws.iter().zip(of(NodeKind::ThrowsClause)) {
+        for ((keyword, first, rest), clause) in method.throws.iter().zip(of(NodeKind::ThrowsClause))
+        {
             let types: Vec<&'a Node> = clause.children.iter().filter_map(NODE).collect();
             self.builder.add(FILL_SPACE)?;
             self.builder.add(OPEN_PLUS_FOUR)?;
             self.token(&keyword.token, ZERO, None)?;
             self.builder.add(FILL_SPACE)?;
             for ty in types.iter().take(1) {
-                self.scan(ty)?;
+                self.typed_type(first, ty)?;
             }
-            for ((comma, _), ty) in rest.iter().zip(types.iter().skip(1)) {
+            for ((comma, typed), ty) in rest.iter().zip(types.iter().skip(1)) {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
-                self.scan(ty)?;
+                self.typed_type(typed, ty)?;
             }
             self.builder.add(CLOSE)?;
         }

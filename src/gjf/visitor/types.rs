@@ -147,11 +147,21 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         match argument {
-            ArgumentType {
-                ty: TypeOrVoid::Type(ty),
-                rest,
-            } if rest.selected.is_empty() && rest.bracketed.is_none() => self.typed_type(ty, node),
+            ArgumentType { ty, rest } if rest.selected.is_empty() && rest.bracketed.is_none() => {
+                self.typed_type_or_void(ty, node)
+            }
             ArgumentType { .. } => self.scan(node),
+        }
+    }
+
+    pub(super) fn typed_type_or_void(
+        &mut self,
+        ty: &'a TypeOrVoid,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        match ty {
+            TypeOrVoid::Type(ty) => self.typed_type(ty, node),
+            TypeOrVoid::Void { .. } => self.scan(node),
         }
     }
 }
