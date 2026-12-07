@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::expressions::Argued;
-use super::selectors::Base;
+use super::selectors::{Base, Named};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -38,11 +38,21 @@ impl<'a> Visitor<'a> {
             Operand::Headed(head, rest) => {
                 let started = match head.as_ref() {
                     Head::This(keyword, None) => {
-                        Started::Based(Base::Name(&keyword.token, &[], None))
+                        Started::Based(Base::Name(&keyword.token, Named::Qualident(&[], None)))
                     }
-                    Head::This(_, Some(_))
-                    | Head::Super(_, SuperSuffix::Call(_) | SuperSuffix::Select(..))
-                    | Head::Invocation { .. } => Started::Based(Base::Selected),
+                    Head::This(keyword, Some(call))
+                    | Head::Super(keyword, SuperSuffix::Call(call)) => {
+                        Started::Based(Base::Name(&keyword.token, Named::Called((None, call))))
+                    }
+                    Head::Invocation {
+                        arguments,
+                        keyword,
+                        call,
+                    } => Started::Based(Base::Name(
+                        &keyword.token,
+                        Named::Called((Some(arguments), call)),
+                    )),
+                    Head::Super(_, SuperSuffix::Select(..)) => Started::Based(Base::Selected),
                     Head::Literal(literal) => Started::Primary(Primary::Literal(literal)),
                     Head::Negative(minus, literal) => {
                         Started::Primary(Primary::Negative(minus, literal))
@@ -65,10 +75,10 @@ impl<'a> Visitor<'a> {
             Operand::Named(named) => {
                 let base = match &named.read {
                     Read::Qualified(Qualident { segments, end }) => {
-                        Base::Name(&named.name.token, segments, end.as_ref())
+                        Base::Name(&named.name.token, Named::Qualident(segments, end.as_ref()))
                     }
                     Read::Referenced { fields } if fields.is_empty() => {
-                        Base::Name(&named.name.token, &[], None)
+                        Base::Name(&named.name.token, Named::Qualident(&[], None))
                     }
                     Read::Referenced { .. } | Read::Typed { .. } | Read::ClassLiteral { .. } => {
                         Base::Selected

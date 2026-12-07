@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
-use super::expressions::{self, Argued, Indexed, Link};
+use super::expressions::{self, Argued, Indexed, Link, TypeArgued};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
@@ -8,12 +8,21 @@ use crate::parser::selectors::{
     Call, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
 };
 use crate::parser::syntax::{Element, Node};
+use crate::parser::types::{ArgumentType, TypeArguments};
 
 pub(super) type Qualifier<'a, 'q> =
     &'q dyn Fn(&mut Visitor<'a>, &'a Node) -> Result<(), Unformatted>;
 
+type Called<'a> = (Option<&'a TypeArguments<ArgumentType>>, &'a Call);
+
+#[derive(Clone, Copy)]
+pub(super) enum Named<'a> {
+    Qualident(&'a [(Lexeme, Segment)], Option<&'a End>),
+    Called(Called<'a>),
+}
+
 pub(super) enum Base<'a, 'q> {
-    Name(&'a Token, &'a [(Lexeme, Segment)], Option<&'a End>),
+    Name(&'a Token, Named<'a>),
     Primary(Qualifier<'a, 'q>),
     Selected,
 }
@@ -22,14 +31,14 @@ pub(super) enum Base<'a, 'q> {
 enum Ending<'a> {
     Named,
     Index(&'a Index),
-    Call(&'a Call),
-    Invoked(&'a Token, &'a Token, &'a Call),
+    Call(Called<'a>),
+    Invoked(&'a Token, &'a Token, Called<'a>),
 }
 
 struct Field<'a> {
     dot: &'a Token,
     name: &'a Token,
-    call: Option<&'a Call>,
+    call: Option<Called<'a>>,
     indices: Vec<&'a Index>,
 }
 
@@ -72,25 +81,36 @@ impl<'a> Visitor<'a> {
                     visitor.typed_selectors(before, qualifier, base)
                 })
             }
-            ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Name(name, segments, end)) => {
-                let ending = match end {
-                    None => Ending::Named,
-                    Some(End::Index(index)) => Ending::Index(index),
-                    Some(End::Call(call)) => Ending::Call(call),
-                    Some(End::Dotted(dot, qualified)) => match qualified.as_ref() {
-                        Qualified::Invoked(Invoked {
-                            arguments: None,
-                            name,
-                            call,
-                        }) => Ending::Invoked(&dot.token, &name.token, call),
-                        Qualified::Invoked(Invoked {
-                            arguments: Some(_), ..
-                        })
-                        | Qualified::Class(_)
-                        | Qualified::This(_)
-                        | Qualified::Super(..)
-                        | Qualified::Created(_) => return self.scan(node),
-                    },
+            ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Name(name, named)) => {
+                let (segments, ending): (&'a [(Lexeme, Segment)], Ending<'a>) = match *named {
+                    Named::Called(called) => (&[], Ending::Call(called)),
+                    Named::Qualident(segments, None) => (segments, Ending::Named),
+                    Named::Qualident(segments, Some(End::Index(index))) => {
+                        (segments, Ending::Index(index))
+                    }
+                    Named::Qualident(segments, Some(End::Call(call))) => {
+                        (segments, Ending::Call((None, call)))
+                    }
+                    Named::Qualident(segments, Some(End::Dotted(dot, qualified))) => {
+                        match qualified.as_ref() {
+                            Qualified::Invoked(Invoked {
+                                arguments,
+                                name,
+                                call,
+                            }) => (
+                                segments,
+                                Ending::Invoked(
+                                    &dot.token,
+                                    &name.token,
+                                    (arguments.as_ref(), call),
+                                ),
+                            ),
+                            Qualified::Class(_)
+                            | Qualified::This(_)
+                            | Qualified::Super(..)
+                            | Qualified::Created(_) => return self.scan(node),
+                        }
+                    }
                 };
                 let named: Vec<(&'a Token, &'a Token)> = segments
                     .iter()
@@ -136,19 +156,12 @@ impl<'a> Visitor<'a> {
                             Rest::Dotted(
                                 dot,
                                 Dotted::Select(Select::Invoked(Invoked {
-                                    arguments: None,
+                                    arguments,
                                     name,
                                     call,
                                 })),
-                            ) => (dot, name, Some(call)),
-                            Rest::Dotted(
-                                _,
-                                Dotted::Select(Select::Invoked(Invoked {
-                                    arguments: Some(_), ..
-                                }))
-                                | Dotted::Super(..)
-                                | Dotted::Created(_),
-                            )
+                            ) => (dot, name, Some((arguments.as_ref(), call))),
+                            Rest::Dotted(_, Dotted::Super(..) | Dotted::Created(_))
                             | Rest::Reference(_) => return None,
                         };
                         Some((
@@ -174,7 +187,7 @@ impl<'a> Visitor<'a> {
                         .chain(pending)
                         .collect();
                         let ((head_call, head), selects): (
-                            (Option<&'a Call>, Vec<&'a Index>),
+                            (Option<Called<'a>>, Vec<&'a Index>),
                             Vec<Field<'a>>,
                         ) = match named.split_last() {
                             None => ((called, trailing), later),
@@ -221,7 +234,7 @@ impl<'a> Visitor<'a> {
                                                     ],
                                                 ) => (inner, None),
                                                 (
-                                                    Some(call),
+                                                    Some((None, call)),
                                                     [
                                                         Element::Node(inner),
                                                         Element::Token(_),
@@ -232,6 +245,25 @@ impl<'a> Visitor<'a> {
                                                     inner,
                                                     Some(expressions::Call {
                                                         type_arguments: None,
+                                                        arguments: Argued::Typed(call, arguments),
+                                                    }),
+                                                ),
+                                                (
+                                                    Some((Some(explicit), call)),
+                                                    [
+                                                        Element::Node(inner),
+                                                        Element::Token(_),
+                                                        Element::Node(type_arguments),
+                                                        Element::Token(_),
+                                                        Element::Node(arguments),
+                                                    ],
+                                                ) => (
+                                                    inner,
+                                                    Some(expressions::Call {
+                                                        type_arguments: Some(TypeArgued::Typed(
+                                                            explicit,
+                                                            type_arguments,
+                                                        )),
                                                         arguments: Argued::Typed(call, arguments),
                                                     }),
                                                 ),
@@ -255,12 +287,27 @@ impl<'a> Visitor<'a> {
                                 let (base, indices) = typed_indices(&head, receiver)?;
                                 let call = match (head_call, base.children.as_slice()) {
                                     (None, [Element::Token(_)]) => None,
-                                    (Some(call), [Element::Node(_), Element::Node(arguments)]) => {
-                                        Some(expressions::Call {
-                                            type_arguments: None,
-                                            arguments: Argued::Typed(call, arguments),
-                                        })
-                                    }
+                                    (
+                                        Some((None, call)),
+                                        [Element::Node(_), Element::Node(arguments)],
+                                    ) => Some(expressions::Call {
+                                        type_arguments: None,
+                                        arguments: Argued::Typed(call, arguments),
+                                    }),
+                                    (
+                                        Some((Some(explicit), call)),
+                                        [
+                                            Element::Node(type_arguments),
+                                            Element::Token(_),
+                                            Element::Node(arguments),
+                                        ],
+                                    ) => Some(expressions::Call {
+                                        type_arguments: Some(TypeArgued::Typed(
+                                            explicit,
+                                            type_arguments,
+                                        )),
+                                        arguments: Argued::Typed(call, arguments),
+                                    }),
                                     _ => return Err(Unformatted::Deferred),
                                 };
                                 self.sync(node)?;
@@ -323,32 +370,41 @@ impl<'a> Visitor<'a> {
         self.builder.add(BREAK)?;
         self.token(&reference.colons.token, ZERO, None)?;
         for (arguments, arguments_node) in reference.arguments.iter().zip(parts.iter().skip(1)) {
-            let listed = std::iter::once((None, arguments.first.as_ref())).chain(
-                arguments
-                    .rest
-                    .iter()
-                    .map(|(comma, argument)| (Some(comma), argument)),
-            );
-            self.token(&arguments.open.token, ZERO, None)?;
-            self.builder.add(OPEN_PLUS_FOUR)?;
-            self.builder.add(Op::Fence)?;
-            for ((comma, argument), argument_node) in
-                listed.zip(arguments_node.children.iter().filter_map(NODE))
-            {
-                if let Some(comma) = comma {
-                    self.token(&comma.token, ZERO, None)?;
-                    self.builder.add(FILL_SPACE)?;
-                }
-                self.typed_argument_type(argument, argument_node)?;
-            }
-            self.builder.add(CLOSE)?;
-            match &arguments.close {
-                Closing::Whole(close) | Closing::Split(close) => {
-                    self.token(&close.token, ZERO, None)?;
-                }
-            }
+            self.typed_type_argument_list(arguments, arguments_node, OPEN_PLUS_FOUR)?;
         }
         self.token(&reference.name.token, ZERO, None)?;
         self.builder.add(CLOSE)
+    }
+
+    pub(super) fn typed_type_argument_list(
+        &mut self,
+        arguments: &'a TypeArguments<ArgumentType>,
+        node: &'a Node,
+        opener: Op<'static>,
+    ) -> Result<(), Unformatted> {
+        let listed = std::iter::once((None, arguments.first.as_ref())).chain(
+            arguments
+                .rest
+                .iter()
+                .map(|(comma, argument)| (Some(comma), argument)),
+        );
+        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        if nodes.len() != 1 + arguments.rest.len() {
+            return Err(Unformatted::Deferred);
+        }
+        self.token(&arguments.open.token, ZERO, None)?;
+        self.builder.add(opener)?;
+        self.builder.add(Op::Fence)?;
+        for ((comma, argument), argument_node) in listed.zip(nodes) {
+            if let Some(comma) = comma {
+                self.token(&comma.token, ZERO, None)?;
+                self.builder.add(FILL_SPACE)?;
+            }
+            self.typed_argument_type(argument, argument_node)?;
+        }
+        self.builder.add(CLOSE)?;
+        match &arguments.close {
+            Closing::Whole(close) | Closing::Split(close) => self.token(&close.token, ZERO, None),
+        }
     }
 }
