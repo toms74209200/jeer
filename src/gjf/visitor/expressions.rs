@@ -2,7 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
-use super::primaries::Primary;
+use super::primaries::{Ended, Parameterized, Primary};
 use super::selectors::{Enclosed, Referenced};
 use super::statements::Collapse;
 use super::{
@@ -97,6 +97,7 @@ pub(super) type Segment<'n> = (Option<&'n Token>, &'n Token, Option<&'n Node>);
 pub(super) enum Head<'n> {
     Node(&'n Node, Vec<Index<'n>>),
     Type(Vec<Segment<'n>>),
+    Parameterized(Parameterized<'n>),
     Primary(Primary<'n>, &'n Node, Vec<Index<'n>>),
     Reference(Referenced<'n>, &'n Node, Vec<Index<'n>>),
     Enclosed(Enclosed<'n>, &'n Node, Vec<Index<'n>>),
@@ -721,7 +722,8 @@ impl<'a> Visitor<'a> {
                     ..,
                 )
                 | Head::Reference(..)
-                | Head::Type(_) => Opening::Plain,
+                | Head::Type(_)
+                | Head::Parameterized(_) => Opening::Plain,
             };
             match opening {
                 Opening::Anonymous => self.builder.add(OPEN_ZERO)?,
@@ -768,6 +770,10 @@ impl<'a> Visitor<'a> {
                 }
                 Head::Type(segments) => {
                     self.parameterized(&segments)?;
+                    Vec::new()
+                }
+                Head::Parameterized(parameterized) => {
+                    self.parameterized_type(Ended::Parameterized(parameterized), start)?;
                     Vec::new()
                 }
                 Head::Primary(primary, node, indices) => {

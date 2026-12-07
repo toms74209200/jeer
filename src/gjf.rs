@@ -2942,6 +2942,78 @@ mod tests {
     }
 
     #[test]
+    fn when_compilation_unit_with_a_generic_qualifier_over_a_type_without_arguments_then_returns_deferred()
+     {
+        let typed = parser::parse("class A{void f(){x=A<B>::m;}}").unwrap();
+        let plain = parser::parse("class A{void f(){x=A::m;}}").unwrap();
+        let source = "class A{void f(){x=A::m;}}";
+        let parsed = Node::from(&plain);
+        let input = input::build(source, &parsed.tokens());
+        let tree = significant(&parsed);
+        let mut visitor = Visitor {
+            builder: Builder::from(&input),
+            source,
+            decoded: &plain.text,
+            hug_points: HashMap::new(),
+            not_huggable: std::collections::HashSet::new(),
+            type_annotations: std::collections::HashSet::new(),
+            markdown_positions: HashMap::new(),
+        };
+
+        let visited = visitor.compilation_unit(&typed.unit, &tree);
+
+        assert_eq!(visited, Err(Unformatted::Deferred));
+    }
+
+    #[test]
+    fn when_compilation_unit_with_a_generic_member_qualifier_over_a_member_without_arguments_then_returns_deferred()
+     {
+        let typed = parser::parse("class A{void f(){x=A<B>.C<D>::m;}}").unwrap();
+        let plain = parser::parse("class A{void f(){x=A<B>.C::m;}}").unwrap();
+        let source = "class A{void f(){x=A<B>.C::m;}}";
+        let parsed = Node::from(&plain);
+        let input = input::build(source, &parsed.tokens());
+        let tree = significant(&parsed);
+        let mut visitor = Visitor {
+            builder: Builder::from(&input),
+            source,
+            decoded: &plain.text,
+            hug_points: HashMap::new(),
+            not_huggable: std::collections::HashSet::new(),
+            type_annotations: std::collections::HashSet::new(),
+            markdown_positions: HashMap::new(),
+        };
+
+        let visited = visitor.compilation_unit(&typed.unit, &tree);
+
+        assert_eq!(visited, Err(Unformatted::Deferred));
+    }
+
+    #[test]
+    fn when_compilation_unit_with_a_generic_declared_type_over_a_type_without_arguments_then_returns_deferred()
+     {
+        let typed = parser::parse("class A{B<C> x;}").unwrap();
+        let plain = parser::parse("class A{B x;}").unwrap();
+        let source = "class A{B x;}";
+        let parsed = Node::from(&plain);
+        let input = input::build(source, &parsed.tokens());
+        let tree = significant(&parsed);
+        let mut visitor = Visitor {
+            builder: Builder::from(&input),
+            source,
+            decoded: &plain.text,
+            hug_points: HashMap::new(),
+            not_huggable: std::collections::HashSet::new(),
+            type_annotations: std::collections::HashSet::new(),
+            markdown_positions: HashMap::new(),
+        };
+
+        let visited = visitor.compilation_unit(&typed.unit, &tree);
+
+        assert_eq!(visited, Err(Unformatted::Deferred));
+    }
+
+    #[test]
     fn when_compilation_unit_with_qualified_names_without_their_reference_then_returns_deferred() {
         let source = "class A{int x=a.b::m;}";
         let mut referenced = parser::parse(source).unwrap();

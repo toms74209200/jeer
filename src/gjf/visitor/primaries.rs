@@ -3,6 +3,7 @@ use super::declarations::NODE;
 use super::expressions::{self, Argued, Link};
 use super::selectors::{Base, Named};
 use super::types::ClassArguments;
+use super::types::TYPE_ARGUMENTS;
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -15,7 +16,7 @@ use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{Head, Qualident, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
-use crate::parser::syntax::{Node, NodeKind};
+use crate::parser::syntax::Node;
 use crate::parser::types::{ArgumentType, Dimension, TypeArguments};
 
 #[derive(Clone, Copy)]
@@ -45,6 +46,28 @@ pub(super) enum TypeHead<'a> {
         &'a [(Lexeme, (Lexeme, Option<TypeArguments>))],
         &'a [Dimension],
     ),
+}
+
+pub(super) struct Parameterized<'a> {
+    class: Class<'a>,
+    arguments: &'a TypeArguments,
+    arguments_node: &'a Node,
+}
+
+pub(super) enum Class<'a> {
+    Names(&'a Token, &'a [(Lexeme, Lexeme)]),
+    Member(Selected<'a>),
+}
+
+pub(super) struct Selected<'a> {
+    parameterized: Box<Parameterized<'a>>,
+    links: Vec<Link<'a>>,
+    last: Link<'a>,
+}
+
+pub(super) enum Ended<'a> {
+    Parameterized(Parameterized<'a>),
+    Selected(Selected<'a>),
 }
 
 enum Started<'a> {
@@ -293,6 +316,30 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
+    pub(super) fn parameterized_type(
+        &mut self,
+        ended: Ended<'a>,
+        start: usize,
+    ) -> Result<(), Unformatted> {
+        match ended {
+            Ended::Parameterized(parameterized) => {
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                match parameterized.class {
+                    Class::Names(name, fields) => self.typed_names(name, fields)?,
+                    Class::Member(selected) => {
+                        self.parameterized_type(Ended::Selected(selected), start)?
+                    }
+                }
+                self.typed_type_arguments(parameterized.arguments, parameterized.arguments_node)
+            }
+            Ended::Selected(selected) => self.dotted(
+                Some(expressions::Head::Parameterized(*selected.parameterized)),
+                selected.links.into_iter().chain([selected.last]).collect(),
+                start,
+            ),
+        }
+    }
+
     pub(super) fn typed_head(
         &mut self,
         primary: &Primary<'a>,
@@ -376,74 +423,51 @@ impl<'a> Visitor<'a> {
                 self.typed_dimensions(std::iter::once(first).chain(dimensions), node)?;
                 self.builder.add(CLOSE)
             }
-            Primary::Type(TypeHead::Generic(name, fields, arguments, [], [])) => {
-                self.sync(node)?;
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                self.typed_names(name, fields)?;
-                for arguments_node in node
-                    .children
-                    .iter()
-                    .filter_map(NODE)
-                    .filter(|child| child.kind == NodeKind::TypeArguments)
-                    .take(1)
-                {
-                    self.typed_type_arguments(arguments, arguments_node)?;
-                }
-                Ok(())
-            }
-            Primary::Type(TypeHead::Generic(
-                name,
-                fields,
-                arguments,
-                [before @ .., last @ (_, (_, last_arguments))],
-                [],
-            )) => {
-                let (headed, linked) = before.split_at(
-                    before
-                        .iter()
-                        .rposition(|(_, (_, arguments))| arguments.is_some())
-                        .map_or(0, |at| at + 1),
-                );
-                let head = expressions::Head::Primary(
-                    Primary::Type(TypeHead::Generic(name, fields, arguments, headed, &[])),
-                    node,
-                    Vec::new(),
-                );
-                let links: Vec<Link<'a>> = linked
-                    .iter()
-                    .chain([last])
-                    .map(|(dot, (member, _))| Link {
-                        dot: Some(&dot.token),
-                        name: &member.token,
-                        call: None,
-                        indices: Vec::new(),
-                        end: member.token.end,
-                    })
-                    .collect();
-                self.sync(node)?;
-                match last_arguments {
-                    None => self.dotted(Some(head), links, name.start),
-                    Some(last_arguments) => {
-                        self.builder.add(OPEN_PLUS_FOUR)?;
-                        self.dotted(Some(head), links, name.start)?;
-                        for arguments_node in node
-                            .children
-                            .iter()
-                            .filter_map(NODE)
-                            .filter(|child| child.kind == NodeKind::TypeArguments)
-                            .skip(
-                                1 + before
-                                    .iter()
-                                    .filter(|(_, (_, arguments))| arguments.is_some())
-                                    .count(),
-                            )
-                            .take(1)
-                        {
-                            self.typed_type_arguments(last_arguments, arguments_node)?;
+            Primary::Type(TypeHead::Generic(name, fields, arguments, members, [])) => {
+                let mut nodes = node.children.iter().filter_map(TYPE_ARGUMENTS);
+                let first = Parameterized {
+                    class: Class::Names(name, fields),
+                    arguments,
+                    arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
+                };
+                let ended = members.iter().try_fold(
+                    Ended::Parameterized(first),
+                    |ended, (dot, (member, member_arguments))| {
+                        let link = Link {
+                            dot: Some(&dot.token),
+                            name: &member.token,
+                            call: None,
+                            indices: Vec::new(),
+                            end: member.token.end,
+                        };
+                        let selected = match ended {
+                            Ended::Parameterized(parameterized) => Selected {
+                                parameterized: Box::new(parameterized),
+                                links: Vec::new(),
+                                last: link,
+                            },
+                            Ended::Selected(Selected {
+                                parameterized,
+                                links,
+                                last,
+                            }) => Selected {
+                                parameterized,
+                                links: links.into_iter().chain([last]).collect(),
+                                last: link,
+                            },
+                        };
+                        match member_arguments {
+                            None => Ok(Ended::Selected(selected)),
+                            Some(member_arguments) => Ok(Ended::Parameterized(Parameterized {
+                                class: Class::Member(selected),
+                                arguments: member_arguments,
+                                arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
+                            })),
                         }
-                        Ok(())
-                    }
-                }
+                    },
+                )?;
+                self.sync(node)?;
+                self.parameterized_type(ended, name.start)
             }
             Primary::Type(TypeHead::Generic(
                 name,

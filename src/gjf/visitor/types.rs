@@ -5,10 +5,20 @@ use super::{
 };
 use crate::parser::grammar::Closing;
 use crate::parser::modifiers::Annotation;
-use crate::parser::syntax::{Node, NodeKind};
+use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{
     Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Type, TypeArguments,
     TypeOrVoid,
+};
+
+pub(super) const TYPE_ARGUMENTS: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
+    Element::Node(
+        node @ Node {
+            kind: NodeKind::TypeArguments,
+            ..
+        },
+    ) => Some(node),
+    Element::Node(_) | Element::Token(_) => None,
 };
 
 pub(super) trait TypedArgument<'a> {
@@ -45,18 +55,14 @@ impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for TypeArguments<X> {
         class: &'a ClassType<C>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        visitor.builder.add(OPEN_PLUS_FOUR)?;
-        visitor.typed_class_name(annotations, class, node)?;
-        for arguments_node in node
+        let arguments_node = node
             .children
             .iter()
-            .filter_map(NODE)
-            .filter(|child| child.kind == NodeKind::TypeArguments)
-            .take(1)
-        {
-            visitor.typed_type_arguments(self, arguments_node)?;
-        }
-        Ok(())
+            .find_map(TYPE_ARGUMENTS)
+            .ok_or(Unformatted::Deferred)?;
+        visitor.builder.add(OPEN_PLUS_FOUR)?;
+        visitor.typed_class_name(annotations, class, node)?;
+        visitor.typed_type_arguments(self, arguments_node)
     }
 }
 
