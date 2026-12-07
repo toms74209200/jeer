@@ -14,6 +14,8 @@ use crate::parser::types::{ArgumentType, TypeArguments};
 pub(super) type Qualifier<'a, 'q> =
     &'q dyn Fn(&mut Visitor<'a>, &'a Node) -> Result<(), Unformatted>;
 
+type Pair<'a> = (&'a Token, &'a Token);
+
 type Called<'a> = (Option<&'a TypeArguments<ArgumentType>>, &'a Call);
 
 #[derive(Clone, Copy)]
@@ -36,7 +38,6 @@ enum Ending<'a> {
     Call(Called<'a>),
     Selected(&'a Token, &'a Token),
     Invoked(&'a Token, &'a Token, Called<'a>),
-    Through(&'a Token, &'a Token, &'a Token, &'a Select),
 }
 
 struct Field<'a> {
@@ -177,10 +178,14 @@ impl<'a> Visitor<'a> {
                 })
             }
             ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Name(name, named)) => {
-                let (segments, ending): (&'a [(Lexeme, Segment)], Ending<'a>) = match *named {
-                    Named::Called(called) => (&[], Ending::Call(called)),
+                let (segments, through, ending): (
+                    &'a [(Lexeme, Segment)],
+                    Vec<Pair<'a>>,
+                    Ending<'a>,
+                ) = match *named {
+                    Named::Called(called) => (&[], Vec::new(), Ending::Call(called)),
                     Named::Selected(dot, Select::Field(name)) => {
-                        (&[], Ending::Selected(dot, &name.token))
+                        (&[], Vec::new(), Ending::Selected(dot, &name.token))
                     }
                     Named::Selected(
                         dot,
@@ -191,14 +196,15 @@ impl<'a> Visitor<'a> {
                         }),
                     ) => (
                         &[],
+                        Vec::new(),
                         Ending::Invoked(dot, &name.token, (arguments.as_ref(), call)),
                     ),
-                    Named::Qualident(segments, None) => (segments, Ending::Named),
+                    Named::Qualident(segments, None) => (segments, Vec::new(), Ending::Named),
                     Named::Qualident(segments, Some(End::Index(index))) => {
-                        (segments, Ending::Index(index))
+                        (segments, Vec::new(), Ending::Index(index))
                     }
                     Named::Qualident(segments, Some(End::Call(call))) => {
-                        (segments, Ending::Call((None, call)))
+                        (segments, Vec::new(), Ending::Call((None, call)))
                     }
                     Named::Qualident(segments, Some(End::Dotted(dot, qualified))) => {
                         match qualified.as_ref() {
@@ -208,22 +214,43 @@ impl<'a> Visitor<'a> {
                                 call,
                             }) => (
                                 segments,
+                                Vec::new(),
                                 Ending::Invoked(
                                     &dot.token,
                                     &name.token,
                                     (arguments.as_ref(), call),
                                 ),
                             ),
-                            Qualified::This(this) => {
-                                (segments, Ending::Selected(&dot.token, &this.token))
-                            }
-                            Qualified::Super(keyword, SuperSuffix::Select(selected, select)) => (
+                            Qualified::This(this) => (
                                 segments,
-                                Ending::Through(
-                                    &dot.token,
-                                    &keyword.token,
+                                Vec::new(),
+                                Ending::Selected(&dot.token, &this.token),
+                            ),
+                            Qualified::Super(
+                                keyword,
+                                SuperSuffix::Select(selected, Select::Field(name)),
+                            ) => (
+                                segments,
+                                vec![(&dot.token, &keyword.token)],
+                                Ending::Selected(&selected.token, &name.token),
+                            ),
+                            Qualified::Super(
+                                keyword,
+                                SuperSuffix::Select(
+                                    selected,
+                                    Select::Invoked(Invoked {
+                                        arguments,
+                                        name,
+                                        call,
+                                    }),
+                                ),
+                            ) => (
+                                segments,
+                                vec![(&dot.token, &keyword.token)],
+                                Ending::Invoked(
                                     &selected.token,
-                                    select,
+                                    &name.token,
+                                    (arguments.as_ref(), call),
                                 ),
                             ),
                             Qualified::Class(_)
@@ -235,23 +262,18 @@ impl<'a> Visitor<'a> {
                         }
                     }
                 };
-                let named: Option<Vec<(&'a Token, &'a Token)>> = segments
+                let named: Option<Vec<Pair<'a>>> = segments
                     .iter()
                     .map(|(dot, segment)| match segment {
                         Segment::Field(name) => Some((&dot.token, &name.token)),
                         Segment::Typed(..) => None,
                     })
+                    .chain(through.into_iter().map(Some))
                     .chain(
                         match ending {
                             Ending::Invoked(dot, name, _) | Ending::Selected(dot, name) => {
                                 vec![(dot, name)]
                             }
-                            Ending::Through(
-                                dot,
-                                keyword,
-                                selected,
-                                Select::Field(name) | Select::Invoked(Invoked { name, .. }),
-                            ) => vec![(dot, keyword), (selected, &name.token)],
                             Ending::Named | Ending::Index(_) | Ending::Call(_) => Vec::new(),
                         }
                         .into_iter()
@@ -260,16 +282,7 @@ impl<'a> Visitor<'a> {
                     .collect();
                 let called = match ending {
                     Ending::Call(call) | Ending::Invoked(_, _, call) => Some(call),
-                    Ending::Through(
-                        ..,
-                        Select::Invoked(Invoked {
-                            arguments, call, ..
-                        }),
-                    ) => Some((arguments.as_ref(), call)),
-                    Ending::Named
-                    | Ending::Index(_)
-                    | Ending::Selected(..)
-                    | Ending::Through(.., Select::Field(_)) => None,
+                    Ending::Named | Ending::Index(_) | Ending::Selected(..) => None,
                 };
                 match (named, selected()) {
                     (None, _) | (_, None) => self.scan(node),
@@ -279,8 +292,7 @@ impl<'a> Visitor<'a> {
                             Ending::Named
                             | Ending::Call(_)
                             | Ending::Selected(..)
-                            | Ending::Invoked(..)
-                            | Ending::Through(..) => None,
+                            | Ending::Invoked(..) => None,
                         }
                         .into_iter()
                         .chain(pending)
