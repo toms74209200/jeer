@@ -1195,6 +1195,120 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/cleanup-escaped-modifier/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-escaped-modifier/expected.java"),
             ),
+            (
+                include_str!("../tests/fixtures/gjf/types-annotated-arguments/input.java"),
+                include_str!("../tests/fixtures/gjf/types-annotated-arguments/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/types-annotated-wildcard/input.java"),
+                include_str!("../tests/fixtures/gjf/types-annotated-wildcard/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/types-annotated-generic-arguments/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/types-annotated-generic-arguments/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/primitive-cast-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/primitive-cast-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/primitive-cast-intersection-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/primitive-cast-intersection-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/void-cast-annotated-after-comment/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-annotated-after-comment/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/void-cast-annotated-after-newline/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-intersection-annotated-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-intersection-annotated-after-comment/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-intersection-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-intersection-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-intersection-annotations-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-intersection-annotations-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-intersection-first-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-cast-intersection-first-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-type-argument-annotated-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-type-argument-annotated-after-comment/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-type-argument-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-type-argument-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-type-parameter-bound-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-type-parameter-bound-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-wildcard-bound-annotated-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-wildcard-bound-annotated-after-comment/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-wildcard-bound-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-wildcard-bound-annotated-after-newline/expected.java"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -1716,11 +1830,7 @@ mod tests {
 
     #[test]
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
-        let cases = [
-            "/// `a \u{2028}b`\nclass A {}\n",
-            include_str!("../tests/fixtures/gjf/types-annotated-arguments/input.java"),
-            include_str!("../tests/fixtures/gjf/types-annotated-wildcard/input.java"),
-        ];
+        let cases = ["/// `a \u{2028}b`\nclass A {}\n"];
         for input in cases {
             let unit = parser::parse(input).ok();
 
