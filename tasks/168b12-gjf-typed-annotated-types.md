@@ -8,7 +8,7 @@ Annotated types (visitAnnotatedType's arms): a base with type annotations, a mem
 - an annotated qualified type, `List<@A a.B>`: javac puts the annotations on the innermost select (insertAnnotationsToMostInner), so GJF visits it as visitDot with an annotated head
 - a member with annotations, `List<a.@A B>` and `List<a.@A B<C>>`: visitAnnotatedType's MemberSelect arm (the qualifier, `.`, visitAnnotations, breakToFill, the name)
 - a qualified type with type arguments before its last member, `Outer<T>.Inner` and `List<Outer<T>.Inner>`: visitMemberSelect's visitDot over a parameterized type
-- the class type of a class instance creation, which typed_head's `Created::Class` arm still scans: `new B<` then `@A void>()` (void-creator-type-argument-annotated-after-newline), and the cases above in a creator
+- the cases above in the class type of a class instance creation (`new a.@A B()`, `new @A a.B()`, `new A<T>.B()`), which the typed creator visits hand to `typed_class_type` since task 168b4 (`new B<@A void>()` and an unqualified annotated creator are visited typed)
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first, and the fixtures above pass with their skip markers deleted, each rejected one with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
