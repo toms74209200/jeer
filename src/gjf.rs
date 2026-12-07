@@ -832,6 +832,12 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-method-ref/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-method-reference-qualifiers/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-method-reference-qualifiers/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/cleanup-lambda-parens/input.java"),
                 include_str!("../tests/fixtures/gjf/cleanup-lambda-parens/expected.java"),
             ),

@@ -176,7 +176,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_argument_type(
+    pub(super) fn typed_argument_type(
         &mut self,
         argument: &'a ArgumentType,
         node: &'a Node,

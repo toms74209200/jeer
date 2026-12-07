@@ -7,8 +7,8 @@ use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::creators::Created;
 use crate::parser::names::Read;
 use crate::parser::operators::Operand;
-use crate::parser::selectors::{Head, Qualident};
-use crate::parser::syntax::{Element, Node};
+use crate::parser::selectors::{Head, Qualident, SuperSuffix};
+use crate::parser::syntax::Node;
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_operand(
@@ -17,27 +17,37 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         match operand {
-            Operand::Headed(head, rest) if rest.is_empty() => self.typed_head(head, node),
-            Operand::Named(named)
-                if named.rest.is_empty()
-                    && matches!(
-                        &named.read,
-                        Read::Qualified(Qualident { segments, end: None }) if segments.is_empty()
-                    ) =>
-            {
-                self.sync(node)?;
-                self.token(&named.name.token, ZERO, None)
+            Operand::Headed(head, rest) => {
+                self.typed_selectors(rest, node, &|visitor, base| visitor.typed_head(head, base))
             }
-            Operand::Parenthesized(parenthesized, rest) if rest.is_empty() => {
-                self.sync(node)?;
-                self.token(&parenthesized.open.token, ZERO, None)?;
-                for inner in node.children.iter().filter_map(|child| match child {
-                    Element::Node(inner) => Some(inner),
-                    Element::Token(_) => None,
-                }) {
-                    self.typed_expression(&parenthesized.expression, inner)?;
-                }
-                self.token(&parenthesized.close.token, ZERO, None)
+            Operand::Named(named) => {
+                self.typed_selectors(&named.rest, node, &|visitor, base| match &named.read {
+                    Read::Qualified(Qualident {
+                        segments,
+                        end: None,
+                    }) if segments.is_empty() => {
+                        visitor.sync(base)?;
+                        visitor.token(&named.name.token, ZERO, None)
+                    }
+                    Read::Referenced { fields } if fields.is_empty() => {
+                        visitor.sync(base)?;
+                        visitor.token(&named.name.token, ZERO, None)
+                    }
+                    Read::Qualified(_)
+                    | Read::Referenced { .. }
+                    | Read::Typed { .. }
+                    | Read::ClassLiteral { .. } => visitor.scan(base),
+                })
+            }
+            Operand::Parenthesized(parenthesized, rest) => {
+                self.typed_selectors(rest, node, &|visitor, base| {
+                    visitor.sync(base)?;
+                    visitor.token(&parenthesized.open.token, ZERO, None)?;
+                    for inner in base.children.iter().filter_map(NODE) {
+                        visitor.typed_expression(&parenthesized.expression, inner)?;
+                    }
+                    visitor.token(&parenthesized.close.token, ZERO, None)
+                })
             }
             Operand::Prefix(operator, operand) => {
                 self.sync(node)?;
@@ -160,6 +170,12 @@ impl<'a> Visitor<'a> {
                     first, more, empty, ..
                 } => self.typed_sized_array(&creator.new, (first, more), empty, node),
             },
+            Head::Super(keyword, SuperSuffix::Reference(reference)) => {
+                self.typed_reference(reference, node, &|visitor, base| {
+                    visitor.sync(base)?;
+                    visitor.token(&keyword.token, ZERO, None)
+                })
+            }
             Head::Negative(minus, literal) => {
                 self.sync(node)?;
                 self.token(&minus.token, ZERO, None)?;
