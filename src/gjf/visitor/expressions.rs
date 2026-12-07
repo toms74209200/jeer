@@ -2872,6 +2872,7 @@ mod tests {
             ("x = a;", "a;", ExpressionKind::Identifier, 1),
             ("x = a.b;", "a.b", ExpressionKind::MemberSelect, 1),
             ("x = a.b();", "a.b", other(NodeKind::MethodCall), 1),
+            ("x = a.<T>f();", "a.", other(NodeKind::MethodCall), 1),
             ("x = a[0];", "a[", other(NodeKind::ArrayAccess), 1),
             ("x = a.B.this;", "a.B", ExpressionKind::MemberSelect, 1),
             ("x = a.B.super.f();", "a.B", other(NodeKind::MethodCall), 1),
