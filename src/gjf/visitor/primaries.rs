@@ -9,13 +9,13 @@ use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::Created;
 use crate::parser::creators::Creator;
 use crate::parser::grammar::Lexeme;
-use crate::parser::names::{Arrayed, BasicTerm, Read, Typed};
+use crate::parser::names::{Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{Head, Qualident, Reference, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
-use crate::parser::types::Dimension;
+use crate::parser::types::{Dimension, TypeArguments};
 
 #[derive(Clone, Copy)]
 pub(super) enum Primary<'a> {
@@ -35,6 +35,12 @@ pub(super) enum TypeHead<'a> {
         &'a Token,
         &'a [(Lexeme, Lexeme)],
         &'a Dimension,
+        &'a [Dimension],
+    ),
+    Generic(
+        &'a Token,
+        &'a [(Lexeme, Lexeme)],
+        &'a TypeArguments,
         &'a [Dimension],
     ),
 }
@@ -127,9 +133,22 @@ impl<'a> Visitor<'a> {
                         literal,
                     ),
                     Read::Typed {
-                        typed: Typed::Generic(_),
-                        ..
-                    } => Base::Selected,
+                        fields,
+                        typed:
+                            Typed::Generic(Generic {
+                                arguments,
+                                members,
+                                dimensions,
+                            }),
+                    } => match members.as_slice() {
+                        [] => Base::Primary(Primary::Type(TypeHead::Generic(
+                            &named.name.token,
+                            fields,
+                            arguments,
+                            dimensions,
+                        ))),
+                        [_, ..] => Base::Selected,
+                    },
                 };
                 self.typed_selectors(&named.rest, node, &base)
             }
@@ -330,6 +349,24 @@ impl<'a> Visitor<'a> {
                     self.typed_names(name, fields)?;
                 }
                 self.typed_dimensions(std::iter::once(first).chain(dimensions), node)?;
+                self.builder.add(CLOSE)
+            }
+            Primary::Type(TypeHead::Generic(name, fields, arguments, [])) => {
+                self.sync(node)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.typed_names(name, fields)?;
+                self.typed_parameters(arguments, node)
+            }
+            Primary::Type(TypeHead::Generic(name, fields, arguments, dimensions @ [_, ..])) => {
+                self.sync(node)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                for class in node.children.iter().filter_map(NODE).take(1) {
+                    self.typed_head(
+                        &Primary::Type(TypeHead::Generic(name, fields, arguments, &[])),
+                        class,
+                    )?;
+                }
+                self.typed_dimensions(dimensions, node)?;
                 self.builder.add(CLOSE)
             }
             Primary::Negative(minus, literal) => {
