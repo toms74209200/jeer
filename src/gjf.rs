@@ -832,6 +832,16 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-method-ref/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-array-access/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-array-access/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-array-access-anonymous-class/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-array-access-anonymous-class/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-method-reference-qualifiers/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/expr-method-reference-qualifiers/expected.java"
