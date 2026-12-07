@@ -37,7 +37,7 @@ pub(super) enum Base<'a> {
     Name(&'a Token, Named<'a>),
     Primary(Primary<'a>),
     Literal(&'a Token, &'a [(Lexeme, Lexeme)], &'a ClassLiteral),
-    Fields(&'a Token, &'a [(Lexeme, Lexeme)]),
+    Referenced(&'a Token, &'a [(Lexeme, Lexeme)], &'a Reference),
     Classed(TypeHead<'a>, &'a ClassLiteral),
     Selected,
 }
@@ -150,12 +150,7 @@ impl<'a> Visitor<'a> {
                     Rest::Reference(reference) => {
                         return ControlFlow::Break(Selection::Referenced(
                             Referenced {
-                                qualifier: match (rest.split_at(at).0, base) {
-                                    ([], Base::Fields(name, fields)) => {
-                                        Qualifying::Names(name, fields)
-                                    }
-                                    (before, _) => Qualifying::Selected(before, *base),
-                                },
+                                qualifier: Qualifying::Selected(rest.split_at(at).0, *base),
                                 reference,
                             },
                             pending,
@@ -606,7 +601,18 @@ impl<'a> Visitor<'a> {
                 }
                 Ok(())
             }
-            (Selection::Based(..), Base::Fields(..) | Base::Selected) => self.scan(node),
+            (Selection::Based(pending, later), Base::Referenced(name, fields, reference)) => {
+                typed_referenced(
+                    self,
+                    Referenced {
+                        qualifier: Qualifying::Names(name, fields),
+                        reference,
+                    },
+                    pending,
+                    later,
+                )
+            }
+            (Selection::Based(..), Base::Selected) => self.scan(node),
         }
     }
 
