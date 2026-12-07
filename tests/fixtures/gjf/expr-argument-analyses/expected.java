@@ -22,6 +22,13 @@
     })
 class T {
   void m() {
+    g(
+        "%s aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "b",
+        cccccccccccccccccccccccccc, ddddddddddddddddddddddddd);
+    a.ffff(x ->
+            yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy.zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz(
+                wwwwwwwwwwwwwwwwwwwwwwwww))
+        .g();
     g(x = "%s aaaaaaaaaaaaaaaaaaaaaaaaaaaa", yyyyyyyyyyyyyyyyyyyyyyy, zzzzzzzzzzzzzzzzzzzzzzzzz);
     g(
         a ? "%s" : "b",
