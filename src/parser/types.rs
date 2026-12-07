@@ -135,6 +135,12 @@ pub(crate) enum TypeOrVoid {
 #[derive(Clone)]
 pub(crate) struct Unrestricted<T>(pub(super) T);
 
+impl<T> AsRef<T> for Unrestricted<T> {
+    fn as_ref(&self) -> &T {
+        &self.0
+    }
+}
+
 pub(crate) enum Ending<V = Unrestricted<TypeOrVoid>, T = Unrestricted<Type>> {
     Void(V),
     Open(T),
@@ -1089,7 +1095,7 @@ mod tests {
         let unrestricted: Take = &|p| {
             p.read(super::UNRESTRICTED_TYPE).map(|output| {
                 Element::Node(p.weave(super::super::projection::project(
-                    super::super::projection::Construct::from(output),
+                    super::super::projection::Construct::Type(output.as_ref().clone()),
                 )))
             })
         };
