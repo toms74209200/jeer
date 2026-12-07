@@ -2,6 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
+use super::selectors::Qualifier;
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO,
@@ -91,9 +92,17 @@ pub(super) struct Link<'n> {
 
 pub(super) type Segment<'n> = (Option<&'n Token>, &'n Token, Option<&'n Node>);
 
-pub(super) enum Head<'n> {
+#[derive(Clone, Copy)]
+pub(super) enum Opening {
+    Anonymous,
+    Created,
+    Plain,
+}
+
+pub(super) enum Head<'n, 'q> {
     Node(&'n Node, Vec<Index<'n>>),
     Type(Vec<Segment<'n>>),
+    Primary(Qualifier<'n, 'q>, Opening, &'n Node, Vec<Index<'n>>),
 }
 
 struct Listed<'n> {
@@ -594,7 +603,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn dotted(
         &mut self,
-        head: Option<Head<'a>>,
+        head: Option<Head<'a, '_>>,
         links: Vec<Link<'a>>,
         start: usize,
     ) -> Result<(), Unformatted> {
@@ -638,7 +647,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn chain(
         &mut self,
-        head: Option<Head<'a>>,
+        head: Option<Head<'a, '_>>,
         links: Vec<Link<'a>>,
         start: usize,
     ) -> Result<(), Unformatted> {
@@ -656,7 +665,8 @@ impl<'a> Visitor<'a> {
                             }))
                         )
                 }
-                Head::Type(_) => false,
+                Head::Primary(_, Opening::Anonymous, ..) => true,
+                Head::Primary(_, Opening::Created | Opening::Plain, ..) | Head::Type(_) => false,
             };
             match anonymous {
                 true => self.builder.add(OPEN_ZERO)?,
@@ -686,6 +696,24 @@ impl<'a> Visitor<'a> {
                 Head::Type(segments) => {
                     self.parameterized(&segments)?;
                     Vec::new()
+                }
+                Head::Primary(visit, opening, node, indices) => {
+                    match opening {
+                        Opening::Created => {
+                            for arguments in node
+                                .children
+                                .iter()
+                                .filter_map(NODE)
+                                .filter(|child| child.kind == NodeKind::Arguments)
+                                .take(1)
+                            {
+                                self.do_not_hug(arguments);
+                            }
+                        }
+                        Opening::Anonymous | Opening::Plain => {}
+                    }
+                    visit(self, node)?;
+                    indices
                 }
             };
             match anonymous {

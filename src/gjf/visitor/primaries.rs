@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
-use super::expressions::Argued;
+use super::expressions::{Argued, Opening};
 use super::selectors::{Base, Named};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
@@ -52,7 +52,9 @@ impl<'a> Visitor<'a> {
                         &keyword.token,
                         Named::Called((Some(arguments), call)),
                     )),
-                    Head::Super(_, SuperSuffix::Select(..)) => Started::Based(Base::Selected),
+                    Head::Super(keyword, SuperSuffix::Select(dot, select)) => Started::Based(
+                        Base::Name(&keyword.token, Named::Selected(&dot.token, select)),
+                    ),
                     Head::Literal(literal) => Started::Primary(Primary::Literal(literal)),
                     Head::Negative(minus, literal) => {
                         Started::Primary(Primary::Negative(minus, literal))
@@ -64,11 +66,33 @@ impl<'a> Visitor<'a> {
                     }
                 };
                 match started {
-                    Started::Primary(primary) => self.typed_selectors(
-                        rest,
-                        node,
-                        &Base::Primary(&|visitor, base| visitor.typed_head(&primary, base)),
-                    ),
+                    Started::Primary(primary) => {
+                        let opening = match primary {
+                            Primary::Created(Creator {
+                                created: Created::Class(instance),
+                                ..
+                            }) => match instance.body {
+                                Some(_) => Opening::Anonymous,
+                                None => Opening::Created,
+                            },
+                            Primary::Created(Creator {
+                                created: Created::Initialized { .. } | Created::Sized { .. },
+                                ..
+                            })
+                            | Primary::Literal(_)
+                            | Primary::Negative(..)
+                            | Primary::Switch(_)
+                            | Primary::SuperReference(..) => Opening::Plain,
+                        };
+                        self.typed_selectors(
+                            rest,
+                            node,
+                            &Base::Primary(
+                                &|visitor, base| visitor.typed_head(&primary, base),
+                                opening,
+                            ),
+                        )
+                    }
                     Started::Based(base) => self.typed_selectors(rest, node, &base),
                 }
             }
@@ -89,14 +113,17 @@ impl<'a> Visitor<'a> {
             Operand::Parenthesized(parenthesized, rest) => self.typed_selectors(
                 rest,
                 node,
-                &Base::Primary(&|visitor, base| {
-                    visitor.sync(base)?;
-                    visitor.token(&parenthesized.open.token, ZERO, None)?;
-                    for inner in base.children.iter().filter_map(NODE) {
-                        visitor.typed_expression(&parenthesized.expression, inner)?;
-                    }
-                    visitor.token(&parenthesized.close.token, ZERO, None)
-                }),
+                &Base::Primary(
+                    &|visitor, base| {
+                        visitor.sync(base)?;
+                        visitor.token(&parenthesized.open.token, ZERO, None)?;
+                        for inner in base.children.iter().filter_map(NODE) {
+                            visitor.typed_expression(&parenthesized.expression, inner)?;
+                        }
+                        visitor.token(&parenthesized.close.token, ZERO, None)
+                    },
+                    Opening::Plain,
+                ),
             ),
             Operand::Prefix(operator, operand) => {
                 self.sync(node)?;
