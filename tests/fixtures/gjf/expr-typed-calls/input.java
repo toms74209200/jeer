@@ -4,4 +4,5 @@ put(1,  "one",
 x=someVeryLongReceiverName.someVeryLongMethodName(firstArgument).anotherVeryLongMethodName(secondArgument).last();
 x=String.format("%s and %s %s",firstVeryLongArgumentName,secondVeryLongArgumentName,thirdVeryLongArgumentName);
 logger.atInfo().withCause(someVeryLongCauseName).atMostEvery(10, SECONDS).log("message %s",someVeryLongArgument);
+x=foo( y ).bar();x=a.f(x) . <T>g(y);x=o.new I(){enum E{X( 1 )}};
 x=list.stream().map(y->y+1).filter(y->y>someVeryLongThresholdValueName).collect(Collectors.toList());}}

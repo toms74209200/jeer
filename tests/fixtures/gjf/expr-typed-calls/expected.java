@@ -27,6 +27,14 @@ class A {
             firstVeryLongArgumentName, secondVeryLongArgumentName, thirdVeryLongArgumentName);
     logger.atInfo().withCause(someVeryLongCauseName).atMostEvery(10, SECONDS).log(
         "message %s", someVeryLongArgument);
+    x = foo(y).bar();
+    x = a.f(x).<T>g(y);
+    x =
+        o.new I() {
+          enum E {
+            X(1)
+          }
+        };
     x =
         list.stream()
             .map(y -> y + 1)
