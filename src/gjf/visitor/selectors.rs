@@ -17,7 +17,7 @@ use std::ops::ControlFlow;
 pub(super) type Qualifier<'a, 'q> =
     &'q dyn Fn(&mut Visitor<'a>, &'a Node) -> Result<(), Unformatted>;
 
-type Pair<'a> = (&'a Token, &'a Token, Suffix<'a>);
+type Pair<'a> = (&'a Token, &'a Token, Part);
 
 type Called<'a> = (Option<&'a TypeArguments<ArgumentType>>, &'a Call);
 
@@ -83,6 +83,21 @@ enum Ended<'a> {
 enum Ending<'a> {
     Ends(Ended<'a>),
     Selected(&'a Token, &'a Token, Suffix<'a>),
+}
+
+#[derive(Clone, Copy)]
+enum Part {
+    Field,
+    Typed,
+}
+
+impl From<Part> for Suffix<'_> {
+    fn from(part: Part) -> Self {
+        match part {
+            Part::Field => Suffix::Field,
+            Part::Typed => Suffix::Typed,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -385,7 +400,7 @@ impl<'a> Visitor<'a> {
                                 SuperSuffix::Select(selected, Select::Field(name)),
                             ) => (
                                 segments,
-                                vec![(&dot.token, &keyword.token, Suffix::Field)],
+                                vec![(&dot.token, &keyword.token, Part::Field)],
                                 Ending::Selected(&selected.token, &name.token, Suffix::Field),
                             ),
                             Qualified::Super(
@@ -400,7 +415,7 @@ impl<'a> Visitor<'a> {
                                 ),
                             ) => (
                                 segments,
-                                vec![(&dot.token, &keyword.token, Suffix::Field)],
+                                vec![(&dot.token, &keyword.token, Part::Field)],
                                 Ending::Selected(
                                     &selected.token,
                                     &name.token,
@@ -459,18 +474,18 @@ impl<'a> Visitor<'a> {
                 let named: Vec<Pair<'a>> = segments
                     .iter()
                     .map(|(dot, segment)| match segment {
-                        Segment::Field(name) => (&dot.token, &name.token, Suffix::Field),
-                        Segment::Typed(_, name) => (&dot.token, &name.token, Suffix::Typed),
+                        Segment::Field(name) => (&dot.token, &name.token, Part::Field),
+                        Segment::Typed(_, name) => (&dot.token, &name.token, Part::Typed),
                     })
                     .chain(through)
                     .collect();
                 let fields = |before: &[Pair<'a>], last: Field<'a>, later: Vec<Field<'a>>| {
                     before
                         .iter()
-                        .map(|&(dot, name, suffix)| Field {
+                        .map(|&(dot, name, part)| Field {
                             dot,
                             name,
-                            suffix,
+                            suffix: Suffix::from(part),
                             indices: Vec::new(),
                         })
                         .chain(std::iter::once(last))
@@ -504,14 +519,14 @@ impl<'a> Visitor<'a> {
                         };
                         match named.split_last() {
                             None => ((called, trailing), later),
-                            Some((&(dot, last, suffix), before)) => (
+                            Some((&(dot, last, part), before)) => (
                                 (None, Vec::new()),
                                 fields(
                                     before,
                                     Field {
                                         dot,
                                         name: last,
-                                        suffix: called.map_or(suffix, Suffix::Invoked),
+                                        suffix: called.map_or(Suffix::from(part), Suffix::Invoked),
                                         indices: trailing,
                                     },
                                     later,
