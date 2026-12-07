@@ -5,6 +5,7 @@ mod expressions;
 mod lambdas;
 mod operators;
 mod primaries;
+mod selectors;
 mod statements;
 mod types;
 
