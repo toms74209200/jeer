@@ -22,6 +22,11 @@ type Called<'a> = (Option<&'a TypeArguments<ArgumentType>>, &'a Call);
 #[derive(Clone, Copy)]
 pub(super) enum Named<'a> {
     Qualident(&'a [(Lexeme, Segment)], Option<&'a End>),
+    Super {
+        segments: &'a [(Lexeme, Segment)],
+        dot: &'a Token,
+        keyword: &'a Token,
+    },
     Called(Called<'a>),
     Selected(&'a Token, &'a Select),
 }
@@ -36,18 +41,29 @@ pub(super) enum Base<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum Ending<'a> {
+enum Ended<'a> {
     Named,
     Index(&'a Index),
     Call(Called<'a>),
-    Selected(&'a Token, &'a Token),
-    Invoked(&'a Token, &'a Token, Called<'a>),
+}
+
+#[derive(Clone, Copy)]
+enum Ending<'a> {
+    Ends(Ended<'a>),
+    Selected(&'a Token, &'a Token, Suffix<'a>),
+}
+
+#[derive(Clone, Copy)]
+enum Suffix<'a> {
+    Field,
+    Invoked(Called<'a>),
+    Super(&'a Call),
 }
 
 struct Field<'a> {
     dot: &'a Token,
     name: &'a Token,
-    call: Option<Called<'a>>,
+    suffix: Suffix<'a>,
     indices: Vec<&'a Index>,
 }
 
@@ -88,11 +104,13 @@ impl<'a> Visitor<'a> {
             rest.iter()
                 .rev()
                 .try_fold((Vec::new(), Vec::new()), |(pending, later), selector| {
-                    let (dot, name, call) = match selector {
+                    let (dot, name, suffix) = match selector {
                         Rest::Index(index) => {
                             return Some((std::iter::once(index).chain(pending).collect(), later));
                         }
-                        Rest::Dotted(dot, Dotted::Select(Select::Field(name))) => (dot, name, None),
+                        Rest::Dotted(dot, Dotted::Select(Select::Field(name))) => {
+                            (dot, name, Suffix::Field)
+                        }
                         Rest::Dotted(
                             dot,
                             Dotted::Select(Select::Invoked(Invoked {
@@ -100,16 +118,18 @@ impl<'a> Visitor<'a> {
                                 name,
                                 call,
                             })),
-                        ) => (dot, name, Some((arguments.as_ref(), call))),
-                        Rest::Dotted(_, Dotted::Super(..) | Dotted::Created(_))
-                        | Rest::Reference(_) => return None,
+                        ) => (dot, name, Suffix::Invoked((arguments.as_ref(), call))),
+                        Rest::Dotted(dot, Dotted::Super(keyword, call)) => {
+                            (dot, keyword, Suffix::Super(call))
+                        }
+                        Rest::Dotted(_, Dotted::Created(_)) | Rest::Reference(_) => return None,
                     };
                     Some((
                         Vec::new(),
                         std::iter::once(Field {
                             dot: &dot.token,
                             name: &name.token,
-                            call,
+                            suffix,
                             indices: pending,
                         })
                         .chain(later)
@@ -124,12 +144,13 @@ impl<'a> Visitor<'a> {
                 .try_fold((node, Vec::new()), |(outer, later), select| {
                     let (_, end) = visitor.span(outer)?;
                     let (access, indices) = typed_indices(&select.indices, outer)?;
-                    let (inner, call) = match (select.call, access.children.as_slice()) {
-                        (None, [Element::Node(inner), Element::Token(_), Element::Token(_)]) => {
-                            (inner, None)
-                        }
+                    let (inner, call) = match (select.suffix, access.children.as_slice()) {
                         (
-                            Some((None, call)),
+                            Suffix::Field,
+                            [Element::Node(inner), Element::Token(_), Element::Token(_)],
+                        ) => (inner, None),
+                        (
+                            Suffix::Invoked((None, call)),
                             [
                                 Element::Node(inner),
                                 Element::Token(_),
@@ -144,7 +165,7 @@ impl<'a> Visitor<'a> {
                             }),
                         ),
                         (
-                            Some((Some(explicit), call)),
+                            Suffix::Invoked((Some(explicit), call)),
                             [
                                 Element::Node(inner),
                                 Element::Token(_),
@@ -159,6 +180,19 @@ impl<'a> Visitor<'a> {
                                 arguments: Argued::Typed(call, arguments),
                             }),
                         ),
+                        (
+                            Suffix::Super(call),
+                            [Element::Node(callee), Element::Node(arguments)],
+                        ) => match callee.children.as_slice() {
+                            [Element::Node(inner), Element::Token(_), Element::Token(_)] => (
+                                inner,
+                                Some(expressions::Call {
+                                    type_arguments: None,
+                                    arguments: Argued::Typed(call, arguments),
+                                }),
+                            ),
+                            _ => return Err(Unformatted::Deferred),
+                        },
                         _ => return Err(Unformatted::Deferred),
                     };
                     Ok((
@@ -187,10 +221,12 @@ impl<'a> Visitor<'a> {
                     Vec<Pair<'a>>,
                     Ending<'a>,
                 ) = match *named {
-                    Named::Called(called) => (&[], Vec::new(), Ending::Call(called)),
-                    Named::Selected(dot, Select::Field(name)) => {
-                        (&[], Vec::new(), Ending::Selected(dot, &name.token))
-                    }
+                    Named::Called(called) => (&[], Vec::new(), Ending::Ends(Ended::Call(called))),
+                    Named::Selected(dot, Select::Field(name)) => (
+                        &[],
+                        Vec::new(),
+                        Ending::Selected(dot, &name.token, Suffix::Field),
+                    ),
                     Named::Selected(
                         dot,
                         Select::Invoked(Invoked {
@@ -201,15 +237,32 @@ impl<'a> Visitor<'a> {
                     ) => (
                         &[],
                         Vec::new(),
-                        Ending::Invoked(dot, &name.token, (arguments.as_ref(), call)),
+                        Ending::Selected(
+                            dot,
+                            &name.token,
+                            Suffix::Invoked((arguments.as_ref(), call)),
+                        ),
                     ),
-                    Named::Qualident(segments, None) => (segments, Vec::new(), Ending::Named),
+                    Named::Qualident(segments, None) => {
+                        (segments, Vec::new(), Ending::Ends(Ended::Named))
+                    }
+                    Named::Super {
+                        segments,
+                        dot,
+                        keyword,
+                    } => (
+                        segments,
+                        Vec::new(),
+                        Ending::Selected(dot, keyword, Suffix::Field),
+                    ),
                     Named::Qualident(segments, Some(End::Index(index))) => {
-                        (segments, Vec::new(), Ending::Index(index))
+                        (segments, Vec::new(), Ending::Ends(Ended::Index(index)))
                     }
-                    Named::Qualident(segments, Some(End::Call(call))) => {
-                        (segments, Vec::new(), Ending::Call((None, call)))
-                    }
+                    Named::Qualident(segments, Some(End::Call(call))) => (
+                        segments,
+                        Vec::new(),
+                        Ending::Ends(Ended::Call((None, call))),
+                    ),
                     Named::Qualident(segments, Some(End::Dotted(dot, qualified))) => {
                         match qualified.as_ref() {
                             Qualified::Invoked(Invoked {
@@ -219,16 +272,16 @@ impl<'a> Visitor<'a> {
                             }) => (
                                 segments,
                                 Vec::new(),
-                                Ending::Invoked(
+                                Ending::Selected(
                                     &dot.token,
                                     &name.token,
-                                    (arguments.as_ref(), call),
+                                    Suffix::Invoked((arguments.as_ref(), call)),
                                 ),
                             ),
                             Qualified::This(this) => (
                                 segments,
                                 Vec::new(),
-                                Ending::Selected(&dot.token, &this.token),
+                                Ending::Selected(&dot.token, &this.token, Suffix::Field),
                             ),
                             Qualified::Super(
                                 keyword,
@@ -236,7 +289,7 @@ impl<'a> Visitor<'a> {
                             ) => (
                                 segments,
                                 vec![(&dot.token, &keyword.token)],
-                                Ending::Selected(&selected.token, &name.token),
+                                Ending::Selected(&selected.token, &name.token, Suffix::Field),
                             ),
                             Qualified::Super(
                                 keyword,
@@ -251,18 +304,41 @@ impl<'a> Visitor<'a> {
                             ) => (
                                 segments,
                                 vec![(&dot.token, &keyword.token)],
-                                Ending::Invoked(
+                                Ending::Selected(
                                     &selected.token,
                                     &name.token,
-                                    (arguments.as_ref(), call),
+                                    Suffix::Invoked((arguments.as_ref(), call)),
                                 ),
                             ),
-                            Qualified::Class(_)
-                            | Qualified::Super(
-                                _,
-                                SuperSuffix::Call(_) | SuperSuffix::Reference(_),
-                            )
-                            | Qualified::Created(_) => return self.scan(node),
+                            Qualified::Super(keyword, SuperSuffix::Call(call)) => (
+                                segments,
+                                Vec::new(),
+                                Ending::Selected(&dot.token, &keyword.token, Suffix::Super(call)),
+                            ),
+                            Qualified::Super(keyword, SuperSuffix::Reference(reference)) => {
+                                return match rest {
+                                    [] => self.typed_reference(
+                                        reference,
+                                        node,
+                                        &|visitor, qualifier| {
+                                            visitor.typed_selectors(
+                                                &[],
+                                                qualifier,
+                                                &Base::Name(
+                                                    name,
+                                                    Named::Super {
+                                                        segments,
+                                                        dot: &dot.token,
+                                                        keyword: &keyword.token,
+                                                    },
+                                                ),
+                                            )
+                                        },
+                                    ),
+                                    [_, ..] => self.scan(node),
+                                };
+                            }
+                            Qualified::Class(_) | Qualified::Created(_) => return self.scan(node),
                         }
                     }
                 };
@@ -273,58 +349,68 @@ impl<'a> Visitor<'a> {
                         Segment::Typed(..) => None,
                     })
                     .chain(through.into_iter().map(Some))
-                    .chain(
-                        match ending {
-                            Ending::Invoked(dot, name, _) | Ending::Selected(dot, name) => {
-                                vec![(dot, name)]
-                            }
-                            Ending::Named | Ending::Index(_) | Ending::Call(_) => Vec::new(),
-                        }
-                        .into_iter()
-                        .map(Some),
-                    )
                     .collect();
-                let called = match ending {
-                    Ending::Call(call) | Ending::Invoked(_, _, call) => Some(call),
-                    Ending::Named | Ending::Index(_) | Ending::Selected(..) => None,
-                };
                 match (named, selected()) {
                     (None, _) | (_, None) => self.scan(node),
                     (Some(named), Some((pending, later))) => {
-                        let trailing: Vec<&'a Index> = match ending {
-                            Ending::Index(index) => Some(index),
-                            Ending::Named
-                            | Ending::Call(_)
-                            | Ending::Selected(..)
-                            | Ending::Invoked(..) => None,
-                        }
-                        .into_iter()
-                        .chain(pending)
-                        .collect();
-                        let ((head_call, head), selects): (
-                            (Option<Called<'a>>, Vec<&'a Index>),
-                            Vec<Field<'a>>,
-                        ) = match named.split_last() {
-                            None => ((called, trailing), later),
-                            Some((&(dot, last), before)) => (
-                                (None, Vec::new()),
+                        let fields =
+                            |before: &[Pair<'a>], last: Field<'a>, later: Vec<Field<'a>>| {
                                 before
                                     .iter()
                                     .map(|&(dot, name)| Field {
                                         dot,
                                         name,
-                                        call: None,
+                                        suffix: Suffix::Field,
                                         indices: Vec::new(),
                                     })
-                                    .chain(std::iter::once(Field {
+                                    .chain(std::iter::once(last))
+                                    .chain(later)
+                                    .collect::<Vec<Field<'a>>>()
+                            };
+                        let ((head_call, head), selects): (
+                            (Option<Called<'a>>, Vec<&'a Index>),
+                            Vec<Field<'a>>,
+                        ) = match ending {
+                            Ending::Selected(dot, last, suffix) => (
+                                (None, Vec::new()),
+                                fields(
+                                    &named,
+                                    Field {
                                         dot,
                                         name: last,
-                                        call: called,
-                                        indices: trailing,
-                                    }))
-                                    .chain(later)
-                                    .collect(),
+                                        suffix,
+                                        indices: pending,
+                                    },
+                                    later,
+                                ),
                             ),
+                            Ending::Ends(ended) => {
+                                let (called, trailing): (Option<Called<'a>>, Vec<&'a Index>) =
+                                    match ended {
+                                        Ended::Named => (None, pending),
+                                        Ended::Index(index) => {
+                                            (None, std::iter::once(index).chain(pending).collect())
+                                        }
+                                        Ended::Call(call) => (Some(call), pending),
+                                    };
+                                match named.split_last() {
+                                    None => ((called, trailing), later),
+                                    Some((&(dot, last), before)) => (
+                                        (None, Vec::new()),
+                                        fields(
+                                            before,
+                                            Field {
+                                                dot,
+                                                name: last,
+                                                suffix: called
+                                                    .map_or(Suffix::Field, Suffix::Invoked),
+                                                indices: trailing,
+                                            },
+                                            later,
+                                        ),
+                                    ),
+                                }
+                            }
                         };
                         match (head_call, head.as_slice(), selects.as_slice()) {
                             (None, [], []) => {
