@@ -133,7 +133,7 @@ pub(crate) enum TypeOrVoid {
 }
 
 #[derive(Clone)]
-pub(crate) struct Unrestricted<T>(pub(super) T);
+pub(crate) struct Unrestricted<T>(pub(crate) T);
 
 pub(crate) enum Ending<V = Unrestricted<TypeOrVoid>, T = Unrestricted<Type>> {
     Void(V),
