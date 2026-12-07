@@ -3,14 +3,14 @@ use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
 use super::primaries::Primary;
-use super::selectors::Referenced;
+use super::selectors::{Enclosed, Referenced};
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO,
     OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
-use crate::parser::creators::{Created, Creator, Instance};
+use crate::parser::creators::{Created, Creator, Inner, Instance};
 use crate::parser::operators::Assigned;
 use crate::parser::selectors;
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -99,6 +99,7 @@ pub(super) enum Head<'n> {
     Type(Vec<Segment<'n>>),
     Primary(Primary<'n>, &'n Node, Vec<Index<'n>>),
     Reference(Referenced<'n>, &'n Node, Vec<Index<'n>>),
+    Enclosed(Enclosed<'n>, &'n Node, Vec<Index<'n>>),
 }
 
 struct Listed<'n> {
@@ -650,30 +651,65 @@ impl<'a> Visitor<'a> {
         let has_head = head.is_some();
         let mut need_dot = false;
         if let Some(head) = head {
-            let anonymous = match &head {
-                Head::Node(node, _) => {
-                    node.kind == NodeKind::NewClass
-                        && matches!(
-                            node.children.last(),
-                            Some(Element::Node(Node {
-                                kind: NodeKind::ClassBody,
-                                ..
-                            }))
-                        )
-                }
+            #[derive(Clone, Copy)]
+            enum Opening<'n> {
+                Anonymous,
+                Bodyless(&'n Node),
+                Plain,
+            }
+            let opening = match &head {
+                Head::Node(node, _) => match node.kind == NodeKind::NewClass
+                    && matches!(
+                        node.children.last(),
+                        Some(Element::Node(Node {
+                            kind: NodeKind::ClassBody,
+                            ..
+                        }))
+                    ) {
+                    true => Opening::Anonymous,
+                    false => Opening::Plain,
+                },
                 Head::Primary(
                     Primary::Created(Creator {
                         created: Created::Class(Instance { body: Some(_), .. }),
                         ..
                     }),
                     ..,
-                ) => true,
+                )
+                | Head::Enclosed(
+                    Enclosed {
+                        inner:
+                            Inner {
+                                instance: Instance { body: Some(_), .. },
+                                ..
+                            },
+                        ..
+                    },
+                    ..,
+                ) => Opening::Anonymous,
                 Head::Primary(
                     Primary::Created(Creator {
-                        created:
-                            Created::Class(Instance { body: None, .. })
-                            | Created::Initialized { .. }
-                            | Created::Sized { .. },
+                        created: Created::Class(Instance { body: None, .. }),
+                        ..
+                    }),
+                    node,
+                    _,
+                )
+                | Head::Enclosed(
+                    Enclosed {
+                        inner:
+                            Inner {
+                                instance: Instance { body: None, .. },
+                                ..
+                            },
+                        ..
+                    },
+                    node,
+                    _,
+                ) => Opening::Bodyless(node),
+                Head::Primary(
+                    Primary::Created(Creator {
+                        created: Created::Initialized { .. } | Created::Sized { .. },
                         ..
                     })
                     | Primary::Literal(_)
@@ -685,16 +721,34 @@ impl<'a> Visitor<'a> {
                     ..,
                 )
                 | Head::Reference(..)
-                | Head::Type(_) => false,
+                | Head::Type(_) => Opening::Plain,
             };
-            match anonymous {
-                true => self.builder.add(OPEN_ZERO)?,
-                false => self.builder.add(OPEN_PLUS_FOUR)?,
+            match opening {
+                Opening::Anonymous => self.builder.add(OPEN_ZERO)?,
+                Opening::Bodyless(node) => {
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    for (arguments, _) in node
+                        .children
+                        .iter()
+                        .filter_map(NODE)
+                        .filter(|child| child.kind == NodeKind::Arguments)
+                        .zip(links.iter())
+                        .take(1)
+                    {
+                        self.do_not_hug(arguments);
+                    }
+                }
+                Opening::Plain => self.builder.add(OPEN_PLUS_FOUR)?,
             }
             let indices = match head {
                 Head::Node(node, indices) => {
-                    if let (false, false, NodeKind::NewClass, Some(Element::Node(arguments))) = (
-                        anonymous,
+                    if let (
+                        Opening::Plain,
+                        false,
+                        NodeKind::NewClass,
+                        Some(Element::Node(arguments)),
+                    ) = (
+                        opening,
                         links.is_empty(),
                         node.kind,
                         node.children.iter().find(|child| {
@@ -717,35 +771,6 @@ impl<'a> Visitor<'a> {
                     Vec::new()
                 }
                 Head::Primary(primary, node, indices) => {
-                    match primary {
-                        Primary::Created(Creator {
-                            created: Created::Class(Instance { body: None, .. }),
-                            ..
-                        }) => {
-                            for arguments in node
-                                .children
-                                .iter()
-                                .filter_map(NODE)
-                                .filter(|child| child.kind == NodeKind::Arguments)
-                                .take(1)
-                            {
-                                self.do_not_hug(arguments);
-                            }
-                        }
-                        Primary::Created(Creator {
-                            created:
-                                Created::Class(Instance { body: Some(_), .. })
-                                | Created::Initialized { .. }
-                                | Created::Sized { .. },
-                            ..
-                        })
-                        | Primary::Literal(_)
-                        | Primary::Negative(..)
-                        | Primary::Switch(_)
-                        | Primary::SuperReference(..)
-                        | Primary::Parenthesized(_)
-                        | Primary::Type(_) => {}
-                    }
                     self.typed_head(&primary, node)?;
                     indices
                 }
@@ -755,15 +780,19 @@ impl<'a> Visitor<'a> {
                     })?;
                     indices
                 }
+                Head::Enclosed(enclosed, node, indices) => {
+                    self.typed_qualified_creation(&enclosed, node)?;
+                    indices
+                }
             };
-            match anonymous {
-                true => {
+            match opening {
+                Opening::Anonymous => {
                     let Some(dot) = links.first().and_then(|link| link.dot) else {
                         return Err(Unformatted::Deferred);
                     };
                     self.token(dot, ZERO, None)?;
                 }
-                false => {
+                Opening::Bodyless(_) | Opening::Plain => {
                     self.builder.add(BREAK)?;
                     need_dot = true;
                 }

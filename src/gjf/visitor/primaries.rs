@@ -15,6 +15,7 @@ use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{Head, Qualident, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
+use crate::parser::type_declarations::ClassBody;
 use crate::parser::types::{Dimension, TypeArguments};
 
 #[derive(Clone, Copy)]
@@ -257,6 +258,40 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    pub(super) fn typed_class_creation(
+        &mut self,
+        new: &'a Lexeme,
+        generic: usize,
+        body: &'a Option<ClassBody>,
+        parts: &[&'a Node],
+        enclosing: &dyn Fn(&mut Visitor<'a>) -> Result<(), Unformatted>,
+    ) -> Result<(), Unformatted> {
+        self.builder.add(OPEN_ZERO)?;
+        enclosing(self)?;
+        self.token(&new.token, ZERO, None)?;
+        self.builder.add(SPACE)?;
+        for type_arguments in parts.iter().take(generic) {
+            self.type_argument_list(type_arguments, OPEN_PLUS_FOUR)?;
+        }
+        for (created, arguments) in parts
+            .iter()
+            .skip(generic)
+            .zip(parts.iter().skip(generic + 1))
+            .take(1)
+        {
+            if body.is_some() {
+                self.do_not_hug(arguments);
+            }
+            self.scan(created)?;
+            self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
+        }
+        self.builder.add(CLOSE)?;
+        for (body, body_node) in body.iter().zip(parts.iter().skip(generic + 2)) {
+            self.typed_class_body(body, body_node)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn typed_head(
         &mut self,
         primary: &Primary<'a>,
@@ -283,33 +318,14 @@ impl<'a> Visitor<'a> {
             Primary::Created(creator) => match &creator.created {
                 Created::Class(instance) => {
                     self.sync(node)?;
-                    let generic = creator.arguments.iter().count();
                     let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-                    self.builder.add(OPEN_ZERO)?;
-                    self.token(&creator.new.token, ZERO, None)?;
-                    self.builder.add(SPACE)?;
-                    for type_arguments in parts.iter().take(generic) {
-                        self.type_argument_list(type_arguments, OPEN_PLUS_FOUR)?;
-                    }
-                    for (created, arguments) in parts
-                        .iter()
-                        .skip(generic)
-                        .zip(parts.iter().skip(generic + 1))
-                        .take(1)
-                    {
-                        if instance.body.is_some() {
-                            self.do_not_hug(arguments);
-                        }
-                        self.scan(created)?;
-                        self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
-                    }
-                    self.builder.add(CLOSE)?;
-                    for (body, body_node) in
-                        instance.body.iter().zip(parts.iter().skip(generic + 2))
-                    {
-                        self.typed_class_body(body, body_node)?;
-                    }
-                    Ok(())
+                    self.typed_class_creation(
+                        &creator.new,
+                        creator.arguments.iter().count(),
+                        &instance.body,
+                        &parts,
+                        &|_| Ok(()),
+                    )
                 }
                 Created::Initialized {
                     first,
