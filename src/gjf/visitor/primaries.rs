@@ -83,9 +83,10 @@ impl<'a> Visitor<'a> {
                     Read::Referenced { fields } if fields.is_empty() => {
                         Base::Name(&named.name.token, Named::Qualident(&[], None))
                     }
-                    Read::Referenced { .. } | Read::Typed { .. } | Read::ClassLiteral { .. } => {
-                        Base::Selected
+                    Read::ClassLiteral { fields, literal } => {
+                        Base::Literal(&named.name.token, fields, literal)
                     }
+                    Read::Referenced { .. } | Read::Typed { .. } => Base::Selected,
                 };
                 self.typed_selectors(&named.rest, node, &base)
             }
