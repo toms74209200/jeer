@@ -78,7 +78,7 @@ impl<'a> Visitor<'a> {
                 },
             )
         };
-        let selected: Option<(Vec<&'a Index>, Vec<Field<'a>>)> =
+        let selected = || -> Option<(Vec<&'a Index>, Vec<Field<'a>>)> {
             rest.iter()
                 .rev()
                 .try_fold((Vec::new(), Vec::new()), |(pending, later), selector| {
@@ -109,7 +109,8 @@ impl<'a> Visitor<'a> {
                         .chain(later)
                         .collect(),
                     ))
-                });
+                })
+        };
         let typed_links = |visitor: &Visitor<'a>, selects: &[Field<'a>], node: &'a Node| {
             selects
                 .iter()
@@ -248,7 +249,7 @@ impl<'a> Visitor<'a> {
                     Ending::Call(call) | Ending::Invoked(_, _, call) => Some(call),
                     Ending::Named | Ending::Index(_) | Ending::Selected(..) => None,
                 };
-                match selected {
+                match selected() {
                     None => self.scan(node),
                     Some((pending, later)) => {
                         let trailing: Vec<&'a Index> = match ending {
@@ -340,7 +341,7 @@ impl<'a> Visitor<'a> {
                 }
             }
             ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Primary(primary)) => {
-                match selected {
+                match selected() {
                     None => self.scan(node),
                     Some((pending, later)) => match (pending.as_slice(), later.as_slice()) {
                         ([], []) => self.typed_head(primary, node),

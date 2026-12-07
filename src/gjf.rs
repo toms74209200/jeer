@@ -866,6 +866,14 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-super-selects/expected.java"),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/expr-qualified-creation-after-selects/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-qualified-creation-after-selects/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-method-reference-qualifiers/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/expr-method-reference-qualifiers/expected.java"
