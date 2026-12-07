@@ -882,6 +882,16 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-basic-type-selects/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-named-qualifier-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-named-qualifier-selects/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-generic-qualifier-references/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-generic-qualifier-references/expected.java"
+                ),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/expr-qualified-creation-after-selects/input.java"
                 ),

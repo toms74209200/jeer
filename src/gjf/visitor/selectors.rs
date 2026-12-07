@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::expressions::{self, Argued, Head, Indexed, Link, TypeArgued};
-use super::primaries::Primary;
+use super::primaries::{Primary, TypeHead};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
@@ -10,7 +10,7 @@ use crate::parser::selectors::{
     SuperSuffix,
 };
 use crate::parser::syntax::{Element, Node};
-use crate::parser::types::{ArgumentType, Dimension, TypeArguments};
+use crate::parser::types::{ArgumentType, TypeArguments};
 
 pub(super) type Qualifier<'a, 'q> =
     &'q dyn Fn(&mut Visitor<'a>, &'a Node) -> Result<(), Unformatted>;
@@ -30,7 +30,8 @@ pub(super) enum Base<'a> {
     Name(&'a Token, Named<'a>),
     Primary(Primary<'a>),
     Literal(&'a Token, &'a [(Lexeme, Lexeme)], &'a ClassLiteral),
-    Classed(&'a Lexeme, &'a [Dimension], &'a ClassLiteral),
+    Fields(&'a Token, &'a [(Lexeme, Lexeme)]),
+    Classed(TypeHead<'a>, &'a ClassLiteral),
     Selected,
 }
 
@@ -438,45 +439,74 @@ impl<'a> Visitor<'a> {
                     self.dotted(None, named, name.start)
                 }
             },
-            (
-                [] | [.., Rest::Index(_) | Rest::Dotted(..)],
-                Base::Classed(keyword, dimensions, literal),
-            ) => match selected() {
-                None => self.scan(node),
-                Some((pending, later)) => {
-                    let (start, _) = self.span(node)?;
-                    let (receiver, links) = typed_links(self, &later, node)?;
-                    let (_, end) = self.span(receiver)?;
-                    let (classed, indices) = typed_indices(&pending, receiver)?;
-                    self.sync(node)?;
-                    for (ty, (indices, links)) in classed
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .zip(std::iter::once((indices, links)))
-                    {
-                        self.dotted(
-                            Some(Head::Primary(
-                                Primary::Basic(keyword, dimensions),
-                                ty,
-                                Vec::new(),
-                            )),
-                            std::iter::once(Link {
-                                dot: Some(&literal.dot.token),
-                                name: &literal.keyword.token,
-                                call: None,
-                                indices,
-                                end,
-                            })
-                            .chain(links)
-                            .collect(),
-                            start,
-                        )?;
+            ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Classed(head, literal)) => {
+                match selected() {
+                    None => self.scan(node),
+                    Some((pending, later)) => {
+                        let (start, _) = self.span(node)?;
+                        let (receiver, links) = typed_links(self, &later, node)?;
+                        let (_, end) = self.span(receiver)?;
+                        let (classed, indices) = typed_indices(&pending, receiver)?;
+                        self.sync(node)?;
+                        for (ty, (indices, links)) in classed
+                            .children
+                            .iter()
+                            .filter_map(NODE)
+                            .zip(std::iter::once((indices, links)))
+                        {
+                            self.dotted(
+                                Some(Head::Primary(Primary::Type(*head), ty, Vec::new())),
+                                std::iter::once(Link {
+                                    dot: Some(&literal.dot.token),
+                                    name: &literal.keyword.token,
+                                    call: None,
+                                    indices,
+                                    end,
+                                })
+                                .chain(links)
+                                .collect(),
+                                start,
+                            )?;
+                        }
+                        Ok(())
                     }
-                    Ok(())
                 }
-            },
-            ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Selected) => self.scan(node),
+            }
+            ([], Base::Fields(name, fields)) => {
+                self.sync(node)?;
+                self.typed_names(name, fields)
+            }
+            ([.., Rest::Index(_) | Rest::Dotted(..)], Base::Fields(..))
+            | ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Selected) => self.scan(node),
+        }
+    }
+
+    pub(super) fn typed_names(
+        &mut self,
+        name: &'a Token,
+        fields: &'a [(Lexeme, Lexeme)],
+    ) -> Result<(), Unformatted> {
+        match fields {
+            [] => self.token(name, ZERO, None),
+            [_, ..] => self.dotted(
+                None,
+                std::iter::once(Link {
+                    dot: None,
+                    name,
+                    call: None,
+                    indices: Vec::new(),
+                    end: name.end,
+                })
+                .chain(fields.iter().map(|(dot, field)| Link {
+                    dot: Some(&dot.token),
+                    name: &field.token,
+                    call: None,
+                    indices: Vec::new(),
+                    end: field.token.end,
+                }))
+                .collect(),
+                name.start,
+            ),
         }
     }
 

@@ -5,11 +5,11 @@ use super::selectors::{Base, Named};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
-use crate::lexer::token::{Punct, TokenKind};
+use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::Created;
 use crate::parser::creators::Creator;
 use crate::parser::grammar::Lexeme;
-use crate::parser::names::{BasicTerm, Read};
+use crate::parser::names::{Arrayed, BasicTerm, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{Head, Qualident, Reference, SuperSuffix};
@@ -25,7 +25,18 @@ pub(super) enum Primary<'a> {
     Switch(&'a Switch),
     SuperReference(&'a Lexeme, &'a Reference),
     Parenthesized(&'a Parenthesized),
+    Type(TypeHead<'a>),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum TypeHead<'a> {
     Basic(&'a Lexeme, &'a [Dimension]),
+    Array(
+        &'a Token,
+        &'a [(Lexeme, Lexeme)],
+        &'a Dimension,
+        &'a [Dimension],
+    ),
 }
 
 enum Started<'a> {
@@ -88,7 +99,37 @@ impl<'a> Visitor<'a> {
                     Read::ClassLiteral { fields, literal } => {
                         Base::Literal(&named.name.token, fields, literal)
                     }
-                    Read::Referenced { .. } | Read::Typed { .. } => Base::Selected,
+                    Read::Referenced { fields } => Base::Fields(&named.name.token, fields),
+                    Read::Typed {
+                        fields,
+                        typed:
+                            Typed::Array(Arrayed {
+                                first,
+                                dimensions,
+                                suffix: None,
+                            }),
+                    } => Base::Primary(Primary::Type(TypeHead::Array(
+                        &named.name.token,
+                        fields,
+                        first,
+                        dimensions,
+                    ))),
+                    Read::Typed {
+                        fields,
+                        typed:
+                            Typed::Array(Arrayed {
+                                first,
+                                dimensions,
+                                suffix: Some(literal),
+                            }),
+                    } => Base::Classed(
+                        TypeHead::Array(&named.name.token, fields, first, dimensions),
+                        literal,
+                    ),
+                    Read::Typed {
+                        typed: Typed::Generic(_),
+                        ..
+                    } => Base::Selected,
                 };
                 self.typed_selectors(&named.rest, node, &base)
             }
@@ -98,7 +139,11 @@ impl<'a> Visitor<'a> {
                     dimensions,
                     suffix: Some(literal),
                     rest,
-                } => self.typed_selectors(rest, node, &Base::Classed(keyword, dimensions, literal)),
+                } => self.typed_selectors(
+                    rest,
+                    node,
+                    &Base::Classed(TypeHead::Basic(keyword, dimensions), literal),
+                ),
                 BasicTerm::Primitive {
                     keyword,
                     dimensions,
@@ -107,13 +152,17 @@ impl<'a> Visitor<'a> {
                 } => self.typed_selectors(
                     rest,
                     node,
-                    &Base::Primary(Primary::Basic(keyword, dimensions)),
+                    &Base::Primary(Primary::Type(TypeHead::Basic(keyword, dimensions))),
                 ),
                 BasicTerm::Void {
                     keyword,
                     literal,
                     rest,
-                } => self.typed_selectors(rest, node, &Base::Classed(keyword, &[], literal)),
+                } => self.typed_selectors(
+                    rest,
+                    node,
+                    &Base::Classed(TypeHead::Basic(keyword, &[]), literal),
+                ),
             },
             Operand::Parenthesized(parenthesized, rest) => self.typed_selectors(
                 rest,
@@ -259,11 +308,11 @@ impl<'a> Visitor<'a> {
                 }
                 self.token(&parenthesized.close.token, ZERO, None)
             }
-            Primary::Basic(keyword, []) => {
+            Primary::Type(TypeHead::Basic(keyword, [])) => {
                 self.sync(node)?;
                 self.token(&keyword.token, ZERO, None)
             }
-            Primary::Basic(keyword, dimensions @ [_, ..]) => {
+            Primary::Type(TypeHead::Basic(keyword, dimensions @ [_, ..])) => {
                 self.sync(node)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 for base in node.children.iter().filter_map(NODE).take(1) {
@@ -271,6 +320,16 @@ impl<'a> Visitor<'a> {
                     self.token(&keyword.token, ZERO, None)?;
                 }
                 self.typed_dimensions(dimensions, node)?;
+                self.builder.add(CLOSE)
+            }
+            Primary::Type(TypeHead::Array(name, fields, first, dimensions)) => {
+                self.sync(node)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                for class in node.children.iter().filter_map(NODE).take(1) {
+                    self.sync(class)?;
+                    self.typed_names(name, fields)?;
+                }
+                self.typed_dimensions(std::iter::once(first).chain(dimensions), node)?;
                 self.builder.add(CLOSE)
             }
             Primary::Negative(minus, literal) => {
