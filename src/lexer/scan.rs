@@ -64,7 +64,7 @@ pub fn next_token(chars: &[char], start: usize) -> Scanned {
                 .map_or(TokenKind::Identifier, |(_, kind)| *kind);
             Ok((kind, end))
         }
-        _ => PUNCTS
+        illegal => PUNCTS
             .iter()
             .find(|(text, _)| {
                 text.chars()
@@ -72,7 +72,7 @@ pub fn next_token(chars: &[char], start: usize) -> Scanned {
                     .all(|(k, c)| at(start + k) == Some(c))
             })
             .map(|(text, punct)| (TokenKind::Punct(*punct), start + text.len()))
-            .ok_or(LexErrorKind::IllegalCharacter),
+            .ok_or(LexErrorKind::IllegalCharacter(illegal)),
     }
 }
 

@@ -2651,6 +2651,32 @@ import a.B;"#,
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_line_and_message() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/reject-illegal-character-ascii/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-illegal-character-ascii/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-supplementary/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-supplementary/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/ident-illegal-arrow/input.java"),
+                include_str!("../tests/fixtures/gjf/ident-illegal-arrow/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/ident-illegal-bullet/input.java"),
+                include_str!("../tests/fixtures/gjf/ident-illegal-bullet/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/ident-illegal-ideographic-space/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/ident-illegal-ideographic-space/expected.error"
+                ),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/reject-explicit-type-arguments-brackets/input.java"
                 ),

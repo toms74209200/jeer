@@ -133,7 +133,7 @@ mod tests {
     fn when_run_with_input_the_profile_rejects_then_returns_rejected_with_line_and_column() {
         let cases = [
             ("class A {\n  /* open", "jeer: 2:3: unclosed comment\n"),
-            ("é # x", "jeer: 1:3: illegal character\n"),
+            ("é # x", "jeer: 1:3: illegal character: '#'\n"),
         ];
         for (input, message) in cases {
             let args: Vec<String> = ["--stdin", "--profile", "lexer-roundtrip"]
