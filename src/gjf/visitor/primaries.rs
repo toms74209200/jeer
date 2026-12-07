@@ -12,7 +12,7 @@ use crate::parser::grammar::Lexeme;
 use crate::parser::names::{Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
-use crate::parser::selectors::{Head, Qualident, Reference, Rest, SuperSuffix};
+use crate::parser::selectors::{Call, Head, Qualident, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
 use crate::parser::type_declarations::ClassBody;
@@ -262,6 +262,7 @@ impl<'a> Visitor<'a> {
         &mut self,
         new: &'a Lexeme,
         generic: usize,
+        call: &'a Call,
         body: &'a Option<ClassBody>,
         parts: &[&'a Node],
         enclosing: &dyn Fn(&mut Visitor<'a>) -> Result<(), Unformatted>,
@@ -283,7 +284,7 @@ impl<'a> Visitor<'a> {
                 self.do_not_hug(arguments);
             }
             self.scan(created)?;
-            self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
+            self.arguments(&Argued::Typed(call, arguments), PLUS_FOUR, ZERO)?;
         }
         self.builder.add(CLOSE)?;
         for (body, body_node) in body.iter().zip(parts.iter().skip(generic + 2)) {
@@ -322,6 +323,7 @@ impl<'a> Visitor<'a> {
                     self.typed_class_creation(
                         &creator.new,
                         creator.arguments.iter().count(),
+                        &instance.call,
                         &instance.body,
                         &parts,
                         &|_| Ok(()),
