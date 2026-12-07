@@ -2,13 +2,14 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
-use super::selectors::Qualifier;
+use super::primaries::Primary;
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO,
     OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
+use crate::parser::creators::{Created, Creator, Instance};
 use crate::parser::operators::Assigned;
 use crate::parser::selectors;
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -92,17 +93,10 @@ pub(super) struct Link<'n> {
 
 pub(super) type Segment<'n> = (Option<&'n Token>, &'n Token, Option<&'n Node>);
 
-#[derive(Clone, Copy)]
-pub(super) enum Opening {
-    Anonymous,
-    Created,
-    Plain,
-}
-
-pub(super) enum Head<'n, 'q> {
+pub(super) enum Head<'n> {
     Node(&'n Node, Vec<Index<'n>>),
     Type(Vec<Segment<'n>>),
-    Primary(Qualifier<'n, 'q>, Opening, &'n Node, Vec<Index<'n>>),
+    Primary(Primary<'n>, &'n Node, Vec<Index<'n>>),
 }
 
 struct Listed<'n> {
@@ -603,7 +597,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn dotted(
         &mut self,
-        head: Option<Head<'a, '_>>,
+        head: Option<Head<'a>>,
         links: Vec<Link<'a>>,
         start: usize,
     ) -> Result<(), Unformatted> {
@@ -647,7 +641,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn chain(
         &mut self,
-        head: Option<Head<'a, '_>>,
+        head: Option<Head<'a>>,
         links: Vec<Link<'a>>,
         start: usize,
     ) -> Result<(), Unformatted> {
@@ -665,8 +659,29 @@ impl<'a> Visitor<'a> {
                             }))
                         )
                 }
-                Head::Primary(_, Opening::Anonymous, ..) => true,
-                Head::Primary(_, Opening::Created | Opening::Plain, ..) | Head::Type(_) => false,
+                Head::Primary(
+                    Primary::Created(Creator {
+                        created: Created::Class(Instance { body: Some(_), .. }),
+                        ..
+                    }),
+                    ..,
+                ) => true,
+                Head::Primary(
+                    Primary::Created(Creator {
+                        created:
+                            Created::Class(Instance { body: None, .. })
+                            | Created::Initialized { .. }
+                            | Created::Sized { .. },
+                        ..
+                    })
+                    | Primary::Literal(_)
+                    | Primary::Negative(..)
+                    | Primary::Switch(_)
+                    | Primary::SuperReference(..)
+                    | Primary::Parenthesized(_),
+                    ..,
+                )
+                | Head::Type(_) => false,
             };
             match anonymous {
                 true => self.builder.add(OPEN_ZERO)?,
@@ -697,9 +712,12 @@ impl<'a> Visitor<'a> {
                     self.parameterized(&segments)?;
                     Vec::new()
                 }
-                Head::Primary(visit, opening, node, indices) => {
-                    match opening {
-                        Opening::Created => {
+                Head::Primary(primary, node, indices) => {
+                    match primary {
+                        Primary::Created(Creator {
+                            created: Created::Class(Instance { body: None, .. }),
+                            ..
+                        }) => {
                             for arguments in node
                                 .children
                                 .iter()
@@ -710,9 +728,20 @@ impl<'a> Visitor<'a> {
                                 self.do_not_hug(arguments);
                             }
                         }
-                        Opening::Anonymous | Opening::Plain => {}
+                        Primary::Created(Creator {
+                            created:
+                                Created::Class(Instance { body: Some(_), .. })
+                                | Created::Initialized { .. }
+                                | Created::Sized { .. },
+                            ..
+                        })
+                        | Primary::Literal(_)
+                        | Primary::Negative(..)
+                        | Primary::Switch(_)
+                        | Primary::SuperReference(..)
+                        | Primary::Parenthesized(_) => {}
                     }
-                    visit(self, node)?;
+                    self.typed_head(&primary, node)?;
                     indices
                 }
             };

@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
-use super::expressions::{Argued, Opening};
+use super::expressions::Argued;
 use super::selectors::{Base, Named};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
@@ -11,21 +11,24 @@ use crate::parser::creators::Creator;
 use crate::parser::grammar::Lexeme;
 use crate::parser::names::Read;
 use crate::parser::operators::Operand;
+use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{Head, Qualident, Reference, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
 
-enum Primary<'a> {
+#[derive(Clone, Copy)]
+pub(super) enum Primary<'a> {
     Literal(&'a Lexeme),
     Negative(&'a Lexeme, &'a Lexeme),
     Created(&'a Creator),
     Switch(&'a Switch),
     SuperReference(&'a Lexeme, &'a Reference),
+    Parenthesized(&'a Parenthesized),
 }
 
-enum Started<'a, 'q> {
+enum Started<'a> {
     Primary(Primary<'a>),
-    Based(Base<'a, 'q>),
+    Based(Base<'a>),
 }
 
 impl<'a> Visitor<'a> {
@@ -67,31 +70,7 @@ impl<'a> Visitor<'a> {
                 };
                 match started {
                     Started::Primary(primary) => {
-                        let opening = match primary {
-                            Primary::Created(Creator {
-                                created: Created::Class(instance),
-                                ..
-                            }) => match instance.body {
-                                Some(_) => Opening::Anonymous,
-                                None => Opening::Created,
-                            },
-                            Primary::Created(Creator {
-                                created: Created::Initialized { .. } | Created::Sized { .. },
-                                ..
-                            })
-                            | Primary::Literal(_)
-                            | Primary::Negative(..)
-                            | Primary::Switch(_)
-                            | Primary::SuperReference(..) => Opening::Plain,
-                        };
-                        self.typed_selectors(
-                            rest,
-                            node,
-                            &Base::Primary(
-                                &|visitor, base| visitor.typed_head(&primary, base),
-                                opening,
-                            ),
-                        )
+                        self.typed_selectors(rest, node, &Base::Primary(primary))
                     }
                     Started::Based(base) => self.typed_selectors(rest, node, &base),
                 }
@@ -113,17 +92,7 @@ impl<'a> Visitor<'a> {
             Operand::Parenthesized(parenthesized, rest) => self.typed_selectors(
                 rest,
                 node,
-                &Base::Primary(
-                    &|visitor, base| {
-                        visitor.sync(base)?;
-                        visitor.token(&parenthesized.open.token, ZERO, None)?;
-                        for inner in base.children.iter().filter_map(NODE) {
-                            visitor.typed_expression(&parenthesized.expression, inner)?;
-                        }
-                        visitor.token(&parenthesized.close.token, ZERO, None)
-                    },
-                    Opening::Plain,
-                ),
+                &Base::Primary(Primary::Parenthesized(parenthesized)),
             ),
             Operand::Prefix(operator, operand) => {
                 self.sync(node)?;
@@ -186,7 +155,11 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_head(&mut self, primary: &Primary<'a>, node: &'a Node) -> Result<(), Unformatted> {
+    pub(super) fn typed_head(
+        &mut self,
+        primary: &Primary<'a>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
         match *primary {
             Primary::Literal(literal) => {
                 self.sync(node)?;
@@ -251,6 +224,14 @@ impl<'a> Visitor<'a> {
                     visitor.sync(base)?;
                     visitor.token(&keyword.token, ZERO, None)
                 })
+            }
+            Primary::Parenthesized(parenthesized) => {
+                self.sync(node)?;
+                self.token(&parenthesized.open.token, ZERO, None)?;
+                for inner in node.children.iter().filter_map(NODE) {
+                    self.typed_expression(&parenthesized.expression, inner)?;
+                }
+                self.token(&parenthesized.close.token, ZERO, None)
             }
             Primary::Negative(minus, literal) => {
                 self.sync(node)?;

@@ -1,6 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
-use super::expressions::{self, Argued, Head, Indexed, Link, Opening, TypeArgued};
+use super::expressions::{self, Argued, Head, Indexed, Link, TypeArgued};
+use super::primaries::Primary;
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
@@ -22,9 +23,9 @@ pub(super) enum Named<'a> {
     Selected(&'a Token, &'a Select),
 }
 
-pub(super) enum Base<'a, 'q> {
+pub(super) enum Base<'a> {
     Name(&'a Token, Named<'a>),
-    Primary(Qualifier<'a, 'q>, Opening),
+    Primary(Primary<'a>),
     Selected,
 }
 
@@ -49,7 +50,7 @@ impl<'a> Visitor<'a> {
         &mut self,
         rest: &'a [Rest],
         node: &'a Node,
-        base: &Base<'a, '_>,
+        base: &Base<'a>,
     ) -> Result<(), Unformatted> {
         let typed_indices = |indices: &[&'a Index], node: &'a Node| {
             indices.iter().rev().try_fold(
@@ -338,16 +339,16 @@ impl<'a> Visitor<'a> {
                     }
                 }
             }
-            ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Primary(qualifier, opening)) => {
+            ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Primary(primary)) => {
                 match selected {
                     None => self.scan(node),
                     Some((pending, later)) => match (pending.as_slice(), later.as_slice()) {
-                        ([], []) => qualifier(self, node),
+                        ([], []) => self.typed_head(primary, node),
                         (indices @ [_, ..], []) => {
-                            let (primary, visited) = typed_indices(indices, node)?;
+                            let (base, visited) = typed_indices(indices, node)?;
                             self.sync(node)?;
                             self.builder.add(OPEN_PLUS_FOUR)?;
-                            qualifier(self, primary)?;
+                            self.typed_head(primary, base)?;
                             self.builder.add(BREAK)?;
                             self.indices(&visited)?;
                             self.builder.add(CLOSE)
@@ -355,13 +356,9 @@ impl<'a> Visitor<'a> {
                         (head, [_, ..]) => {
                             let (start, _) = self.span(node)?;
                             let (receiver, links) = typed_links(self, &later, node)?;
-                            let (primary, indices) = typed_indices(head, receiver)?;
+                            let (base, indices) = typed_indices(head, receiver)?;
                             self.sync(node)?;
-                            self.dotted(
-                                Some(Head::Primary(*qualifier, *opening, primary, indices)),
-                                links,
-                                start,
-                            )
+                            self.dotted(Some(Head::Primary(*primary, base, indices)), links, start)
                         }
                     },
                 }
