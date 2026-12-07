@@ -11,6 +11,7 @@ use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::operators::Assigned;
 use crate::parser::selectors;
 use crate::parser::syntax::{Element, Node, NodeKind};
+use crate::parser::types::{ArgumentType, TypeArguments};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Literal {
@@ -58,8 +59,13 @@ pub(super) enum Argued<'n> {
     Typed(&'n selectors::Call, &'n Node),
 }
 
+pub(super) enum TypeArgued<'n> {
+    Node(&'n Node),
+    Typed(&'n TypeArguments<ArgumentType>, &'n Node),
+}
+
 pub(super) struct Call<'n> {
-    pub(super) type_arguments: Option<&'n Node>,
+    pub(super) type_arguments: Option<TypeArgued<'n>>,
     pub(super) arguments: Argued<'n>,
 }
 
@@ -360,7 +366,7 @@ impl<'a> Visitor<'a> {
                         dot: Some(dot),
                         name,
                         call: Some(Call {
-                            type_arguments: Some(type_arguments),
+                            type_arguments: Some(TypeArgued::Node(type_arguments)),
                             arguments: Argued::Node(arguments),
                         }),
                         indices,
@@ -436,7 +442,7 @@ impl<'a> Visitor<'a> {
                         dot: None,
                         name,
                         call: Some(Call {
-                            type_arguments: Some(type_arguments),
+                            type_arguments: Some(TypeArgued::Node(type_arguments)),
                             arguments: Argued::Node(arguments),
                         }),
                         indices,
@@ -1011,7 +1017,12 @@ impl<'a> Visitor<'a> {
         }) = &link.call
         {
             self.builder.add(OPEN_PLUS_FOUR)?;
-            self.type_argument_list(type_arguments, OPEN_ZERO)?;
+            match *type_arguments {
+                TypeArgued::Node(node) => self.type_argument_list(node, OPEN_ZERO)?,
+                TypeArgued::Typed(arguments, node) => {
+                    self.typed_type_argument_list(arguments, node, OPEN_ZERO)?;
+                }
+            }
             self.builder.add(Op::Break {
                 mode: BreakMode::Unified,
                 flat: "",

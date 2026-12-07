@@ -850,6 +850,14 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-typed-calls/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-typed-generic-calls/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-typed-generic-calls/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-node-generic-calls/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-node-generic-calls/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-method-reference-qualifiers/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/expr-method-reference-qualifiers/expected.java"
@@ -1339,6 +1347,22 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/void-instanceof-annotated-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-method-type-argument-annotated-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-method-type-argument-annotated-after-comment/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-method-type-argument-annotated-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-method-type-argument-annotated-after-newline/expected.java"
                 ),
             ),
             (
@@ -2707,6 +2731,41 @@ mod tests {
         let cases = [
             ("class A{void f(){x=f(a);}}", "class A{void f(){x=f(a,b);}}"),
             ("class A{void f(){x=f(a,b);}}", "class A{void f(){x=f(a);}}"),
+        ];
+        for (typed, source) in cases {
+            let called = parser::parse(typed).unwrap();
+            let other = parser::parse(source).unwrap();
+            let parsed = Node::from(&other);
+            let input = input::build(source, &parsed.tokens());
+            let tree = significant(&parsed);
+            let mut visitor = Visitor {
+                builder: Builder::from(&input),
+                source,
+                decoded: &other.text,
+                hug_points: HashMap::new(),
+                not_huggable: std::collections::HashSet::new(),
+                type_annotations: std::collections::HashSet::new(),
+                markdown_positions: HashMap::new(),
+            };
+
+            let visited = visitor.compilation_unit(&called.unit, &tree);
+
+            assert_eq!(visited, Err(Unformatted::Deferred), "{typed}");
+        }
+    }
+
+    #[test]
+    fn when_compilation_unit_with_type_arguments_over_nodes_of_another_count_then_returns_deferred()
+    {
+        let cases = [
+            (
+                "class A{void f(){x=a.<T>f();}}",
+                "class A{void f(){x=a.<T,U>f();}}",
+            ),
+            (
+                "class A{void f(){x=a.<T,U>f();}}",
+                "class A{void f(){x=a.<T>f();}}",
+            ),
         ];
         for (typed, source) in cases {
             let called = parser::parse(typed).unwrap();
