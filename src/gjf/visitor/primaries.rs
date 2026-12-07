@@ -36,7 +36,9 @@ impl<'a> Visitor<'a> {
         match operand {
             Operand::Headed(head, rest) => {
                 let started = match head.as_ref() {
-                    Head::This(keyword, None) => Started::Based(Base::Name(&keyword.token, None)),
+                    Head::This(keyword, None) => {
+                        Started::Based(Base::Name(&keyword.token, &[], None))
+                    }
                     Head::This(_, Some(_))
                     | Head::Super(_, SuperSuffix::Call(_) | SuperSuffix::Select(..))
                     | Head::Invocation { .. } => Started::Based(Base::Selected),
@@ -64,15 +66,18 @@ impl<'a> Visitor<'a> {
                     Read::Qualified(Qualident {
                         segments,
                         end: None,
-                    }) if segments.is_empty() => Base::Name(&named.name.token, None),
+                    }) => Base::Name(&named.name.token, segments, None),
                     Read::Qualified(Qualident {
                         segments,
                         end: Some(End::Index(index)),
-                    }) if segments.is_empty() => Base::Name(&named.name.token, Some(index)),
+                    }) => Base::Name(&named.name.token, segments, Some(index)),
                     Read::Referenced { fields } if fields.is_empty() => {
-                        Base::Name(&named.name.token, None)
+                        Base::Name(&named.name.token, &[], None)
                     }
-                    Read::Qualified(_)
+                    Read::Qualified(Qualident {
+                        end: Some(End::Call(_) | End::Dotted(..)),
+                        ..
+                    })
                     | Read::Referenced { .. }
                     | Read::Typed { .. }
                     | Read::ClassLiteral { .. } => Base::Selected,

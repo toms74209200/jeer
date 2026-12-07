@@ -842,6 +842,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-field-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-field-selects/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-method-reference-qualifiers/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/expr-method-reference-qualifiers/expected.java"
@@ -2643,6 +2647,29 @@ mod tests {
         };
 
         let visited = visitor.compilation_unit(&indexed.unit, &tree);
+
+        assert_eq!(visited, Err(Unformatted::Deferred));
+    }
+
+    #[test]
+    fn when_compilation_unit_with_a_select_over_a_node_of_another_shape_then_returns_deferred() {
+        let selected = parser::parse("class A{void f(){x=a.b;}}").unwrap();
+        let called = parser::parse("class A{void f(){x=a(b);}}").unwrap();
+        let source = "class A{void f(){x=a(b);}}";
+        let parsed = Node::from(&called);
+        let input = input::build(source, &parsed.tokens());
+        let tree = significant(&parsed);
+        let mut visitor = Visitor {
+            builder: Builder::from(&input),
+            source,
+            decoded: &called.text,
+            hug_points: HashMap::new(),
+            not_huggable: std::collections::HashSet::new(),
+            type_annotations: std::collections::HashSet::new(),
+            markdown_positions: HashMap::new(),
+        };
+
+        let visited = visitor.compilation_unit(&selected.unit, &tree);
 
         assert_eq!(visited, Err(Unformatted::Deferred));
     }
