@@ -28,6 +28,7 @@ class A {
     logger.atInfo().withCause(someVeryLongCauseName).atMostEvery(10, SECONDS).log(
         "message %s", someVeryLongArgument);
     x = foo(y).bar();
+    x = foo(y).bar().baz();
     x = a.f(x).<T>g(y);
     x =
         o.new I() {
