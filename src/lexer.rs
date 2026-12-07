@@ -374,6 +374,22 @@ mod tests {
                 "illegal character: '#'",
             ),
             (
+                LexErrorKind::IllegalCharacter('!'),
+                "illegal character: '!'",
+            ),
+            (
+                LexErrorKind::IllegalCharacter('~'),
+                "illegal character: '~'",
+            ),
+            (
+                LexErrorKind::IllegalCharacter('\u{7f}'),
+                "illegal character: '\\u007f'",
+            ),
+            (
+                LexErrorKind::IllegalCharacter('\u{1}'),
+                "illegal character: '\\u0001'",
+            ),
+            (
                 LexErrorKind::IllegalCharacter('\u{2192}'),
                 "illegal character: '\\u2192'",
             ),

@@ -294,7 +294,7 @@ impl std::fmt::Display for LexErrorKind {
         let message: std::borrow::Cow<str> = match self {
             LexErrorKind::IllegalCharacter(illegal) => {
                 let spelled: String = match illegal {
-                    ' '..='~' => illegal.to_string(),
+                    '!'..='~' => illegal.to_string(),
                     _ => illegal
                         .encode_utf16(&mut [0; 2])
                         .iter()
