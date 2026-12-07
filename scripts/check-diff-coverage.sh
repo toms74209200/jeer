@@ -5,6 +5,7 @@ root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 base=$(git merge-base HEAD origin/master 2>/dev/null || git merge-base HEAD master) || exit 2
 mkdir -p out || exit 2
+[ -n "${SMALL_LOCKED:-}" ] || exec env SMALL_LOCKED=1 flock out/small.lock "$0" "$@"
 scripts/test-small.sh >/dev/null 2>&1
 status=$?
 [ $status -eq 0 ] || exit $status
