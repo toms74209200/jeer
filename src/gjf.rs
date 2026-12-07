@@ -886,6 +886,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-reference-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-reference-selects/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-rest-super-calls/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-rest-super-calls/expected.java"),
             ),
