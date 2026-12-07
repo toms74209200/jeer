@@ -18,6 +18,14 @@ pub(super) enum Base<'a, 'q> {
     Selected,
 }
 
+#[derive(Clone, Copy)]
+enum Ending<'a> {
+    Named,
+    Index(&'a Index),
+    Call(&'a Call),
+    Invoked(&'a Token, &'a Token, &'a Call),
+}
+
 struct Field<'a> {
     dot: &'a Token,
     name: &'a Token,
@@ -65,20 +73,16 @@ impl<'a> Visitor<'a> {
                 })
             }
             ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Name(name, segments, end)) => {
-                let (invoked, called, index): (
-                    Option<(&'a Token, &'a Token)>,
-                    Option<&'a Call>,
-                    Option<&'a Index>,
-                ) = match end {
-                    None => (None, None, None),
-                    Some(End::Index(index)) => (None, None, Some(index)),
-                    Some(End::Call(call)) => (None, Some(call), None),
+                let ending = match end {
+                    None => Ending::Named,
+                    Some(End::Index(index)) => Ending::Index(index),
+                    Some(End::Call(call)) => Ending::Call(call),
                     Some(End::Dotted(dot, qualified)) => match qualified.as_ref() {
                         Qualified::Invoked(Invoked {
                             arguments: None,
                             name,
                             call,
-                        }) => (Some((&dot.token, &name.token)), Some(call), None),
+                        }) => Ending::Invoked(&dot.token, &name.token, call),
                         Qualified::Invoked(Invoked {
                             arguments: Some(_), ..
                         })
@@ -106,8 +110,15 @@ impl<'a> Visitor<'a> {
                         },
                     )?
                     .into_iter()
-                    .chain(invoked)
+                    .chain(match ending {
+                        Ending::Invoked(dot, name, _) => Some((dot, name)),
+                        Ending::Named | Ending::Index(_) | Ending::Call(_) => None,
+                    })
                     .collect();
+                let called = match ending {
+                    Ending::Call(call) | Ending::Invoked(_, _, call) => Some(call),
+                    Ending::Named | Ending::Index(_) => None,
+                };
                 let selected: Option<(Vec<&'a Index>, Vec<Field<'a>>)> = rest
                     .iter()
                     .rev()
@@ -155,8 +166,13 @@ impl<'a> Visitor<'a> {
                 match selected {
                     None => self.scan(node),
                     Some((pending, later)) => {
-                        let trailing: Vec<&'a Index> =
-                            index.iter().copied().chain(pending).collect();
+                        let trailing: Vec<&'a Index> = match ending {
+                            Ending::Index(index) => Some(index),
+                            Ending::Named | Ending::Call(_) | Ending::Invoked(..) => None,
+                        }
+                        .into_iter()
+                        .chain(pending)
+                        .collect();
                         let ((head_call, head), selects): (
                             (Option<&'a Call>, Vec<&'a Index>),
                             Vec<Field<'a>>,
