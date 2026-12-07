@@ -74,25 +74,20 @@ impl<'a> Visitor<'a> {
                 let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.token(&cast.open.token, ZERO, None)?;
-                match cast.bounds.is_empty() {
-                    true => {
-                        for ty in parts.iter().take(1) {
-                            self.typed_type_or_void(cast.ty.as_ref(), ty)?;
-                        }
-                    }
-                    false => {
-                        self.builder.add(OPEN_PLUS_FOUR)?;
-                        for ty in parts.iter().take(1) {
-                            self.typed_type_or_void(cast.ty.as_ref(), ty)?;
-                        }
-                        for ((amp, bound), ty) in cast.bounds.iter().zip(parts.iter().skip(1)) {
-                            self.builder.add(FILL_SPACE)?;
-                            self.token(&amp.token, ZERO, None)?;
-                            self.builder.add(SPACE)?;
-                            self.typed_type_or_void(bound.as_ref(), ty)?;
-                        }
-                        self.builder.add(CLOSE)?;
-                    }
+                if !cast.bounds.is_empty() {
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                }
+                for ty in parts.iter().take(1) {
+                    self.typed_type_or_void(cast.ty.as_ref(), ty)?;
+                }
+                for ((amp, bound), ty) in cast.bounds.iter().zip(parts.iter().skip(1)) {
+                    self.builder.add(FILL_SPACE)?;
+                    self.token(&amp.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    self.typed_type_or_void(bound.as_ref(), ty)?;
+                }
+                if !cast.bounds.is_empty() {
+                    self.builder.add(CLOSE)?;
                 }
                 self.token(&cast.close.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
