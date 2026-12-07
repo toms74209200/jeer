@@ -22,6 +22,7 @@
     })
 class T {
   void m() {
+    g(() -> {}.f());
     g(
         "%s aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + "b",
         cccccccccccccccccccccccccc, ddddddddddddddddddddddddd);
