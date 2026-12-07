@@ -3,6 +3,7 @@ use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
 use super::primaries::Primary;
+use super::selectors::Referenced;
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO,
@@ -97,6 +98,7 @@ pub(super) enum Head<'n> {
     Node(&'n Node, Vec<Index<'n>>),
     Type(Vec<Segment<'n>>),
     Primary(Primary<'n>, &'n Node, Vec<Index<'n>>),
+    Reference(Referenced<'n>, &'n Node, Vec<Index<'n>>),
 }
 
 struct Listed<'n> {
@@ -682,6 +684,7 @@ impl<'a> Visitor<'a> {
                     | Primary::Type(_),
                     ..,
                 )
+                | Head::Reference(..)
                 | Head::Type(_) => false,
             };
             match anonymous {
@@ -744,6 +747,12 @@ impl<'a> Visitor<'a> {
                         | Primary::Type(_) => {}
                     }
                     self.typed_head(&primary, node)?;
+                    indices
+                }
+                Head::Reference(referenced, node, indices) => {
+                    self.typed_reference(referenced.reference, node, &|visitor, qualifier| {
+                        visitor.typed_qualifier(&referenced.qualifier, qualifier)
+                    })?;
                     indices
                 }
             };

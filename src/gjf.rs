@@ -886,6 +886,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-reference-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-reference-selects/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-rest-super-calls/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-rest-super-calls/expected.java"),
             ),
@@ -2807,6 +2811,45 @@ mod tests {
         };
 
         let visited = visitor.compilation_unit(&supered.unit, &tree);
+
+        assert_eq!(visited, Err(Unformatted::Deferred));
+    }
+
+    #[test]
+    fn when_compilation_unit_with_qualified_names_without_their_reference_then_returns_deferred() {
+        let source = "class A{int x=a.b::m;}";
+        let mut referenced = parser::parse(source).unwrap();
+        for item in referenced.unit.items.iter_mut() {
+            if let parser::compilation_unit::Item::Declaration(declaration) = item
+                && let parser::type_declarations::Form::Class { body, .. } = &mut declaration.form
+            {
+                for member in body.members.iter_mut() {
+                    if let parser::declarations::Member::Field(field) = member
+                        && let Some((_, parser::declarations::Initializer::Expression(assigned))) =
+                            field.declarators.first.initializer.as_mut()
+                        && let parser::operators::Operation::Operand(
+                            parser::operators::Operand::Named(named),
+                        ) = &mut assigned.target.condition
+                    {
+                        named.rest.clear();
+                    }
+                }
+            }
+        }
+        let parsed = Node::from(&referenced);
+        let input = input::build(source, &parsed.tokens());
+        let tree = significant(&parsed);
+        let mut visitor = Visitor {
+            builder: Builder::from(&input),
+            source,
+            decoded: &referenced.text,
+            hug_points: HashMap::new(),
+            not_huggable: std::collections::HashSet::new(),
+            type_annotations: std::collections::HashSet::new(),
+            markdown_positions: HashMap::new(),
+        };
+
+        let visited = visitor.compilation_unit(&referenced.unit, &tree);
 
         assert_eq!(visited, Err(Unformatted::Deferred));
     }

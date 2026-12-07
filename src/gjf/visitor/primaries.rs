@@ -12,7 +12,7 @@ use crate::parser::grammar::Lexeme;
 use crate::parser::names::{Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
-use crate::parser::selectors::{Head, Qualident, Reference, SuperSuffix};
+use crate::parser::selectors::{Head, Qualident, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
 use crate::parser::types::{Dimension, TypeArguments};
@@ -99,13 +99,21 @@ impl<'a> Visitor<'a> {
                     Read::Qualified(Qualident { segments, end }) => {
                         Base::Name(&named.name.token, Named::Qualident(segments, end.as_ref()))
                     }
-                    Read::Referenced { fields } if fields.is_empty() => {
-                        Base::Name(&named.name.token, Named::Qualident(&[], None))
-                    }
                     Read::ClassLiteral { fields, literal } => {
                         Base::Literal(&named.name.token, fields, literal)
                     }
-                    Read::Referenced { fields } => Base::Fields(&named.name.token, fields),
+                    Read::Referenced { fields } => {
+                        return match named.rest.as_slice() {
+                            [Rest::Reference(reference), after @ ..] => self.typed_selectors(
+                                after,
+                                node,
+                                &Base::Referenced(&named.name.token, fields, reference),
+                            ),
+                            [] | [Rest::Index(_) | Rest::Dotted(..), ..] => {
+                                Err(Unformatted::Deferred)
+                            }
+                        };
+                    }
                     Read::Typed {
                         fields,
                         typed:
