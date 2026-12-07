@@ -928,6 +928,14 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-qualified-creation-selects/expected.java"),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/expr-node-anonymous-creation-selects/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-node-anonymous-creation-selects/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-method-reference-qualifiers/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/expr-method-reference-qualifiers/expected.java"
