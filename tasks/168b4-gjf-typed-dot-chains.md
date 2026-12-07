@@ -12,7 +12,7 @@ The cases the first parser's visitor tasks held, oracle against it:
 - an annotated method reference qualifier: visitAnnotatedType's expression arm joins `@A "s"::length` and the rest (157g; the annotated-*-method-reference-after-newline fixtures), and its member select and array type arms fail GJF's token check with `did not generate token "@"` on `@A int[]::new`, `@A a.b::m`, `@A B<C>.D::m`, `@A B<C>[]::new`, `@A B.this::m` and `@A B.super::m` (157f, no fixture yet)
 - an annotated select in an expression, `a.` then `@A` then `B.c();` (157h; annotated-qualified-statement-*)
 
-- GJF's token check on term3Rest's dropped annotations is task 168b4c, and the AssertionError on a call made on an annotated segment is task 168b4d
+GJF's token check on term3Rest's dropped annotations is task 168b4c, and its AssertionError on a call made on an annotated segment is task 168b4d.
 
 ## Done when
 - Oracle fixtures for the cases above with no fixture yet are added in a fixtures task first, and the fixtures above pass with their skip markers deleted, each rejected one with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
