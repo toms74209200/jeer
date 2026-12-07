@@ -874,6 +874,22 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-qualified-super-selects/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-qualified-super-suffixes/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-qualified-super-suffixes/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/expr-qualified-super-reference-selects/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-qualified-super-reference-selects/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-rest-super-calls/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-rest-super-calls/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-class-literal-selects/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-class-literal-selects/expected.java"),
             ),
@@ -2767,6 +2783,30 @@ mod tests {
         };
 
         let visited = visitor.compilation_unit(&selected.unit, &tree);
+
+        assert_eq!(visited, Err(Unformatted::Deferred));
+    }
+
+    #[test]
+    fn when_compilation_unit_with_a_super_call_over_a_callee_of_another_shape_then_returns_deferred()
+     {
+        let supered = parser::parse("class A{A(){a.super(b);}}").unwrap();
+        let called = parser::parse("class A{A(){a(b);}}").unwrap();
+        let source = "class A{A(){a(b);}}";
+        let parsed = Node::from(&called);
+        let input = input::build(source, &parsed.tokens());
+        let tree = significant(&parsed);
+        let mut visitor = Visitor {
+            builder: Builder::from(&input),
+            source,
+            decoded: &called.text,
+            hug_points: HashMap::new(),
+            not_huggable: std::collections::HashSet::new(),
+            type_annotations: std::collections::HashSet::new(),
+            markdown_positions: HashMap::new(),
+        };
+
+        let visited = visitor.compilation_unit(&supered.unit, &tree);
 
         assert_eq!(visited, Err(Unformatted::Deferred));
     }
