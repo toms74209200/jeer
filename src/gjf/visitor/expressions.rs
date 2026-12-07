@@ -2563,3 +2563,71 @@ impl<'a> Visitor<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Argued, Bodied, Lone, listed, lone};
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::creators::Created;
+    use crate::parser::declarations::{Initializer, Member};
+    use crate::parser::operators::{Operand, Operation};
+    use crate::parser::selectors::Head;
+    use crate::parser::syntax::{Element, Node, NodeKind};
+
+    #[test]
+    fn when_lone_with_each_argument_list_then_returns_its_only_lambda_and_body() {
+        let cases = [
+            ("Object o = new B(x);", "other"),
+            ("Object o = new B(() -> {}.f());", "other"),
+            ("Object o = new B(() -> {});", "block"),
+            ("Object o = new B(x -> x);", "expression"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).unwrap();
+            let root = Node::from(&unit);
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{source}");
+            };
+            let Operation::Operand(Operand::Headed(head, _)) = &assigned.target.condition else {
+                panic!("{source}");
+            };
+            let Head::Created(creator) = head.as_ref() else {
+                panic!("{source}");
+            };
+            let Created::Class(instance) = &creator.created else {
+                panic!("{source}");
+            };
+            let mut pending = vec![&root];
+            let arguments = std::iter::from_fn(|| {
+                let node = pending.pop()?;
+                pending.extend(node.children.iter().rev().filter_map(|child| match child {
+                    Element::Node(child) => Some(child),
+                    Element::Token(_) => None,
+                }));
+                Some(node)
+            })
+            .find(|node| node.kind == NodeKind::Arguments)
+            .unwrap();
+            let typed = listed(&Argued::Typed(&instance.call, arguments)).unwrap();
+            let node = listed(&Argued::Node(arguments)).unwrap();
+
+            let read: Vec<&str> = [lone(&typed.items), lone(&node.items)]
+                .into_iter()
+                .map(|lone| match lone {
+                    Lone::Lambda(_, Bodied::Block) => "block",
+                    Lone::Lambda(_, Bodied::Expression) => "expression",
+                    Lone::Other => "other",
+                })
+                .collect();
+
+            assert_eq!(read, [expected, expected], "{source}");
+        }
+    }
+}
