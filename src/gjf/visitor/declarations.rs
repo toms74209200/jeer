@@ -3,6 +3,7 @@ use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
 use super::declared::Declared;
+use super::expressions::Argued;
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
@@ -941,7 +942,7 @@ impl<'a> Visitor<'a> {
                     if constant.body.is_some() {
                         self.do_not_hug(arguments);
                     }
-                    self.arguments(arguments, PLUS_FOUR, ZERO)?;
+                    self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
                 }
             }
         }
@@ -1764,7 +1765,7 @@ impl<'a> Visitor<'a> {
                 if bodied {
                     self.do_not_hug(part);
                 }
-                self.arguments(part, PLUS_FOUR, ZERO)?;
+                self.arguments(&Argued::Node(part), PLUS_FOUR, ZERO)?;
             }
         }
         Ok(())

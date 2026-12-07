@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
-use super::declarations::{Declaration, field_annotation_direction};
+use super::declarations::{Declaration, NODE, field_annotation_direction};
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO,
@@ -9,6 +9,7 @@ use super::{
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::operators::Assigned;
+use crate::parser::selectors;
 use crate::parser::syntax::{Element, Node, NodeKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,11 +53,17 @@ pub(super) enum Table {
     No,
 }
 
-pub(super) struct Call<'n> {
-    type_arguments: Option<&'n Node>,
-    arguments: &'n Node,
+pub(super) enum Argued<'n> {
+    Node(&'n Node),
+    Typed(&'n selectors::Call, &'n Node),
 }
 
+pub(super) struct Call<'n> {
+    pub(super) type_arguments: Option<&'n Node>,
+    pub(super) arguments: Argued<'n>,
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum Indexed<'n> {
     Node(&'n Node),
     Typed(&'n Assigned, &'n Node),
@@ -81,6 +88,75 @@ pub(super) type Segment<'n> = (Option<&'n Token>, &'n Token, Option<&'n Node>);
 pub(super) enum Head<'n> {
     Node(&'n Node, Vec<Index<'n>>),
     Type(Vec<Segment<'n>>),
+}
+
+struct Listed<'n> {
+    open: &'n Token,
+    items: Vec<Indexed<'n>>,
+    commas: Vec<&'n Token>,
+    close: &'n Token,
+}
+
+fn listed<'n>(arguments: &Argued<'n>) -> Result<Listed<'n>, Unformatted> {
+    match *arguments {
+        Argued::Node(node) => {
+            let tokens: Vec<&'n Token> = node
+                .children
+                .iter()
+                .filter_map(|child| match child {
+                    Element::Token(token) => Some(token),
+                    Element::Node(_) => None,
+                })
+                .collect();
+            let (open, after) = tokens.split_first().ok_or(Unformatted::Deferred)?;
+            let (close, commas) = after.split_last().ok_or(Unformatted::Deferred)?;
+            Ok(Listed {
+                open,
+                items: node
+                    .children
+                    .iter()
+                    .filter_map(NODE)
+                    .map(Indexed::Node)
+                    .collect(),
+                commas: commas.to_vec(),
+                close,
+            })
+        }
+        Argued::Typed(call, node) => {
+            let listed: Vec<(Option<&'n Token>, &'n Assigned)> = call
+                .listed
+                .iter()
+                .flat_map(|(first, rest)| {
+                    std::iter::once((None, first.as_ref())).chain(
+                        rest.iter()
+                            .map(|(comma, argument)| (Some(&comma.token), argument)),
+                    )
+                })
+                .collect();
+            let (items, unpaired) = node.children.iter().filter_map(NODE).try_fold(
+                (Vec::new(), listed.as_slice()),
+                |(items, unpaired), expression| match unpaired {
+                    [(_, argument), rest @ ..] => Ok((
+                        items
+                            .into_iter()
+                            .chain(std::iter::once(Indexed::Typed(argument, expression)))
+                            .collect::<Vec<Indexed<'n>>>(),
+                        rest,
+                    )),
+                    [] => Err(Unformatted::Deferred),
+                },
+            )?;
+            match unpaired {
+                [] => Ok(Listed {
+                    open: &call.open.token,
+                    items,
+                    commas: listed.iter().filter_map(|(comma, _)| *comma).collect(),
+                    close: &call.close.token,
+                }),
+                [_, ..] => Err(Unformatted::Deferred),
+            }
+        }
+    }
 }
 
 impl<'a> Visitor<'a> {
@@ -285,7 +361,7 @@ impl<'a> Visitor<'a> {
                         name,
                         call: Some(Call {
                             type_arguments: Some(type_arguments),
-                            arguments,
+                            arguments: Argued::Node(arguments),
                         }),
                         indices,
                         end,
@@ -306,7 +382,7 @@ impl<'a> Visitor<'a> {
                         name,
                         call: Some(Call {
                             type_arguments: None,
-                            arguments,
+                            arguments: Argued::Node(arguments),
                         }),
                         indices,
                         end,
@@ -321,7 +397,7 @@ impl<'a> Visitor<'a> {
                                 name,
                                 call: Some(Call {
                                     type_arguments: None,
-                                    arguments,
+                                    arguments: Argued::Node(arguments),
                                 }),
                                 indices,
                                 end,
@@ -338,7 +414,7 @@ impl<'a> Visitor<'a> {
                                 name,
                                 call: Some(Call {
                                     type_arguments: None,
-                                    arguments,
+                                    arguments: Argued::Node(arguments),
                                 }),
                                 indices,
                                 end,
@@ -361,7 +437,7 @@ impl<'a> Visitor<'a> {
                         name,
                         call: Some(Call {
                             type_arguments: Some(type_arguments),
-                            arguments,
+                            arguments: Argued::Node(arguments),
                         }),
                         indices,
                         end,
@@ -507,6 +583,15 @@ impl<'a> Visitor<'a> {
             }
         };
         links.reverse();
+        self.dotted(head, links, start)
+    }
+
+    pub(super) fn dotted(
+        &mut self,
+        head: Option<Head<'a>>,
+        links: Vec<Link<'a>>,
+        start: usize,
+    ) -> Result<(), Unformatted> {
         let log_methods = [
             "at",
             "atConfig",
@@ -769,8 +854,15 @@ impl<'a> Visitor<'a> {
                 length += 1;
             }
             let first_line = !broken && index + 1 < links.len();
-            if let (true, Some(call)) = (first_line, &link.call) {
-                self.do_not_hug(call.arguments);
+            if let (
+                true,
+                Some(Call {
+                    arguments: Argued::Node(arguments) | Argued::Typed(_, arguments),
+                    ..
+                }),
+            ) = (first_line, &link.call)
+            {
+                self.do_not_hug(arguments);
             }
             let filled = match (
                 &link.call,
@@ -791,12 +883,13 @@ impl<'a> Visitor<'a> {
                     .count()
                     <= 4 =>
                 {
-                    match arguments.children.as_slice() {
-                        [
-                            Element::Token(open),
-                            Element::Node(argument),
-                            Element::Token(close),
-                        ] if argument.kind != NodeKind::Lambda => Some((open, argument, close)),
+                    let Listed {
+                        open, items, close, ..
+                    } = listed(arguments)?;
+                    match items.as_slice() {
+                        [argument @ (Indexed::Node(only) | Indexed::Typed(_, only))] => {
+                            (only.kind != NodeKind::Lambda).then_some((open, *argument, close))
+                        }
                         _ => None,
                     }
                 }
@@ -808,7 +901,7 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_ZERO)?;
                     self.token(link.name, ZERO, None)?;
                     self.token(open, ZERO, None)?;
-                    self.scan(argument)?;
+                    self.expressed(&argument)?;
                     self.builder.add(CLOSE)?;
                     self.token(close, ZERO, None)?;
                     self.builder.add(CLOSE)?;
@@ -859,12 +952,19 @@ impl<'a> Visitor<'a> {
         let name_tag = self.builder.tag();
         let mut dotted = need_dot;
         for (index, link) in links.iter().enumerate() {
-            if let (false, true, Some(call)) = (
+            if let (
+                false,
+                true,
+                Some(Call {
+                    arguments: Argued::Node(arguments) | Argued::Typed(_, arguments),
+                    ..
+                }),
+            ) = (
                 need_dot,
                 (index == 0 || prefixes.contains(&index)) && index + 1 < links.len(),
                 &link.call,
             ) {
-                self.do_not_hug(call.arguments);
+                self.do_not_hug(arguments);
             }
             if let (true, Some(dot)) = (dotted, link.dot) {
                 let mode = match unconsumed.last() {
@@ -932,7 +1032,7 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         if let Some(call) = &link.call {
             self.builder.add(Op::Open(type_indent))?;
-            self.arguments(call.arguments, indent, hugged_indent)?;
+            self.arguments(&call.arguments, indent, hugged_indent)?;
             self.builder.add(CLOSE)?;
         }
         self.indices(&link.indices)
@@ -946,13 +1046,17 @@ impl<'a> Visitor<'a> {
         for index in indices {
             self.token(index.open, ZERO, None)?;
             self.builder.add(FILL)?;
-            match index.index {
-                Indexed::Node(node) => self.scan(node)?,
-                Indexed::Typed(expression, node) => self.typed_expression(expression, node)?,
-            }
+            self.expressed(&index.index)?;
             self.token(index.close, ZERO, None)?;
         }
         self.builder.add(CLOSE)
+    }
+
+    fn expressed(&mut self, expressed: &Indexed<'a>) -> Result<(), Unformatted> {
+        match *expressed {
+            Indexed::Node(node) => self.scan(node),
+            Indexed::Typed(expression, node) => self.typed_expression(expression, node),
+        }
     }
 
     pub(super) fn do_not_hug(&mut self, arguments: &Node) {
@@ -975,25 +1079,24 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn arguments(
         &mut self,
-        arguments: &'a Node,
+        arguments: &Argued<'a>,
         plus_indent: Indent,
         hugged_plus_indent: Indent,
     ) -> Result<(), Unformatted> {
-        let [Element::Token(open), inner @ .., Element::Token(close)] =
-            arguments.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        let mut expressions = Vec::new();
-        let mut commas = Vec::new();
-        for child in inner {
-            match child {
-                Element::Node(expression) => expressions.push(expression),
-                Element::Token(comma) => commas.push(comma),
-            }
-        }
-        let tabular =
-            expressions.len() % 2 == 0 && matches!(self.tabular(&expressions)?, Table::Rows(2));
+        let Listed {
+            open,
+            items,
+            commas,
+            close,
+        } = listed(arguments)?;
+        let expressions: Vec<&'a Node> = items
+            .iter()
+            .map(|item| match item {
+                Indexed::Node(node) | Indexed::Typed(_, node) => *node,
+            })
+            .collect();
+        let tabular = expressions.len().is_multiple_of(2)
+            && matches!(self.tabular(&expressions)?, Table::Rows(2));
         let mut literal = true;
         let mut format = false;
         let mut pending: Vec<&Node> = expressions.first().copied().into_iter().collect();
@@ -1174,7 +1277,7 @@ impl<'a> Visitor<'a> {
         };
         self.token(open, ZERO, None)?;
         match (
-            expressions.as_slice(),
+            items.as_slice(),
             tabular,
             expressions.len() >= 2 && literal && format,
         ) {
@@ -1182,7 +1285,7 @@ impl<'a> Visitor<'a> {
             (_, true, _) => {
                 self.builder.add(FORCED)?;
                 self.builder.add(OPEN_ZERO)?;
-                for pair in (0..expressions.len()).step_by(2) {
+                for pair in (0..items.len()).step_by(2) {
                     if pair > 0 {
                         self.token(
                             commas.get(pair - 1).ok_or(Unformatted::Deferred)?,
@@ -1192,10 +1295,10 @@ impl<'a> Visitor<'a> {
                         self.builder.add(FORCED)?;
                     }
                     self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.scan(expressions[pair])?;
+                    self.expressed(&items[pair])?;
                     self.token(commas.get(pair).ok_or(Unformatted::Deferred)?, ZERO, None)?;
                     self.builder.add(SPACE_BREAK)?;
-                    self.scan(expressions.get(pair + 1).ok_or(Unformatted::Deferred)?)?;
+                    self.expressed(items.get(pair + 1).ok_or(Unformatted::Deferred)?)?;
                     self.builder.add(CLOSE)?;
                 }
                 self.builder.add(CLOSE)?;
@@ -1203,7 +1306,7 @@ impl<'a> Visitor<'a> {
             ([first, rest @ ..], false, true) => {
                 self.builder.add(BREAK)?;
                 self.builder.add(OPEN_ZERO)?;
-                self.scan(first)?;
+                self.expressed(first)?;
                 self.token(commas.first().ok_or(Unformatted::Deferred)?, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
                 self.builder.add(OPEN_ZERO)?;
@@ -1258,7 +1361,7 @@ impl<'a> Visitor<'a> {
             self.do_not_hug(arguments);
         }
         self.scan(created)?;
-        self.arguments(arguments, PLUS_FOUR, ZERO)?;
+        self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
         self.builder.add(CLOSE)?;
         match body {
             Some(body) => self.class_body(body),
@@ -1581,16 +1684,22 @@ impl<'a> Visitor<'a> {
 
     fn argument_list(
         &mut self,
-        expressions: &[&'a Node],
+        items: &[Indexed<'a>],
         commas: &[&'a Token],
         opener: Op<'static>,
     ) -> Result<(), Unformatted> {
         self.builder.add(opener)?;
-        let mode = match self.short_items(expressions)? {
+        let expressions: Vec<&'a Node> = items
+            .iter()
+            .map(|item| match item {
+                Indexed::Node(node) | Indexed::Typed(_, node) => *node,
+            })
+            .collect();
+        let mode = match self.short_items(&expressions)? {
             Items::Short => BreakMode::Fill,
             Items::Long => BreakMode::Unified,
         };
-        for (index, expression) in expressions.iter().enumerate() {
+        for (index, item) in items.iter().enumerate() {
             if index > 0 {
                 self.token(
                     commas.get(index - 1).ok_or(Unformatted::Deferred)?,
@@ -1604,7 +1713,7 @@ impl<'a> Visitor<'a> {
                     tag: None,
                 })?;
             }
-            self.scan(expression)?;
+            self.expressed(item)?;
         }
         self.builder.add(CLOSE)
     }

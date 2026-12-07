@@ -1,24 +1,35 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
-use super::expressions::{self, Indexed, Link};
+use super::expressions::{self, Argued, Indexed, Link};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
-use crate::parser::selectors::{Dotted, Index, Reference, Rest, Segment, Select};
+use crate::parser::selectors::{
+    Call, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
+};
 use crate::parser::syntax::{Element, Node};
 
 pub(super) type Qualifier<'a, 'q> =
     &'q dyn Fn(&mut Visitor<'a>, &'a Node) -> Result<(), Unformatted>;
 
 pub(super) enum Base<'a, 'q> {
-    Name(&'a Token, &'a [(Lexeme, Segment)], Option<&'a Index>),
+    Name(&'a Token, &'a [(Lexeme, Segment)], Option<&'a End>),
     Primary(Qualifier<'a, 'q>),
     Selected,
+}
+
+#[derive(Clone, Copy)]
+enum Ending<'a> {
+    Named,
+    Index(&'a Index),
+    Call(&'a Call),
+    Invoked(&'a Token, &'a Token, &'a Call),
 }
 
 struct Field<'a> {
     dot: &'a Token,
     name: &'a Token,
+    call: Option<&'a Call>,
     indices: Vec<&'a Index>,
 }
 
@@ -61,11 +72,31 @@ impl<'a> Visitor<'a> {
                     visitor.typed_selectors(before, qualifier, base)
                 })
             }
-            ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Name(name, segments, index)) => {
-                let named: Vec<(&'a Token, &'a Token)> =
-                    segments
-                        .iter()
-                        .try_fold(Vec::new(), |named, (dot, segment)| {
+            ([] | [.., Rest::Index(_) | Rest::Dotted(..)], Base::Name(name, segments, end)) => {
+                let ending = match end {
+                    None => Ending::Named,
+                    Some(End::Index(index)) => Ending::Index(index),
+                    Some(End::Call(call)) => Ending::Call(call),
+                    Some(End::Dotted(dot, qualified)) => match qualified.as_ref() {
+                        Qualified::Invoked(Invoked {
+                            arguments: None,
+                            name,
+                            call,
+                        }) => Ending::Invoked(&dot.token, &name.token, call),
+                        Qualified::Invoked(Invoked {
+                            arguments: Some(_), ..
+                        })
+                        | Qualified::Class(_)
+                        | Qualified::This(_)
+                        | Qualified::Super(..)
+                        | Qualified::Created(_) => return self.scan(node),
+                    },
+                };
+                let named: Vec<(&'a Token, &'a Token)> = segments
+                    .iter()
+                    .try_fold(
+                        Vec::new(),
+                        |named: Vec<(&'a Token, &'a Token)>, (dot, segment)| {
                             let name = match segment {
                                 Segment::Field(name) => name,
                                 Segment::Typed(..) => {
@@ -76,85 +107,142 @@ impl<'a> Visitor<'a> {
                                 .into_iter()
                                 .chain(std::iter::once((&dot.token, &name.token)))
                                 .collect())
-                        })?;
-                let selected: Option<(Vec<&'a Index>, Vec<Field<'a>>)> =
-                    rest.iter().rev().try_fold(
-                        (Vec::new(), Vec::new()),
-                        |(pending, later), selector| match selector {
+                        },
+                    )?
+                    .into_iter()
+                    .chain(match ending {
+                        Ending::Invoked(dot, name, _) => Some((dot, name)),
+                        Ending::Named | Ending::Index(_) | Ending::Call(_) => None,
+                    })
+                    .collect();
+                let called = match ending {
+                    Ending::Call(call) | Ending::Invoked(_, _, call) => Some(call),
+                    Ending::Named | Ending::Index(_) => None,
+                };
+                let selected: Option<(Vec<&'a Index>, Vec<Field<'a>>)> = rest
+                    .iter()
+                    .rev()
+                    .try_fold((Vec::new(), Vec::new()), |(pending, later), selector| {
+                        let (dot, name, call) = match selector {
                             Rest::Index(index) => {
-                                Some((std::iter::once(index).chain(pending).collect(), later))
+                                return Some((
+                                    std::iter::once(index).chain(pending).collect(),
+                                    later,
+                                ));
                             }
-                            Rest::Dotted(dot, Dotted::Select(Select::Field(name))) => Some((
-                                Vec::new(),
-                                std::iter::once(Field {
-                                    dot: &dot.token,
-                                    name: &name.token,
-                                    indices: pending,
-                                })
-                                .chain(later)
-                                .collect(),
-                            )),
+                            Rest::Dotted(dot, Dotted::Select(Select::Field(name))) => {
+                                (dot, name, None)
+                            }
+                            Rest::Dotted(
+                                dot,
+                                Dotted::Select(Select::Invoked(Invoked {
+                                    arguments: None,
+                                    name,
+                                    call,
+                                })),
+                            ) => (dot, name, Some(call)),
                             Rest::Dotted(
                                 _,
-                                Dotted::Select(Select::Invoked(_))
+                                Dotted::Select(Select::Invoked(Invoked {
+                                    arguments: Some(_), ..
+                                }))
                                 | Dotted::Super(..)
                                 | Dotted::Created(_),
                             )
-                            | Rest::Reference(_) => None,
-                        },
-                    );
+                            | Rest::Reference(_) => return None,
+                        };
+                        Some((
+                            Vec::new(),
+                            std::iter::once(Field {
+                                dot: &dot.token,
+                                name: &name.token,
+                                call,
+                                indices: pending,
+                            })
+                            .chain(later)
+                            .collect(),
+                        ))
+                    });
                 match selected {
                     None => self.scan(node),
                     Some((pending, later)) => {
-                        let trailing: Vec<&'a Index> =
-                            index.iter().copied().chain(pending).collect();
-                        let (head, selects): (Vec<&'a Index>, Vec<Field<'a>>) =
-                            match named.split_last() {
-                                None => (trailing, later),
-                                Some((&(dot, last), before)) => (
-                                    Vec::new(),
-                                    before
-                                        .iter()
-                                        .map(|&(dot, name)| Field {
-                                            dot,
-                                            name,
-                                            indices: Vec::new(),
-                                        })
-                                        .chain(std::iter::once(Field {
-                                            dot,
-                                            name: last,
-                                            indices: trailing,
-                                        }))
-                                        .chain(later)
-                                        .collect(),
-                                ),
-                            };
-                        match (head.as_slice(), selects.as_slice()) {
-                            ([], []) => {
+                        let trailing: Vec<&'a Index> = match ending {
+                            Ending::Index(index) => Some(index),
+                            Ending::Named | Ending::Call(_) | Ending::Invoked(..) => None,
+                        }
+                        .into_iter()
+                        .chain(pending)
+                        .collect();
+                        let ((head_call, head), selects): (
+                            (Option<&'a Call>, Vec<&'a Index>),
+                            Vec<Field<'a>>,
+                        ) = match named.split_last() {
+                            None => ((called, trailing), later),
+                            Some((&(dot, last), before)) => (
+                                (None, Vec::new()),
+                                before
+                                    .iter()
+                                    .map(|&(dot, name)| Field {
+                                        dot,
+                                        name,
+                                        call: None,
+                                        indices: Vec::new(),
+                                    })
+                                    .chain(std::iter::once(Field {
+                                        dot,
+                                        name: last,
+                                        call: called,
+                                        indices: trailing,
+                                    }))
+                                    .chain(later)
+                                    .collect(),
+                            ),
+                        };
+                        match (head_call, head.as_slice(), selects.as_slice()) {
+                            (None, [], []) => {
                                 self.sync(node)?;
                                 self.token(name, ZERO, None)
                             }
-                            ([_, ..], _) | (_, [_, ..]) => {
+                            (Some(_), _, _) | (_, [_, ..], _) | (_, _, [_, ..]) => {
                                 let (receiver, links) = selects.iter().rev().try_fold(
                                     (node, Vec::new()),
                                     |(outer, later), select| {
                                         let (_, end) = self.span(outer)?;
                                         let (access, indices) =
                                             typed_indices(&select.indices, outer)?;
-                                        let inner = match access.children.as_slice() {
-                                            [
-                                                Element::Node(inner),
-                                                Element::Token(_),
-                                                Element::Token(_),
-                                            ] => inner,
-                                            _ => return Err(Unformatted::Deferred),
-                                        };
+                                        let (inner, call) =
+                                            match (select.call, access.children.as_slice()) {
+                                                (
+                                                    None,
+                                                    [
+                                                        Element::Node(inner),
+                                                        Element::Token(_),
+                                                        Element::Token(_),
+                                                    ],
+                                                ) => (inner, None),
+                                                (
+                                                    Some(call),
+                                                    [
+                                                        Element::Node(inner),
+                                                        Element::Token(_),
+                                                        Element::Token(_),
+                                                        Element::Node(arguments),
+                                                    ],
+                                                ) => (
+                                                    inner,
+                                                    Some(expressions::Call {
+                                                        type_arguments: None,
+                                                        arguments: Argued::Typed(call, arguments),
+                                                    }),
+                                                ),
+                                                _ => return Err(Unformatted::Deferred),
+                                            };
                                         Ok((
                                             inner,
                                             std::iter::once(Link {
                                                 dot: Some(select.dot),
                                                 name: select.name,
-                                                call: None,
+                                                call,
                                                 indices,
                                                 end,
                                             })
@@ -165,25 +253,30 @@ impl<'a> Visitor<'a> {
                                 )?;
                                 let (_, end) = self.span(receiver)?;
                                 let (base, indices) = typed_indices(&head, receiver)?;
-                                match base.children.as_slice() {
-                                    [Element::Token(_)] => {
-                                        self.sync(node)?;
-                                        self.chain(
-                                            None,
-                                            std::iter::once(Link {
-                                                dot: None,
-                                                name,
-                                                call: None,
-                                                indices,
-                                                end,
-                                            })
-                                            .chain(links)
-                                            .collect(),
-                                            name.start,
-                                        )
+                                let call = match (head_call, base.children.as_slice()) {
+                                    (None, [Element::Token(_)]) => None,
+                                    (Some(call), [Element::Node(_), Element::Node(arguments)]) => {
+                                        Some(expressions::Call {
+                                            type_arguments: None,
+                                            arguments: Argued::Typed(call, arguments),
+                                        })
                                     }
-                                    _ => Err(Unformatted::Deferred),
-                                }
+                                    _ => return Err(Unformatted::Deferred),
+                                };
+                                self.sync(node)?;
+                                self.dotted(
+                                    None,
+                                    std::iter::once(Link {
+                                        dot: None,
+                                        name,
+                                        call,
+                                        indices,
+                                        end,
+                                    })
+                                    .chain(links)
+                                    .collect(),
+                                    name.start,
+                                )
                             }
                         }
                     }
