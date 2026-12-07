@@ -355,7 +355,7 @@ impl<'a> Visitor<'a> {
                 self.sync(node)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.typed_names(name, fields)?;
-                self.typed_parameters(arguments, node)
+                self.typed_type_arguments(arguments, node)
             }
             Primary::Type(TypeHead::Generic(name, fields, arguments, dimensions @ [_, ..])) => {
                 self.sync(node)?;

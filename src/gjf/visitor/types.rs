@@ -85,13 +85,13 @@ impl<'a> Visitor<'a> {
             (true, Some(arguments)) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.typed_class_name(annotations, class, node)?;
-                self.typed_parameters(arguments, node)
+                self.typed_type_arguments(arguments, node)
             }
             (false, _) => self.scan(node),
         }
     }
 
-    pub(super) fn typed_parameters(
+    pub(super) fn typed_type_arguments(
         &mut self,
         arguments: &'a TypeArguments,
         node: &'a Node,
