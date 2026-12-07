@@ -1,6 +1,8 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
-use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, Visitor, ZERO};
+use super::{
+    CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
+};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::creators::Created;
 use crate::parser::names::Read;
@@ -67,6 +69,33 @@ impl<'a> Visitor<'a> {
                 self.token(&operator.token, ZERO, None)
             }
             Operand::Lambda(lambda, rest) if rest.is_empty() => self.typed_lambda(lambda, node),
+            Operand::Cast(cast) => {
+                self.sync(node)?;
+                let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.token(&cast.open.token, ZERO, None)?;
+                if !cast.bounds.is_empty() {
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                }
+                for ty in parts.iter().take(1) {
+                    self.typed_type_or_void(cast.ty.as_ref(), ty)?;
+                }
+                for ((amp, bound), ty) in cast.bounds.iter().zip(parts.iter().skip(1)) {
+                    self.builder.add(FILL_SPACE)?;
+                    self.token(&amp.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    self.typed_type_or_void(bound.as_ref(), ty)?;
+                }
+                if !cast.bounds.is_empty() {
+                    self.builder.add(CLOSE)?;
+                }
+                self.token(&cast.close.token, ZERO, None)?;
+                self.builder.add(SPACE_BREAK)?;
+                for operand in parts.iter().skip(1 + cast.bounds.len()) {
+                    self.typed_operand(&cast.operand, operand)?;
+                }
+                self.builder.add(CLOSE)
+            }
             _ => self.scan(node),
         }
     }

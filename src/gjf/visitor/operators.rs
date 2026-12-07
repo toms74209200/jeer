@@ -2,9 +2,10 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::BreakMode;
 use super::declarations::NODE;
 use super::expressions::Items;
-use super::{CLOSE, OPEN_PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO};
+use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::grammar::Lexeme;
+use crate::parser::instanceof::{Target, TestedType};
 use crate::parser::operators::{Assigned, Conditioned, Operation};
 use crate::parser::syntax::Node;
 
@@ -173,6 +174,38 @@ impl<'a> Visitor<'a> {
                     self.typed_operation(operand, operand_node)?;
                 }
                 self.builder.add(CLOSE)
+            }
+            Operation::TypeTest(left, keyword, Target::Type(tested))
+                if tested.modifiers.modifiers.is_empty() =>
+            {
+                match &tested.ty {
+                    TestedType::Type {
+                        ty,
+                        arguments: None,
+                        rest,
+                        referenced: None,
+                    } if rest.selected.is_empty() && rest.bracketed.is_none() => {
+                        self.sync(node)?;
+                        self.builder.add(OPEN_PLUS_FOUR)?;
+                        for (expression, target) in node
+                            .children
+                            .iter()
+                            .filter_map(NODE)
+                            .zip(node.children.iter().filter_map(NODE).skip(2))
+                            .take(1)
+                        {
+                            self.typed_operation(left, expression)?;
+                            self.builder.add(SPACE_BREAK)?;
+                            self.builder.add(OPEN_ZERO)?;
+                            self.token(&keyword.token, ZERO, None)?;
+                            self.builder.add(SPACE_BREAK)?;
+                            self.typed_type(ty.as_ref(), target)?;
+                            self.builder.add(CLOSE)?;
+                        }
+                        self.builder.add(CLOSE)
+                    }
+                    TestedType::Type { .. } | TestedType::Void(_) => self.scan(node),
+                }
             }
             Operation::TypeTest(..) => self.scan(node),
         }
