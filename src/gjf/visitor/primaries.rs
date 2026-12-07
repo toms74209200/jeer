@@ -1,5 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
+use super::expressions::Argued;
 use super::selectors::Base;
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
@@ -10,7 +11,7 @@ use crate::parser::creators::Creator;
 use crate::parser::grammar::Lexeme;
 use crate::parser::names::Read;
 use crate::parser::operators::Operand;
-use crate::parser::selectors::{End, Head, Qualident, Reference, SuperSuffix};
+use crate::parser::selectors::{Head, Qualident, Reference, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
 
@@ -63,24 +64,15 @@ impl<'a> Visitor<'a> {
             }
             Operand::Named(named) => {
                 let base = match &named.read {
-                    Read::Qualified(Qualident {
-                        segments,
-                        end: None,
-                    }) => Base::Name(&named.name.token, segments, None),
-                    Read::Qualified(Qualident {
-                        segments,
-                        end: Some(End::Index(index)),
-                    }) => Base::Name(&named.name.token, segments, Some(index)),
+                    Read::Qualified(Qualident { segments, end }) => {
+                        Base::Name(&named.name.token, segments, end.as_ref())
+                    }
                     Read::Referenced { fields } if fields.is_empty() => {
                         Base::Name(&named.name.token, &[], None)
                     }
-                    Read::Qualified(Qualident {
-                        end: Some(End::Call(_) | End::Dotted(..)),
-                        ..
-                    })
-                    | Read::Referenced { .. }
-                    | Read::Typed { .. }
-                    | Read::ClassLiteral { .. } => Base::Selected,
+                    Read::Referenced { .. } | Read::Typed { .. } | Read::ClassLiteral { .. } => {
+                        Base::Selected
+                    }
                 };
                 self.typed_selectors(&named.rest, node, &base)
             }
@@ -197,7 +189,7 @@ impl<'a> Visitor<'a> {
                             self.do_not_hug(arguments);
                         }
                         self.scan(created)?;
-                        self.arguments(arguments, PLUS_FOUR, ZERO)?;
+                        self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
                     }
                     self.builder.add(CLOSE)?;
                     for (body, body_node) in

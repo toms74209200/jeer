@@ -1,4 +1,4 @@
-use super::super::builder::Unformatted;
+use super::super::builder::{Op, Unformatted};
 use super::super::output::BlankLine;
 use super::declarations::{NODE, field_annotation_direction};
 use super::declared::Declared;
@@ -70,6 +70,13 @@ impl<'a> Visitor<'a> {
             self.builder.add(CLOSE)?;
             self.builder.add(SPACE)?;
             self.token(&lambda.arrow.token, ZERO, None)?;
+            for point in self
+                .hug_points
+                .remove(&std::ptr::from_ref(node).addr())
+                .into_iter()
+            {
+                self.builder.add(Op::HugPoint(point))?;
+            }
             match &lambda.body {
                 Body::Block(block) => {
                     self.builder.add(OPEN_ZERO)?;
