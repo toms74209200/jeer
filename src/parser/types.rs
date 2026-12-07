@@ -133,7 +133,13 @@ pub(crate) enum TypeOrVoid {
 }
 
 #[derive(Clone)]
-pub(crate) struct Unrestricted<T>(pub(crate) T);
+pub(crate) struct Unrestricted<T>(pub(super) T);
+
+impl<T> AsRef<T> for Unrestricted<T> {
+    fn as_ref(&self) -> &T {
+        &self.0
+    }
+}
 
 pub(crate) enum Ending<V = Unrestricted<TypeOrVoid>, T = Unrestricted<Type>> {
     Void(V),
