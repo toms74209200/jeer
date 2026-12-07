@@ -924,6 +924,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-qualified-creation-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-qualified-creation-selects/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-method-reference-qualifiers/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/expr-method-reference-qualifiers/expected.java"
@@ -1456,6 +1460,12 @@ mod tests {
     #[test]
     fn when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/reject-typed-segment-class-literal/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-typed-segment-class-literal/expected.error"
+                ),
+            ),
             (
                 include_str!(
                     "../tests/fixtures/gjf/reject-type-arguments-switch-expression-after-newline/input.java"

@@ -4,6 +4,7 @@ use super::expressions::{self, Argued, Head, Indexed, Link, TypeArgued};
 use super::primaries::{Primary, TypeHead};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
+use crate::parser::creators::Inner;
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::selectors::{
     Call, ClassLiteral, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
@@ -54,10 +55,21 @@ pub(super) struct Referenced<'a> {
     pub(super) reference: &'a Reference,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Enclosed<'a> {
+    pub(super) qualifier: Qualifying<'a>,
+    pub(super) dot: &'a Token,
+    pub(super) inner: &'a Inner,
+}
+
+enum Selected<'a> {
+    Referenced(Referenced<'a>),
+    Enclosed(Enclosed<'a>),
+}
+
 enum Selection<'a> {
     Based(Vec<&'a Index>, Vec<Field<'a>>),
-    Referenced(Referenced<'a>, Vec<&'a Index>, Vec<Field<'a>>),
-    Created,
+    Selected(Selected<'a>, Vec<&'a Index>, Vec<Field<'a>>),
 }
 
 #[derive(Clone, Copy)]
@@ -144,15 +156,23 @@ impl<'a> Visitor<'a> {
                     Rest::Dotted(dot, Dotted::Super(keyword, call)) => {
                         (dot, keyword, Suffix::Super(call))
                     }
-                    Rest::Dotted(_, Dotted::Created(_)) => {
-                        return ControlFlow::Break(Selection::Created);
+                    Rest::Dotted(dot, Dotted::Created(inner)) => {
+                        return ControlFlow::Break(Selection::Selected(
+                            Selected::Enclosed(Enclosed {
+                                qualifier: Qualifying::Selected(rest.split_at(at).0, *base),
+                                dot: &dot.token,
+                                inner,
+                            }),
+                            pending,
+                            later,
+                        ));
                     }
                     Rest::Reference(reference) => {
-                        return ControlFlow::Break(Selection::Referenced(
-                            Referenced {
+                        return ControlFlow::Break(Selection::Selected(
+                            Selected::Referenced(Referenced {
                                 qualifier: Qualifying::Selected(rest.split_at(at).0, *base),
                                 reference,
-                            },
+                            }),
                             pending,
                             later,
                         ));
@@ -246,33 +266,41 @@ impl<'a> Visitor<'a> {
                     ))
                 })
         };
-        let typed_referenced = |visitor: &mut Visitor<'a>,
-                                referenced: Referenced<'a>,
-                                pending: Vec<&'a Index>,
-                                later: Vec<Field<'a>>| {
+        let typed_selected = |visitor: &mut Visitor<'a>,
+                              selected: Selected<'a>,
+                              pending: Vec<&'a Index>,
+                              later: Vec<Field<'a>>| {
             match (pending.as_slice(), later.as_slice()) {
-                ([], []) => {
-                    visitor.typed_reference(referenced.reference, node, &|visitor, qualifier| {
-                        visitor.typed_qualifier(&referenced.qualifier, qualifier)
-                    })
-                }
+                ([], []) => match selected {
+                    Selected::Referenced(referenced) => visitor.typed_reference(
+                        referenced.reference,
+                        node,
+                        &|visitor, qualifier| {
+                            visitor.typed_qualifier(&referenced.qualifier, qualifier)
+                        },
+                    ),
+                    Selected::Enclosed(enclosed) => {
+                        visitor.typed_qualified_creation(&enclosed, node)
+                    }
+                },
                 ([_, ..], _) | (_, [_, ..]) => {
                     let (start, _) = visitor.span(node)?;
                     let (receiver, links) = typed_links(visitor, &later, node)?;
-                    let (reference, indices) = typed_indices(&pending, receiver)?;
+                    let (selector, indices) = typed_indices(&pending, receiver)?;
                     visitor.sync(node)?;
-                    visitor.dotted(
-                        Some(Head::Reference(referenced, reference, indices)),
-                        links,
-                        start,
-                    )
+                    let head = match selected {
+                        Selected::Referenced(referenced) => {
+                            Head::Reference(referenced, selector, indices)
+                        }
+                        Selected::Enclosed(enclosed) => Head::Enclosed(enclosed, selector, indices),
+                    };
+                    visitor.dotted(Some(head), links, start)
                 }
             }
         };
         match (selection, base) {
-            (Selection::Created, _) => self.scan(node),
-            (Selection::Referenced(referenced, pending, later), _) => {
-                typed_referenced(self, referenced, pending, later)
+            (Selection::Selected(selected, pending, later), _) => {
+                typed_selected(self, selected, pending, later)
             }
             (Selection::Based(pending, later), Base::Name(name, named)) => {
                 let (segments, through, ending): (
@@ -375,9 +403,9 @@ impl<'a> Visitor<'a> {
                                 Ending::Selected(&dot.token, &keyword.token, Suffix::Super(call)),
                             ),
                             Qualified::Super(keyword, SuperSuffix::Reference(reference)) => {
-                                return typed_referenced(
+                                return typed_selected(
                                     self,
-                                    Referenced {
+                                    Selected::Referenced(Referenced {
                                         qualifier: Qualifying::Selected(
                                             &[],
                                             Base::Name(
@@ -390,12 +418,27 @@ impl<'a> Visitor<'a> {
                                             ),
                                         ),
                                         reference,
-                                    },
+                                    }),
                                     pending,
                                     later,
                                 );
                             }
-                            Qualified::Class(_) | Qualified::Created(_) => return self.scan(node),
+                            Qualified::Created(inner) => {
+                                return typed_selected(
+                                    self,
+                                    Selected::Enclosed(Enclosed {
+                                        qualifier: Qualifying::Selected(
+                                            &[],
+                                            Base::Name(name, Named::Qualident(segments, None)),
+                                        ),
+                                        dot: &dot.token,
+                                        inner,
+                                    }),
+                                    pending,
+                                    later,
+                                );
+                            }
+                            Qualified::Class(_) => return self.scan(node),
                         }
                     }
                 };
@@ -602,12 +645,12 @@ impl<'a> Visitor<'a> {
                 Ok(())
             }
             (Selection::Based(pending, later), Base::Referenced(name, fields, reference)) => {
-                typed_referenced(
+                typed_selected(
                     self,
-                    Referenced {
+                    Selected::Referenced(Referenced {
                         qualifier: Qualifying::Names(name, fields),
                         reference,
-                    },
+                    }),
                     pending,
                     later,
                 )
@@ -628,6 +671,29 @@ impl<'a> Visitor<'a> {
             }
             Qualifying::Selected(rest, base) => self.typed_selectors(rest, node, &base),
         }
+    }
+
+    pub(super) fn typed_qualified_creation(
+        &mut self,
+        enclosed: &Enclosed<'a>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        self.sync(node)?;
+        for outer in parts.iter().take(1) {
+            self.typed_class_creation(
+                &enclosed.inner.new,
+                enclosed.inner.arguments.iter().count(),
+                &enclosed.inner.instance.body,
+                parts.split_at(1).1,
+                &|visitor| {
+                    visitor.typed_qualifier(&enclosed.qualifier, outer)?;
+                    visitor.builder.add(BREAK)?;
+                    visitor.token(enclosed.dot, ZERO, None)
+                },
+            )?;
+        }
+        Ok(())
     }
 
     pub(super) fn typed_names(

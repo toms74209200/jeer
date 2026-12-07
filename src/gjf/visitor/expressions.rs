@@ -3,14 +3,14 @@ use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
 use super::primaries::Primary;
-use super::selectors::Referenced;
+use super::selectors::{Enclosed, Referenced};
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO,
     OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
-use crate::parser::creators::{Created, Creator, Instance};
+use crate::parser::creators::{Created, Creator, Inner, Instance};
 use crate::parser::operators::Assigned;
 use crate::parser::selectors;
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -99,6 +99,7 @@ pub(super) enum Head<'n> {
     Type(Vec<Segment<'n>>),
     Primary(Primary<'n>, &'n Node, Vec<Index<'n>>),
     Reference(Referenced<'n>, &'n Node, Vec<Index<'n>>),
+    Enclosed(Enclosed<'n>, &'n Node, Vec<Index<'n>>),
 }
 
 struct Listed<'n> {
@@ -667,6 +668,17 @@ impl<'a> Visitor<'a> {
                         ..
                     }),
                     ..,
+                )
+                | Head::Enclosed(
+                    Enclosed {
+                        inner:
+                            Inner {
+                                instance: Instance { body: Some(_), .. },
+                                ..
+                            },
+                        ..
+                    },
+                    ..,
                 ) => true,
                 Head::Primary(
                     Primary::Created(Creator {
@@ -682,6 +694,17 @@ impl<'a> Visitor<'a> {
                     | Primary::SuperReference(..)
                     | Primary::Parenthesized(_)
                     | Primary::Type(_),
+                    ..,
+                )
+                | Head::Enclosed(
+                    Enclosed {
+                        inner:
+                            Inner {
+                                instance: Instance { body: None, .. },
+                                ..
+                            },
+                        ..
+                    },
                     ..,
                 )
                 | Head::Reference(..)
@@ -753,6 +776,45 @@ impl<'a> Visitor<'a> {
                     self.typed_reference(referenced.reference, node, &|visitor, qualifier| {
                         visitor.typed_qualifier(&referenced.qualifier, qualifier)
                     })?;
+                    indices
+                }
+                Head::Enclosed(
+                    enclosed @ Enclosed {
+                        inner:
+                            Inner {
+                                instance: Instance { body: None, .. },
+                                ..
+                            },
+                        ..
+                    },
+                    node,
+                    indices,
+                ) => {
+                    for arguments in node
+                        .children
+                        .iter()
+                        .filter_map(NODE)
+                        .filter(|child| child.kind == NodeKind::Arguments)
+                        .take(1)
+                    {
+                        self.do_not_hug(arguments);
+                    }
+                    self.typed_qualified_creation(&enclosed, node)?;
+                    indices
+                }
+                Head::Enclosed(
+                    enclosed @ Enclosed {
+                        inner:
+                            Inner {
+                                instance: Instance { body: Some(_), .. },
+                                ..
+                            },
+                        ..
+                    },
+                    node,
+                    indices,
+                ) => {
+                    self.typed_qualified_creation(&enclosed, node)?;
                     indices
                 }
             };
