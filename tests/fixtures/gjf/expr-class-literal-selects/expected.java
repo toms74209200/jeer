@@ -6,6 +6,7 @@ class A {
     y = a.b.C.class.cast(z).f().g;
     x = A.class[0];
     y = a.b.class::cast;
+    x = a.class.new B();
     x =
         com.example.SomeVeryLongTypeName.class
             .getDeclaredMethod(firstArgument)
