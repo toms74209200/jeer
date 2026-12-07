@@ -916,6 +916,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-generic-qualifier-types/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-generic-member-qualifiers/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-generic-member-qualifiers/expected.java"),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/expr-qualified-creation-after-selects/input.java"
                 ),

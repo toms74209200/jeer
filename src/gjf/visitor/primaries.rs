@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
-use super::expressions::Argued;
+use super::expressions::{self, Argued, Link};
 use super::selectors::{Base, Named};
 use super::types::ClassArguments;
 use super::{
@@ -15,7 +15,7 @@ use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{Head, Qualident, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
-use crate::parser::syntax::Node;
+use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{ArgumentType, Dimension, TypeArguments};
 
 #[derive(Clone, Copy)]
@@ -42,6 +42,7 @@ pub(super) enum TypeHead<'a> {
         &'a Token,
         &'a [(Lexeme, Lexeme)],
         &'a TypeArguments,
+        &'a [(Lexeme, (Lexeme, Option<TypeArguments>))],
         &'a [Dimension],
     ),
 }
@@ -149,15 +150,13 @@ impl<'a> Visitor<'a> {
                                 members,
                                 dimensions,
                             }),
-                    } => match members.as_slice() {
-                        [] => Base::Primary(Primary::Type(TypeHead::Generic(
-                            &named.name.token,
-                            fields,
-                            arguments,
-                            dimensions,
-                        ))),
-                        [_, ..] => Base::Selected,
-                    },
+                    } => Base::Primary(Primary::Type(TypeHead::Generic(
+                        &named.name.token,
+                        fields,
+                        arguments,
+                        members,
+                        dimensions,
+                    ))),
                 };
                 self.typed_selectors(&named.rest, node, &base)
             }
@@ -377,18 +376,87 @@ impl<'a> Visitor<'a> {
                 self.typed_dimensions(std::iter::once(first).chain(dimensions), node)?;
                 self.builder.add(CLOSE)
             }
-            Primary::Type(TypeHead::Generic(name, fields, arguments, [])) => {
+            Primary::Type(TypeHead::Generic(name, fields, arguments, [], [])) => {
                 self.sync(node)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.typed_names(name, fields)?;
-                self.typed_type_arguments(arguments, node)
+                for arguments_node in node
+                    .children
+                    .iter()
+                    .filter_map(NODE)
+                    .filter(|child| child.kind == NodeKind::TypeArguments)
+                    .take(1)
+                {
+                    self.typed_type_arguments(arguments, arguments_node)?;
+                }
+                Ok(())
             }
-            Primary::Type(TypeHead::Generic(name, fields, arguments, dimensions @ [_, ..])) => {
+            Primary::Type(TypeHead::Generic(
+                name,
+                fields,
+                arguments,
+                [before @ .., last @ (_, (_, last_arguments))],
+                [],
+            )) => {
+                let (headed, linked) = before.split_at(
+                    before
+                        .iter()
+                        .rposition(|(_, (_, arguments))| arguments.is_some())
+                        .map_or(0, |at| at + 1),
+                );
+                let head = expressions::Head::Primary(
+                    Primary::Type(TypeHead::Generic(name, fields, arguments, headed, &[])),
+                    node,
+                    Vec::new(),
+                );
+                let links: Vec<Link<'a>> = linked
+                    .iter()
+                    .chain([last])
+                    .map(|(dot, (member, _))| Link {
+                        dot: Some(&dot.token),
+                        name: &member.token,
+                        call: None,
+                        indices: Vec::new(),
+                        end: member.token.end,
+                    })
+                    .collect();
+                self.sync(node)?;
+                match last_arguments {
+                    None => self.dotted(Some(head), links, name.start),
+                    Some(last_arguments) => {
+                        self.builder.add(OPEN_PLUS_FOUR)?;
+                        self.dotted(Some(head), links, name.start)?;
+                        for arguments_node in node
+                            .children
+                            .iter()
+                            .filter_map(NODE)
+                            .filter(|child| child.kind == NodeKind::TypeArguments)
+                            .skip(
+                                1 + before
+                                    .iter()
+                                    .filter(|(_, (_, arguments))| arguments.is_some())
+                                    .count(),
+                            )
+                            .take(1)
+                        {
+                            self.typed_type_arguments(last_arguments, arguments_node)?;
+                        }
+                        Ok(())
+                    }
+                }
+            }
+            Primary::Type(TypeHead::Generic(
+                name,
+                fields,
+                arguments,
+                members,
+                dimensions @ [_, ..],
+            )) => {
                 self.sync(node)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 for class in node.children.iter().filter_map(NODE).take(1) {
                     self.typed_head(
-                        &Primary::Type(TypeHead::Generic(name, fields, arguments, &[])),
+                        &Primary::Type(TypeHead::Generic(name, fields, arguments, members, &[])),
                         class,
                     )?;
                 }
