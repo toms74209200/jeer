@@ -37,3 +37,26 @@ class T {
         zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz);
   }
 }
+
+@A(
+    fffffffffffffffffffff(x ->
+        yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy.zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz(
+            wwwwwwwwwwwwwwwwwwwwwwwww)))
+class C {
+  @B(
+      new B(
+              () -> {
+                g();
+              })
+          .ccccccccccccccccccccccccccccccccc()
+          .dddddddddddddddddddddddddddddddddddddddddd())
+  int b;
+
+  @D(
+      ffffffffffffffffffffffffffffffffffffffffffffffffffffffff(
+              () -> {
+                g();
+              })
+          .ccccccccccccccccccccccccccc())
+  int d;
+}
