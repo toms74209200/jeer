@@ -932,6 +932,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-qualified-creation-selects/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-argument-analyses/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-argument-analyses/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-typed-creator-arguments/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-typed-creator-arguments/expected.java"),
             ),

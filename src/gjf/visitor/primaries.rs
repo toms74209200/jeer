@@ -302,12 +302,13 @@ impl<'a> Visitor<'a> {
             .zip(parts.iter().skip(generic + 1))
             .take(1)
         {
+            let argued = Argued::Typed(&instance.call, arguments);
             if instance.body.is_some() {
-                self.do_not_hug(arguments);
+                self.do_not_hug(&argued)?;
             }
             self.sync(created)?;
             self.typed_class_type(&instance.annotations, &instance.class, created)?;
-            self.arguments(&Argued::Typed(&instance.call, arguments), PLUS_FOUR, ZERO)?;
+            self.arguments(&argued, PLUS_FOUR, ZERO)?;
         }
         self.builder.add(CLOSE)?;
         for (body, body_node) in instance.body.iter().zip(parts.iter().skip(generic + 2)) {

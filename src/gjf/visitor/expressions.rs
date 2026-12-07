@@ -11,8 +11,9 @@ use super::{
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::{Created, Creator, Inner, Instance};
-use crate::parser::operators::Assigned;
-use crate::parser::selectors;
+use crate::parser::lambdas::Body;
+use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
+use crate::parser::selectors::{self, Head as Started};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{ArgumentType, TypeArguments};
 
@@ -169,6 +170,240 @@ fn listed<'n>(arguments: &Argued<'n>) -> Result<Listed<'n>, Unformatted> {
                 [_, ..] => Err(Unformatted::Deferred),
             }
         }
+    }
+}
+
+enum Bodied {
+    Block,
+    Expression,
+}
+
+enum Lone<'n> {
+    Lambda(&'n Node, Bodied),
+    Other,
+}
+
+fn lone<'n>(items: &[Indexed<'n>]) -> Lone<'n> {
+    match items {
+        [Indexed::Node(only)] => match (only.kind, only.children.last()) {
+            (
+                NodeKind::Lambda,
+                Some(Element::Node(Node {
+                    kind: NodeKind::Block,
+                    ..
+                })),
+            ) => Lone::Lambda(only, Bodied::Block),
+            (NodeKind::Lambda, _) => Lone::Lambda(only, Bodied::Expression),
+            (_, _) => Lone::Other,
+        },
+        [
+            Indexed::Typed(
+                Assigned {
+                    target:
+                        Conditioned {
+                            condition: Operation::Operand(Operand::Lambda(lambda, rest)),
+                            branches: None,
+                        },
+                    value: None,
+                },
+                only,
+            ),
+        ] => match (&lambda.body, rest.as_slice()) {
+            (Body::Block(_), []) => Lone::Lambda(only, Bodied::Block),
+            (Body::Expression(_), []) => Lone::Lambda(only, Bodied::Expression),
+            (Body::Block(_) | Body::Expression(_), [_, ..]) => Lone::Other,
+        },
+        _ => Lone::Other,
+    }
+}
+
+enum Hugged<'n> {
+    Lambda(&'n Node, Indent),
+    Not,
+}
+
+enum Concatenation<'n> {
+    Strings(Vec<&'n Token>),
+    Other,
+}
+
+fn concatenation<'n>(expressed: &Indexed<'n>) -> Concatenation<'n> {
+    match *expressed {
+        Indexed::Node(node) => node_concatenation(node),
+        Indexed::Typed(
+            Assigned {
+                target:
+                    Conditioned {
+                        condition,
+                        branches: None,
+                    },
+                value: None,
+            },
+            _,
+        ) => typed_concatenation(condition),
+        Indexed::Typed(..) => Concatenation::Other,
+    }
+}
+
+fn joined<'n>(left: Concatenation<'n>, right: Concatenation<'n>) -> Concatenation<'n> {
+    match (left, right) {
+        (Concatenation::Strings(left), Concatenation::Strings(right)) => {
+            Concatenation::Strings(left.into_iter().chain(right).collect())
+        }
+        (Concatenation::Other, _) | (_, Concatenation::Other) => Concatenation::Other,
+    }
+}
+
+fn typed_concatenation(operation: &Operation) -> Concatenation<'_> {
+    match operation {
+        Operation::Binary(left, operator, right)
+            if operator.token.kind == TokenKind::Punct(Punct::Plus) =>
+        {
+            joined(typed_concatenation(left), typed_concatenation(right))
+        }
+        Operation::Operand(Operand::Headed(head, rest)) => match (head.as_ref(), rest.as_slice()) {
+            (Started::Literal(literal), []) if literal.token.kind == TokenKind::StringLiteral => {
+                Concatenation::Strings(vec![&literal.token])
+            }
+            (
+                Started::Literal(_)
+                | Started::Negative(..)
+                | Started::This(..)
+                | Started::Super(..)
+                | Started::Created(_)
+                | Started::Invocation { .. }
+                | Started::Switch(_),
+                _,
+            ) => Concatenation::Other,
+        },
+        Operation::Operand(_) | Operation::Binary(..) | Operation::TypeTest(..) => {
+            Concatenation::Other
+        }
+    }
+}
+
+fn node_concatenation(node: &Node) -> Concatenation<'_> {
+    match (node.kind, node.children.as_slice()) {
+        (NodeKind::Literal, [Element::Token(token)]) if token.kind == TokenKind::StringLiteral => {
+            Concatenation::Strings(vec![token])
+        }
+        (
+            NodeKind::Binary,
+            [
+                Element::Node(left),
+                Element::Token(operator),
+                Element::Node(right),
+            ],
+        ) if operator.kind == TokenKind::Punct(Punct::Plus) => {
+            joined(node_concatenation(left), node_concatenation(right))
+        }
+        (NodeKind::Literal | NodeKind::Binary, _)
+        | (
+            NodeKind::CompilationUnit
+            | NodeKind::PackageDecl
+            | NodeKind::ImportDecl
+            | NodeKind::ModuleDecl
+            | NodeKind::ModuleDirective
+            | NodeKind::QualifiedName
+            | NodeKind::Modifiers
+            | NodeKind::Annotation
+            | NodeKind::AnnotationArguments
+            | NodeKind::ElementValuePair
+            | NodeKind::ElementValueArray
+            | NodeKind::ClassDecl
+            | NodeKind::InterfaceDecl
+            | NodeKind::EnumDecl
+            | NodeKind::RecordDecl
+            | NodeKind::AnnotationTypeDecl
+            | NodeKind::TypeParameters
+            | NodeKind::TypeParameter
+            | NodeKind::TypeBound
+            | NodeKind::ExtendsClause
+            | NodeKind::ImplementsClause
+            | NodeKind::PermitsClause
+            | NodeKind::ClassBody
+            | NodeKind::EnumBody
+            | NodeKind::EnumConstant
+            | NodeKind::RecordHeader
+            | NodeKind::RecordComponent
+            | NodeKind::FieldDecl
+            | NodeKind::VariableDeclarator
+            | NodeKind::MethodDecl
+            | NodeKind::ConstructorDecl
+            | NodeKind::CompactConstructorDecl
+            | NodeKind::FormalParameters
+            | NodeKind::FormalParameter
+            | NodeKind::ReceiverParameter
+            | NodeKind::ThrowsClause
+            | NodeKind::DefaultValue
+            | NodeKind::Initializer
+            | NodeKind::EmptyDecl
+            | NodeKind::PrimitiveType
+            | NodeKind::ClassType
+            | NodeKind::ArrayType
+            | NodeKind::Dimension
+            | NodeKind::TypeArguments
+            | NodeKind::Wildcard
+            | NodeKind::VoidType
+            | NodeKind::Block
+            | NodeKind::LocalVariableDecl
+            | NodeKind::LocalClassDecl
+            | NodeKind::ExpressionStmt
+            | NodeKind::IfStmt
+            | NodeKind::WhileStmt
+            | NodeKind::DoStmt
+            | NodeKind::ForStmt
+            | NodeKind::ForInit
+            | NodeKind::ForUpdate
+            | NodeKind::ForEachStmt
+            | NodeKind::TryStmt
+            | NodeKind::ResourceSpecification
+            | NodeKind::Resource
+            | NodeKind::CatchClause
+            | NodeKind::CatchType
+            | NodeKind::FinallyClause
+            | NodeKind::SwitchStmt
+            | NodeKind::SwitchBlock
+            | NodeKind::SwitchRule
+            | NodeKind::SwitchGroup
+            | NodeKind::SwitchLabel
+            | NodeKind::Guard
+            | NodeKind::ReturnStmt
+            | NodeKind::BreakStmt
+            | NodeKind::ContinueStmt
+            | NodeKind::ThrowStmt
+            | NodeKind::YieldStmt
+            | NodeKind::SynchronizedStmt
+            | NodeKind::LabeledStmt
+            | NodeKind::AssertStmt
+            | NodeKind::EmptyStmt
+            | NodeKind::Name
+            | NodeKind::FieldAccess
+            | NodeKind::MethodCall
+            | NodeKind::Arguments
+            | NodeKind::NewClass
+            | NodeKind::NewArray
+            | NodeKind::ArrayInitializer
+            | NodeKind::ArrayAccess
+            | NodeKind::Unary
+            | NodeKind::Postfix
+            | NodeKind::InstanceOf
+            | NodeKind::Conditional
+            | NodeKind::Assignment
+            | NodeKind::Lambda
+            | NodeKind::LambdaParameters
+            | NodeKind::MethodReference
+            | NodeKind::Cast
+            | NodeKind::Parenthesized
+            | NodeKind::ClassLiteral
+            | NodeKind::This
+            | NodeKind::Super
+            | NodeKind::SwitchExpr
+            | NodeKind::TypePattern
+            | NodeKind::RecordPattern
+            | NodeKind::MatchAllPattern,
+            _,
+        ) => Concatenation::Other,
     }
 }
 
@@ -655,7 +890,7 @@ impl<'a> Visitor<'a> {
             #[derive(Clone, Copy)]
             enum Opening<'n> {
                 Anonymous,
-                Bodyless(&'n Node),
+                Bodyless(&'n selectors::Call, &'n Node),
                 Plain,
             }
             let opening = match &head {
@@ -690,7 +925,10 @@ impl<'a> Visitor<'a> {
                 ) => Opening::Anonymous,
                 Head::Primary(
                     Primary::Created(Creator {
-                        created: Created::Class(Instance { body: None, .. }),
+                        created:
+                            Created::Class(Instance {
+                                body: None, call, ..
+                            }),
                         ..
                     }),
                     node,
@@ -700,14 +938,17 @@ impl<'a> Visitor<'a> {
                     Enclosed {
                         inner:
                             Inner {
-                                instance: Instance { body: None, .. },
+                                instance:
+                                    Instance {
+                                        body: None, call, ..
+                                    },
                                 ..
                             },
                         ..
                     },
                     node,
                     _,
-                ) => Opening::Bodyless(node),
+                ) => Opening::Bodyless(call, node),
                 Head::Primary(
                     Primary::Created(Creator {
                         created: Created::Initialized { .. } | Created::Sized { .. },
@@ -727,7 +968,7 @@ impl<'a> Visitor<'a> {
             };
             match opening {
                 Opening::Anonymous => self.builder.add(OPEN_ZERO)?,
-                Opening::Bodyless(node) => {
+                Opening::Bodyless(call, node) => {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     for (arguments, _) in node
                         .children
@@ -737,7 +978,7 @@ impl<'a> Visitor<'a> {
                         .zip(links.iter())
                         .take(1)
                     {
-                        self.do_not_hug(arguments);
+                        self.do_not_hug(&Argued::Typed(call, arguments))?;
                     }
                 }
                 Opening::Plain => self.builder.add(OPEN_PLUS_FOUR)?,
@@ -763,7 +1004,7 @@ impl<'a> Visitor<'a> {
                             )
                         }),
                     ) {
-                        self.do_not_hug(arguments);
+                        self.do_not_hug(&Argued::Node(arguments))?;
                     }
                     self.scan(node)?;
                     indices
@@ -798,7 +1039,7 @@ impl<'a> Visitor<'a> {
                     };
                     self.token(dot, ZERO, None)?;
                 }
-                Opening::Bodyless(_) | Opening::Plain => {
+                Opening::Bodyless(..) | Opening::Plain => {
                     self.builder.add(BREAK)?;
                     need_dot = true;
                 }
@@ -963,15 +1204,8 @@ impl<'a> Visitor<'a> {
                 length += 1;
             }
             let first_line = !broken && index + 1 < links.len();
-            if let (
-                true,
-                Some(Call {
-                    arguments: Argued::Node(arguments) | Argued::Typed(_, arguments),
-                    ..
-                }),
-            ) = (first_line, &link.call)
-            {
-                self.do_not_hug(arguments);
+            if let (true, Some(call)) = (first_line, &link.call) {
+                self.do_not_hug(&call.arguments)?;
             }
             let filled = match (
                 &link.call,
@@ -1061,19 +1295,12 @@ impl<'a> Visitor<'a> {
         let name_tag = self.builder.tag();
         let mut dotted = need_dot;
         for (index, link) in links.iter().enumerate() {
-            if let (
-                false,
-                true,
-                Some(Call {
-                    arguments: Argued::Node(arguments) | Argued::Typed(_, arguments),
-                    ..
-                }),
-            ) = (
+            if let (false, true, Some(call)) = (
                 need_dot,
                 (index == 0 || prefixes.contains(&index)) && index + 1 < links.len(),
                 &link.call,
             ) {
-                self.do_not_hug(arguments);
+                self.do_not_hug(&call.arguments)?;
             }
             if let (true, Some(dot)) = (dotted, link.dot) {
                 let mode = match unconsumed.last() {
@@ -1173,22 +1400,14 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    pub(super) fn do_not_hug(&mut self, arguments: &Node) {
-        match arguments.children.as_slice() {
-            [Element::Token(_), Element::Node(only), Element::Token(_)]
-                if only.kind == NodeKind::Lambda
-                    && matches!(
-                        only.children.last(),
-                        Some(Element::Node(Node {
-                            kind: NodeKind::Block,
-                            ..
-                        }))
-                    ) =>
-            {
+    pub(super) fn do_not_hug(&mut self, arguments: &Argued<'a>) -> Result<(), Unformatted> {
+        match lone(&listed(arguments)?.items) {
+            Lone::Lambda(only, Bodied::Block) => {
                 self.not_huggable.insert(std::ptr::from_ref(only).addr());
             }
-            _ => {}
+            Lone::Lambda(_, Bodied::Expression) | Lone::Other => {}
         }
+        Ok(())
     }
 
     pub(super) fn arguments(
@@ -1211,190 +1430,55 @@ impl<'a> Visitor<'a> {
             .collect();
         let tabular = expressions.len().is_multiple_of(2)
             && matches!(self.tabular(&expressions)?, Table::Rows(2));
-        let mut literal = true;
-        let mut format = false;
-        let mut pending: Vec<&Node> = expressions.first().copied().into_iter().collect();
-        while let Some(node) = pending.pop() {
-            match (node.kind, node.children.as_slice()) {
-                (NodeKind::Literal, [Element::Token(token)])
-                    if token.kind == TokenKind::StringLiteral =>
-                {
-                    let decoded: Vec<char> = self
-                        .decoded
-                        .decoded(token.start, token.end)
-                        .chars()
-                        .collect();
-                    let value = crate::lexer::literal::string_value(&decoded);
-                    let chars: Vec<char> = value.chars().collect();
-                    format |= value.contains('%')
-                        || chars.windows(3).any(|window| {
-                            window[0] == '{' && window[1].is_ascii_digit() && window[2] == '}'
-                        });
-                }
-                (
-                    NodeKind::Binary,
-                    [
-                        Element::Node(left),
-                        Element::Token(operator),
-                        Element::Node(right),
-                    ],
-                ) if &self.source[operator.start..operator.end] == "+" => {
-                    pending.push(right);
-                    pending.push(left);
-                }
-                (NodeKind::Literal | NodeKind::Binary, _)
-                | (
-                    NodeKind::CompilationUnit
-                    | NodeKind::PackageDecl
-                    | NodeKind::ImportDecl
-                    | NodeKind::ModuleDecl
-                    | NodeKind::ModuleDirective
-                    | NodeKind::QualifiedName
-                    | NodeKind::Modifiers
-                    | NodeKind::Annotation
-                    | NodeKind::AnnotationArguments
-                    | NodeKind::ElementValuePair
-                    | NodeKind::ElementValueArray
-                    | NodeKind::ClassDecl
-                    | NodeKind::InterfaceDecl
-                    | NodeKind::EnumDecl
-                    | NodeKind::RecordDecl
-                    | NodeKind::AnnotationTypeDecl
-                    | NodeKind::TypeParameters
-                    | NodeKind::TypeParameter
-                    | NodeKind::TypeBound
-                    | NodeKind::ExtendsClause
-                    | NodeKind::ImplementsClause
-                    | NodeKind::PermitsClause
-                    | NodeKind::ClassBody
-                    | NodeKind::EnumBody
-                    | NodeKind::EnumConstant
-                    | NodeKind::RecordHeader
-                    | NodeKind::RecordComponent
-                    | NodeKind::FieldDecl
-                    | NodeKind::VariableDeclarator
-                    | NodeKind::MethodDecl
-                    | NodeKind::ConstructorDecl
-                    | NodeKind::CompactConstructorDecl
-                    | NodeKind::FormalParameters
-                    | NodeKind::FormalParameter
-                    | NodeKind::ReceiverParameter
-                    | NodeKind::ThrowsClause
-                    | NodeKind::DefaultValue
-                    | NodeKind::Initializer
-                    | NodeKind::EmptyDecl
-                    | NodeKind::PrimitiveType
-                    | NodeKind::ClassType
-                    | NodeKind::ArrayType
-                    | NodeKind::Dimension
-                    | NodeKind::TypeArguments
-                    | NodeKind::Wildcard
-                    | NodeKind::VoidType
-                    | NodeKind::Block
-                    | NodeKind::LocalVariableDecl
-                    | NodeKind::LocalClassDecl
-                    | NodeKind::ExpressionStmt
-                    | NodeKind::IfStmt
-                    | NodeKind::WhileStmt
-                    | NodeKind::DoStmt
-                    | NodeKind::ForStmt
-                    | NodeKind::ForInit
-                    | NodeKind::ForUpdate
-                    | NodeKind::ForEachStmt
-                    | NodeKind::TryStmt
-                    | NodeKind::ResourceSpecification
-                    | NodeKind::Resource
-                    | NodeKind::CatchClause
-                    | NodeKind::CatchType
-                    | NodeKind::FinallyClause
-                    | NodeKind::SwitchStmt
-                    | NodeKind::SwitchBlock
-                    | NodeKind::SwitchRule
-                    | NodeKind::SwitchGroup
-                    | NodeKind::SwitchLabel
-                    | NodeKind::Guard
-                    | NodeKind::ReturnStmt
-                    | NodeKind::BreakStmt
-                    | NodeKind::ContinueStmt
-                    | NodeKind::ThrowStmt
-                    | NodeKind::YieldStmt
-                    | NodeKind::SynchronizedStmt
-                    | NodeKind::LabeledStmt
-                    | NodeKind::AssertStmt
-                    | NodeKind::EmptyStmt
-                    | NodeKind::Name
-                    | NodeKind::FieldAccess
-                    | NodeKind::MethodCall
-                    | NodeKind::Arguments
-                    | NodeKind::NewClass
-                    | NodeKind::NewArray
-                    | NodeKind::ArrayInitializer
-                    | NodeKind::ArrayAccess
-                    | NodeKind::Unary
-                    | NodeKind::Postfix
-                    | NodeKind::InstanceOf
-                    | NodeKind::Conditional
-                    | NodeKind::Assignment
-                    | NodeKind::Lambda
-                    | NodeKind::LambdaParameters
-                    | NodeKind::MethodReference
-                    | NodeKind::Cast
-                    | NodeKind::Parenthesized
-                    | NodeKind::ClassLiteral
-                    | NodeKind::This
-                    | NodeKind::Super
-                    | NodeKind::SwitchExpr
-                    | NodeKind::TypePattern
-                    | NodeKind::RecordPattern
-                    | NodeKind::MatchAllPattern,
-                    _,
-                ) => literal = false,
-            }
-        }
-        let huggable = match expressions.as_slice() {
-            [only]
-                if only.kind == NodeKind::Lambda
-                    && !self
-                        .not_huggable
-                        .contains(&std::ptr::from_ref(*only).addr()) =>
+        let format = match items.first().map_or(Concatenation::Other, concatenation) {
+            Concatenation::Strings(strings) => strings.iter().any(|token| {
+                let decoded: Vec<char> = self
+                    .decoded
+                    .decoded(token.start, token.end)
+                    .chars()
+                    .collect();
+                let value = crate::lexer::literal::string_value(&decoded);
+                let chars: Vec<char> = value.chars().collect();
+                value.contains('%')
+                    || chars.windows(3).any(|window| {
+                        window[0] == '{' && window[1].is_ascii_digit() && window[2] == '}'
+                    })
+            }),
+            Concatenation::Other => false,
+        };
+        let huggable = match lone(&items) {
+            Lone::Lambda(only, bodied)
+                if !self.not_huggable.contains(&std::ptr::from_ref(only).addr()) =>
             {
-                Some(*only)
+                Hugged::Lambda(
+                    only,
+                    match bodied {
+                        Bodied::Block => ZERO,
+                        Bodied::Expression => hugged_plus_indent,
+                    },
+                )
             }
-            _ => None,
+            Lone::Lambda(..) | Lone::Other => Hugged::Not,
         };
         let opener = match huggable {
-            Some(only) => {
+            Hugged::Lambda(only, hugged_plus_indent) => {
                 let point = self.builder.hug_point();
                 self.hug_points
                     .insert(std::ptr::from_ref(only).addr(), point);
-                let block = matches!(
-                    only.children.last(),
-                    Some(Element::Node(Node {
-                        kind: NodeKind::Block,
-                        ..
-                    }))
-                );
                 self.builder.add(Op::OpenHuggable {
                     plus_indent,
-                    hugged_plus_indent: match block {
-                        true => ZERO,
-                        false => hugged_plus_indent,
-                    },
+                    hugged_plus_indent,
                     point,
                 })?;
                 Op::OpenHuggedArguments
             }
-            None => {
+            Hugged::Not => {
                 self.builder.add(Op::Open(plus_indent))?;
                 OPEN_ZERO
             }
         };
         self.token(open, ZERO, None)?;
-        match (
-            items.as_slice(),
-            tabular,
-            expressions.len() >= 2 && literal && format,
-        ) {
+        match (items.as_slice(), tabular, expressions.len() >= 2 && format) {
             ([], _, _) => {}
             (_, true, _) => {
                 self.builder.add(FORCED)?;
@@ -1472,7 +1556,7 @@ impl<'a> Visitor<'a> {
             self.type_argument_list(type_arguments, OPEN_PLUS_FOUR)?;
         }
         if body.is_some() {
-            self.do_not_hug(arguments);
+            self.do_not_hug(&Argued::Node(arguments))?;
         }
         self.scan(created)?;
         self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
@@ -2476,6 +2560,74 @@ impl<'a> Visitor<'a> {
             | NodeKind::TypePattern
             | NodeKind::RecordPattern
             | NodeKind::MatchAllPattern => ExpressionKind::Other(node.kind),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Argued, Bodied, Lone, listed, lone};
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::creators::Created;
+    use crate::parser::declarations::{Initializer, Member};
+    use crate::parser::operators::{Operand, Operation};
+    use crate::parser::selectors::Head;
+    use crate::parser::syntax::{Element, Node, NodeKind};
+
+    #[test]
+    fn when_lone_with_each_argument_list_then_returns_its_only_lambda_and_body() {
+        let cases = [
+            ("Object o = new B(x);", "other"),
+            ("Object o = new B(() -> {}.f());", "other"),
+            ("Object o = new B(() -> {});", "block"),
+            ("Object o = new B(x -> x);", "expression"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).unwrap();
+            let root = Node::from(&unit);
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{source}");
+            };
+            let Operation::Operand(Operand::Headed(head, _)) = &assigned.target.condition else {
+                panic!("{source}");
+            };
+            let Head::Created(creator) = head.as_ref() else {
+                panic!("{source}");
+            };
+            let Created::Class(instance) = &creator.created else {
+                panic!("{source}");
+            };
+            let mut pending = vec![&root];
+            let arguments = std::iter::from_fn(|| {
+                let node = pending.pop()?;
+                pending.extend(node.children.iter().rev().filter_map(|child| match child {
+                    Element::Node(child) => Some(child),
+                    Element::Token(_) => None,
+                }));
+                Some(node)
+            })
+            .find(|node| node.kind == NodeKind::Arguments)
+            .unwrap();
+            let typed = listed(&Argued::Typed(&instance.call, arguments)).unwrap();
+            let node = listed(&Argued::Node(arguments)).unwrap();
+
+            let read: Vec<&str> = [lone(&typed.items), lone(&node.items)]
+                .into_iter()
+                .map(|lone| match lone {
+                    Lone::Lambda(_, Bodied::Block) => "block",
+                    Lone::Lambda(_, Bodied::Expression) => "expression",
+                    Lone::Other => "other",
+                })
+                .collect();
+
+            assert_eq!(read, [expected, expected], "{source}");
         }
     }
 }

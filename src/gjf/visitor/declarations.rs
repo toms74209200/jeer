@@ -940,10 +940,11 @@ impl<'a> Visitor<'a> {
                     self.token(&call.close.token, ZERO, None)?;
                 }
                 Some(_) => {
+                    let argued = Argued::Typed(call, arguments);
                     if constant.body.is_some() {
-                        self.do_not_hug(arguments);
+                        self.do_not_hug(&argued)?;
                     }
-                    self.arguments(&Argued::Typed(call, arguments), PLUS_FOUR, ZERO)?;
+                    self.arguments(&argued, PLUS_FOUR, ZERO)?;
                 }
             }
         }
@@ -1763,10 +1764,11 @@ impl<'a> Visitor<'a> {
                     self.token(paren, ZERO, None)?;
                 }
             } else {
+                let argued = Argued::Node(part);
                 if bodied {
-                    self.do_not_hug(part);
+                    self.do_not_hug(&argued)?;
                 }
-                self.arguments(&Argued::Node(part), PLUS_FOUR, ZERO)?;
+                self.arguments(&argued, PLUS_FOUR, ZERO)?;
             }
         }
         Ok(())
