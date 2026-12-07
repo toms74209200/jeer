@@ -284,29 +284,39 @@ pub enum LexErrorKind {
     IllegalEscape,
     IllegalUnicodeEscape,
     IllegalTextBlockOpen,
-    IllegalCharacter,
+    IllegalCharacter(char),
     IllegalUnderscore,
     MalformedNumber,
 }
 
 impl std::fmt::Display for LexErrorKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let message = match self {
-            LexErrorKind::UnterminatedComment => "unclosed comment",
-            LexErrorKind::UnterminatedString => "unclosed string literal",
-            LexErrorKind::UnterminatedChar => "unclosed character literal",
-            LexErrorKind::UnterminatedTextBlock => "unclosed text block",
-            LexErrorKind::EmptyChar => "empty character literal",
-            LexErrorKind::IllegalEscape => "illegal escape character",
-            LexErrorKind::IllegalUnicodeEscape => "illegal unicode escape",
-            LexErrorKind::IllegalTextBlockOpen => {
-                "illegal text block open delimiter sequence, missing line terminator"
+        let message: std::borrow::Cow<str> = match self {
+            LexErrorKind::IllegalCharacter(illegal) => {
+                let spelled: String = match illegal {
+                    '!'..='~' => illegal.to_string(),
+                    _ => illegal
+                        .encode_utf16(&mut [0; 2])
+                        .iter()
+                        .map(|unit| format!("\\u{unit:04x}"))
+                        .collect(),
+                };
+                format!("illegal character: '{spelled}'").into()
             }
-            LexErrorKind::IllegalCharacter => "illegal character",
-            LexErrorKind::IllegalUnderscore => "illegal underscore",
-            LexErrorKind::MalformedNumber => "malformed number",
+            LexErrorKind::UnterminatedComment => "unclosed comment".into(),
+            LexErrorKind::UnterminatedString => "unclosed string literal".into(),
+            LexErrorKind::UnterminatedChar => "unclosed character literal".into(),
+            LexErrorKind::UnterminatedTextBlock => "unclosed text block".into(),
+            LexErrorKind::EmptyChar => "empty character literal".into(),
+            LexErrorKind::IllegalEscape => "illegal escape character".into(),
+            LexErrorKind::IllegalUnicodeEscape => "illegal unicode escape".into(),
+            LexErrorKind::IllegalTextBlockOpen => {
+                "illegal text block open delimiter sequence, missing line terminator".into()
+            }
+            LexErrorKind::IllegalUnderscore => "illegal underscore".into(),
+            LexErrorKind::MalformedNumber => "malformed number".into(),
         };
-        f.write_str(message)
+        f.write_str(&message)
     }
 }
 
