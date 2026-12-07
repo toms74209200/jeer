@@ -6,9 +6,9 @@ cd "$root" || exit 2
 base=$(git merge-base HEAD origin/master 2>/dev/null || git merge-base HEAD master) || exit 2
 mkdir -p out || exit 2
 [ -n "${SMALL_LOCKED:-}" ] || exec env SMALL_LOCKED=1 flock out/small.lock "$0" "$@"
-scripts/test-small.sh >/dev/null 2>&1
+scripts/test-small.sh >out/diff-coverage-small.log 2>&1
 status=$?
-[ $status -eq 0 ] || exit $status
+[ $status -eq 0 ] || { tail -n 20 out/diff-coverage-small.log; exit $status; }
 untracked=$(git ls-files --others --exclude-standard -- 'src/*.rs') || exit 2
 git diff -U0 --no-renames "$base" -- 'src/*.rs' >out/diff-coverage.diff || exit 2
 for file in $untracked; do
