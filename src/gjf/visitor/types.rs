@@ -5,10 +5,20 @@ use super::{
 };
 use crate::parser::grammar::Closing;
 use crate::parser::modifiers::Annotation;
-use crate::parser::syntax::{Node, NodeKind};
+use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{
     Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Type, TypeArguments,
     TypeOrVoid,
+};
+
+pub(super) const TYPE_ARGUMENTS: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
+    Element::Node(
+        node @ Node {
+            kind: NodeKind::TypeArguments,
+            ..
+        },
+    ) => Some(node),
+    Element::Node(_) | Element::Token(_) => None,
 };
 
 pub(super) trait TypedArgument<'a> {
@@ -45,9 +55,14 @@ impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for TypeArguments<X> {
         class: &'a ClassType<C>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
+        let arguments_node = node
+            .children
+            .iter()
+            .find_map(TYPE_ARGUMENTS)
+            .ok_or(Unformatted::Deferred)?;
         visitor.builder.add(OPEN_PLUS_FOUR)?;
         visitor.typed_class_name(annotations, class, node)?;
-        visitor.typed_type_arguments(self, node)
+        visitor.typed_type_arguments(self, arguments_node)
     }
 }
 
@@ -154,7 +169,7 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_type_arguments<X: TypedArgument<'a>>(
         &mut self,
         arguments: &'a TypeArguments<X>,
-        node: &'a Node,
+        arguments_node: &'a Node,
     ) -> Result<(), Unformatted> {
         let listed = std::iter::once((None, arguments.first.as_ref())).chain(
             arguments
@@ -165,23 +180,14 @@ impl<'a> Visitor<'a> {
         self.token(&arguments.open.token, ZERO, None)?;
         self.builder.add(BREAK)?;
         self.builder.add(OPEN_ZERO)?;
-        for arguments_node in node
-            .children
-            .iter()
-            .filter_map(NODE)
-            .filter(|child| child.kind == NodeKind::TypeArguments)
-            .take(1)
+        for ((comma, argument), argument_node) in
+            listed.zip(arguments_node.children.iter().filter_map(NODE))
         {
-            for ((comma, argument), argument_node) in listed
-                .clone()
-                .zip(arguments_node.children.iter().filter_map(NODE))
-            {
-                if let Some(comma) = comma {
-                    self.token(&comma.token, ZERO, None)?;
-                    self.builder.add(SPACE_BREAK)?;
-                }
-                argument.typed(self, argument_node)?;
+            if let Some(comma) = comma {
+                self.token(&comma.token, ZERO, None)?;
+                self.builder.add(SPACE_BREAK)?;
             }
+            argument.typed(self, argument_node)?;
         }
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;

@@ -40,7 +40,6 @@ pub(super) enum Base<'a> {
     Literal(&'a Token, &'a [(Lexeme, Lexeme)], &'a ClassLiteral),
     Referenced(&'a Token, &'a [(Lexeme, Lexeme)], &'a Reference),
     Classed(TypeHead<'a>, &'a ClassLiteral),
-    Selected,
 }
 
 #[derive(Clone, Copy)]
@@ -672,7 +671,6 @@ impl<'a> Visitor<'a> {
                     later,
                 )
             }
-            (Selection::Based(..), Base::Selected) => self.scan(node),
         }
     }
 
