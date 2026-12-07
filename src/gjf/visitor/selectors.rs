@@ -409,43 +409,30 @@ impl<'a> Visitor<'a> {
                 Some((pending, later)) => {
                     let (receiver, links) = typed_links(self, &later, node)?;
                     let (_, end) = self.span(receiver)?;
-                    let (classed, indices) = typed_indices(&pending, receiver)?;
-                    let segments = match classed.children.as_slice() {
-                        [Element::Node(ty), Element::Token(_), Element::Token(_)] => {
-                            match ty.children.as_slice() {
-                                [Element::Token(_), segments @ ..] => segments,
-                                _ => return Err(Unformatted::Deferred),
-                            }
-                        }
-                        _ => return Err(Unformatted::Deferred),
-                    };
-                    let named: Vec<Link<'a>> =
-                        match fields.iter().try_fold(segments, |left, _| left.get(2..)) {
-                            Some([]) => std::iter::once(Link {
-                                dot: None,
-                                name,
-                                call: None,
-                                indices: Vec::new(),
-                                end: name.end,
-                            })
-                            .chain(fields.iter().map(|(dot, field)| Link {
-                                dot: Some(&dot.token),
-                                name: &field.token,
-                                call: None,
-                                indices: Vec::new(),
-                                end: field.token.end,
-                            }))
-                            .chain(std::iter::once(Link {
-                                dot: Some(&literal.dot.token),
-                                name: &literal.keyword.token,
-                                call: None,
-                                indices,
-                                end,
-                            }))
-                            .chain(links)
-                            .collect(),
-                            _ => return Err(Unformatted::Deferred),
-                        };
+                    let (_, indices) = typed_indices(&pending, receiver)?;
+                    let named: Vec<Link<'a>> = std::iter::once(Link {
+                        dot: None,
+                        name,
+                        call: None,
+                        indices: Vec::new(),
+                        end: name.end,
+                    })
+                    .chain(fields.iter().map(|(dot, field)| Link {
+                        dot: Some(&dot.token),
+                        name: &field.token,
+                        call: None,
+                        indices: Vec::new(),
+                        end: field.token.end,
+                    }))
+                    .chain(std::iter::once(Link {
+                        dot: Some(&literal.dot.token),
+                        name: &literal.keyword.token,
+                        call: None,
+                        indices,
+                        end,
+                    }))
+                    .chain(links)
+                    .collect();
                     self.sync(node)?;
                     self.dotted(None, named, name.start)
                 }
