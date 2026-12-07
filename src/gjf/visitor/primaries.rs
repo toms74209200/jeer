@@ -22,6 +22,11 @@ enum Primary<'a> {
     SuperReference(&'a Lexeme, &'a Reference),
 }
 
+enum Started<'a, 'q> {
+    Primary(Primary<'a>),
+    Based(Base<'a, 'q>),
+}
+
 impl<'a> Visitor<'a> {
     pub(super) fn typed_operand(
         &mut self,
@@ -31,25 +36,27 @@ impl<'a> Visitor<'a> {
         match operand {
             Operand::Headed(head, rest) => {
                 let started = match head.as_ref() {
-                    Head::This(keyword, None) => Err(Base::Name(&keyword.token, None)),
+                    Head::This(keyword, None) => Started::Based(Base::Name(&keyword.token, None)),
                     Head::This(_, Some(_))
                     | Head::Super(_, SuperSuffix::Call(_) | SuperSuffix::Select(..))
-                    | Head::Invocation { .. } => Err(Base::Selected),
-                    Head::Literal(literal) => Ok(Primary::Literal(literal)),
-                    Head::Negative(minus, literal) => Ok(Primary::Negative(minus, literal)),
-                    Head::Created(creator) => Ok(Primary::Created(creator)),
-                    Head::Switch(switch) => Ok(Primary::Switch(switch)),
+                    | Head::Invocation { .. } => Started::Based(Base::Selected),
+                    Head::Literal(literal) => Started::Primary(Primary::Literal(literal)),
+                    Head::Negative(minus, literal) => {
+                        Started::Primary(Primary::Negative(minus, literal))
+                    }
+                    Head::Created(creator) => Started::Primary(Primary::Created(creator)),
+                    Head::Switch(switch) => Started::Primary(Primary::Switch(switch)),
                     Head::Super(keyword, SuperSuffix::Reference(reference)) => {
-                        Ok(Primary::SuperReference(keyword, reference))
+                        Started::Primary(Primary::SuperReference(keyword, reference))
                     }
                 };
                 match started {
-                    Ok(primary) => self.typed_selectors(
+                    Started::Primary(primary) => self.typed_selectors(
                         rest,
                         node,
                         &Base::Primary(&|visitor, base| visitor.typed_head(&primary, base)),
                     ),
-                    Err(base) => self.typed_selectors(rest, node, &base),
+                    Started::Based(base) => self.typed_selectors(rest, node, &base),
                 }
             }
             Operand::Named(named) => {
