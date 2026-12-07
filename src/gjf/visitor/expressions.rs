@@ -678,7 +678,8 @@ impl<'a> Visitor<'a> {
                     | Primary::Negative(..)
                     | Primary::Switch(_)
                     | Primary::SuperReference(..)
-                    | Primary::Parenthesized(_),
+                    | Primary::Parenthesized(_)
+                    | Primary::Basic(..),
                     ..,
                 )
                 | Head::Type(_) => false,
@@ -739,7 +740,8 @@ impl<'a> Visitor<'a> {
                         | Primary::Negative(..)
                         | Primary::Switch(_)
                         | Primary::SuperReference(..)
-                        | Primary::Parenthesized(_) => {}
+                        | Primary::Parenthesized(_)
+                        | Primary::Basic(..) => {}
                     }
                     self.typed_head(&primary, node)?;
                     indices

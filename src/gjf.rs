@@ -878,6 +878,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-class-literal-selects/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-basic-type-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-basic-type-selects/expected.java"),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/expr-qualified-creation-after-selects/input.java"
                 ),
