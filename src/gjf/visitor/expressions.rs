@@ -352,6 +352,13 @@ fn row_length(assigned: &Assigned) -> usize {
     }
 }
 
+fn node_length(node: &Node) -> usize {
+    match node.kind == NodeKind::ArrayInitializer || node.kind == NodeKind::ElementValueArray {
+        true => node.children.iter().filter_map(NODE).map(node_length).sum(),
+        false => 1,
+    }
+}
+
 fn initializer_length(initializer: &ArrayInitializer) -> usize {
     match &initializer.elements {
         Elements::Empty | Elements::Comma(_) => 0,
@@ -2438,36 +2445,19 @@ impl<'a> Visitor<'a> {
             .checked_sub(1)
             .ok_or(Unformatted::Deferred)?;
         let token = &tokens[index];
-        let mut column = token.tok.column;
-        let mut position = token.tok.position;
-        for tok in &token.before {
-            if self.source[tok.position..token.tok.position].contains('\n') {
-                break;
-            }
-            if matches!(tok.kind, super::super::input::TokKind::Comment(..))
-                && tok.position < position
-            {
-                position = tok.position;
-                column = tok.column;
-            }
-        }
-        Ok(column)
+        Ok(token
+            .before
+            .iter()
+            .take_while(|tok| !self.source[tok.position..token.tok.position].contains('\n'))
+            .filter(|tok| {
+                matches!(tok.kind, super::super::input::TokKind::Comment(..))
+                    && tok.position < token.tok.position
+            })
+            .min_by_key(|tok| tok.position)
+            .map_or(token.tok.column, |tok| tok.column))
     }
 
     fn node_cell(&self, node: &Node) -> Result<Cell, Unformatted> {
-        let mut length = 0;
-        let mut pending: Vec<&Node> = vec![node];
-        while let Some(node) = pending.pop() {
-            match node.kind == NodeKind::ArrayInitializer
-                || node.kind == NodeKind::ElementValueArray
-            {
-                true => pending.extend(node.children.iter().filter_map(|child| match child {
-                    Element::Node(node) => Some(node),
-                    Element::Token(_) => None,
-                })),
-                false => length += 1,
-            }
-        }
         let item = match (node.kind, node.children.as_slice()) {
             (NodeKind::Unary, [_, Element::Node(operand)])
             | (NodeKind::Postfix, [Element::Node(operand), _]) => operand,
@@ -2581,7 +2571,7 @@ impl<'a> Visitor<'a> {
         };
         Ok(Cell {
             column: self.actual_column(self.span(node)?.0)?,
-            length,
+            length: node_length(node),
             kind: self.expression_kind(item),
         })
     }
