@@ -2,7 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
-use super::lambdas::Declared;
+use super::declared::Declared;
 use super::statements::Collapse;
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
@@ -2745,8 +2745,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(OPEN_ZERO)?;
                         self.sync_start(parameter)?;
                         self.typed_declared(Declared {
-                            modifiers: Some(modifiers),
-                            direction: field_annotation_direction(modifiers),
+                            modifiers: Some((modifiers, field_annotation_direction(modifiers))),
                             ty: catch.first.as_ref(),
                             ty_node: ty,
                             varargs: None,
@@ -2781,7 +2780,6 @@ impl<'a> Visitor<'a> {
                     for last in alternatives.iter().skip(catch.rest.len()) {
                         self.typed_declared(Declared {
                             modifiers: None,
-                            direction: Direction::Horizontal,
                             ty: last_type.as_ref(),
                             ty_node: last,
                             varargs: None,
