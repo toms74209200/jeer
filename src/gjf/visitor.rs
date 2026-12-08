@@ -4,6 +4,7 @@ mod declared;
 mod expressions;
 mod lambdas;
 mod operators;
+mod pretty;
 mod primaries;
 mod selectors;
 mod statements;
