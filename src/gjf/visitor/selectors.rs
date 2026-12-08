@@ -130,6 +130,7 @@ impl<'a> Visitor<'a> {
                 {
                     [
                         Element::Node(base),
+                        ..,
                         Element::Token(_),
                         Element::Node(inner),
                         Element::Token(_),
@@ -219,12 +220,18 @@ impl<'a> Visitor<'a> {
                     let (inner, call) = match (select.suffix, access.children.as_slice()) {
                         (
                             Suffix::Field,
-                            [Element::Node(inner), Element::Token(_), Element::Token(_)],
+                            [
+                                Element::Node(inner),
+                                ..,
+                                Element::Token(_),
+                                Element::Token(_),
+                            ],
                         )
                         | (
                             Suffix::Typed,
                             [
                                 Element::Node(inner),
+                                ..,
                                 Element::Token(_),
                                 Element::Node(_),
                                 Element::Token(_),
@@ -234,6 +241,7 @@ impl<'a> Visitor<'a> {
                             Suffix::Invoked((None, call)),
                             [
                                 Element::Node(inner),
+                                ..,
                                 Element::Token(_),
                                 Element::Token(_),
                                 Element::Node(arguments),
@@ -249,6 +257,7 @@ impl<'a> Visitor<'a> {
                             Suffix::Invoked((Some(explicit), call)),
                             [
                                 Element::Node(inner),
+                                ..,
                                 Element::Token(_),
                                 Element::Node(type_arguments),
                                 Element::Token(_),
@@ -265,7 +274,12 @@ impl<'a> Visitor<'a> {
                             Suffix::Super(call),
                             [Element::Node(callee), Element::Node(arguments)],
                         ) => match callee.children.as_slice() {
-                            [Element::Node(inner), Element::Token(_), Element::Token(_)] => (
+                            [
+                                Element::Node(inner),
+                                ..,
+                                Element::Token(_),
+                                Element::Token(_),
+                            ] => (
                                 inner,
                                 Some(expressions::Call {
                                     type_arguments: None,
