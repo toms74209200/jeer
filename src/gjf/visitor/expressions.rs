@@ -320,10 +320,10 @@ fn operand_start(operand: &Operand) -> &Token {
         },
         Operand::Parenthesized(parenthesized, _) => &parenthesized.open.token,
         Operand::Headed(head, _) => match head.as_ref() {
-            Started::Literal(first)
-            | Started::Negative(first, _)
-            | Started::This(first, _)
-            | Started::Super(first, _) => &first.token,
+            Started::Literal(literal) => &literal.token,
+            Started::Negative(first, _) | Started::This(first, _) | Started::Super(first, _) => {
+                &first.token
+            }
             Started::Created(creator) => &creator.new.token,
             Started::Invocation { arguments, .. } => &arguments.open.token,
             Started::Switch(switch) => &switch.keyword.token,
@@ -465,9 +465,8 @@ fn operand_kind(source: &str, operand: &Operand) -> ExpressionKind {
 
 fn head_kind(source: &str, head: &Started) -> ExpressionKind {
     match head {
-        Started::Literal(value) | Started::Negative(_, value) => {
-            ExpressionKind::Literal(literal(source, &value.token))
-        }
+        Started::Literal(value) => ExpressionKind::Literal(literal(source, &value.token)),
+        Started::Negative(_, value) => ExpressionKind::Literal(literal(source, &value.token)),
         Started::This(_, None) => ExpressionKind::Identifier,
         Started::This(_, Some(_)) | Started::Invocation { .. } => {
             ExpressionKind::Other(NodeKind::MethodCall)
