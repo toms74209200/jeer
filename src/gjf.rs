@@ -246,6 +246,18 @@ mod tests {
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/expr-annotated-name-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-annotated-name-selects/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-annotated-name-suffixes/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-annotated-name-suffixes/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-annotated-name-segments/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-annotated-name-segments/expected.java"),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/annotated-super-method-reference-after-newline/input.java"
                 ),
@@ -2262,6 +2274,7 @@ mod tests {
             "/// `a \u{2028}b`\nclass A {}\n",
             "class A {\n  void f() {\n    a.@A(x) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A b.c();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A b.super();\n  }\n}\n",
         ];
         for input in cases {
             let unit = parser::parse(input).ok();

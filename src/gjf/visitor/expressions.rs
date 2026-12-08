@@ -1223,7 +1223,8 @@ impl<'a> Visitor<'a> {
                     | Primary::SuperReference(..)
                     | Primary::Parenthesized(_)
                     | Primary::Lambda(_)
-                    | Primary::Type(_),
+                    | Primary::Type(_)
+                    | Primary::Annotated(_),
                     ..,
                 )
                 | Head::Reference(..)
