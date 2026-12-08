@@ -259,48 +259,53 @@ fn cast_type(ty: &TypeOrVoid, decoded: &Translated) -> Result<String, Unformatte
                 decoded.decoded(keyword.token.start, keyword.token.end)
             )
         }),
-        TypeOrVoid::Type(Type {
-            base: Base { annotations, kind },
-            dimensions,
-        }) => Ok(format!(
-            "{}{}{}",
-            annotated(annotations, decoded)?,
-            match kind {
-                BaseKind::Primitive(keyword) => {
-                    decoded.decoded(keyword.token.start, keyword.token.end)
-                }
-                BaseKind::Class(ClassType {
-                    name,
-                    arguments,
-                    members,
-                }) => members.iter().try_fold(
+        TypeOrVoid::Type(ty) => typed(ty, decoded),
+    }
+}
+
+fn typed(ty: &Type, decoded: &Translated) -> Result<String, Unformatted> {
+    let Type {
+        base: Base { annotations, kind },
+        dimensions,
+    } = ty;
+    Ok(format!(
+        "{}{}{}",
+        annotated(annotations, decoded)?,
+        match kind {
+            BaseKind::Primitive(keyword) => {
+                decoded.decoded(keyword.token.start, keyword.token.end)
+            }
+            BaseKind::Class(ClassType {
+                name,
+                arguments,
+                members,
+            }) => members.iter().try_fold(
+                argued(
+                    decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+                    arguments.as_ref(),
+                    decoded,
+                )?,
+                |printed,
+                 Member {
+                     annotations,
+                     name,
+                     arguments,
+                     ..
+                 }| {
                     argued(
-                        decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+                        format!(
+                            "{printed}.{}{}",
+                            annotated(annotations, decoded)?,
+                            decoded.decoded(name.token.start, name.token.end)
+                        ),
                         arguments.as_ref(),
                         decoded,
-                    )?,
-                    |printed,
-                     Member {
-                         annotations,
-                         name,
-                         arguments,
-                         ..
-                     }| {
-                        argued(
-                            format!(
-                                "{printed}.{}{}",
-                                annotated(annotations, decoded)?,
-                                decoded.decoded(name.token.start, name.token.end)
-                            ),
-                            arguments.as_ref(),
-                            decoded,
-                        )
-                    },
-                )?,
-            },
-            bracketed(dimensions, decoded)?
-        )),
-    }
+                    )
+                },
+            )?,
+        },
+        bracketed(dimensions, decoded)?
+    ))
 }
 
 fn argued(
