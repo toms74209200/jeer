@@ -118,7 +118,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn type_annotations(
+    pub(super) fn type_annotations(
         &mut self,
         annotations: &'a [Annotation],
         node: &'a Node,

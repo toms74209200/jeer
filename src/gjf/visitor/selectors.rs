@@ -6,11 +6,12 @@ use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::creators::Inner;
 use crate::parser::grammar::{Closing, Lexeme};
+use crate::parser::modifiers::Annotation;
 use crate::parser::selectors::{
     Call, ClassLiteral, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
     SuperSuffix,
 };
-use crate::parser::syntax::{Element, Node};
+use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{ArgumentType, TypeArguments};
 use std::ops::ControlFlow;
 
@@ -702,6 +703,68 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    pub(super) fn typed_annotated_type(
+        &mut self,
+        annotations: &'a [Annotation],
+        qualifying: &Qualifying<'a>,
+        reference: &'a Node,
+        qualifier: &'a Node,
+    ) -> Result<(), Unformatted> {
+        let annotated =
+            std::iter::successors(Some(reference), |outer| match outer.children.first() {
+                Some(Element::Node(first)) if first.kind != NodeKind::Annotation => Some(first),
+                Some(Element::Node(_) | Element::Token(_)) | None => None,
+            })
+            .fold(reference, |_, inner| inner);
+        let (_, underlying) = annotated.children.split_at(
+            annotated
+                .children
+                .iter()
+                .take_while(|child| {
+                    matches!(
+                        child,
+                        Element::Node(Node {
+                            kind: NodeKind::Annotation,
+                            ..
+                        })
+                    )
+                })
+                .count(),
+        );
+        match *qualifying {
+            Qualifying::Names(_, [_, ..])
+            | Qualifying::Selected([.., Rest::Dotted(_, Dotted::Select(Select::Field(_)))], _)
+            | Qualifying::Selected(
+                [],
+                Base::Name(_, Named::Super { .. } | Named::Selected(_, Select::Field(_)))
+                | Base::Literal(..)
+                | Base::Classed(..)
+                | Base::Primary(Primary::Type(
+                    TypeHead::Basic(_, [_, ..])
+                    | TypeHead::Array(..)
+                    | TypeHead::Generic(_, _, _, [_, ..], _)
+                    | TypeHead::Generic(_, _, _, _, [_, ..]),
+                )),
+            ) => self.sync_start(underlying),
+            Qualifying::Selected(
+                [],
+                Base::Name(_, Named::Qualident(_, Some(End::Dotted(_, qualified)))),
+            ) if matches!(
+                qualified.as_ref(),
+                Qualified::This(_)
+                    | Qualified::Class(_)
+                    | Qualified::Super(_, SuperSuffix::Select(_, Select::Field(_)))
+            ) =>
+            {
+                self.sync_start(underlying)
+            }
+            _ => {
+                self.type_annotations(annotations, annotated)?;
+                self.typed_qualifier(qualifying, qualifier)
+            }
+        }
+    }
+
     pub(super) fn typed_qualified_creation(
         &mut self,
         enclosed: &Enclosed<'a>,
@@ -760,7 +823,12 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
         qualifier: Qualifier<'a, '_>,
     ) -> Result<(), Unformatted> {
-        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        let parts: Vec<&'a Node> = node
+            .children
+            .iter()
+            .filter_map(NODE)
+            .filter(|part| part.kind != NodeKind::Annotation)
+            .collect();
         self.sync(node)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         for base in parts.iter().take(1) {
