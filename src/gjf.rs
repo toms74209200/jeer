@@ -1503,6 +1503,34 @@ mod tests {
     fn when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/reject-annotated-segment-call/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-annotated-segment-call/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-chained-call/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-chained-call/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-qualified-call/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-qualified-call/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotations/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotations/expected.error"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-typed-segment-class-literal/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-typed-segment-class-literal/expected.error"
@@ -2054,7 +2082,11 @@ mod tests {
 
     #[test]
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
-        let cases = ["/// `a \u{2028}b`\nclass A {}\n"];
+        let cases = [
+            "/// `a \u{2028}b`\nclass A {}\n",
+            "class A {\n  void f() {\n    a.@A(x) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A b.c();\n  }\n}\n",
+        ];
         for input in cases {
             let unit = parser::parse(input).ok();
 
@@ -2067,6 +2099,38 @@ mod tests {
     #[test]
     fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line() {
         let cases = [
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-annotated-segment-call/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-annotated-segment-call/expected.error"),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-chained-call/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-chained-call/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-qualified-call/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-qualified-call/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotations/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotations/expected.error"
+                ),
+            ),
             (
                 crate::pipeline::Profile::Gjf,
                 include_str!(

@@ -104,7 +104,7 @@ pub struct Builder<'a> {
     tags: usize,
     points: usize,
     blank_lines: HashMap<usize, BlankLine>,
-    input_position: usize,
+    pub(super) input_position: usize,
 }
 
 impl<'a> From<&'a Input> for Builder<'a> {

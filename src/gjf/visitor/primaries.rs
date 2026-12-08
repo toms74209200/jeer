@@ -12,10 +12,11 @@ use crate::parser::creators::Created;
 use crate::parser::creators::{Creator, Instance};
 use crate::parser::grammar::Lexeme;
 use crate::parser::lambdas::Lambda;
+use crate::parser::modifiers::Arguments;
 use crate::parser::names::{Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
-use crate::parser::selectors::{Head, Qualident, Reference, Rest, SuperSuffix};
+use crate::parser::selectors::{End, Head, Qualident, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
 use crate::parser::types::{ArgumentType, Dimension, TypeArguments};
@@ -253,6 +254,55 @@ impl<'a> Visitor<'a> {
             Operand::Lambda(lambda, rest) => {
                 self.typed_selectors(rest, node, &Base::Primary(Primary::Lambda(lambda)))
             }
+            Operand::AnnotatedName(annotated) => match (
+                annotated.qualident.segments.as_slice(),
+                &annotated.qualident.end,
+            ) {
+                ([], Some(End::Call(_))) => {
+                    self.sync(node)?;
+                    let decoded = self.decoded;
+                    let select = annotated.class.iter().try_fold(
+                        decoded.decoded(annotated.name.token.start, annotated.name.token.end),
+                        |selected, (_, (annotations, name))| {
+                            annotations
+                                .iter()
+                                .try_fold(format!("{selected}."), |printed, annotation| {
+                                    match &annotation.arguments {
+                                        Some(Arguments {
+                                            listed: Some(_), ..
+                                        }) => Err(Unformatted::Deferred),
+                                        None | Some(Arguments { listed: None, .. }) => {
+                                            let annotation_type =
+                                                std::iter::once(&annotation.name.first)
+                                                    .chain(
+                                                        annotation
+                                                            .name
+                                                            .rest
+                                                            .iter()
+                                                            .map(|(_, id)| id),
+                                                    )
+                                                    .map(|id| {
+                                                        decoded
+                                                            .decoded(id.token.start, id.token.end)
+                                                    })
+                                                    .collect::<Vec<String>>()
+                                                    .join(".");
+                                            Ok(format!("{printed}@{annotation_type} "))
+                                        }
+                                    }
+                                })
+                                .map(|printed| {
+                                    printed + &decoded.decoded(name.token.start, name.token.end)
+                                })
+                        },
+                    )?;
+                    Err(Unformatted::Rejected {
+                        offset: self.builder.input_position,
+                        message: format!("java.lang.AssertionError: {select} (...)"),
+                    })
+                }
+                _ => self.scan(node),
+            },
             Operand::Cast(cast) => {
                 self.sync(node)?;
                 let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
