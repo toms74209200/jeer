@@ -1832,6 +1832,38 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-tests/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-tests/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-reference-type-tests/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-reference-type-tests/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-selected-type-tests/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-selected-type-tests/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-reference-type-test-selectors/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-reference-type-test-selectors/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-binding-type-tests/input.java"
                 ),
                 include_str!(
@@ -2722,8 +2754,6 @@ mod tests {
             "class A {\n  void f() {\n    a.@A(x.this) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x(y = 1)) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(y.<T>z()) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x instanceof B[].x) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x instanceof B<T>[]::m) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x()[0]) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x().<T>y()) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x().new Y()) b();\n  }\n}\n",
@@ -3013,6 +3043,42 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-void-type-tests/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-tests/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-tests/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-reference-type-tests/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-reference-type-tests/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-selected-type-tests/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-selected-type-tests/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-reference-type-test-selectors/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-reference-type-test-selectors/expected.error"
                 ),
             ),
             (
