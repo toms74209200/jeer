@@ -9,13 +9,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+      # Restores the newest cache job-gradle-cache.yml saved on master: the key
+      # never matches exactly, the restore keys pick the newest day of the same
+      # Gradle files, then of any.
       - uses: actions/cache/restore@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: oracle-gradle-${{ hashFiles('oracle/*.gradle.kts', 'oracle/gradle/wrapper/gradle-wrapper.properties') }}-
-          restore-keys: oracle-gradle-${{ hashFiles('oracle/*.gradle.kts', 'oracle/gradle/wrapper/gradle-wrapper.properties') }}-
+          restore-keys: |
+            oracle-gradle-${{ hashFiles('oracle/*.gradle.kts', 'oracle/gradle/wrapper/gradle-wrapper.properties') }}-
+            oracle-gradle-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
