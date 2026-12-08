@@ -1768,6 +1768,70 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-intersection-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-intersection-casts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-void-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-void-casts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-casts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-member-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-member-casts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-array-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-array-casts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-parameterized-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-parameterized-casts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-type-argument-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-type-argument-casts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-argument-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-argument-casts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-primitive-array-method-reference/input.java"
                 ),
                 include_str!(
@@ -2570,16 +2634,11 @@ mod tests {
             "class A {\n  void f() {\n    a.@A(x.this) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x(y = 1)) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(y.<T>z()) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A((A & B) x) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A((@B A) x) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A((List<T>) x) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A((x.@B Y) x) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x instanceof T) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(int[]::new) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(String[]::new) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x::y) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A((x)::y) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A((int @B []) x) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x()[0]) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x().<T>y()) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x().new Y()) b();\n  }\n}\n",
@@ -2797,6 +2856,78 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selectors/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-intersection-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-intersection-casts/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-void-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-void-casts/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-casts/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-member-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-member-casts/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-array-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-array-casts/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-parameterized-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-parameterized-casts/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-type-argument-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-type-argument-casts/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-argument-casts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-argument-casts/expected.error"
                 ),
             ),
             (

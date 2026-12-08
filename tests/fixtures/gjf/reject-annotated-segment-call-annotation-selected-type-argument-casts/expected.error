@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({(List<int[].x>)x, (List<int[].x[]>)x, (List<int[].x<T>>)x, (List<int[].x.y>)x, (List<int[].x @C []>)x, (List<int[].x<T>.y[]>)x, (List<A[].@B x>)x}) b (...)
