@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({(List<@B T>)x, (List<@B ?>)x, (List<? extends @B T>)x, (List<x.@B Y>)x}) b (...)

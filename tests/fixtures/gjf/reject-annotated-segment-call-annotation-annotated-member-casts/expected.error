@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({(x.@B Y)x, (x.@B @C Y.Z)x, (x.Y.@B Z)x, (x.@B Y<T>)x}) b (...)
