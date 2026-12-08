@@ -48,26 +48,28 @@ fn strip_indent(text: &str) -> String {
                 | '\u{3000}'
         )
     };
-    let opt_out = text.ends_with('\n');
     let lines: Vec<Vec<char>> = text
         .split_terminator('\n')
         .map(|line| line.chars().collect())
         .collect();
     let leading = |line: &[char]| line.iter().take_while(|c| is_whitespace(c)).count();
-    let outdent = match opt_out {
-        true => 0,
-        false => lines
-            .iter()
-            .filter(|line| leading(line) != line.len())
-            .map(|line| leading(line))
-            .chain(
-                lines
-                    .last()
-                    .filter(|line| leading(line) == line.len())
-                    .map(Vec::len),
-            )
-            .min()
-            .unwrap_or(0),
+    let (outdent, terminator) = match text.ends_with('\n') {
+        true => (0, "\n"),
+        false => (
+            lines
+                .iter()
+                .filter(|line| leading(line) != line.len())
+                .map(|line| leading(line))
+                .chain(
+                    lines
+                        .last()
+                        .filter(|line| leading(line) == line.len())
+                        .map(Vec::len),
+                )
+                .min()
+                .unwrap_or(0),
+            "",
+        ),
     };
     let stripped: Vec<String> = lines
         .iter()
@@ -80,10 +82,6 @@ fn strip_indent(text: &str) -> String {
             }
         })
         .collect();
-    let terminator = match opt_out {
-        true => "\n",
-        false => "",
-    };
     stripped.join("\n") + terminator
 }
 
