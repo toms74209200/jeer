@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_type_annotations_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 30] = [
+        let cases: [Case; 34] = [
             (
                 "@A B::m",
                 Ok("(MethodReference (ClassType (Annotation (QualifiedName))))"),
@@ -248,12 +248,36 @@ mod tests {
             ("<T>@A f.g;", Err((9, "illegal start of expression"))),
             ("<T>@A A::f;", Err((10, "illegal start of expression"))),
             ("<T>@A f();", Err((3, "illegal start of expression"))),
-            ("f() @A [0]", Err((4, "illegal start of expression"))),
-            ("f() @A ::g", Err((4, "illegal start of expression"))),
+            (
+                "f() @A [0]",
+                Ok("(ArrayAccess (MethodCall (Name) (Arguments)) (Literal))"),
+            ),
+            (
+                "f() @A() .g()",
+                Ok("(MethodCall (MethodCall (Name) (Arguments)) (Arguments))"),
+            ),
+            (
+                "f() @A() .g",
+                Ok("(FieldAccess (MethodCall (Name) (Arguments)))"),
+            ),
+            (
+                "f() @A() .new B()",
+                Ok("(NewClass (MethodCall (Name) (Arguments)) (ClassType) (Arguments))"),
+            ),
+            ("f() @A .g();", Err((4, "illegal start of expression"))),
+            (
+                "f() @A ::g",
+                Ok("(MethodReference (MethodCall (Name) (Arguments)))"),
+            ),
             ("f() @A;", Err((4, "illegal start of expression"))),
-            ("f() @A [b c]", Err((4, "illegal start of expression"))),
+            ("f() @A [b c]", Err((9, "']' expected"))),
             ("@A f().g;", Err((8, "illegal start of expression"))),
-            ("@A f() @B ::g", Err((7, "illegal start of expression"))),
+            (
+                "@A f() @B ::g",
+                Ok(
+                    "(MethodReference (Annotation (QualifiedName)) (MethodCall (Name) (Arguments)))",
+                ),
+            ),
             ("@A this;", Err((0, "illegal start of expression"))),
             ("<T>@A this;", Err((3, "illegal start of expression"))),
             ("@A f()[0]", Err((0, "illegal start of expression"))),
@@ -306,7 +330,7 @@ mod tests {
 
     #[test]
     fn when_statement_expression_with_an_annotated_head_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 9] = [
+        let cases: [Case; 10] = [
             (
                 "a.@A B.c()",
                 Ok("(MethodCall (ClassType (Annotation (QualifiedName))) (Arguments))"),
@@ -331,6 +355,12 @@ mod tests {
                 Err((9, "illegal start of expression")),
             ),
             ("a.@A b @B ::c", Err((7, "illegal start of expression"))),
+            (
+                "a.@A b[0] @B [1] = 1",
+                Ok(
+                    "(Assignment (ArrayAccess (ArrayAccess (ClassType (Annotation (QualifiedName))) (Literal)) (Literal)) (Literal))",
+                ),
+            ),
             ("a.@A b @B [)]", Err((11, "illegal start of expression"))),
             (
                 "a.@B this",
