@@ -6,7 +6,6 @@ use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{Annotation, Argument, Arguments, ElementValue, Elements};
 use crate::parser::names::{self, Arrayed, BasicTerm, Read, Typed};
 use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
-use crate::parser::parens::Cast;
 use crate::parser::selectors::{
     Call, Dotted, End, Head, Invoked, Qualident, Qualified, Rest, Segment, Select,
 };
@@ -120,54 +119,10 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                 decoded.decoded(operator.token.start, operator.token.end)
             )
         }),
-        Operand::Cast(cast) => match cast.as_ref() {
-            Cast {
-                ty,
-                bounds,
-                operand,
-                ..
-            } if bounds.is_empty() => match ty.as_ref() {
-                TypeOrVoid::Type(Type {
-                    base: Base { annotations, kind },
-                    dimensions,
-                }) if annotations.is_empty()
-                    && dimensions
-                        .iter()
-                        .all(|dimension| dimension.annotations.is_empty()) =>
-                {
-                    match kind {
-                        BaseKind::Primitive(keyword) => {
-                            Ok(decoded.decoded(keyword.token.start, keyword.token.end))
-                        }
-                        BaseKind::Class(ClassType {
-                            name,
-                            arguments: None,
-                            members,
-                        }) => members.iter().try_fold(
-                            decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
-                            |printed, member| match member {
-                                Member {
-                                    annotations,
-                                    name,
-                                    arguments: None,
-                                    ..
-                                } if annotations.is_empty() => Ok(format!(
-                                    "{printed}.{}",
-                                    decoded.decoded(name.token.start, name.token.end)
-                                )),
-                                _ => Err(Unformatted::Deferred),
-                            },
-                        ),
-                        BaseKind::Class(_) => Err(Unformatted::Deferred),
-                    }
-                    .and_then(|base| {
-                        self::operand(operand, decoded).map(|operand| {
-                            format!("({base}{}){operand}", "[]".repeat(dimensions.len()))
-                        })
-                    })
-                }
-                _ => Err(Unformatted::Deferred),
-            },
+        Operand::Cast(cast) => match (cast.ty.as_ref(), cast.bounds.as_slice()) {
+            (TypeOrVoid::Type(ty), []) => cast_type(ty, decoded).and_then(|ty| {
+                self::operand(&cast.operand, decoded).map(|operand| format!("({ty}){operand}"))
+            }),
             _ => Err(Unformatted::Deferred),
         },
         Operand::Parenthesized(parenthesized, rest) => assigned(&parenthesized.expression, decoded)
@@ -283,6 +238,47 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
             },
             _ => Err(Unformatted::Deferred),
         },
+        _ => Err(Unformatted::Deferred),
+    }
+}
+
+fn cast_type(ty: &Type, decoded: &Translated) -> Result<String, Unformatted> {
+    match ty {
+        Type {
+            base: Base { annotations, kind },
+            dimensions,
+        } if annotations.is_empty()
+            && dimensions
+                .iter()
+                .all(|dimension| dimension.annotations.is_empty()) =>
+        {
+            match kind {
+                BaseKind::Primitive(keyword) => {
+                    Ok(decoded.decoded(keyword.token.start, keyword.token.end))
+                }
+                BaseKind::Class(ClassType {
+                    name,
+                    arguments: None,
+                    members,
+                }) => members.iter().try_fold(
+                    decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+                    |printed, member| match member {
+                        Member {
+                            annotations,
+                            name,
+                            arguments: None,
+                            ..
+                        } if annotations.is_empty() => Ok(format!(
+                            "{printed}.{}",
+                            decoded.decoded(name.token.start, name.token.end)
+                        )),
+                        _ => Err(Unformatted::Deferred),
+                    },
+                ),
+                BaseKind::Class(_) => Err(Unformatted::Deferred),
+            }
+            .map(|base| format!("{base}{}", "[]".repeat(dimensions.len())))
+        }
         _ => Err(Unformatted::Deferred),
     }
 }
