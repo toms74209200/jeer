@@ -1,0 +1,17 @@
+name: On Push (gradle)
+
+on:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  gradle-cache:
+    uses: ./.github/workflows/job-gradle-cache.yml
