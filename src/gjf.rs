@@ -2579,6 +2579,10 @@ mod tests {
             "class A {\n  void f() {\n    a.@A(String[]::new) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A(x::y) b();\n  }\n}\n",
             "class A {\n  void f() {\n    a.@A((x)::y) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A((int @B []) x) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(x()[0]) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(x().<T>y()) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(x().new Y()) b();\n  }\n}\n",
         ];
         for input in cases {
             let unit = parser::parse(input).ok();
