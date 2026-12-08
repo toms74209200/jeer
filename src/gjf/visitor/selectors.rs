@@ -583,7 +583,12 @@ impl<'a> Visitor<'a> {
                         )?;
                         Err(Unformatted::Rejected {
                             offset: self.builder.input_position,
-                            message: format!("java.lang.AssertionError: {select} (...)"),
+                            message: format!(
+                                "java.lang.AssertionError: {} (...)",
+                                select
+                                    .split_once('\n')
+                                    .map_or(select.as_str(), |(line, _)| line)
+                            ),
                         })
                     }
                     (Leader::Annotated(annotated), None, _, _) => {
