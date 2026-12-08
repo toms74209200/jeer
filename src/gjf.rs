@@ -2413,8 +2413,6 @@ mod tests {
         let cases = [
             "/// `a \u{2028}b`\nclass A {}\n",
             "class A {\n  void f() {\n    a.@A(x) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A b.c();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A b.super();\n  }\n}\n",
         ];
         for input in cases {
             let unit = parser::parse(input).ok();

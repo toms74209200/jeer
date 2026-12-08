@@ -229,17 +229,6 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         match operand {
-            Operand::AnnotatedName(annotated)
-                if matches!(
-                    annotated.qualident.end.as_ref(),
-                    Some(End::Dotted(_, qualified)) if matches!(
-                        qualified.as_ref(),
-                        Qualified::Invoked(_) | Qualified::Super(_, SuperSuffix::Call(_))
-                    )
-                ) =>
-            {
-                self.scan(node)
-            }
             Operand::Headed(..)
             | Operand::Named(_)
             | Operand::Basic(_)
