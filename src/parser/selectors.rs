@@ -7,7 +7,7 @@ use super::grammar::{
     Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
     Reason, Rule, Seq,
 };
-use super::literals::{Constant, Literal};
+use super::literals::{Constant, Literal, Negated};
 use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Expression, Mode, Unary};
 use super::switch::{Switch, SwitchGrammar, Switching};
@@ -106,7 +106,7 @@ pub(crate) struct Qualident {
 #[derive(Clone)]
 pub(crate) enum Head {
     Literal(Constant),
-    Negative(Lexeme, Lexeme),
+    Negative(Lexeme, Negated),
     This(Lexeme, Option<Call>),
     Super(Lexeme, SuperSuffix),
     Created(Box<Creator>),
