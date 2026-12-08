@@ -7,11 +7,11 @@ use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
 };
-use crate::parser::names::{self, Arrayed, BasicTerm, Read, Typed};
+use crate::parser::names::{self, Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
 use crate::parser::patterns::{Components, Pattern};
 use crate::parser::selectors::{
-    Call, Dotted, End, Head, Invoked, Qualident, Qualified, Rest, Segment, Select,
+    Call, Dotted, End, Head, Invoked, Qualident, Qualified, Reference, Rest, Segment, Select,
 };
 use crate::parser::types::{
     Argument as TypeArgument, ArgumentType, Base, BaseKind, ClassType, Dimension, Member, NameKind,
@@ -282,7 +282,20 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                 rest,
                 decoded,
             ),
-            BasicTerm::Primitive { suffix: None, .. } => Err(Unformatted::Deferred),
+            BasicTerm::Primitive {
+                keyword,
+                dimensions,
+                suffix: None,
+                rest,
+            } => selected(
+                format!(
+                    "{}{}",
+                    decoded.decoded(keyword.token.start, keyword.token.end),
+                    bracketed(dimensions, decoded)?
+                ),
+                rest,
+                decoded,
+            ),
         },
         Operand::Named(named) => {
             let names::Named { name, read, rest } = named.as_ref();
@@ -333,6 +346,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                         Some(End::Index(_)) => Err(Unformatted::Deferred),
                     }),
                 Read::ClassLiteral { fields, .. } => Ok(format!("{}.class", fielded(fields))),
+                Read::Referenced { fields } => Ok(fielded(fields)),
                 Read::Typed {
                     fields,
                     typed:
@@ -346,7 +360,43 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                     fielded(fields),
                     "[]".repeat(dimensions.len() + 1)
                 )),
-                _ => Err(Unformatted::Deferred),
+                Read::Typed {
+                    fields,
+                    typed:
+                        Typed::Array(Arrayed {
+                            first,
+                            dimensions,
+                            suffix: None,
+                        }),
+                } => Ok(format!(
+                    "{}{}{}",
+                    fielded(fields),
+                    bracketed(std::slice::from_ref(first), decoded)?,
+                    bracketed(dimensions, decoded)?
+                )),
+                Read::Typed {
+                    fields,
+                    typed:
+                        Typed::Generic(Generic {
+                            arguments,
+                            members,
+                            dimensions,
+                        }),
+                } => Ok(format!(
+                    "{}{}",
+                    members.iter().try_fold(
+                        argued(fielded(fields), Some(arguments), decoded)?,
+                        |printed, (_, (name, arguments))| argued(
+                            format!(
+                                "{printed}.{}",
+                                decoded.decoded(name.token.start, name.token.end)
+                            ),
+                            arguments.as_ref(),
+                            decoded,
+                        ),
+                    )?,
+                    bracketed(dimensions, decoded)?
+                )),
             }
             .and_then(|printed| selected(printed, rest, decoded))
         }
@@ -564,6 +614,33 @@ fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<Stri
             decoded,
         )
         .and_then(|printed| selected(printed, rest, decoded)),
+        [
+            Rest::Reference(Reference {
+                arguments, name, ..
+            }),
+            rest @ ..,
+        ] => match arguments {
+            None => Ok(String::new()),
+            Some(TypeArguments {
+                first,
+                rest: others,
+                ..
+            }) => std::iter::once(first.as_ref())
+                .chain(others.iter().map(|(_, argument)| argument))
+                .map(|argument| argument_type(argument, decoded))
+                .collect::<Result<Vec<String>, Unformatted>>()
+                .map(|arguments| format!("<{}>", arguments.join(", "))),
+        }
+        .and_then(|arguments| {
+            selected(
+                format!(
+                    "{printed}::{arguments}{}",
+                    decoded.decoded(name.token.start, name.token.end)
+                ),
+                rest,
+                decoded,
+            )
+        }),
         _ => Err(Unformatted::Deferred),
     }
 }
