@@ -1209,6 +1209,7 @@ impl<'a> Visitor<'a> {
                     | Primary::Switch(_)
                     | Primary::SuperReference(..)
                     | Primary::Parenthesized(_)
+                    | Primary::Lambda(_)
                     | Primary::Type(_),
                     ..,
                 )
