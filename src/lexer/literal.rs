@@ -99,6 +99,7 @@ mod tests {
             (r#""\101\7\377x""#, "A\u{7}\u{ff}x"),
             (r#""\b\s\t\n\f\r\"\'\\""#, "\u{8} \t\n\u{c}\r\"'\\"),
             ("\"", ""),
+            ("\"\\\"", "\\"),
         ];
         for (literal, expected) in cases {
             let chars: Vec<char> = literal.chars().collect();
