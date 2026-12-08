@@ -1302,6 +1302,13 @@ mod tests {
                 )),
             ),
             (
+                "<int[].x @A() .y>",
+                Ok(Some(
+                    "(TypeArguments (ClassType (ClassType (ArrayType (PrimitiveType) (Dimension))) (Annotation (QualifiedName) (AnnotationArguments))))",
+                )),
+            ),
+            ("<int[].x @A .y>", Err((9, "illegal start of type"))),
+            (
                 "<? extends int.x>",
                 Ok(Some("(TypeArguments (Wildcard (ClassType)))")),
             ),
