@@ -2,19 +2,13 @@ use super::super::builder::Unformatted;
 use crate::lexer::token::TokenKind;
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::grammar::Lexeme;
-use crate::parser::literals::Constant;
+use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{Annotation, Argument, Arguments, ElementValue, Elements};
 use crate::parser::names::{self, Read};
 use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
 use crate::parser::selectors::{Call, End, Head, Invoked, Qualident, Qualified, Segment};
 
 mod floating;
-
-struct Integral {
-    magnitude: i128,
-    bits: u32,
-    suffix: &'static str,
-}
 
 pub(super) fn annotation(
     annotation: &Annotation,
@@ -134,16 +128,13 @@ fn expression(conditioned: &Conditioned, decoded: &Translated) -> Result<String,
             branches: None,
         } if rest.is_empty() => match head.as_ref() {
             Head::Literal(Constant::Floating(_, value)) => Ok(floating::printed(*value)),
+            Head::Literal(Constant::Integral(_, value)) | Head::Negative(_, Negated(_, value)) => {
+                Ok(match value {
+                    Integral::Int(value) => value.to_string(),
+                    Integral::Long(value) => format!("{value}L"),
+                })
+            }
             Head::Literal(literal) => match literal.token.kind {
-                TokenKind::IntegerLiteral => {
-                    let Integral {
-                        magnitude,
-                        bits,
-                        suffix,
-                    } = integral(literal, decoded);
-                    let shift = 128 - bits;
-                    Ok(format!("{}{suffix}", (magnitude << shift) >> shift))
-                }
                 TokenKind::True => Ok("true".to_owned()),
                 TokenKind::False => Ok("false".to_owned()),
                 TokenKind::Null => Ok("null".to_owned()),
@@ -153,41 +144,9 @@ fn expression(conditioned: &Conditioned, decoded: &Translated) -> Result<String,
                 }
                 _ => Err(Unformatted::Deferred),
             },
-            Head::Negative(_, literal) => {
-                let Integral {
-                    magnitude, suffix, ..
-                } = integral(literal, decoded);
-                Ok(format!("-{magnitude}{suffix}"))
-            }
             _ => Err(Unformatted::Deferred),
         },
         _ => Err(Unformatted::Deferred),
-    }
-}
-
-fn integral(literal: &Lexeme, decoded: &Translated) -> Integral {
-    let spelled: Vec<char> = decoded
-        .decoded(literal.token.start, literal.token.end)
-        .chars()
-        .filter(|&c| c != '_')
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-    let (body, bits, suffix) = match spelled.as_slice() {
-        [body @ .., 'l'] => (body, 64, "L"),
-        body => (body, 32, ""),
-    };
-    let (radix, digits) = match body {
-        ['0', 'x', digits @ ..] => (16, digits),
-        ['0', 'b', digits @ ..] => (2, digits),
-        ['0', digits @ ..] => (8, digits),
-        digits => (10, digits),
-    };
-    Integral {
-        magnitude: digits.iter().fold(0, |magnitude, digit| {
-            magnitude * i128::from(radix) + digit.to_digit(radix).map_or(0, i128::from)
-        }),
-        bits,
-        suffix,
     }
 }
 
