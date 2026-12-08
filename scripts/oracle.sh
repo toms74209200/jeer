@@ -16,6 +16,8 @@ output_root=$(cd "$3" && pwd)
 
 root=$(git rev-parse --show-toplevel) || workflow_failure "not in a git repository"
 oracle="$root/oracle"
+mkdir -p "$root/out" || workflow_failure "cannot create $root/out"
+[ -n "${ORACLE_LOCKED:-}" ] || exec env ORACLE_LOCKED=1 flock "$root/out/oracle.lock" "$0" "$@"
 
 java_major=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.specification.version = //p')
 [ "$java_major" = "25" ] || workflow_failure "the oracle runs on JDK 25 (latest LTS), found: ${java_major:-none}"
