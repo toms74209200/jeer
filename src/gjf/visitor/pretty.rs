@@ -2,10 +2,13 @@ use super::super::builder::Unformatted;
 use crate::lexer::token::TokenKind;
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::grammar::Lexeme;
+use crate::parser::literals::Constant;
 use crate::parser::modifiers::{Annotation, Argument, Arguments, ElementValue, Elements};
 use crate::parser::names::{self, Read};
 use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
 use crate::parser::selectors::{Call, End, Head, Invoked, Qualident, Qualified, Segment};
+
+mod floating;
 
 struct Integral {
     magnitude: i128,
@@ -130,6 +133,7 @@ fn expression(conditioned: &Conditioned, decoded: &Translated) -> Result<String,
             condition: Operation::Operand(Operand::Headed(head, rest)),
             branches: None,
         } if rest.is_empty() => match head.as_ref() {
+            Head::Literal(Constant::Floating(_, value)) => Ok(floating::printed(*value)),
             Head::Literal(literal) => match literal.token.kind {
                 TokenKind::IntegerLiteral => {
                     let Integral {
