@@ -1,0 +1,36 @@
+name: Job - Gradle cache of the oracle
+
+on:
+  workflow_call:
+
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - id: key
+        run: echo "key=oracle-gradle-${{ hashFiles('oracle/*.gradle.kts', 'oracle/gradle/wrapper/gradle-wrapper.properties') }}-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - id: lookup
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - if: steps.lookup.outputs.cache-hit != 'true'
+        name: Check expected outputs are the oracle's
+        run: scripts/check-fixtures-oracle.sh
+      - if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.key.outputs.key }}

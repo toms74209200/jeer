@@ -9,11 +9,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: oracle-gradle-${{ hashFiles('oracle/*.gradle.kts', 'oracle/gradle/wrapper/gradle-wrapper.properties') }}-
+          restore-keys: oracle-gradle-${{ hashFiles('oracle/*.gradle.kts', 'oracle/gradle/wrapper/gradle-wrapper.properties') }}-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
-          cache: gradle
-          cache-dependency-path: oracle/*.gradle.kts
       - name: Check expected outputs are the oracle's
         run: scripts/check-fixtures-oracle.sh
