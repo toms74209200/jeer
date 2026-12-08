@@ -707,15 +707,16 @@ impl<'a> Visitor<'a> {
         &mut self,
         annotations: &'a [Annotation],
         qualifying: &Qualifying<'a>,
-        reference: &'a Node,
+        operand: &'a Node,
         qualifier: &'a Node,
     ) -> Result<(), Unformatted> {
         let annotated =
-            std::iter::successors(Some(reference), |outer| match outer.children.first() {
+            std::iter::successors(Some(operand), |outer| match outer.children.first() {
                 Some(Element::Node(first)) if first.kind != NodeKind::Annotation => Some(first),
                 Some(Element::Node(_) | Element::Token(_)) | None => None,
             })
-            .fold(reference, |_, inner| inner);
+            .last()
+            .unwrap_or(operand);
         let (_, underlying) = annotated.children.split_at(
             annotated
                 .children
