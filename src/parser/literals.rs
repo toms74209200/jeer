@@ -223,7 +223,7 @@ fn decimal<T>(
     width: Width,
     digits: &[char],
     hyphen: Hyphen,
-    integral: impl Fn(Integral) -> T,
+    integral: impl FnOnce(Integral) -> T,
 ) -> Fit<T> {
     let (bound, sign) = match hyphen {
         Hyphen::Absent => ((1u128 << (width.bits() - 1)) - 1, 1),
@@ -243,7 +243,7 @@ fn unsigned<T>(
     width: Width,
     radix: Base,
     digits: &[char],
-    integral: impl Fn(Integral) -> T,
+    integral: impl FnOnce(Integral) -> T,
 ) -> Fit<T> {
     let bits = width.bits();
     let wrap = |n: i128| (n << (128 - bits)) >> (128 - bits);
@@ -375,7 +375,7 @@ impl Grammar for Negative {
 
 #[cfg(test)]
 mod tests {
-    use super::{Constant, Floating, Integral, Literal, Negated, Negative};
+    use super::{Constant, Floating, Integral, Literal, Negative};
     use crate::parser::grammar::Opt;
     use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
@@ -607,7 +607,7 @@ mod tests {
                 .expect("the negative reads")
                 .expect("a negative starts the source");
 
-            assert_eq!(negated, Negated(*negated, expected), "{source}");
+            assert_eq!(negated.1, expected, "{source}");
         }
     }
 }
