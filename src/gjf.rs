@@ -1648,6 +1648,38 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-integers/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-integers/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-texts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-texts/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-text-block/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-text-block/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-calls/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-calls/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-empty/input.java"
                 ),
                 include_str!(
@@ -2452,8 +2484,15 @@ mod tests {
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
         let cases = [
             "/// `a \u{2028}b`\nclass A {}\n",
-            "class A {\n  void f() {\n    a.@A(1) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x()) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(1.0) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(1 + 2) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(this) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(\"s\".length()) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(x().y) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(x[0]) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(x.this) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(x(y = 1)) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(y.<T>z()) b();\n  }\n}\n",
         ];
         for input in cases {
             let unit = parser::parse(input).ok();
@@ -2533,6 +2572,42 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-nested/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-integers/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-integers/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-texts/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-texts/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-text-block/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-text-block/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-calls/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-calls/expected.error"
                 ),
             ),
             (
