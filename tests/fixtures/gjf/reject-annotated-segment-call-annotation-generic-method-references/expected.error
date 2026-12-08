@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({List<T>::m, List<?>::m, A<T>.B::m, A<T>.B<U>[][]::new, Map<K, V>::m, List<@B T>::m}) b (...)
