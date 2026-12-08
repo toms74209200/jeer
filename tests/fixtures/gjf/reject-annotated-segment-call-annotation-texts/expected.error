@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({true, false, null, 'a', '\'', ' ', '\u00e9', "x\ty\n\r\b\f", "\"\\\u0000\u007f~ ", "\u00e9\ud83d\ude00"}) b (...)
