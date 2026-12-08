@@ -2,6 +2,7 @@ use super::super::builder::Unformatted;
 use crate::lexer::token::TokenKind;
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::grammar::Lexeme;
+use crate::parser::instanceof::{Bracketed, Selected, TypeRest};
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{Annotation, Argument, Arguments, ElementValue, Elements};
 use crate::parser::names::{self, Arrayed, BasicTerm, Read, Typed};
@@ -9,7 +10,10 @@ use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operati
 use crate::parser::selectors::{
     Call, Dotted, End, Head, Invoked, Qualident, Qualified, Rest, Segment, Select,
 };
-use crate::parser::types::{Base, BaseKind, ClassType, Member, Type, TypeOrVoid};
+use crate::parser::types::{
+    Argument as TypeArgument, ArgumentType, Base, BaseKind, ClassType, Dimension, Member, Type,
+    TypeArguments, TypeOrVoid,
+};
 
 mod floating;
 
@@ -119,12 +123,14 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                 decoded.decoded(operator.token.start, operator.token.end)
             )
         }),
-        Operand::Cast(cast) => match (cast.ty.as_ref(), cast.bounds.as_slice()) {
-            (TypeOrVoid::Type(ty), []) => cast_type(ty, decoded).and_then(|ty| {
-                self::operand(&cast.operand, decoded).map(|operand| format!("({ty}){operand}"))
+        Operand::Cast(cast) => std::iter::once(&cast.ty)
+            .chain(cast.bounds.iter().map(|(_, bound)| bound))
+            .map(|ty| cast_type(ty.as_ref(), decoded))
+            .collect::<Result<Vec<String>, Unformatted>>()
+            .and_then(|types| {
+                self::operand(&cast.operand, decoded)
+                    .map(|operand| format!("({}){operand}", types.join(" & ")))
             }),
-            _ => Err(Unformatted::Deferred),
-        },
         Operand::Parenthesized(parenthesized, rest) => assigned(&parenthesized.expression, decoded)
             .and_then(|inner| selected(format!("({inner})"), rest, decoded)),
         Operand::Basic(basic) => match basic.as_ref() {
@@ -242,44 +248,155 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
     }
 }
 
-fn cast_type(ty: &Type, decoded: &Translated) -> Result<String, Unformatted> {
+fn cast_type(ty: &TypeOrVoid, decoded: &Translated) -> Result<String, Unformatted> {
     match ty {
-        Type {
+        TypeOrVoid::Void {
+            annotations,
+            keyword,
+        } => annotated(annotations, decoded).map(|annotations| {
+            format!(
+                "{annotations}{}",
+                decoded.decoded(keyword.token.start, keyword.token.end)
+            )
+        }),
+        TypeOrVoid::Type(Type {
             base: Base { annotations, kind },
             dimensions,
-        } if annotations.is_empty()
-            && dimensions
-                .iter()
-                .all(|dimension| dimension.annotations.is_empty()) =>
-        {
+        }) => Ok(format!(
+            "{}{}{}",
+            annotated(annotations, decoded)?,
             match kind {
                 BaseKind::Primitive(keyword) => {
-                    Ok(decoded.decoded(keyword.token.start, keyword.token.end))
+                    decoded.decoded(keyword.token.start, keyword.token.end)
                 }
                 BaseKind::Class(ClassType {
                     name,
-                    arguments: None,
+                    arguments,
                     members,
                 }) => members.iter().try_fold(
-                    decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
-                    |printed, member| match member {
-                        Member {
-                            annotations,
-                            name,
-                            arguments: None,
-                            ..
-                        } if annotations.is_empty() => Ok(format!(
-                            "{printed}.{}",
-                            decoded.decoded(name.token.start, name.token.end)
-                        )),
-                        _ => Err(Unformatted::Deferred),
+                    argued(
+                        decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+                        arguments.as_ref(),
+                        decoded,
+                    )?,
+                    |printed,
+                     Member {
+                         annotations,
+                         name,
+                         arguments,
+                         ..
+                     }| {
+                        argued(
+                            format!(
+                                "{printed}.{}{}",
+                                annotated(annotations, decoded)?,
+                                decoded.decoded(name.token.start, name.token.end)
+                            ),
+                            arguments.as_ref(),
+                            decoded,
+                        )
                     },
+                )?,
+            },
+            bracketed(dimensions, decoded)?
+        )),
+    }
+}
+
+fn argued(
+    printed: String,
+    arguments: Option<&TypeArguments>,
+    decoded: &Translated,
+) -> Result<String, Unformatted> {
+    match arguments {
+        None => Ok(printed),
+        Some(TypeArguments { first, rest, .. }) => std::iter::once(first.as_ref())
+            .chain(rest.iter().map(|(_, argument)| argument))
+            .map(|argument| match argument {
+                TypeArgument::Type(ty) => argument_type(ty, decoded),
+                TypeArgument::Wildcard {
+                    annotations,
+                    question,
+                    bound,
+                } => Ok(format!(
+                    "{}{}{}",
+                    annotated(annotations, decoded)?,
+                    decoded.decoded(question.token.start, question.token.end),
+                    match bound {
+                        None => String::new(),
+                        Some((keyword, ty)) => format!(
+                            " {} {}",
+                            decoded.decoded(keyword.token.start, keyword.token.end),
+                            argument_type(ty, decoded)?
+                        ),
+                    }
+                )),
+            })
+            .collect::<Result<Vec<String>, Unformatted>>()
+            .map(|arguments| format!("{printed}<{}>", arguments.join(", "))),
+    }
+}
+
+fn argument_type(ty: &ArgumentType, decoded: &Translated) -> Result<String, Unformatted> {
+    let ArgumentType {
+        ty,
+        rest: TypeRest {
+            selected,
+            bracketed,
+        },
+    } = ty;
+    let printed = selected.iter().try_fold(
+        cast_type(ty, decoded)?,
+        |printed,
+         Selected {
+             type_annotations,
+             name,
+             arguments,
+             ..
+         }| {
+            argued(
+                format!(
+                    "{printed}.{}{}",
+                    annotated(type_annotations, decoded)?,
+                    decoded.decoded(name.token.start, name.token.end)
                 ),
-                BaseKind::Class(_) => Err(Unformatted::Deferred),
-            }
-            .map(|base| format!("{base}{}", "[]".repeat(dimensions.len())))
-        }
-        _ => Err(Unformatted::Deferred),
+                arguments.as_ref(),
+                decoded,
+            )
+        },
+    )?;
+    match bracketed {
+        None => Ok(printed),
+        Some(Bracketed { first, dimensions }) => Ok(format!(
+            "{printed}{}{}",
+            self::bracketed(std::slice::from_ref(first), decoded)?,
+            self::bracketed(dimensions, decoded)?
+        )),
+    }
+}
+
+fn bracketed(dimensions: &[Dimension], decoded: &Translated) -> Result<String, Unformatted> {
+    match dimensions {
+        [] => Ok(String::new()),
+        [Dimension { annotations, .. }, rest @ ..] => Ok(format!(
+            "{}{}",
+            match annotations.as_slice() {
+                [] => "[]".to_owned(),
+                annotations => format!(" {}[]", annotated(annotations, decoded)?),
+            },
+            bracketed(rest, decoded)?
+        )),
+    }
+}
+
+fn annotated(annotations: &[Annotation], decoded: &Translated) -> Result<String, Unformatted> {
+    match annotations {
+        [] => Ok(String::new()),
+        [first, rest @ ..] => Ok(format!(
+            "{} {}",
+            annotation(first, decoded)?,
+            annotated(rest, decoded)?
+        )),
     }
 }
 
