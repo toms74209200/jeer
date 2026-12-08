@@ -3,6 +3,7 @@ use super::grammar::{
     Any, COMMA, Failure, Grammar, Here, Input, Lexeme, Map, Message, Opt, Proposition, Ran, Reason,
     Rule, Seq,
 };
+use super::literals::Constant;
 use super::modifiers::{PatternModifiers, PatternModifiersGrammar, annotation_end};
 use super::operators::{Assigned, Assignment, Conditioned, NO_LAMBDA_UNARY, Operand, Operation};
 use super::patterns::{Modified, Pattern, PatternPosition, patterned};
@@ -75,13 +76,13 @@ pub(super) fn labels<'a>(allowing: Allowing, input: Input<'a>) -> Ran<'a, CaseLa
                         } if selectors.is_empty()
                             && matches!(
                                 **head,
-                                Head::Literal(Lexeme {
+                                Head::Literal(Constant::Other(Lexeme {
                                     token: Token {
                                         kind: TokenKind::Null,
                                         ..
                                     },
                                     ..
-                                })
+                                }))
                             ) =>
                         {
                             (CaseLabel::Null(constant), rest)

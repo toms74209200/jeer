@@ -8,7 +8,7 @@ pub(crate) mod declarations;
 pub(crate) mod grammar;
 pub(crate) mod instanceof;
 pub(crate) mod lambdas;
-mod literals;
+pub(crate) mod literals;
 pub(crate) mod modifiers;
 pub(crate) mod names;
 pub(crate) mod operators;

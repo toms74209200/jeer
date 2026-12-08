@@ -1208,7 +1208,7 @@ impl From<Head> for Tree {
         };
         match head {
             Head::Switch(switch) => Tree::from(*switch),
-            Head::Literal(literal) => leaf(NodeKind::Literal, literal),
+            Head::Literal(literal) => leaf(NodeKind::Literal, *literal),
             Head::Negative(minus, literal) => Tree {
                 kind: NodeKind::Unary,
                 children: vec![
