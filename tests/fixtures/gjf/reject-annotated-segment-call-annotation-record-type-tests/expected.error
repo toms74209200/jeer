@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({x instanceof R(), x instanceof R(int y, /*missing*/ z, _), x instanceof R(S(T t), final U u), x instanceof R<T>(/*missing*/ y, /*missing*/ z, /*missing*/(), x.var w), x instanceof x.R(final /*missing*/ y, @B (...)
