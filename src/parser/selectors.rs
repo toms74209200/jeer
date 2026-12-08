@@ -7,7 +7,7 @@ use super::grammar::{
     Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
     Reason, Rule, Seq,
 };
-use super::literals::Literal;
+use super::literals::{Constant, Literal};
 use super::names::TypedStart;
 use super::operators::{Assigned, Assignment, Expression, Mode, Unary};
 use super::switch::{Switch, SwitchGrammar, Switching};
@@ -105,7 +105,7 @@ pub(crate) struct Qualident {
 
 #[derive(Clone)]
 pub(crate) enum Head {
-    Literal(Lexeme),
+    Literal(Constant),
     Negative(Lexeme, Lexeme),
     This(Lexeme, Option<Call>),
     Super(Lexeme, SuperSuffix),
@@ -647,7 +647,7 @@ impl Grammar for InvocationGrammar {
 }
 
 pub(super) type HeadGrammar = Alt<
-    Map<Literal, fn(Lexeme) -> Head>,
+    Map<Literal, fn(Constant) -> Head>,
     Alt<
         Map<Seq<OneOf, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> Head>,
         Alt<

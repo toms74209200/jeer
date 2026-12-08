@@ -75,9 +75,30 @@ enum Numeral {
     Other,
 }
 
-enum Fit {
-    Fits,
+enum Fit<T> {
+    Fits(T),
     Too(Message),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Constant {
+    Floating(Lexeme, Floating),
+    Other(Lexeme),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Floating {
+    Float(f32),
+    Double(f64),
+}
+
+impl std::ops::Deref for Constant {
+    type Target = Lexeme;
+    fn deref(&self) -> &Lexeme {
+        match self {
+            Constant::Floating(lexeme, _) | Constant::Other(lexeme) => lexeme,
+        }
+    }
 }
 
 fn spelled(input: Input<'_>, lexeme: Lexeme) -> Vec<char> {
@@ -145,26 +166,34 @@ fn hexadecimal(body: &[char]) -> Numeral {
     Numeral::Hexadecimal(precision, nibbles, power - 4 * fraction as i128)
 }
 
-fn fit(numeral: Numeral) -> Fit {
+fn fit(literal: Lexeme, numeral: Numeral) -> Fit<Constant> {
+    let other = Constant::Other(literal);
+    let floating = |value| Constant::Floating(literal, value);
     match numeral {
-        Numeral::Integral(width, Radix::Decimal, digits) => decimal(width, &digits, Hyphen::Absent),
-        Numeral::Integral(width, Radix::Power(base), digits) => unsigned(width, base, &digits),
+        Numeral::Integral(width, Radix::Decimal, digits) => {
+            decimal(width, &digits, Hyphen::Absent, other)
+        }
+        Numeral::Integral(width, Radix::Power(base), digits) => {
+            unsigned(width, base, &digits, other)
+        }
         Numeral::Decimal(Precision::Float, text) => match text.parse().unwrap_or(f32::NAN) {
             f32::INFINITY => Fit::Too(Message::FloatTooLarge),
-            0.0 => underflow(&text),
-            _ => Fit::Fits,
+            0.0 => underflow(&text, floating(Floating::Float(0.0))),
+            value => Fit::Fits(floating(Floating::Float(value))),
         },
         Numeral::Decimal(Precision::Double, text) => match text.parse().unwrap_or(f64::NAN) {
             f64::INFINITY => Fit::Too(Message::FloatTooLarge),
-            0.0 => underflow(&text),
-            _ => Fit::Fits,
+            0.0 => underflow(&text, floating(Floating::Double(0.0))),
+            value => Fit::Fits(floating(Floating::Double(value))),
         },
-        Numeral::Hexadecimal(precision, nibbles, exponent) => binary(precision, &nibbles, exponent),
-        Numeral::Other => Fit::Fits,
+        Numeral::Hexadecimal(precision, nibbles, exponent) => {
+            binary(precision, &nibbles, exponent, floating)
+        }
+        Numeral::Other => Fit::Fits(other),
     }
 }
 
-fn decimal(width: Width, digits: &[char], hyphen: Hyphen) -> Fit {
+fn decimal<T>(width: Width, digits: &[char], hyphen: Hyphen, output: T) -> Fit<T> {
     let bound = match hyphen {
         Hyphen::Absent => (1u128 << (width.bits() - 1)) - 1,
         Hyphen::Present => 1u128 << (width.bits() - 1),
@@ -174,12 +203,12 @@ fn decimal(width: Width, digits: &[char], hyphen: Hyphen) -> Fit {
             .checked_add(u128::from(c.to_digit(10).unwrap_or(0)))
     });
     match value {
-        Some(value) if value <= bound => Fit::Fits,
+        Some(value) if value <= bound => Fit::Fits(output),
         Some(_) | None => Fit::Too(Message::IntegerTooLarge),
     }
 }
 
-fn unsigned(width: Width, radix: Base, digits: &[char]) -> Fit {
+fn unsigned<T>(width: Width, radix: Base, digits: &[char], output: T) -> Fit<T> {
     let bits = width.bits();
     let wrap = |n: i128| (n << (128 - bits)) >> (128 - bits);
     let max = (1i128 << (bits - 1)) - 1;
@@ -193,26 +222,31 @@ fn unsigned(width: Width, radix: Base, digits: &[char]) -> Fit {
         }
     });
     match converted {
-        Some(_) => Fit::Fits,
+        Some(_) => Fit::Fits(output),
         None => Fit::Too(Message::IntegerTooLarge),
     }
 }
 
-fn underflow(text: &str) -> Fit {
+fn underflow<T>(text: &str, zero: T) -> Fit<T> {
     match text
         .chars()
         .find(|&c| c != '0' && c != '.')
         .map(|c| c.is_ascii_digit())
     {
         Some(true) => Fit::Too(Message::FloatTooSmall),
-        Some(false) | None => Fit::Fits,
+        Some(false) | None => Fit::Fits(zero),
     }
 }
 
-fn binary(precision: Precision, nibbles: &[char], exponent: i128) -> Fit {
-    let (digits, top, tie) = match precision {
-        Precision::Float => (24, 128, -150),
-        Precision::Double => (53, 1024, -1075),
+fn binary<T>(
+    precision: Precision,
+    nibbles: &[char],
+    exponent: i128,
+    floating: impl Fn(Floating) -> T,
+) -> Fit<T> {
+    let (digits, top, tie, typed): (usize, i128, i128, fn(f64) -> Floating) = match precision {
+        Precision::Float => (24, 128, -150, |value| Floating::Float(value as f32)),
+        Precision::Double => (53, 1024, -1075, Floating::Double),
     };
     let bits: Vec<bool> = nibbles
         .iter()
@@ -225,21 +259,34 @@ fn binary(precision: Precision, nibbles: &[char], exponent: i128) -> Fit {
     let highest = bits.len() as i128 - 1 + exponent;
     let rounded_up = bits.len() > digits && bits.iter().take(digits + 1).all(|&bit| bit);
     let power_of_two = bits.iter().skip(1).all(|&bit| !bit);
+    let lowest = (highest + 1 - digits as i128).max(tie + 1);
+    let kept = usize::try_from(highest + 1 - lowest).unwrap_or(0);
+    let truncated = bits
+        .iter()
+        .chain(std::iter::repeat(&false))
+        .take(kept)
+        .fold(0u64, |n, &bit| n << 1 | u64::from(bit));
+    let halfway = bits.get(kept).copied().unwrap_or(false);
+    let sticky = bits.iter().skip(kept + 1).any(|&bit| bit);
+    let significand = truncated + u64::from(halfway && (sticky || truncated & 1 == 1));
+    let power = |exponent: i128| f64::from_bits(((exponent + 1023) as u64) << 52);
+    let half = lowest / 2;
+    let value = significand as f64 * power(half) * power(lowest - half);
     match bits.is_empty() {
-        true => Fit::Fits,
+        true => Fit::Fits(floating(typed(0.0))),
         false if highest >= top || (highest == top - 1 && rounded_up) => {
             Fit::Too(Message::FloatTooLarge)
         }
         false if highest < tie || (highest == tie && power_of_two) => {
             Fit::Too(Message::FloatTooSmall)
         }
-        false => Fit::Fits,
+        false => Fit::Fits(floating(typed(value))),
     }
 }
 
-fn checked<'a, T>(output: T, rest: Input<'a>, literal: Lexeme, fit: Fit) -> Ran<'a, T, Miss> {
+fn checked<'a, T>(rest: Input<'a>, literal: Lexeme, fit: Fit<T>) -> Ran<'a, T, Miss> {
     match fit {
-        Fit::Fits => Ok((output, rest)),
+        Fit::Fits(output) => Ok((output, rest)),
         Fit::Too(message) => Err(Miss::Failed(Failure {
             reason: Reason::Failed(Proposition {
                 message,
@@ -256,12 +303,12 @@ fn checked<'a, T>(output: T, rest: Input<'a>, literal: Lexeme, fit: Fit) -> Ran<
 pub(super) struct Literal;
 
 impl Grammar for Literal {
-    type Output = Lexeme;
+    type Output = Constant;
     type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Constant, Miss> {
         let (literal, rest) = LITERAL.run(input)?;
         let numeral = numeral(literal.token.kind, &spelled(input, literal));
-        checked(literal, rest, literal, fit(numeral))
+        checked(rest, literal, fit(literal, numeral))
     }
 }
 
@@ -276,10 +323,9 @@ impl Grammar for Negative {
         let (literal, rest) = INTEGER.run(after)?;
         match numeral(literal.token.kind, &spelled(input, literal)) {
             Numeral::Integral(width, Radix::Decimal, digits) => checked(
-                (minus, literal),
                 rest,
                 literal,
-                decimal(width, &digits, Hyphen::Present),
+                decimal(width, &digits, Hyphen::Present, (minus, literal)),
             ),
             Numeral::Integral(..)
             | Numeral::Decimal(..)
@@ -291,6 +337,8 @@ impl Grammar for Negative {
 
 #[cfg(test)]
 mod tests {
+    use super::{Constant, Floating, Literal};
+    use crate::parser::grammar::Opt;
     use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
     use crate::parser::{Parser, Scanned};
@@ -396,6 +444,63 @@ mod tests {
                     .map_err(|(offset, message): (usize, &str)| (offset, message.to_owned())),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_literal_with_each_spelling_then_returns_its_floating_value() {
+        let cases = [
+            ("1", None),
+            ("\"s\"", None),
+            ("1.5", Some(Floating::Double(1.5))),
+            ("1e3", Some(Floating::Double(1000.0))),
+            ("2.5f", Some(Floating::Float(2.5))),
+            ("2.5F", Some(Floating::Float(2.5))),
+            ("2.5d", Some(Floating::Double(2.5))),
+            ("2.5D", Some(Floating::Double(2.5))),
+            ("1_0.2_5", Some(Floating::Double(10.25))),
+            ("0x1.8p1", Some(Floating::Double(3.0))),
+            ("0X1.8P1f", Some(Floating::Float(3.0))),
+            ("16777217f", Some(Floating::Float(16777216.0))),
+            ("0x1.000001p0f", Some(Floating::Float(1.0))),
+            (
+                "0x1.000003p0f",
+                Some(Floating::Float(f32::from_bits(0x3f80_0002))),
+            ),
+            ("0x1.fffffeP127f", Some(Floating::Float(f32::MAX))),
+            ("0x1.fffffffffffffp1023", Some(Floating::Double(f64::MAX))),
+            ("1e-45f", Some(Floating::Float(f32::from_bits(1)))),
+            ("0x1p-149f", Some(Floating::Float(f32::from_bits(1)))),
+            ("0x1.000002p-150f", Some(Floating::Float(f32::from_bits(1)))),
+            ("4.9e-324", Some(Floating::Double(f64::from_bits(1)))),
+            ("1e-323", Some(Floating::Double(f64::from_bits(2)))),
+            ("0x1p-1074", Some(Floating::Double(f64::from_bits(1)))),
+            (
+                "0x1.0000000000001p-1075",
+                Some(Floating::Double(f64::from_bits(1))),
+            ),
+            ("0x1.8p-1073", Some(Floating::Double(f64::from_bits(3)))),
+            ("0.0", Some(Floating::Double(0.0))),
+            ("0.0f", Some(Floating::Float(0.0))),
+            ("0e999", Some(Floating::Double(0.0))),
+            ("0x0p9999", Some(Floating::Double(0.0))),
+            ("0x0.0p-9999f", Some(Floating::Float(0.0))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let constant = parser
+                .read(Opt(Literal))
+                .expect("the literal reads")
+                .expect("a literal starts the source");
+
+            let lexeme = *constant;
+            let carried = match expected {
+                Some(value) => Constant::Floating(lexeme, value),
+                None => Constant::Other(lexeme),
+            };
+            assert_eq!(constant, carried, "{source}");
         }
     }
 }
