@@ -14,8 +14,8 @@ use crate::parser::selectors::{
     Call, Dotted, End, Head, Invoked, Qualident, Qualified, Reference, Rest, Segment, Select,
 };
 use crate::parser::types::{
-    Argument as TypeArgument, Base, BaseKind, ClassType, Dimension, Member, NameKind, Type,
-    TypeArguments, TypeName, TypeOrVoid,
+    Argument as TypeArgument, ArgumentType, Base, BaseKind, ClassType, Dimension, Member, NameKind,
+    Type, TypeArguments, TypeName, TypeOrVoid,
 };
 
 mod floating;
@@ -532,7 +532,7 @@ fn argued(
         Some(TypeArguments { first, rest, .. }) => std::iter::once(first.as_ref())
             .chain(rest.iter().map(|(_, argument)| argument))
             .map(|argument| match argument {
-                TypeArgument::Type(ty) => type_rest(cast_type(&ty.ty, decoded)?, &ty.rest, decoded),
+                TypeArgument::Type(ty) => argument_type(ty, decoded),
                 TypeArgument::Wildcard {
                     annotations,
                     question,
@@ -546,7 +546,7 @@ fn argued(
                         Some((keyword, ty)) => format!(
                             " {} {}",
                             decoded.decoded(keyword.token.start, keyword.token.end),
-                            type_rest(cast_type(&ty.ty, decoded)?, &ty.rest, decoded)?
+                            argument_type(ty, decoded)?
                         ),
                     }
                 )),
@@ -554,6 +554,11 @@ fn argued(
             .collect::<Result<Vec<String>, Unformatted>>()
             .map(|arguments| format!("{printed}<{}>", arguments.join(", "))),
     }
+}
+
+fn argument_type(ty: &ArgumentType, decoded: &Translated) -> Result<String, Unformatted> {
+    let ArgumentType { ty, rest } = ty;
+    type_rest(cast_type(ty, decoded)?, rest, decoded)
 }
 
 fn type_rest(
@@ -666,9 +671,7 @@ fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<Stri
                 ..
             }) => std::iter::once(first.as_ref())
                 .chain(others.iter().map(|(_, argument)| argument))
-                .map(|argument| {
-                    type_rest(cast_type(&argument.ty, decoded)?, &argument.rest, decoded)
-                })
+                .map(|argument| argument_type(argument, decoded))
                 .collect::<Result<Vec<String>, Unformatted>>()
                 .map(|arguments| format!("<{}>", arguments.join(", "))),
         }
