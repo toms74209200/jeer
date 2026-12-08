@@ -1,12 +1,13 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::expressions::{self, Argued, Head, Indexed, Link, TypeArgued};
+use super::pretty;
 use super::primaries::{AnnotatedType, Primary, TypeHead};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::creators::Inner;
 use crate::parser::grammar::{Closing, Lexeme};
-use crate::parser::modifiers::{Annotation, Arguments};
+use crate::parser::modifiers::Annotation;
 use crate::parser::selectors::{
     Call, ClassLiteral, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
     SuperSuffix,
@@ -572,31 +573,8 @@ impl<'a> Visitor<'a> {
                                 annotations
                                     .iter()
                                     .try_fold(format!("{selected}."), |printed, annotation| {
-                                        match &annotation.arguments {
-                                            Some(Arguments {
-                                                listed: Some(_), ..
-                                            }) => Err(Unformatted::Deferred),
-                                            None | Some(Arguments { listed: None, .. }) => {
-                                                let annotation_type =
-                                                    std::iter::once(&annotation.name.first)
-                                                        .chain(
-                                                            annotation
-                                                                .name
-                                                                .rest
-                                                                .iter()
-                                                                .map(|(_, id)| id),
-                                                        )
-                                                        .map(|id| {
-                                                            decoded.decoded(
-                                                                id.token.start,
-                                                                id.token.end,
-                                                            )
-                                                        })
-                                                        .collect::<Vec<String>>()
-                                                        .join(".");
-                                                Ok(format!("{printed}@{annotation_type} "))
-                                            }
-                                        }
+                                        pretty::annotation(annotation, decoded)
+                                            .map(|annotation| format!("{printed}{annotation} "))
                                     })
                                     .map(|printed| {
                                         printed + &decoded.decoded(name.token.start, name.token.end)
