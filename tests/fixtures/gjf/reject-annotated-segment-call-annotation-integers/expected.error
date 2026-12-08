@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({1, 16, 8, 0, 3, 1000, 2147483647, -2147483648, -10, -1, 10L, 9223372036854775807L, -9223372036854775808L}) b (...)
