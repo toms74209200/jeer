@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({x().y, x().y(), x.y().z().w, x().y.z, String.class.getName()}) b (...)
