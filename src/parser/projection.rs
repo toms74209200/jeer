@@ -1215,7 +1215,7 @@ impl From<Head> for Tree {
                     Piece::Token(minus),
                     Piece::Tree(Tree {
                         kind: NodeKind::Literal,
-                        children: vec![Piece::Token(literal)],
+                        children: vec![Piece::Token(*literal)],
                     }),
                 ],
             },

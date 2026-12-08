@@ -60,6 +60,13 @@ impl Width {
             Width::Long => 64,
         }
     }
+
+    fn integral(self, value: i128) -> Integral {
+        match self {
+            Width::Int => Integral::Int(value as i32),
+            Width::Long => Integral::Long(value as i64),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -82,9 +89,19 @@ enum Fit<T> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Constant {
+    Integral(Lexeme, Integral),
     Floating(Lexeme, Floating),
     Other(Lexeme),
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Integral {
+    Int(i32),
+    Long(i64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Negated(pub(crate) Lexeme, pub(crate) Integral);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Floating {
@@ -96,8 +113,17 @@ impl std::ops::Deref for Constant {
     type Target = Lexeme;
     fn deref(&self) -> &Lexeme {
         match self {
-            Constant::Floating(lexeme, _) | Constant::Other(lexeme) => lexeme,
+            Constant::Integral(lexeme, _)
+            | Constant::Floating(lexeme, _)
+            | Constant::Other(lexeme) => lexeme,
         }
+    }
+}
+
+impl std::ops::Deref for Negated {
+    type Target = Lexeme;
+    fn deref(&self) -> &Lexeme {
+        &self.0
     }
 }
 
@@ -167,14 +193,14 @@ fn hexadecimal(body: &[char]) -> Numeral {
 }
 
 fn fit(literal: Lexeme, numeral: Numeral) -> Fit<Constant> {
-    let other = Constant::Other(literal);
+    let integral = |value| Constant::Integral(literal, value);
     let floating = |value| Constant::Floating(literal, value);
     match numeral {
         Numeral::Integral(width, Radix::Decimal, digits) => {
-            decimal(width, &digits, Hyphen::Absent, other)
+            decimal(width, &digits, Hyphen::Absent, integral)
         }
         Numeral::Integral(width, Radix::Power(base), digits) => {
-            unsigned(width, base, &digits, other)
+            unsigned(width, base, &digits, integral)
         }
         Numeral::Decimal(Precision::Float, text) => match text.parse().unwrap_or(f32::NAN) {
             f32::INFINITY => Fit::Too(Message::FloatTooLarge),
@@ -189,26 +215,36 @@ fn fit(literal: Lexeme, numeral: Numeral) -> Fit<Constant> {
         Numeral::Hexadecimal(precision, nibbles, exponent) => {
             binary(precision, &nibbles, exponent, floating)
         }
-        Numeral::Other => Fit::Fits(other),
+        Numeral::Other => Fit::Fits(Constant::Other(literal)),
     }
 }
 
-fn decimal<T>(width: Width, digits: &[char], hyphen: Hyphen, output: T) -> Fit<T> {
-    let bound = match hyphen {
-        Hyphen::Absent => (1u128 << (width.bits() - 1)) - 1,
-        Hyphen::Present => 1u128 << (width.bits() - 1),
+fn decimal<T>(
+    width: Width,
+    digits: &[char],
+    hyphen: Hyphen,
+    integral: impl FnOnce(Integral) -> T,
+) -> Fit<T> {
+    let (bound, sign) = match hyphen {
+        Hyphen::Absent => ((1u128 << (width.bits() - 1)) - 1, 1),
+        Hyphen::Present => (1u128 << (width.bits() - 1), -1),
     };
     let value = digits.iter().try_fold(0u128, |n, c| {
         n.checked_mul(10)?
             .checked_add(u128::from(c.to_digit(10).unwrap_or(0)))
     });
     match value {
-        Some(value) if value <= bound => Fit::Fits(output),
+        Some(value) if value <= bound => Fit::Fits(integral(width.integral(sign * value as i128))),
         Some(_) | None => Fit::Too(Message::IntegerTooLarge),
     }
 }
 
-fn unsigned<T>(width: Width, radix: Base, digits: &[char], output: T) -> Fit<T> {
+fn unsigned<T>(
+    width: Width,
+    radix: Base,
+    digits: &[char],
+    integral: impl FnOnce(Integral) -> T,
+) -> Fit<T> {
     let bits = width.bits();
     let wrap = |n: i128| (n << (128 - bits)) >> (128 - bits);
     let max = (1i128 << (bits - 1)) - 1;
@@ -222,7 +258,7 @@ fn unsigned<T>(width: Width, radix: Base, digits: &[char], output: T) -> Fit<T> 
         }
     });
     match converted {
-        Some(_) => Fit::Fits(output),
+        Some(value) => Fit::Fits(integral(width.integral(value))),
         None => Fit::Too(Message::IntegerTooLarge),
     }
 }
@@ -316,16 +352,18 @@ impl Grammar for Literal {
 pub(super) struct Negative;
 
 impl Grammar for Negative {
-    type Output = (Lexeme, Lexeme);
+    type Output = (Lexeme, Negated);
     type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Lexeme), Miss> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Negated), Miss> {
         let (minus, after) = MINUS.run(input)?;
         let (literal, rest) = INTEGER.run(after)?;
         match numeral(literal.token.kind, &spelled(input, literal)) {
             Numeral::Integral(width, Radix::Decimal, digits) => checked(
                 rest,
                 literal,
-                decimal(width, &digits, Hyphen::Present, (minus, literal)),
+                decimal(width, &digits, Hyphen::Present, |value| {
+                    (minus, Negated(literal, value))
+                }),
             ),
             Numeral::Integral(..)
             | Numeral::Decimal(..)
@@ -337,7 +375,7 @@ impl Grammar for Negative {
 
 #[cfg(test)]
 mod tests {
-    use super::{Constant, Floating, Literal};
+    use super::{Constant, Floating, Integral, Literal, Negative};
     use crate::parser::grammar::Opt;
     use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
@@ -450,7 +488,6 @@ mod tests {
     #[test]
     fn when_literal_with_each_spelling_then_returns_its_floating_value() {
         let cases = [
-            ("1", None),
             ("\"s\"", None),
             ("1.5", Some(Floating::Double(1.5))),
             ("1e3", Some(Floating::Double(1000.0))),
@@ -501,6 +538,76 @@ mod tests {
                 None => Constant::Other(lexeme),
             };
             assert_eq!(constant, carried, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_literal_with_each_integer_spelling_then_returns_its_integral_value() {
+        let cases = [
+            ("1.5", None),
+            ("\"s\"", None),
+            ("0", Some(Integral::Int(0))),
+            ("123", Some(Integral::Int(123))),
+            ("1_000", Some(Integral::Int(1000))),
+            ("2147483647", Some(Integral::Int(i32::MAX))),
+            ("0x1F", Some(Integral::Int(31))),
+            ("0X7fffffff", Some(Integral::Int(i32::MAX))),
+            ("0x80000000", Some(Integral::Int(i32::MIN))),
+            ("0xFFFFFFFF", Some(Integral::Int(-1))),
+            ("017", Some(Integral::Int(15))),
+            ("037777777777", Some(Integral::Int(-1))),
+            ("0b101", Some(Integral::Int(5))),
+            (
+                "0B11111111111111111111111111111111",
+                Some(Integral::Int(-1)),
+            ),
+            ("1L", Some(Integral::Long(1))),
+            ("1l", Some(Integral::Long(1))),
+            ("2147483648L", Some(Integral::Long(2_147_483_648))),
+            ("9223372036854775807L", Some(Integral::Long(i64::MAX))),
+            ("0xFFFFFFFFFFFFFFFFL", Some(Integral::Long(-1))),
+            ("0x8000000000000000L", Some(Integral::Long(i64::MIN))),
+            ("01777777777777777777777L", Some(Integral::Long(-1))),
+            ("0b10L", Some(Integral::Long(2))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let constant = parser
+                .read(Opt(Literal))
+                .expect("the literal reads")
+                .expect("a literal starts the source");
+
+            let value = match constant {
+                Constant::Integral(_, value) => Some(value),
+                Constant::Floating(..) | Constant::Other(_) => None,
+            };
+            assert_eq!(value, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_negative_with_each_decimal_integer_then_returns_its_negated_value() {
+        let cases = [
+            ("-1", Integral::Int(-1)),
+            ("- 1_0", Integral::Int(-10)),
+            ("-2147483647", Integral::Int(-i32::MAX)),
+            ("-2147483648", Integral::Int(i32::MIN)),
+            ("-1L", Integral::Long(-1)),
+            ("-2147483648l", Integral::Long(-2_147_483_648)),
+            ("-9223372036854775808L", Integral::Long(i64::MIN)),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let (_, negated) = parser
+                .read(Opt(Negative))
+                .expect("the negative reads")
+                .expect("a negative starts the source");
+
+            assert_eq!(negated.1, expected, "{source}");
         }
     }
 }
