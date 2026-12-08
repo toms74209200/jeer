@@ -2,7 +2,7 @@ use super::super::builder::Unformatted;
 use crate::lexer::token::TokenKind;
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::grammar::Lexeme;
-use crate::parser::instanceof::{Bracketed, Selected, Target, TestedType, TypeRest};
+use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
@@ -109,40 +109,76 @@ fn operation(operation: &Operation, decoded: &Translated) -> Result<String, Unfo
             self::operation(right, decoded)?
         )),
         Operation::TypeTest(operand, _, target) => {
-            let tested = |ty: &TestedType| match ty {
+            let tested = |head: String,
+                          arguments: &Option<Box<TypeArguments>>,
+                          rest: &TypeRest,
+                          referenced: &Option<Referenced>| {
+                let printed =
+                    type_rest(argued(head, arguments.as_deref(), decoded)?, rest, decoded)?;
+                match referenced {
+                    None => Ok(printed),
+                    Some(Referenced { rest, postfixes }) => {
+                        selected(printed, rest, decoded).map(|printed| {
+                            postfixes.iter().fold(printed, |printed, operator| {
+                                printed + &decoded.decoded(operator.token.start, operator.token.end)
+                            })
+                        })
+                    }
+                }
+            };
+            let tested_type = |ty: &TestedType| match ty {
                 TestedType::Void(void) => cast_type(void.as_ref(), decoded),
                 TestedType::Type {
                     ty,
-                    arguments: None,
-                    rest:
-                        TypeRest {
-                            selected,
-                            bracketed: None,
-                        },
-                    referenced: None,
-                } if selected.is_empty() => typed(ty.as_ref(), decoded),
-                TestedType::Type { .. } => Err(Unformatted::Deferred),
+                    arguments,
+                    rest,
+                    referenced,
+                } => tested(typed(ty.as_ref(), decoded)?, arguments, rest, referenced),
             };
             Ok(format!(
                 "{} instanceof {}",
                 self::operation(operand, decoded)?,
                 match target {
-                    Target::Type(test) => {
-                        format!(
+                    Target::Type(test) => match &test.ty {
+                        TestedType::Type {
+                            ty,
+                            arguments: None,
+                            rest,
+                            referenced: None,
+                        } if !test.modifiers.modifiers.is_empty() && !rest.selected.is_empty() => {
+                            let annotations = modified(&test.modifiers, " ", decoded)?;
+                            let Type { base, dimensions } = ty.as_ref();
+                            let annotated = match dimensions.as_slice() {
+                                [first, others @ ..] if first.annotations.is_empty() => format!(
+                                    "{} {annotations}[]{}",
+                                    typed(
+                                        &Type {
+                                            base: base.clone(),
+                                            dimensions: Vec::new(),
+                                        },
+                                        decoded
+                                    )?,
+                                    bracketed(others, decoded)?
+                                ),
+                                _ => format!("{annotations}{}", typed(ty.as_ref(), decoded)?),
+                            };
+                            type_rest(annotated, rest, decoded)?
+                        }
+                        ty => format!(
                             "{}{}",
                             modified(&test.modifiers, " ", decoded)?,
-                            tested(&test.ty)?
-                        )
-                    }
+                            tested_type(ty)?
+                        ),
+                    },
                     Target::Binding(test, name) => format!(
                         "{}{} {}",
                         modified(&test.modifiers, "\n", decoded)?,
-                        tested(&test.ty)?,
+                        tested_type(&test.ty)?,
                         decoded.decoded(name.token.start, name.token.end)
                     ),
                     Target::Record(test, components) => format!(
                         "{}{}",
-                        tested(&test.ty)?,
+                        tested_type(&test.ty)?,
                         deconstructed(components, decoded)?
                     ),
                 }
@@ -519,15 +555,21 @@ fn argued(
 }
 
 fn argument_type(ty: &ArgumentType, decoded: &Translated) -> Result<String, Unformatted> {
-    let ArgumentType {
-        ty,
-        rest: TypeRest {
-            selected,
-            bracketed,
-        },
-    } = ty;
+    let ArgumentType { ty, rest } = ty;
+    type_rest(cast_type(ty, decoded)?, rest, decoded)
+}
+
+fn type_rest(
+    printed: String,
+    rest: &TypeRest,
+    decoded: &Translated,
+) -> Result<String, Unformatted> {
+    let TypeRest {
+        selected,
+        bracketed,
+    } = rest;
     let printed = selected.iter().try_fold(
-        cast_type(ty, decoded)?,
+        printed,
         |printed,
          Selected {
              type_annotations,
