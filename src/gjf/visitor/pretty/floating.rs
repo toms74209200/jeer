@@ -1,47 +1,65 @@
 use crate::parser::literals::Floating;
 
-fn selected<T>(value: T) -> String
+struct Decimal {
+    digits: String,
+    exponent: i32,
+}
+
+fn selected<T>(value: T) -> Decimal
 where
     T: std::fmt::LowerExp + std::str::FromStr + PartialEq,
 {
     let shortest = format!("{value:e}");
     let length = shortest
-        .split('e')
-        .next()
-        .unwrap_or_default()
         .bytes()
+        .take_while(|&byte| byte != b'e')
         .filter(u8::is_ascii_digit)
         .count();
     let closest = format!("{value:.*e}", length.max(2) - 1);
-    match closest.parse::<T>() {
+    let chosen = match closest.parse::<T>() {
         Ok(rounded) if rounded == value => closest,
         _ => shortest,
+    };
+    let digits: String = chosen
+        .bytes()
+        .take_while(|&byte| byte != b'e')
+        .filter(u8::is_ascii_digit)
+        .map(char::from)
+        .collect();
+    let (sign, magnitude) = chosen
+        .bytes()
+        .skip_while(|&byte| byte != b'e')
+        .skip(1)
+        .fold((1, 0), |(sign, magnitude), byte| match byte {
+            b'-' => (-1, magnitude),
+            digit => (sign, magnitude * 10 + i32::from(digit - b'0')),
+        });
+    Decimal {
+        digits: format!("{:0<1}", digits.trim_end_matches('0')),
+        exponent: sign * magnitude,
     }
 }
 
 pub(super) fn printed(floating: Floating) -> String {
-    let (selected, suffix) = match floating {
+    let (Decimal { digits, exponent }, suffix) = match floating {
         Floating::Float(value) => (selected(value), "F"),
         Floating::Double(value) => (selected(value), ""),
     };
-    let (mantissa, exponent) = selected.split_once('e').unwrap_or_default();
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let (head, tail) = digits.split_at(1);
-    let tail = tail.trim_end_matches('0');
-    let decimal = match exponent.parse::<i32>() {
-        Ok(whole @ 0..=6) => {
-            let padded = format!(
-                "{head}{tail:0<whole$}",
-                whole = whole.unsigned_abs() as usize
-            );
-            let (integer, fraction) = padded.split_at(whole.unsigned_abs() as usize + 1);
+    let decimal = match exponent {
+        0..=6 => {
+            let integral = exponent.unsigned_abs() as usize + 1;
+            let padded = format!("{digits:0<integral$}");
+            let (integer, fraction) = padded.split_at(integral);
             format!("{integer}.{fraction:0<1}")
         }
-        Ok(leading @ -3..=-1) => format!(
-            "0.{head:0>leading$}{tail}",
-            leading = leading.unsigned_abs() as usize
+        -3..=-1 => format!(
+            "0.{digits:0>width$}",
+            width = digits.len() + exponent.unsigned_abs() as usize - 1
         ),
-        _ => format!("{head}.{tail:0<1}E{exponent}"),
+        _ => {
+            let (head, tail) = digits.split_at(1);
+            format!("{head}.{tail:0<1}E{exponent}")
+        }
     };
     format!("{decimal}{suffix}")
 }
