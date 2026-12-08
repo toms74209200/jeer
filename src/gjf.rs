@@ -247,6 +247,78 @@ mod tests {
         let cases = [
             (
                 include_str!(
+                    "../tests/fixtures/gjf/annotated-super-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-super-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-this-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-this-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-name-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-name-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-name-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-generic-name-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-twice-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-twice-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-type-arguments-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-type-arguments-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-literal-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-literal-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-lambda-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-lambda-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-primitive-method-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-primitive-method-reference-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/annotated-generic-void-method-after-newline/input.java"
                 ),
                 include_str!(
@@ -1531,6 +1603,110 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-primitive-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-primitive-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-named-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-named-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-member-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-member-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-name-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-name-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-this-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-this-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-super-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-super-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-super-select-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-super-select-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-super-select-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-super-select-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-field-select-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-field-select-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-class-literal-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-class-literal-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-typed-segment-class-literal-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-typed-segment-class-literal-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-primitive-class-literal-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-primitive-class-literal-method-reference/expected.error"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-typed-segment-class-literal/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-typed-segment-class-literal/expected.error"
@@ -2129,6 +2305,123 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotations/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-primitive-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-primitive-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-named-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-named-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-member-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-member-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-name-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-name-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-this-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-this-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-super-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-super-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-super-select-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-qualified-super-select-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-super-select-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-super-select-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-field-select-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-field-select-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-class-literal-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-class-literal-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-typed-segment-class-literal-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-typed-segment-class-literal-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-primitive-class-literal-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-primitive-class-literal-method-reference/expected.error"
                 ),
             ),
             (
@@ -3122,6 +3415,67 @@ mod tests {
         let visited = visitor.compilation_unit(&referenced.unit, &tree);
 
         assert_eq!(visited, Err(Unformatted::Deferred));
+    }
+
+    #[test]
+    fn when_compilation_unit_with_an_annotated_operand_without_its_reference_then_returns_deferred()
+    {
+        type Without = fn(&mut parser::operators::Operand);
+        let cases: [(&str, Without); 3] = [
+            ("class A{int x=@A this::m;}", |operand| {
+                if let parser::operators::Operand::Headed(_, rest) = operand {
+                    rest.clear();
+                }
+            }),
+            ("class A{int x=@A B.this::m;}", |operand| {
+                if let parser::operators::Operand::Named(named) = operand {
+                    named.rest.clear();
+                }
+            }),
+            ("class A{int x=@A this::m;}", |operand| {
+                *operand =
+                    parser::operators::Operand::Annotated(Vec::new(), Box::new(operand.clone()));
+            }),
+        ];
+        for (source, without) in cases {
+            let mut annotated = parser::parse(source).unwrap();
+            for item in annotated.unit.items.iter_mut() {
+                if let parser::compilation_unit::Item::Declaration(declaration) = item
+                    && let parser::type_declarations::Form::Class { body, .. } =
+                        &mut declaration.form
+                {
+                    for member in body.members.iter_mut() {
+                        if let parser::declarations::Member::Field(field) = member
+                            && let Some((
+                                _,
+                                parser::declarations::Initializer::Expression(assigned),
+                            )) = field.declarators.first.initializer.as_mut()
+                            && let parser::operators::Operation::Operand(
+                                parser::operators::Operand::Annotated(_, operand),
+                            ) = &mut assigned.target.condition
+                        {
+                            without(operand);
+                        }
+                    }
+                }
+            }
+            let parsed = Node::from(&annotated);
+            let input = input::build(source, &parsed.tokens());
+            let tree = significant(&parsed);
+            let mut visitor = Visitor {
+                builder: Builder::from(&input),
+                source,
+                decoded: &annotated.text,
+                hug_points: HashMap::new(),
+                not_huggable: std::collections::HashSet::new(),
+                type_annotations: std::collections::HashSet::new(),
+                markdown_positions: HashMap::new(),
+            };
+
+            let visited = visitor.compilation_unit(&annotated.unit, &tree);
+
+            assert_eq!(visited, Err(Unformatted::Deferred), "{source}");
+        }
     }
 
     #[test]
