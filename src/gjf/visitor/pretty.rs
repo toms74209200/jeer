@@ -142,17 +142,15 @@ fn operation(operation: &Operation, decoded: &Translated) -> Result<String, Unfo
                     Target::Type(test) => match &test.ty {
                         TestedType::Type {
                             ty,
-                            arguments,
+                            arguments: None,
                             rest,
-                            referenced,
-                        } if !test.modifiers.modifiers.is_empty()
-                            && (arguments.is_some() || !rest.selected.is_empty()) =>
-                        {
-                            let leading = modified(&test.modifiers, " ", decoded)?;
+                            referenced: None,
+                        } if !test.modifiers.modifiers.is_empty() && !rest.selected.is_empty() => {
+                            let annotations = modified(&test.modifiers, " ", decoded)?;
                             let Type { base, dimensions } = ty.as_ref();
-                            let inserted = match dimensions.split_first() {
-                                Some((first, others)) if first.annotations.is_empty() => format!(
-                                    "{} {leading}[]{}",
+                            let annotated = match dimensions.as_slice() {
+                                [first, others @ ..] if first.annotations.is_empty() => format!(
+                                    "{} {annotations}[]{}",
                                     typed(
                                         &Type {
                                             base: base.clone(),
@@ -162,9 +160,9 @@ fn operation(operation: &Operation, decoded: &Translated) -> Result<String, Unfo
                                     )?,
                                     bracketed(others, decoded)?
                                 ),
-                                _ => format!("{leading}{}", typed(ty.as_ref(), decoded)?),
+                                _ => format!("{annotations}{}", typed(ty.as_ref(), decoded)?),
                             };
-                            tested(inserted, arguments, rest, referenced)?
+                            type_rest(annotated, rest, decoded)?
                         }
                         ty => format!(
                             "{}{}",
