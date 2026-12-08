@@ -272,7 +272,12 @@ fn typed_concatenation(operation: &Operation) -> Concatenation<'_> {
             joined(typed_concatenation(left), typed_concatenation(right))
         }
         Operation::Operand(Operand::Headed(head, rest)) => match (head.as_ref(), rest.as_slice()) {
-            (Started::Literal(literal), []) if literal.token.kind == TokenKind::StringLiteral => {
+            (Started::Literal(literal), [])
+                if matches!(
+                    literal.token.kind,
+                    TokenKind::StringLiteral | TokenKind::TextBlock
+                ) =>
+            {
                 Concatenation::Strings(vec![&literal.token])
             }
             (
@@ -534,7 +539,9 @@ fn select_kind(select: &Select) -> ExpressionKind {
 
 fn node_concatenation(node: &Node) -> Concatenation<'_> {
     match (node.kind, node.children.as_slice()) {
-        (NodeKind::Literal, [Element::Token(token)]) if token.kind == TokenKind::StringLiteral => {
+        (NodeKind::Literal, [Element::Token(token)])
+            if matches!(token.kind, TokenKind::StringLiteral | TokenKind::TextBlock) =>
+        {
             Concatenation::Strings(vec![token])
         }
         (
