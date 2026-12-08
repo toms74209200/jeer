@@ -96,7 +96,6 @@ mod tests {
             (r#""\45d""#, "%d"),
             (r#""\101\7\377x""#, "A\u{7}\u{ff}x"),
             (r#""\b\s\t\n\f\r\"\'\\""#, "\u{8} \t\n\u{c}\r\"'\\"),
-            ("\"", ""),
             ("\"\\\"", "\\"),
         ];
         for (literal, expected) in cases {
@@ -106,6 +105,15 @@ mod tests {
 
             assert_eq!(value, expected, "{literal}");
         }
+    }
+
+    #[test]
+    fn when_string_value_with_fewer_than_two_characters_then_returns_an_empty_value() {
+        let chars = ['"'];
+
+        let value = string_value(&chars);
+
+        assert_eq!(value, "");
     }
 
     #[test]
