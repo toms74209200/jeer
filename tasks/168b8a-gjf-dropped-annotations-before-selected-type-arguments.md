@@ -7,4 +7,5 @@ javac's term3Rest drops the annotations before the `.` of a type selected after 
 ## Done when
 - The fixture `reject-cast-selected-type-argument-empty-annotation-arguments` (added by task 168b4e3d1; it passes `scripts/test-fixtures.sh`, which only judges the rejection) has a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
 - An oracle fixture of the same shape with annotation arguments (`v = (List<int[].x @B(1) .y>) x;`) is added in a fixtures commit first, skipped, and passes with the same rows
+- Oracle fixtures of the local variable declaration form (`List<int[].x @B() .y> v;` and `List<int[].x @B(1) .y> v;`, which jeer rejects with the wrong message and formats unchanged) are added in a fixtures commit first, and pass with the same rows
 - Every fixture and the dev corpus pass
