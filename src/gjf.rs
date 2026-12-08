@@ -1648,6 +1648,14 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-empty/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-empty/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-primitive-array-method-reference/input.java"
                 ),
                 include_str!(
@@ -2525,6 +2533,15 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-nested/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-empty/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-empty/expected.error"
                 ),
             ),
             (
