@@ -377,19 +377,21 @@ impl Grammar for RestSelector {
                 Map(Seq(DOT, DOTTED), |(dot, dotted)| Rest::Dotted(dot, dotted)),
             ),
         );
-        let (annotations, _) = ANNOTATIONS.run(input)?;
-        match annotations.is_empty() {
-            true => selector.run(input),
-            false => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::IllegalStartOfExpression,
-                    rule: Rule::Current,
-                    at: input.pos,
-                    split: input.split,
-                }),
-                committed: true,
-            }),
-        }
+        let (annotations, after) = ANNOTATIONS.run(input)?;
+        selector.run(after).map_err(
+            |failure| match (failure.committed, annotations.is_empty()) {
+                (true, _) | (false, true) => failure,
+                (false, false) => Failure {
+                    reason: Reason::Failed(Proposition {
+                        message: Message::IllegalStartOfExpression,
+                        rule: Rule::Current,
+                        at: input.pos,
+                        split: input.split,
+                    }),
+                    committed: true,
+                },
+            },
+        )
     }
 }
 
