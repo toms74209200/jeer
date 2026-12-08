@@ -621,8 +621,12 @@ fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<Stri
             rest @ ..,
         ] => match arguments {
             None => Ok(String::new()),
-            Some(TypeArguments { first, rest, .. }) => std::iter::once(first.as_ref())
-                .chain(rest.iter().map(|(_, argument)| argument))
+            Some(TypeArguments {
+                first,
+                rest: others,
+                ..
+            }) => std::iter::once(first.as_ref())
+                .chain(others.iter().map(|(_, argument)| argument))
                 .map(|argument| argument_type(argument, decoded))
                 .collect::<Result<Vec<String>, Unformatted>>()
                 .map(|arguments| format!("<{}>", arguments.join(", "))),
