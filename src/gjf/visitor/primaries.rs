@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::expressions::{self, Argued, Link};
-use super::selectors::{Base, Named, Qualifying, Referenced};
+use super::selectors::{Base, Leader, Named, Qualifying, Referenced};
 use super::types::ClassArguments;
 use super::types::TYPE_ARGUMENTS;
 use super::{
@@ -12,7 +12,7 @@ use crate::parser::creators::Created;
 use crate::parser::creators::{Creator, Instance};
 use crate::parser::grammar::Lexeme;
 use crate::parser::lambdas::Lambda;
-use crate::parser::modifiers::Arguments;
+use crate::parser::modifiers::Annotation;
 use crate::parser::names::{Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
@@ -31,6 +31,13 @@ pub(super) enum Primary<'a> {
     Parenthesized(&'a Parenthesized),
     Lambda(&'a Lambda),
     Type(TypeHead<'a>),
+    Annotated(AnnotatedType<'a>),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct AnnotatedType<'a> {
+    pub(super) name: &'a Token,
+    pub(super) class: &'a [(Lexeme, (Vec<Annotation>, Lexeme))],
 }
 
 #[derive(Clone, Copy)]
@@ -78,19 +85,23 @@ fn based(operand: &Operand) -> Result<(&[Rest], Base<'_>), Unformatted> {
         Operand::Headed(head, rest) => {
             let base = match head.as_ref() {
                 Head::This(keyword, None) => {
-                    Base::Name(&keyword.token, Named::Qualident(&[], None))
+                    Base::Name(Leader::Name(&keyword.token), Named::Qualident(&[], None))
                 }
                 Head::This(keyword, Some(call)) | Head::Super(keyword, SuperSuffix::Call(call)) => {
-                    Base::Name(&keyword.token, Named::Called((None, call)))
+                    Base::Name(Leader::Name(&keyword.token), Named::Called((None, call)))
                 }
                 Head::Invocation {
                     arguments,
                     keyword,
                     call,
-                } => Base::Name(&keyword.token, Named::Called((Some(arguments), call))),
-                Head::Super(keyword, SuperSuffix::Select(dot, select)) => {
-                    Base::Name(&keyword.token, Named::Selected(&dot.token, select))
-                }
+                } => Base::Name(
+                    Leader::Name(&keyword.token),
+                    Named::Called((Some(arguments), call)),
+                ),
+                Head::Super(keyword, SuperSuffix::Select(dot, select)) => Base::Name(
+                    Leader::Name(&keyword.token),
+                    Named::Selected(&dot.token, select),
+                ),
                 Head::Literal(literal) => Base::Primary(Primary::Literal(literal)),
                 Head::Negative(minus, literal) => Base::Primary(Primary::Negative(minus, literal)),
                 Head::Created(creator) => Base::Primary(Primary::Created(creator)),
@@ -103,9 +114,10 @@ fn based(operand: &Operand) -> Result<(&[Rest], Base<'_>), Unformatted> {
         }
         Operand::Named(named) => {
             let base = match &named.read {
-                Read::Qualified(Qualident { segments, end }) => {
-                    Base::Name(&named.name.token, Named::Qualident(segments, end.as_ref()))
-                }
+                Read::Qualified(Qualident { segments, end }) => Base::Name(
+                    Leader::Name(&named.name.token),
+                    Named::Qualident(segments, end.as_ref()),
+                ),
                 Read::ClassLiteral { fields, literal } => {
                     Base::Literal(&named.name.token, fields, literal)
                 }
@@ -191,11 +203,22 @@ fn based(operand: &Operand) -> Result<(&[Rest], Base<'_>), Unformatted> {
             Ok((rest, Base::Primary(Primary::Parenthesized(parenthesized))))
         }
         Operand::Lambda(lambda, rest) => Ok((rest, Base::Primary(Primary::Lambda(lambda)))),
-        Operand::Cast(_)
-        | Operand::Annotated(..)
-        | Operand::AnnotatedName(_)
-        | Operand::Prefix(..)
-        | Operand::Postfix(..) => Err(Unformatted::Deferred),
+        Operand::AnnotatedName(annotated) => Ok((
+            &annotated.rest,
+            Base::Name(
+                Leader::Annotated(AnnotatedType {
+                    name: &annotated.name.token,
+                    class: &annotated.class,
+                }),
+                Named::Qualident(
+                    &annotated.qualident.segments,
+                    annotated.qualident.end.as_ref(),
+                ),
+            ),
+        )),
+        Operand::Cast(_) | Operand::Annotated(..) | Operand::Prefix(..) | Operand::Postfix(..) => {
+            Err(Unformatted::Deferred)
+        }
     }
 }
 
@@ -206,11 +229,23 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         match operand {
+            Operand::AnnotatedName(annotated)
+                if matches!(
+                    annotated.qualident.end.as_ref(),
+                    Some(End::Dotted(_, qualified)) if matches!(
+                        qualified.as_ref(),
+                        Qualified::Invoked(_) | Qualified::Super(_, SuperSuffix::Call(_))
+                    )
+                ) =>
+            {
+                self.scan(node)
+            }
             Operand::Headed(..)
             | Operand::Named(_)
             | Operand::Basic(_)
             | Operand::Parenthesized(..)
-            | Operand::Lambda(..) => {
+            | Operand::Lambda(..)
+            | Operand::AnnotatedName(_) => {
                 let (rest, base) = based(operand)?;
                 self.typed_selectors(rest, node, &base)
             }
@@ -254,7 +289,10 @@ impl<'a> Visitor<'a> {
                         Some(Referenced {
                             qualifier: Qualifying::Selected(
                                 &[],
-                                Base::Name(&keyword.token, Named::Qualident(&[], None)),
+                                Base::Name(
+                                    Leader::Name(&keyword.token),
+                                    Named::Qualident(&[], None),
+                                ),
                             ),
                             reference,
                         })
@@ -300,55 +338,6 @@ impl<'a> Visitor<'a> {
                 }
                 self.token(&operator.token, ZERO, None)
             }
-            Operand::AnnotatedName(annotated) => match (
-                annotated.qualident.segments.as_slice(),
-                &annotated.qualident.end,
-            ) {
-                ([], Some(End::Call(_))) => {
-                    self.sync(node)?;
-                    let decoded = self.decoded;
-                    let select = annotated.class.iter().try_fold(
-                        decoded.decoded(annotated.name.token.start, annotated.name.token.end),
-                        |selected, (_, (annotations, name))| {
-                            annotations
-                                .iter()
-                                .try_fold(format!("{selected}."), |printed, annotation| {
-                                    match &annotation.arguments {
-                                        Some(Arguments {
-                                            listed: Some(_), ..
-                                        }) => Err(Unformatted::Deferred),
-                                        None | Some(Arguments { listed: None, .. }) => {
-                                            let annotation_type =
-                                                std::iter::once(&annotation.name.first)
-                                                    .chain(
-                                                        annotation
-                                                            .name
-                                                            .rest
-                                                            .iter()
-                                                            .map(|(_, id)| id),
-                                                    )
-                                                    .map(|id| {
-                                                        decoded
-                                                            .decoded(id.token.start, id.token.end)
-                                                    })
-                                                    .collect::<Vec<String>>()
-                                                    .join(".");
-                                            Ok(format!("{printed}@{annotation_type} "))
-                                        }
-                                    }
-                                })
-                                .map(|printed| {
-                                    printed + &decoded.decoded(name.token.start, name.token.end)
-                                })
-                        },
-                    )?;
-                    Err(Unformatted::Rejected {
-                        offset: self.builder.input_position,
-                        message: format!("java.lang.AssertionError: {select} (...)"),
-                    })
-                }
-                _ => self.scan(node),
-            },
             Operand::Cast(cast) => {
                 self.sync(node)?;
                 let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
@@ -425,7 +414,9 @@ impl<'a> Visitor<'a> {
             Ended::Parameterized(parameterized) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 match parameterized.class {
-                    Class::Names(name, fields) => self.typed_names(name, fields)?,
+                    Class::Names(name, fields) => {
+                        self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))?
+                    }
                     Class::Member(selected) => {
                         self.parameterized_type(Ended::Selected(selected), start)?
                     }
@@ -492,6 +483,10 @@ impl<'a> Visitor<'a> {
                 })
             }
             Primary::Lambda(lambda) => self.typed_lambda(lambda, node),
+            Primary::Annotated(annotated) => {
+                self.sync(node)?;
+                self.typed_annotated_member_select(annotated, node)
+            }
             Primary::Parenthesized(parenthesized) => {
                 self.sync(node)?;
                 self.token(&parenthesized.open.token, ZERO, None)?;
@@ -519,7 +514,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 for class in node.children.iter().filter_map(NODE).take(1) {
                     self.sync(class)?;
-                    self.typed_names(name, fields)?;
+                    self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))?;
                 }
                 self.typed_dimensions(std::iter::once(first).chain(dimensions), node)?;
                 self.builder.add(CLOSE)

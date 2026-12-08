@@ -1,12 +1,12 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::expressions::{self, Argued, Head, Indexed, Link, TypeArgued};
-use super::primaries::{Primary, TypeHead};
+use super::primaries::{AnnotatedType, Primary, TypeHead};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::creators::Inner;
 use crate::parser::grammar::{Closing, Lexeme};
-use crate::parser::modifiers::Annotation;
+use crate::parser::modifiers::{Annotation, Arguments};
 use crate::parser::selectors::{
     Call, ClassLiteral, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
     SuperSuffix,
@@ -35,8 +35,14 @@ pub(super) enum Named<'a> {
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum Leader<'a> {
+    Name(&'a Token),
+    Annotated(AnnotatedType<'a>),
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum Base<'a> {
-    Name(&'a Token, Named<'a>),
+    Name(Leader<'a>, Named<'a>),
     Primary(Primary<'a>),
     Literal(&'a Token, &'a [(Lexeme, Lexeme)], &'a ClassLiteral),
     Referenced(&'a Token, &'a [(Lexeme, Lexeme)], &'a Reference),
@@ -341,7 +347,7 @@ impl<'a> Visitor<'a> {
             (Selection::Selected(selected, pending, later), _) => {
                 typed_selected(self, selected, pending, later)
             }
-            (Selection::Based(pending, later), Base::Name(name, named)) => {
+            (Selection::Based(pending, later), Base::Name(leader, named)) => {
                 let (segments, through, ending): (
                     &'a [(Lexeme, Segment)],
                     Vec<Pair<'a>>,
@@ -448,7 +454,7 @@ impl<'a> Visitor<'a> {
                                         qualifier: Qualifying::Selected(
                                             &[],
                                             Base::Name(
-                                                name,
+                                                *leader,
                                                 Named::Super {
                                                     segments,
                                                     dot: &dot.token,
@@ -468,7 +474,7 @@ impl<'a> Visitor<'a> {
                                     Selected::Enclosed(Enclosed {
                                         qualifier: Qualifying::Selected(
                                             &[],
-                                            Base::Name(name, Named::Qualident(segments, None)),
+                                            Base::Name(*leader, Named::Qualident(segments, None)),
                                         ),
                                         dot: &dot.token,
                                         inner,
@@ -549,12 +555,72 @@ impl<'a> Visitor<'a> {
                         }
                     }
                 };
-                match (head_call, head.as_slice(), selects.as_slice()) {
-                    (None, [], []) => {
+                match (*leader, head_call, head.as_slice(), selects.as_slice()) {
+                    (Leader::Name(name), None, [], []) => {
                         self.sync(node)?;
                         self.token(name, ZERO, None)
                     }
-                    (Some(_), _, _) | (_, [_, ..], _) | (_, _, [_, ..]) => {
+                    (Leader::Annotated(annotated), None, [], []) => {
+                        self.typed_head(&Primary::Annotated(annotated), node)
+                    }
+                    (Leader::Annotated(annotated), Some(_), _, _) => {
+                        self.sync(node)?;
+                        let decoded = self.decoded;
+                        let select = annotated.class.iter().try_fold(
+                            decoded.decoded(annotated.name.start, annotated.name.end),
+                            |selected, (_, (annotations, name))| {
+                                annotations
+                                    .iter()
+                                    .try_fold(format!("{selected}."), |printed, annotation| {
+                                        match &annotation.arguments {
+                                            Some(Arguments {
+                                                listed: Some(_), ..
+                                            }) => Err(Unformatted::Deferred),
+                                            None | Some(Arguments { listed: None, .. }) => {
+                                                let annotation_type =
+                                                    std::iter::once(&annotation.name.first)
+                                                        .chain(
+                                                            annotation
+                                                                .name
+                                                                .rest
+                                                                .iter()
+                                                                .map(|(_, id)| id),
+                                                        )
+                                                        .map(|id| {
+                                                            decoded.decoded(
+                                                                id.token.start,
+                                                                id.token.end,
+                                                            )
+                                                        })
+                                                        .collect::<Vec<String>>()
+                                                        .join(".");
+                                                Ok(format!("{printed}@{annotation_type} "))
+                                            }
+                                        }
+                                    })
+                                    .map(|printed| {
+                                        printed + &decoded.decoded(name.token.start, name.token.end)
+                                    })
+                            },
+                        )?;
+                        Err(Unformatted::Rejected {
+                            offset: self.builder.input_position,
+                            message: format!("java.lang.AssertionError: {select} (...)"),
+                        })
+                    }
+                    (Leader::Annotated(annotated), None, _, _) => {
+                        let (receiver, links) = typed_links(self, &selects, node)?;
+                        let (base, indices) = typed_indices(&head, receiver)?;
+                        self.sync(node)?;
+                        self.dotted(
+                            Some(Head::Primary(Primary::Annotated(annotated), base, indices)),
+                            links,
+                            annotated.name.start,
+                        )
+                    }
+                    (Leader::Name(name), Some(_), _, _)
+                    | (Leader::Name(name), _, [_, ..], _)
+                    | (Leader::Name(name), _, _, [_, ..]) => {
                         let (receiver, links) = typed_links(self, &selects, node)?;
                         let (_, end) = self.span(receiver)?;
                         let (base, indices) = typed_indices(&head, receiver)?;
@@ -697,7 +763,7 @@ impl<'a> Visitor<'a> {
         match *qualifying {
             Qualifying::Names(name, fields) => {
                 self.sync(node)?;
-                self.typed_names(name, fields)
+                self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))
             }
             Qualifying::Selected(rest, base) => self.typed_selectors(rest, node, &base),
         }
@@ -792,29 +858,89 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_names(
         &mut self,
         name: &'a Token,
-        fields: &'a [(Lexeme, Lexeme)],
+        fields: impl Iterator<Item = (&'a Lexeme, &'a Lexeme)>,
     ) -> Result<(), Unformatted> {
-        match fields {
-            [] => self.token(name, ZERO, None),
-            [_, ..] => self.dotted(
-                None,
-                std::iter::once(Link {
-                    dot: None,
-                    name,
-                    call: None,
-                    indices: Vec::new(),
-                    end: name.end,
-                })
-                .chain(fields.iter().map(|(dot, field)| Link {
-                    dot: Some(&dot.token),
-                    name: &field.token,
-                    call: None,
-                    indices: Vec::new(),
-                    end: field.token.end,
-                }))
-                .collect(),
-                name.start,
-            ),
+        let links: Vec<Link<'a>> = std::iter::once(Link {
+            dot: None,
+            name,
+            call: None,
+            indices: Vec::new(),
+            end: name.end,
+        })
+        .chain(fields.map(|(dot, field)| Link {
+            dot: Some(&dot.token),
+            name: &field.token,
+            call: None,
+            indices: Vec::new(),
+            end: field.token.end,
+        }))
+        .collect();
+        match links.as_slice() {
+            [_] => self.token(name, ZERO, None),
+            _ => self.dotted(None, links, name.start),
+        }
+    }
+
+    pub(super) fn typed_annotated_member_select(
+        &mut self,
+        annotated: AnnotatedType<'a>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        let fields = |segments: &'a [(Lexeme, (Vec<Annotation>, Lexeme))]| {
+            segments.iter().map(|(dot, (_, field))| (dot, field))
+        };
+        match annotated
+            .class
+            .iter()
+            .enumerate()
+            .rfind(|(_, (_, (annotations, _)))| !annotations.is_empty())
+        {
+            None => self.typed_names(annotated.name, fields(annotated.class)),
+            Some((at, (dot, (annotations, name)))) => match annotated.class.split_at(at + 1) {
+                (_, []) => {
+                    self.typed_annotated_member_select(
+                        AnnotatedType {
+                            name: annotated.name,
+                            class: &annotated.class[..at],
+                        },
+                        node,
+                    )?;
+                    self.token(&dot.token, ZERO, None)?;
+                    let annotation_nodes = node
+                        .children
+                        .iter()
+                        .skip_while(|child| match child {
+                            Element::Token(token) => token.start != dot.token.start,
+                            Element::Node(_) => true,
+                        })
+                        .filter_map(NODE);
+                    for (_, annotation) in annotations.iter().zip(annotation_nodes) {
+                        self.annotation(annotation)?;
+                        self.builder.add(FILL_SPACE)?;
+                    }
+                    self.token(&name.token, ZERO, None)
+                }
+                (through, after @ [_, ..]) => self.dotted(
+                    Some(Head::Primary(
+                        Primary::Annotated(AnnotatedType {
+                            name: annotated.name,
+                            class: through,
+                        }),
+                        node,
+                        Vec::new(),
+                    )),
+                    fields(after)
+                        .map(|(dot, field)| Link {
+                            dot: Some(&dot.token),
+                            name: &field.token,
+                            call: None,
+                            indices: Vec::new(),
+                            end: field.token.end,
+                        })
+                        .collect(),
+                    annotated.name.start,
+                ),
+            },
         }
     }
 
