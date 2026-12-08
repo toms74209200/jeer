@@ -76,15 +76,16 @@ pub fn next_token(chars: &[char], start: usize) -> Scanned {
     }
 }
 
-pub fn escape_value(chars: &[char], backslash: usize) -> (char, usize) {
+pub fn escape_value(chars: &[char], backslash: usize) -> (Option<char>, usize) {
     let at = |i: usize| chars.get(i).copied();
     match at(backslash + 1) {
-        Some('b') => ('\u{8}', backslash + 2),
-        Some('s') => (' ', backslash + 2),
-        Some('t') => ('\t', backslash + 2),
-        Some('n') => ('\n', backslash + 2),
-        Some('f') => ('\u{c}', backslash + 2),
-        Some('r') => ('\r', backslash + 2),
+        Some('b') => (Some('\u{8}'), backslash + 2),
+        Some('s') => (Some(' '), backslash + 2),
+        Some('t') => (Some('\t'), backslash + 2),
+        Some('n') => (Some('\n'), backslash + 2),
+        Some('f') => (Some('\u{c}'), backslash + 2),
+        Some('r') => (Some('\r'), backslash + 2),
+        Some('\n') => (None, backslash + 2),
         Some(first @ '0'..='7') => {
             let longest = if first <= '3' { 3 } else { 2 };
             let digits: Vec<u8> = chars[backslash + 1..]
@@ -93,10 +94,10 @@ pub fn escape_value(chars: &[char], backslash: usize) -> (char, usize) {
                 .map_while(|c| c.to_digit(8).and_then(|digit| u8::try_from(digit).ok()))
                 .collect();
             let value = digits.iter().fold(0u8, |value, digit| value * 8 + digit);
-            (char::from(value), backslash + 1 + digits.len())
+            (Some(char::from(value)), backslash + 1 + digits.len())
         }
-        Some(other) => (other, backslash + 2),
-        None => ('\\', backslash + 1),
+        Some(other) => (Some(other), backslash + 2),
+        None => (Some('\\'), backslash + 1),
     }
 }
 
