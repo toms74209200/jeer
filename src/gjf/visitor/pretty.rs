@@ -4,9 +4,12 @@ use crate::lexer::unicode_escapes::Translated;
 use crate::parser::grammar::Lexeme;
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{Annotation, Argument, Arguments, ElementValue, Elements};
-use crate::parser::names::{self, Read};
-use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
-use crate::parser::selectors::{Call, End, Head, Invoked, Qualident, Qualified, Segment};
+use crate::parser::names::{self, Arrayed, BasicTerm, Read, Typed};
+use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
+use crate::parser::selectors::{
+    Call, Dotted, End, Head, Invoked, Qualident, Qualified, Rest, Segment, Select,
+};
+use crate::parser::types::{Base, BaseKind, ClassType, Member, Type, TypeOrVoid};
 
 mod floating;
 
@@ -62,48 +65,124 @@ fn element_value(value: &ElementValue, decoded: &Translated) -> Result<String, U
 fn expression(conditioned: &Conditioned, decoded: &Translated) -> Result<String, Unformatted> {
     match conditioned {
         Conditioned {
-            condition: Operation::Operand(Operand::Named(named)),
+            condition,
             branches: None,
-        } => match named.as_ref() {
-            names::Named {
-                name,
-                read: Read::Qualified(Qualident { segments, end }),
+        } => operation(condition, decoded),
+        Conditioned {
+            condition,
+            branches: Some(Branches {
+                then, otherwise, ..
+            }),
+        } => Ok(format!(
+            "{} ? {} : {}",
+            operation(condition, decoded)?,
+            assigned(then, decoded)?,
+            expression(otherwise, decoded)?
+        )),
+    }
+}
+
+fn assigned(assigned: &Assigned, decoded: &Translated) -> Result<String, Unformatted> {
+    match assigned {
+        Assigned {
+            target,
+            value: None,
+        } => expression(target, decoded),
+        Assigned { value: Some(_), .. } => Err(Unformatted::Deferred),
+    }
+}
+
+fn operation(operation: &Operation, decoded: &Translated) -> Result<String, Unformatted> {
+    match operation {
+        Operation::Operand(read) => operand(read, decoded),
+        Operation::Binary(left, operator, right) => Ok(format!(
+            "{} {} {}",
+            self::operation(left, decoded)?,
+            decoded.decoded(operator.token.start, operator.token.end),
+            self::operation(right, decoded)?
+        )),
+        Operation::TypeTest(..) => Err(Unformatted::Deferred),
+    }
+}
+
+fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatted> {
+    match operand {
+        Operand::Prefix(operator, read) => self::operand(read, decoded).map(|read| {
+            format!(
+                "{}{read}",
+                decoded.decoded(operator.token.start, operator.token.end)
+            )
+        }),
+        Operand::Postfix(read, operator) => self::operand(read, decoded).map(|read| {
+            format!(
+                "{read}{}",
+                decoded.decoded(operator.token.start, operator.token.end)
+            )
+        }),
+        Operand::Cast(cast) => match (cast.ty.as_ref(), cast.bounds.as_slice()) {
+            (TypeOrVoid::Type(ty), []) => cast_type(ty, decoded).and_then(|ty| {
+                self::operand(&cast.operand, decoded).map(|operand| format!("({ty}){operand}"))
+            }),
+            _ => Err(Unformatted::Deferred),
+        },
+        Operand::Parenthesized(parenthesized, rest) => assigned(&parenthesized.expression, decoded)
+            .and_then(|inner| selected(format!("({inner})"), rest, decoded)),
+        Operand::Basic(basic) => match basic.as_ref() {
+            BasicTerm::Primitive {
+                keyword,
+                dimensions,
+                suffix: Some(_),
                 rest,
-            } if rest.is_empty() => segments
-                .iter()
-                .try_fold(
+            } => selected(
+                format!(
+                    "{}{}.class",
+                    decoded.decoded(keyword.token.start, keyword.token.end),
+                    "[]".repeat(dimensions.len())
+                ),
+                rest,
+                decoded,
+            ),
+            BasicTerm::Void { keyword, rest, .. } => selected(
+                format!(
+                    "{}.class",
+                    decoded.decoded(keyword.token.start, keyword.token.end)
+                ),
+                rest,
+                decoded,
+            ),
+            BasicTerm::Primitive { suffix: None, .. } => Err(Unformatted::Deferred),
+        },
+        Operand::Named(named) => {
+            let names::Named { name, read, rest } = named.as_ref();
+            let fielded = |fields: &[(Lexeme, Lexeme)]| {
+                fields.iter().fold(
                     decoded.decoded(name.token.start, name.token.end),
-                    |printed, (_, segment)| {
-                        let Segment::Field(field) = segment else {
-                            return Err(Unformatted::Deferred);
-                        };
-                        Ok(format!(
+                    |printed, (_, field)| {
+                        format!(
                             "{printed}.{}",
                             decoded.decoded(field.token.start, field.token.end)
-                        ))
+                        )
                     },
                 )
-                .and_then(|selected| {
-                    let applied = |callee: String, call: &Call| {
-                        call.listed
-                            .iter()
-                            .flat_map(|(first, rest)| {
-                                std::iter::once(first.as_ref())
-                                    .chain(rest.iter().map(|(_, argument)| argument))
-                            })
-                            .map(|argument| match argument {
-                                Assigned {
-                                    target,
-                                    value: None,
-                                } => expression(target, decoded),
-                                Assigned { value: Some(_), .. } => Err(Unformatted::Deferred),
-                            })
-                            .collect::<Result<Vec<String>, Unformatted>>()
-                            .map(|arguments| format!("{callee}({})", arguments.join(", ")))
-                    };
-                    match end {
+            };
+            match read {
+                Read::Qualified(Qualident { segments, end }) => segments
+                    .iter()
+                    .try_fold(
+                        decoded.decoded(name.token.start, name.token.end),
+                        |printed, (_, segment)| {
+                            let Segment::Field(field) = segment else {
+                                return Err(Unformatted::Deferred);
+                            };
+                            Ok(format!(
+                                "{printed}.{}",
+                                decoded.decoded(field.token.start, field.token.end)
+                            ))
+                        },
+                    )
+                    .and_then(|selected| match end {
                         None => Ok(selected),
-                        Some(End::Call(call)) => applied(selected, call),
+                        Some(End::Call(call)) => applied(selected, call, decoded),
                         Some(End::Dotted(_, qualified)) => match qualified.as_ref() {
                             Qualified::Invoked(Invoked {
                                 arguments: None,
@@ -115,18 +194,31 @@ fn expression(conditioned: &Conditioned, decoded: &Translated) -> Result<String,
                                     decoded.decoded(name.token.start, name.token.end)
                                 ),
                                 call,
+                                decoded,
                             ),
                             _ => Err(Unformatted::Deferred),
                         },
                         Some(End::Index(_)) => Err(Unformatted::Deferred),
-                    }
-                }),
-            _ => Err(Unformatted::Deferred),
-        },
-        Conditioned {
-            condition: Operation::Operand(Operand::Headed(head, rest)),
-            branches: None,
-        } if rest.is_empty() => match head.as_ref() {
+                    }),
+                Read::ClassLiteral { fields, .. } => Ok(format!("{}.class", fielded(fields))),
+                Read::Typed {
+                    fields,
+                    typed:
+                        Typed::Array(Arrayed {
+                            dimensions,
+                            suffix: Some(_),
+                            ..
+                        }),
+                } => Ok(format!(
+                    "{}{}.class",
+                    fielded(fields),
+                    "[]".repeat(dimensions.len() + 1)
+                )),
+                _ => Err(Unformatted::Deferred),
+            }
+            .and_then(|printed| selected(printed, rest, decoded))
+        }
+        Operand::Headed(head, rest) if rest.is_empty() => match head.as_ref() {
             Head::Literal(Constant::Floating(_, value)) => Ok(floating::printed(*value)),
             Head::Literal(Constant::Integral(_, value)) | Head::Negative(_, Negated(_, value)) => {
                 Ok(match value {
@@ -147,6 +239,95 @@ fn expression(conditioned: &Conditioned, decoded: &Translated) -> Result<String,
             _ => Err(Unformatted::Deferred),
         },
         _ => Err(Unformatted::Deferred),
+    }
+}
+
+fn cast_type(ty: &Type, decoded: &Translated) -> Result<String, Unformatted> {
+    match ty {
+        Type {
+            base: Base { annotations, kind },
+            dimensions,
+        } if annotations.is_empty()
+            && dimensions
+                .iter()
+                .all(|dimension| dimension.annotations.is_empty()) =>
+        {
+            match kind {
+                BaseKind::Primitive(keyword) => {
+                    Ok(decoded.decoded(keyword.token.start, keyword.token.end))
+                }
+                BaseKind::Class(ClassType {
+                    name,
+                    arguments: None,
+                    members,
+                }) => members.iter().try_fold(
+                    decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+                    |printed, member| match member {
+                        Member {
+                            annotations,
+                            name,
+                            arguments: None,
+                            ..
+                        } if annotations.is_empty() => Ok(format!(
+                            "{printed}.{}",
+                            decoded.decoded(name.token.start, name.token.end)
+                        )),
+                        _ => Err(Unformatted::Deferred),
+                    },
+                ),
+                BaseKind::Class(_) => Err(Unformatted::Deferred),
+            }
+            .map(|base| format!("{base}{}", "[]".repeat(dimensions.len())))
+        }
+        _ => Err(Unformatted::Deferred),
+    }
+}
+
+fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<String, Unformatted> {
+    match rest {
+        [] => Ok(printed),
+        [
+            Rest::Dotted(_, Dotted::Select(Select::Field(name))),
+            rest @ ..,
+        ] => selected(
+            format!(
+                "{printed}.{}",
+                decoded.decoded(name.token.start, name.token.end)
+            ),
+            rest,
+            decoded,
+        ),
+        [
+            Rest::Dotted(
+                _,
+                Dotted::Select(Select::Invoked(Invoked {
+                    arguments: None,
+                    name,
+                    call,
+                })),
+            ),
+            rest @ ..,
+        ] => applied(
+            format!(
+                "{printed}.{}",
+                decoded.decoded(name.token.start, name.token.end)
+            ),
+            call,
+            decoded,
+        )
+        .and_then(|printed| selected(printed, rest, decoded)),
+        _ => Err(Unformatted::Deferred),
+    }
+}
+
+fn applied(callee: String, call: &Call, decoded: &Translated) -> Result<String, Unformatted> {
+    match &call.listed {
+        None => Ok(format!("{callee}()")),
+        Some((first, rest)) => std::iter::once(first.as_ref())
+            .chain(rest.iter().map(|(_, argument)| argument))
+            .map(|argument| assigned(argument, decoded))
+            .collect::<Result<Vec<String>, Unformatted>>()
+            .map(|arguments| format!("{callee}({})", arguments.join(", "))),
     }
 }
 
