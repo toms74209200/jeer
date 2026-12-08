@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({x[0], x.y[1][2], x[0].y, x()[0], x()[0][1]}) b (...)
