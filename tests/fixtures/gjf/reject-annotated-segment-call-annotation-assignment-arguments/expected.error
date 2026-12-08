@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({x(y = 1), x(y += 1), x(y = z = 1), x(y += (z = 1)), x(y = z += 1), x(y ? z = 1 : w), x(y >>>= 1), y[z = 1], (y = 1)}) b (...)

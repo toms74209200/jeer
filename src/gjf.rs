@@ -1832,6 +1832,54 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-this/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-this/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-array-accesses/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-array-accesses/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-assignment-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-assignment-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-explicit-type-argument-calls/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-explicit-type-argument-calls/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-literal-calls/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-literal-calls/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-inner-creations/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-inner-creations/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-tests/input.java"
                 ),
                 include_str!(
@@ -2748,15 +2796,7 @@ mod tests {
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
         let cases = [
             "/// `a \u{2028}b`\nclass A {}\n",
-            "class A {\n  void f() {\n    a.@A(this) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(\"s\".length()) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x[0]) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x.this) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x(y = 1)) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(y.<T>z()) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x()[0]) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x().<T>y()) b();\n  }\n}\n",
-            "class A {\n  void f() {\n    a.@A(x().new Y()) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A(x().new Y() {}) b();\n  }\n}\n",
         ];
         for input in cases {
             let unit = parser::parse(input).ok();
@@ -3043,6 +3083,60 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-void-type-tests/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-this/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-this/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-array-accesses/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-array-accesses/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-assignment-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-assignment-arguments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-explicit-type-argument-calls/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-explicit-type-argument-calls/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-literal-calls/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-literal-calls/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-inner-creations/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-inner-creations/expected.error"
                 ),
             ),
             (
