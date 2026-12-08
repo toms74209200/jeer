@@ -806,6 +806,7 @@ impl<'a> Visitor<'a> {
             while current.kind == NodeKind::ArrayAccess {
                 let [
                     Element::Node(base),
+                    ..,
                     Element::Token(open),
                     Element::Node(index),
                     Element::Token(close),
@@ -829,6 +830,7 @@ impl<'a> Visitor<'a> {
                     | NodeKind::ClassLiteral,
                     [
                         Element::Node(receiver),
+                        ..,
                         Element::Token(dot),
                         Element::Token(name),
                     ],
@@ -837,6 +839,7 @@ impl<'a> Visitor<'a> {
                     NodeKind::FieldAccess,
                     [
                         Element::Node(receiver),
+                        ..,
                         Element::Token(dot),
                         Element::Node(_),
                         Element::Token(name),
@@ -855,6 +858,7 @@ impl<'a> Visitor<'a> {
                     NodeKind::MethodCall,
                     [
                         Element::Node(receiver),
+                        ..,
                         Element::Token(dot),
                         Element::Node(type_arguments),
                         Element::Token(name),
@@ -877,6 +881,7 @@ impl<'a> Visitor<'a> {
                     NodeKind::MethodCall,
                     [
                         Element::Node(receiver),
+                        ..,
                         Element::Token(dot),
                         Element::Token(name),
                         Element::Node(arguments),
@@ -911,6 +916,7 @@ impl<'a> Visitor<'a> {
                         }
                         [
                             Element::Node(receiver),
+                            ..,
                             Element::Token(dot),
                             Element::Token(name),
                         ] => {
