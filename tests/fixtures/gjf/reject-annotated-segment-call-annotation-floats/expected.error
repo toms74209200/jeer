@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({1.0F, 1.0F, 0.5F, 0.001F, 9.99E-4F, 9999999.0F, 1.0E7F, 1.5E-4F, 0.1F, 3.4028235E38F, 1.4E-45F, 1.6777216E7F, 0.0F}) b (...)
