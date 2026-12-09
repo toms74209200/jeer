@@ -2354,7 +2354,9 @@ impl<'a> Visitor<'a> {
                     }
                     let array = matches!(
                         items[0].kind,
-                        NodeKind::ArrayInitializer | NodeKind::ElementValueArray
+                        NodeKind::ArrayInitializer
+                            | NodeKind::ElementValueArray
+                            | NodeKind::NewArray
                     );
                     match array || columns == 1 {
                         true => self.builder.add(OPEN_ZERO)?,
