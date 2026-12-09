@@ -750,43 +750,42 @@ fn explicit(
 }
 
 fn created(printed: String, inner: &Inner, decoded: &Translated) -> Result<String, Unformatted> {
-    match inner {
-        Inner {
-            new,
-            arguments,
-            instance:
-                Instance {
-                    annotations,
-                    class:
-                        ClassType {
-                            name,
-                            arguments: listed,
-                            ..
-                        },
-                    call,
-                    body: None,
-                },
-        } => applied(
-            format!(
-                "{printed}.{} {}{}{}{}",
-                decoded.decoded(new.token.start, new.token.end),
-                explicit(arguments.as_ref(), decoded)?,
-                annotated(annotations, decoded)?,
-                decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
-                match listed {
-                    None => String::new(),
-                    Some(CreatorArguments::Diamond { .. }) => "<>".to_owned(),
-                    Some(CreatorArguments::Arguments(listed)) => explicit(Some(listed), decoded)?,
-                }
-            ),
-            call,
-            decoded,
+    let Inner {
+        new,
+        arguments,
+        instance:
+            Instance {
+                annotations,
+                class:
+                    ClassType {
+                        name,
+                        arguments: listed,
+                        ..
+                    },
+                call,
+                body,
+            },
+    } = inner;
+    applied(
+        format!(
+            "{printed}.{} {}{}{}{}",
+            decoded.decoded(new.token.start, new.token.end),
+            explicit(arguments.as_ref(), decoded)?,
+            annotated(annotations, decoded)?,
+            decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+            match listed {
+                None => String::new(),
+                Some(CreatorArguments::Diamond { .. }) => "<>".to_owned(),
+                Some(CreatorArguments::Arguments(listed)) => explicit(Some(listed), decoded)?,
+            }
         ),
-        Inner {
-            instance: Instance { body: Some(_), .. },
-            ..
-        } => Err(Unformatted::Deferred),
-    }
+        call,
+        decoded,
+    )
+    .map(|created| match body {
+        None => created,
+        Some(_) => format!("{created}{{\n"),
+    })
 }
 
 fn applied(callee: String, call: &Call, decoded: &Translated) -> Result<String, Unformatted> {
