@@ -24,7 +24,7 @@ use crate::parser::declarations::{
     Parameter, Returns,
 };
 use crate::parser::grammar::Lexeme;
-use crate::parser::modifiers::{Annotation, ElementValue};
+use crate::parser::modifiers::{Annotation, ElementValue, Modifier};
 use crate::parser::operators::Assigned as Expression;
 use crate::parser::switch::{Entry, Label, RuleBody, Switch};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -337,18 +337,20 @@ impl<'a> Visitor<'a> {
     }
 
     fn package(&mut self, package: &'a Package, node: &'a Node) -> Result<(), Unformatted> {
-        let annotations: Vec<&'a Node> = node
-            .children
-            .iter()
-            .filter_map(NODE)
-            .take(1)
-            .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
-            .collect();
-        for annotation in &annotations {
+        for (modifier, annotation_node) in package.modifiers.modifiers.iter().zip(
+            node.children
+                .iter()
+                .filter_map(NODE)
+                .take(1)
+                .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE)),
+        ) {
+            let Modifier::Annotation(annotation) = modifier else {
+                return Err(Unformatted::Deferred);
+            };
             self.builder.add(FORCED)?;
-            self.annotation(annotation)?;
+            self.typed_annotation(annotation, annotation_node)?;
         }
-        if !annotations.is_empty() {
+        if !package.modifiers.modifiers.is_empty() {
             self.builder.add(FORCED)?;
         }
         self.builder.add(OPEN_PLUS_FOUR)?;
@@ -973,12 +975,13 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         self.markdown_javadoc(node)?;
         let children: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        for annotation in children
-            .iter()
-            .take(1)
-            .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
-        {
-            self.annotation(annotation)?;
+        for (annotation, annotation_node) in constant.annotations.iter().zip(
+            children
+                .iter()
+                .take(1)
+                .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE)),
+        ) {
+            self.typed_annotation(annotation, annotation_node)?;
             self.builder.add(FORCED)?;
         }
         self.token(&constant.name.token, ZERO, None)?;
@@ -1037,19 +1040,24 @@ impl<'a> Visitor<'a> {
             }
             self.sync(parameter_node)?;
             let parts: Vec<&'a Node> = parameter_node.children.iter().filter_map(NODE).collect();
-            let annotations: Vec<&'a Node> = parts
-                .iter()
-                .take(1)
-                .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
-                .collect();
             self.builder.add(OPEN_ZERO)?;
-            for (index, annotation) in annotations.iter().enumerate() {
+            for (index, (annotation, annotation_node)) in parameter
+                .annotations
+                .iter()
+                .zip(
+                    parts
+                        .iter()
+                        .take(1)
+                        .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE)),
+                )
+                .enumerate()
+            {
                 if index > 0 {
                     self.builder.add(FILL_SPACE)?;
                 }
-                self.annotation(annotation)?;
+                self.typed_annotation(annotation, annotation_node)?;
             }
-            if !annotations.is_empty() {
+            if !parameter.annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
             self.token(&parameter.name.token, ZERO, None)?;
@@ -2004,16 +2012,20 @@ impl<'a> Visitor<'a> {
                     true => self.builder.add(FILL)?,
                     false => {
                         self.builder.add(FILL_SPACE)?;
-                        for (index, annotation) in nodes
+                        for (index, (annotation, annotation_node)) in annotations
                             .iter()
-                            .skip(2)
-                            .filter(|child| child.kind == NodeKind::Annotation)
+                            .zip(
+                                nodes
+                                    .iter()
+                                    .skip(2)
+                                    .filter(|child| child.kind == NodeKind::Annotation),
+                            )
                             .enumerate()
                         {
                             if index > 0 {
                                 self.builder.add(FILL_SPACE)?;
                             }
-                            self.annotation(annotation)?;
+                            self.typed_annotation(annotation, annotation_node)?;
                         }
                         self.builder.add(FILL_SPACE)?;
                     }
@@ -2235,24 +2247,27 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn bracket_annotations(
         &mut self,
-        annotations: &[Annotation],
+        annotations: &'a [Annotation],
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         match annotations.is_empty() {
             true => self.builder.add(FILL),
             false => {
                 self.builder.add(FILL_SPACE)?;
-                for (index, annotation) in node
-                    .children
+                for (index, (annotation, annotation_node)) in annotations
                     .iter()
-                    .filter_map(NODE)
-                    .filter(|child| child.kind == NodeKind::Annotation)
+                    .zip(
+                        node.children
+                            .iter()
+                            .filter_map(NODE)
+                            .filter(|child| child.kind == NodeKind::Annotation),
+                    )
                     .enumerate()
                 {
                     if index > 0 {
                         self.builder.add(FILL_SPACE)?;
                     }
-                    self.annotation(annotation)?;
+                    self.typed_annotation(annotation, annotation_node)?;
                 }
                 self.builder.add(FILL_SPACE)
             }
