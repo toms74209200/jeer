@@ -94,7 +94,7 @@ const PRECEDENCE: [(Punct, u8); 19] = [
 const INSTANCEOF_PRECEDENCE: u8 = 7;
 
 #[derive(Clone, Copy)]
-struct Operator;
+pub(super) struct Operator;
 
 impl Grammar for Operator {
     type Output = (Lexeme, u8);

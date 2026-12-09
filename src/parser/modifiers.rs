@@ -2,10 +2,10 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    Accept, Ahead, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
-    Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
+    AT, Accept, Ahead, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many,
+    Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
-use super::operators::{Conditional, Conditioned, UNARY};
+use super::operators::{Conditional, Conditioned, Operator, UNARY};
 use super::projection::{Piece, Tree};
 use super::syntax::NodeKind;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -232,6 +232,154 @@ impl Grammar for ElementValueGrammar {
                 ElementValue::Expression(Box::new(value))
             })
             .run(input),
+        }
+    }
+}
+
+const RECOVERED_NAME: Alt<OneOf, OneOf> =
+    Alt(LAX_IDENTIFIER, OneOf(&[TokenKind::Keyword(Keyword::This)]));
+
+const RECOVERED_TERM: OneOf = OneOf(&[
+    TokenKind::True,
+    TokenKind::False,
+    TokenKind::Null,
+    TokenKind::IntegerLiteral,
+    TokenKind::FloatingLiteral,
+    TokenKind::CharLiteral,
+    TokenKind::StringLiteral,
+    TokenKind::TextBlock,
+    TokenKind::Keyword(Keyword::Super),
+    TokenKind::Keyword(Keyword::New),
+    TokenKind::Keyword(Keyword::Byte),
+    TokenKind::Keyword(Keyword::Short),
+    TokenKind::Keyword(Keyword::Char),
+    TokenKind::Keyword(Keyword::Int),
+    TokenKind::Keyword(Keyword::Long),
+    TokenKind::Keyword(Keyword::Float),
+    TokenKind::Keyword(Keyword::Double),
+    TokenKind::Keyword(Keyword::Boolean),
+    TokenKind::Keyword(Keyword::Void),
+    TokenKind::Keyword(Keyword::Switch),
+    TokenKind::Keyword(Keyword::Instanceof),
+    TokenKind::Punct(Punct::Question),
+    TokenKind::Punct(Punct::PlusPlus),
+    TokenKind::Punct(Punct::MinusMinus),
+    TokenKind::Punct(Punct::Bang),
+    TokenKind::Punct(Punct::Tilde),
+    TokenKind::Punct(Punct::LParen),
+]);
+
+#[derive(Clone, Copy)]
+pub(super) struct RecoveredAnnotations;
+
+impl Grammar for RecoveredAnnotations {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Many(Seq(Peek(AT), RecoveredAnnotation)).run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredAnnotation;
+
+impl Grammar for RecoveredAnnotation {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Seq(
+            Seq(
+                Any,
+                Seq(Opt(RECOVERED_NAME), Many(Seq(DOT, Opt(RECOVERED_NAME)))),
+            ),
+            Opt(Seq(
+                Is(Accept::LeftParen),
+                Seq(
+                    Opt(Seq(
+                        Not(TokenKind::Punct(Punct::RParen)),
+                        Seq(RecoveredArgument, Many(Seq(COMMA, RecoveredArgument))),
+                    )),
+                    Opt(Is(Accept::RightParen)),
+                ),
+            )),
+        )
+        .run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredArgument;
+
+impl Grammar for RecoveredArgument {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        Alt(
+            Map(
+                Seq(
+                    Peek(Ahead(LAX_IDENTIFIER, ASSIGN)),
+                    Seq(Name, Seq(Any, RecoveredValue)),
+                ),
+                |_| (),
+            ),
+            RecoveredValue,
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredValue;
+
+impl Grammar for RecoveredValue {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let right_brace = TokenKind::Punct(Punct::RBrace);
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::At)) => RecoveredAnnotation.run(input),
+            Some(TokenKind::Punct(Punct::LBrace)) => {
+                let (_, after) = Seq(
+                    Any,
+                    Seq(
+                        Alt(
+                            Map(COMMA, |_| ()),
+                            Map(
+                                Opt(Seq(
+                                    Not(right_brace),
+                                    Seq(
+                                        RecoveredValue,
+                                        Seq(
+                                            Many(Seq(
+                                                Peek(Ahead(COMMA, Not(right_brace))),
+                                                Seq(COMMA, RecoveredValue),
+                                            )),
+                                            Opt(COMMA),
+                                        ),
+                                    ),
+                                )),
+                                |_| (),
+                            ),
+                        ),
+                        Opt(Is(Accept::RightBrace)),
+                    ),
+                )
+                .run(input)?;
+                Ok(((), after))
+            }
+            _ if Alt(
+                Peek(RECOVERED_NAME),
+                Alt(Peek(Operator), Peek(RECOVERED_TERM)),
+            )
+            .run(input)
+            .is_ok() =>
+            {
+                let (_, after) = Cut(ElementValueGrammar).run(input)?;
+                Ok(((), after))
+            }
+            _ => Ok(((), input)),
         }
     }
 }
