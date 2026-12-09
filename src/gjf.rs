@@ -1880,6 +1880,22 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-super-references/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-super-references/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-qualified-super-references/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-qualified-super-references/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-selected-type-tests/input.java"
                 ),
                 include_str!(
@@ -3137,6 +3153,24 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-inner-creations/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-super-references/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-super-references/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-qualified-super-references/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-qualified-super-references/expected.error"
                 ),
             ),
             (
