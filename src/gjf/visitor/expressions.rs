@@ -19,7 +19,7 @@ use crate::parser::selectors::{
     self, Dotted, End, Head as Started, Qualident, Qualified, Rest, Select, SuperSuffix,
 };
 use crate::parser::syntax::{Element, Node, NodeKind};
-use crate::parser::types::{ArgumentType, TypeArguments};
+use crate::parser::types::{ArgumentType, Type, TypeArguments};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Literal {
@@ -108,6 +108,7 @@ pub(super) type Segment<'n> = (Option<&'n Token>, &'n Token, Option<&'n Node>);
 pub(super) enum Head<'n> {
     Node(&'n Node, Vec<Index<'n>>),
     Type(Vec<Segment<'n>>),
+    Declared(&'n Type, &'n Node),
     Parameterized(Parameterized<'n>),
     Primary(Primary<'n>, &'n Node, Vec<Index<'n>>),
     Reference(Referenced<'n>, &'n Node, Vec<Index<'n>>),
@@ -1236,6 +1237,7 @@ impl<'a> Visitor<'a> {
                 )
                 | Head::Reference(..)
                 | Head::Type(_)
+                | Head::Declared(..)
                 | Head::Parameterized(_) => Opening::Plain,
             };
             match opening {
@@ -1283,6 +1285,10 @@ impl<'a> Visitor<'a> {
                 }
                 Head::Type(segments) => {
                     self.parameterized(&segments)?;
+                    Vec::new()
+                }
+                Head::Declared(ty, node) => {
+                    self.typed_type(ty, node)?;
                     Vec::new()
                 }
                 Head::Parameterized(parameterized) => {

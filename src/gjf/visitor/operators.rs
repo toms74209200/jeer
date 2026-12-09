@@ -188,19 +188,35 @@ impl<'a> Visitor<'a> {
                 ),
                 TestedType::Type {
                     ty,
+                    arguments,
+                    rest,
+                    referenced: None,
+                } if tested.modifiers.modifiers.is_empty() => {
+                    self.typed_type_test(left, keyword, &[], node, |visitor, target| {
+                        visitor.typed_type_or_void(
+                            DeclaredType::Tested {
+                                ty: ty.as_ref(),
+                                arguments: arguments.as_deref(),
+                                rest,
+                            },
+                            target,
+                        )
+                    })
+                }
+                TestedType::Type {
+                    ty,
                     arguments: None,
                     rest,
                     referenced: None,
                 } if rest.selected.is_empty()
                     && rest.bracketed.is_none()
-                    && (tested.modifiers.modifiers.is_empty()
-                        || ty.as_ref().dimensions.is_empty()
-                            && match &ty.as_ref().base.kind {
-                                BaseKind::Class(class) => {
-                                    class.members.is_empty() && class.arguments.is_none()
-                                }
-                                BaseKind::Primitive(_) => true,
-                            }) =>
+                    && ty.as_ref().dimensions.is_empty()
+                    && match &ty.as_ref().base.kind {
+                        BaseKind::Class(class) => {
+                            class.members.is_empty() && class.arguments.is_none()
+                        }
+                        BaseKind::Primitive(_) => true,
+                    } =>
                 {
                     self.typed_type_test(
                         left,
