@@ -4899,21 +4899,23 @@ mod tests {
     #[test]
     fn when_compilation_unit_with_an_annotated_operand_without_its_reference_then_returns_deferred()
     {
-        type Without = fn(&mut parser::operators::Operand);
+        type Without = fn(&mut parser::operators::Operand, parser::operators::Operand);
         let cases: [(&str, Without); 3] = [
-            ("class A{int x=@A this::m;}", |operand| {
+            ("class A{int x=@A this::m;}", |operand, _| {
                 if let parser::operators::Operand::Headed(_, rest) = operand {
                     rest.clear();
                 }
             }),
-            ("class A{int x=@A B.this::m;}", |operand| {
+            ("class A{int x=@A B.this::m;}", |operand, _| {
                 if let parser::operators::Operand::Named(named) = operand {
                     named.rest.clear();
                 }
             }),
-            ("class A{int x=@A this::m;}", |operand| {
-                *operand =
-                    parser::operators::Operand::Annotated(Vec::new(), Box::new(operand.clone()));
+            ("class A{int x=@A this::m;}", |operand, mut nested| {
+                if let parser::operators::Operand::Annotated(annotations, ..) = &mut nested {
+                    annotations.clear();
+                }
+                *operand = nested;
             }),
         ];
         for (source, without) in cases {
@@ -4929,11 +4931,14 @@ mod tests {
                                 _,
                                 parser::declarations::Initializer::Expression(assigned),
                             )) = field.declarators.first.initializer.as_mut()
-                            && let parser::operators::Operation::Operand(
-                                parser::operators::Operand::Annotated(_, operand),
-                            ) = &mut assigned.target.condition
+                            && let parser::operators::Operation::Operand(annotated) =
+                                &mut assigned.target.condition
                         {
-                            without(operand);
+                            let parsed = annotated.clone();
+                            if let parser::operators::Operand::Annotated(_, operand, ..) = annotated
+                            {
+                                without(operand, parsed);
+                            }
                         }
                     }
                 }

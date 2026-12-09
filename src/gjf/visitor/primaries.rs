@@ -238,7 +238,7 @@ impl<'a> Visitor<'a> {
                 let (rest, base) = based(operand)?;
                 self.typed_selectors(rest, node, &base)
             }
-            Operand::Annotated(annotations, operand) => {
+            Operand::Annotated(annotations, operand, ..) => {
                 let (rest, base) = based(operand)?;
                 let referenced = match (rest.split_last(), base) {
                     (Some((Rest::Reference(reference), before)), base) => Some(Referenced {
