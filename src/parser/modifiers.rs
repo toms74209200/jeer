@@ -5,7 +5,7 @@ use super::grammar::{
     AT, Accept, Ahead, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many,
     Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
-use super::operators::{Conditional, Conditioned, UNARY};
+use super::operators::{Conditional, Conditioned, Operator, UNARY};
 use super::projection::{Piece, Tree};
 use super::syntax::NodeKind;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -236,12 +236,37 @@ impl Grammar for ElementValueGrammar {
     }
 }
 
-const RECOVERED_NAME: OneOf = OneOf(&[
-    TokenKind::Identifier,
-    TokenKind::Keyword(Keyword::Assert),
-    TokenKind::Keyword(Keyword::Enum),
-    TokenKind::Keyword(Keyword::This),
-    TokenKind::Keyword(Keyword::Underscore),
+const RECOVERED_NAME: Alt<OneOf, OneOf> =
+    Alt(LAX_IDENTIFIER, OneOf(&[TokenKind::Keyword(Keyword::This)]));
+
+const RECOVERED_TERM: OneOf = OneOf(&[
+    TokenKind::True,
+    TokenKind::False,
+    TokenKind::Null,
+    TokenKind::IntegerLiteral,
+    TokenKind::FloatingLiteral,
+    TokenKind::CharLiteral,
+    TokenKind::StringLiteral,
+    TokenKind::TextBlock,
+    TokenKind::Keyword(Keyword::Super),
+    TokenKind::Keyword(Keyword::New),
+    TokenKind::Keyword(Keyword::Byte),
+    TokenKind::Keyword(Keyword::Short),
+    TokenKind::Keyword(Keyword::Char),
+    TokenKind::Keyword(Keyword::Int),
+    TokenKind::Keyword(Keyword::Long),
+    TokenKind::Keyword(Keyword::Float),
+    TokenKind::Keyword(Keyword::Double),
+    TokenKind::Keyword(Keyword::Boolean),
+    TokenKind::Keyword(Keyword::Void),
+    TokenKind::Keyword(Keyword::Switch),
+    TokenKind::Keyword(Keyword::Instanceof),
+    TokenKind::Punct(Punct::Question),
+    TokenKind::Punct(Punct::PlusPlus),
+    TokenKind::Punct(Punct::MinusMinus),
+    TokenKind::Punct(Punct::Bang),
+    TokenKind::Punct(Punct::Tilde),
+    TokenKind::Punct(Punct::LParen),
 ]);
 
 #[derive(Clone, Copy)]
@@ -344,67 +369,17 @@ impl Grammar for RecoveredValue {
                 .run(input)?;
                 Ok(((), after))
             }
-            Some(
-                TokenKind::Identifier
-                | TokenKind::True
-                | TokenKind::False
-                | TokenKind::Null
-                | TokenKind::IntegerLiteral
-                | TokenKind::FloatingLiteral
-                | TokenKind::CharLiteral
-                | TokenKind::StringLiteral
-                | TokenKind::TextBlock
-                | TokenKind::Keyword(
-                    Keyword::This
-                    | Keyword::Super
-                    | Keyword::New
-                    | Keyword::Underscore
-                    | Keyword::Assert
-                    | Keyword::Enum
-                    | Keyword::Byte
-                    | Keyword::Short
-                    | Keyword::Char
-                    | Keyword::Int
-                    | Keyword::Long
-                    | Keyword::Float
-                    | Keyword::Double
-                    | Keyword::Boolean
-                    | Keyword::Void
-                    | Keyword::Switch
-                    | Keyword::Instanceof,
-                )
-                | TokenKind::Punct(
-                    Punct::Question
-                    | Punct::PlusPlus
-                    | Punct::MinusMinus
-                    | Punct::Bang
-                    | Punct::Tilde
-                    | Punct::Plus
-                    | Punct::Minus
-                    | Punct::LParen
-                    | Punct::Lt
-                    | Punct::PipePipe
-                    | Punct::AmpAmp
-                    | Punct::Pipe
-                    | Punct::Caret
-                    | Punct::Amp
-                    | Punct::EqEq
-                    | Punct::BangEq
-                    | Punct::Gt
-                    | Punct::LtEq
-                    | Punct::GtEq
-                    | Punct::LtLt
-                    | Punct::GtGt
-                    | Punct::GtGtGt
-                    | Punct::Star
-                    | Punct::Slash
-                    | Punct::Percent,
-                ),
-            ) => {
+            _ if Alt(
+                Peek(RECOVERED_NAME),
+                Alt(Peek(Operator), Peek(RECOVERED_TERM)),
+            )
+            .run(input)
+            .is_ok() =>
+            {
                 let (_, after) = Cut(ElementValueGrammar).run(input)?;
                 Ok(((), after))
             }
-            Some(_) | None => Ok(((), input)),
+            _ => Ok(((), input)),
         }
     }
 }
