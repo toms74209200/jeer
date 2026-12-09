@@ -4985,6 +4985,99 @@ mod tests {
     }
 
     #[test]
+    fn when_compilation_unit_with_a_top_level_method_annotated_after_type_parameters_then_returns_its_token_check_rejection()
+     {
+        let cases = [
+            (
+                "class A{<T> @A int f() {}}",
+                "expected token: 'int'; generated @ instead",
+            ),
+            (
+                "class A{<T> @A String f() {}}",
+                "expected token: 'String'; generated @ instead",
+            ),
+            (
+                "class A{<T> @A @B void f() {}}",
+                "expected token: 'void'; generated @ instead",
+            ),
+            (
+                "class A{@B <T> @A void f() {}}",
+                "expected token: 'void'; generated @ instead",
+            ),
+        ];
+        for (member_source, expected) in cases {
+            let mut top_level = parser::parse(member_source).unwrap();
+            let parsed = Node::from(&top_level);
+            let member_node = parsed
+                .children
+                .iter()
+                .flat_map(|class| match class {
+                    Element::Node(class) => class.children.iter(),
+                    Element::Token(_) => [].iter(),
+                })
+                .filter_map(|child| match child {
+                    Element::Node(body) if body.kind == parser::syntax::NodeKind::ClassBody => {
+                        Some(body)
+                    }
+                    _ => None,
+                })
+                .flat_map(|body| body.children.iter())
+                .filter_map(|member| match member {
+                    Element::Node(member) => Some(member),
+                    Element::Token(_) => None,
+                })
+                .next()
+                .unwrap()
+                .clone();
+            let members = top_level
+                .unit
+                .items
+                .drain(..)
+                .filter_map(|item| match item {
+                    parser::compilation_unit::Item::Declaration(declaration) => {
+                        match declaration.form {
+                            parser::type_declarations::Form::Class { body, .. } => {
+                                Some(body.members)
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+                .flatten()
+                .map(|member| parser::compilation_unit::Item::Member(Box::new(member)));
+            top_level.unit.items = members.collect();
+            let unit = Node {
+                kind: parser::syntax::NodeKind::CompilationUnit,
+                children: vec![Element::Node(member_node)],
+            };
+            let source = format!(
+                "{}{} ",
+                " ".repeat("class A{".len()),
+                &member_source["class A{".len()..member_source.len() - 1]
+            );
+            let input = input::build(&source, &unit.tokens());
+            let tree = significant(&unit);
+            let mut visitor = Visitor {
+                builder: Builder::from(&input),
+                source: &source,
+                decoded: &top_level.text,
+                hug_points: HashMap::new(),
+                not_huggable: std::collections::HashSet::new(),
+                type_annotations: std::collections::HashSet::new(),
+                markdown_positions: HashMap::new(),
+            };
+
+            let visited = visitor.compilation_unit(&top_level.unit, &tree);
+
+            assert!(
+                matches!(&visited, Err(Unformatted::Rejected { message, .. }) if message == expected),
+                "{member_source}: {visited:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_compilation_unit_with_call_arguments_over_nodes_of_another_count_then_returns_deferred()
     {
         let cases = [
