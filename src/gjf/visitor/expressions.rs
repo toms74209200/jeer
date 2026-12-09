@@ -358,9 +358,17 @@ fn row_length(assigned: &Assigned) -> usize {
 }
 
 fn node_length(node: &Node) -> usize {
-    match node.kind == NodeKind::ArrayInitializer || node.kind == NodeKind::ElementValueArray {
-        true => node.children.iter().filter_map(NODE).map(node_length).sum(),
-        false => 1,
+    match node.kind {
+        NodeKind::ArrayInitializer | NodeKind::ElementValueArray => {
+            node.children.iter().filter_map(NODE).map(node_length).sum()
+        }
+        NodeKind::NewArray => node
+            .children
+            .iter()
+            .filter_map(NODE)
+            .find(|child| child.kind == NodeKind::ArrayInitializer)
+            .map_or(1, node_length),
+        _ => 1,
     }
 }
 
@@ -2790,7 +2798,7 @@ impl<'a> Visitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Argued, Bodied, ExpressionKind, Literal, Lone, listed, lone, operation_start,
+        Argued, Bodied, ExpressionKind, Literal, Lone, listed, lone, node_length, operation_start,
         parallel_kind, row_length,
     };
     use crate::lexer::token::{Punct, TokenKind};
@@ -2801,6 +2809,34 @@ mod tests {
     use crate::parser::operators::{Operand, Operation};
     use crate::parser::selectors::Head;
     use crate::parser::syntax::{Element, Node, NodeKind};
+
+    #[test]
+    fn when_node_length_with_each_array_creation_then_returns_its_initializer_count() {
+        let cases = [
+            ("Object a = new int[1];", 1),
+            ("Object a = new int[] {};", 0),
+            ("Object a = new int[] {,};", 0),
+            ("Object a = new int[] {1, 2};", 2),
+            ("Object a = new int[][] {{1}, {}};", 1),
+            ("Object a = new int[][] {{1, 2}, {3}};", 3),
+        ];
+        for (source, length) in cases {
+            let root = Node::from(&crate::parser::parse(source).unwrap());
+            let mut pending = vec![&root];
+            let creation = std::iter::from_fn(|| {
+                let node = pending.pop()?;
+                pending.extend(node.children.iter().rev().filter_map(|child| match child {
+                    Element::Node(child) => Some(child),
+                    Element::Token(_) => None,
+                }));
+                Some(node)
+            })
+            .find(|node| node.kind == NodeKind::NewArray)
+            .unwrap();
+
+            assert_eq!(node_length(creation), length, "{source}");
+        }
+    }
 
     #[test]
     fn when_lone_with_each_argument_list_then_returns_its_only_lambda_and_body() {
