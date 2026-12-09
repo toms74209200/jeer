@@ -602,6 +602,22 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-array-creation-values/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-array-creation-values/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-modifier-annotation-array-creation-values/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-modifier-annotation-array-creation-values/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-array-creations-annotated/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-array-creations-annotated/expected.java"),
             ),
@@ -5462,6 +5478,36 @@ mod tests {
             };
 
             let visited = visitor.compilation_unit(&called.unit, &tree);
+
+            assert_eq!(visited, Err(Unformatted::Deferred), "{typed}");
+        }
+    }
+
+    #[test]
+    fn when_compilation_unit_with_modifiers_over_nodes_of_another_shape_then_returns_deferred() {
+        let cases = [
+            ("class A{int x;}", "class A{public int x;}", None),
+            ("class A{public int x;}", "class A{@B int x;}", None),
+            ("class A{@B int x;}", "class A{public int x;}", None),
+            ("class A{public int x;}", "class A{@B int x;}", Some("B")),
+        ];
+        for (typed, source, type_annotation) in cases {
+            let declared = parser::parse(typed).unwrap();
+            let other = parser::parse(source).unwrap();
+            let parsed = Node::from(&other);
+            let input = input::build(source, &parsed.tokens());
+            let tree = significant(&parsed);
+            let mut visitor = Visitor {
+                builder: Builder::from(&input),
+                source,
+                decoded: &other.text,
+                hug_points: HashMap::new(),
+                not_huggable: std::collections::HashSet::new(),
+                type_annotations: type_annotation.into_iter().map(String::from).collect(),
+                markdown_positions: HashMap::new(),
+            };
+
+            let visited = visitor.compilation_unit(&declared.unit, &tree);
 
             assert_eq!(visited, Err(Unformatted::Deferred), "{typed}");
         }
