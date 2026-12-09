@@ -270,7 +270,7 @@ These are the workflow: how a task is cut, carried through a pull request and it
 **Pull requests.** A pull request is one task, on its own branch, made of minimal commits (§8.2).
 - A task's branch is named after its task file (branching: §8.5)
 - Every commit passes the checks on its own; one subject per commit, with the format of §8.2
-- Each commit that adds code paths (a branch, a match arm, a visit method) lists them in its body, each with the committed test or un-skipped fixture that guards it, so the review checks the lists against the diff once (the tests policy asks for the guard itself)
+- Each commit that adds code paths (a branch, a match arm, a visit method) lists them in its body, each with the committed test or un-skipped fixture that guards it, so the review checks the lists against the diff once (the tests policy asks for the guard itself). The small test that runs a new code path is in the commit that adds it, as `scripts/check-diff-coverage.sh` requires of every production line the diff adds; a test left for a later commit fails it (task 168b4b-gjf-array-creation-row-length)
 - A commit that reproduces a GJF bug says so in its message
 - The PR title follows the commit format; its body says what the task was, what was decided, the corpus match rate before and after (`scripts/corpus-diff.sh dev`) and the tokens the task spent (`scripts/token-usage.sh`: total and output, with the `<!-- token-usage {...} -->` line it prints, from which CI records the tokens per changed line of src)
 - The pull request is done when its checks pass, and shampoo merges it (merging and CI: §8.5)
