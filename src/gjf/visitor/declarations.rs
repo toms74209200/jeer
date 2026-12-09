@@ -3623,9 +3623,9 @@ impl<'a> Visitor<'a> {
                 let next = input
                     .tokens
                     .get(self.builder.next)
-                    .ok_or(Unformatted::Deferred)?;
+                    .map_or("", |token| token.tok.text.as_str());
                 self.builder.add(Op::Token {
-                    text: &next.tok.text,
+                    text: next,
                     comments_indent: ZERO,
                     trailing: None,
                 })?;
