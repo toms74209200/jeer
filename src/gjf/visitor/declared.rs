@@ -76,8 +76,8 @@ impl<'a> Visitor<'a> {
                     .0
                     .iter()
                     .filter_map(NODE)
-                    .count()
-                    > 0
+                    .next()
+                    .is_some()
             });
             match (declared.kind, annotated) {
                 (Declaration::Parameter, true) => self.builder.add(OPEN_PLUS_FOUR)?,
