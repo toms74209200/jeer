@@ -585,33 +585,33 @@ impl<'a> Visitor<'a> {
         tag: Option<super::super::doc::BreakTag>,
     ) -> Result<Vec<(&'a Annotation, &'a Node)>, Unformatted> {
         let (declaration, annotations) = self.split_modifiers(modifiers);
-        let paired: Vec<(&'a Annotation, &'a Node)> = typed
+        let (typed_declaration, typed_annotations) = typed
+            .get(..modifiers.children.len())
+            .ok_or(Unformatted::Deferred)?
+            .split_at(declaration.len());
+        let items: Vec<ModifierItem<'a>> = typed_declaration
             .iter()
-            .filter_map(|modifier| match modifier {
-                Modifier::Annotation(annotation) => Some(annotation.as_ref()),
-                Modifier::Keyword(_) => None,
+            .zip(declaration)
+            .map(|pair| match pair {
+                (Modifier::Keyword(keyword), Element::Token(_)) => {
+                    Ok(ModifierItem::Token(&keyword.token))
+                }
+                (Modifier::Annotation(annotation), Element::Node(node)) => {
+                    Ok(ModifierItem::Annotation((annotation.as_ref(), node).into()))
+                }
+                _ => Err(Unformatted::Deferred),
             })
-            .zip(modifiers.children.iter().filter_map(NODE))
-            .collect();
-        let items: Vec<ModifierItem<'a>> = typed
+            .collect::<Result<_, _>>()?;
+        let paired: Vec<(&'a Annotation, &'a Node)> = typed_annotations
             .iter()
-            .scan(paired.iter(), |pairs, modifier| {
-                Some(match modifier {
-                    Modifier::Keyword(keyword) => Some(ModifierItem::Token(&keyword.token)),
-                    Modifier::Annotation(_) => pairs
-                        .next()
-                        .map(|&pair| ModifierItem::Annotation(pair.into())),
-                })
+            .zip(annotations)
+            .map(|pair| match pair {
+                (Modifier::Annotation(annotation), node) => Ok((annotation.as_ref(), node)),
+                (Modifier::Keyword(_), _) => Err(Unformatted::Deferred),
             })
-            .flatten()
-            .take(declaration.len())
-            .collect();
+            .collect::<Result<_, _>>()?;
         self.declaration_modifiers(&items, direction, tag)?;
-        Ok(paired
-            .iter()
-            .copied()
-            .skip(paired.len().saturating_sub(annotations.len()))
-            .collect())
+        Ok(paired)
     }
 
     fn declaration_modifiers(
