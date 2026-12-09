@@ -4931,11 +4931,11 @@ mod tests {
                                 _,
                                 parser::declarations::Initializer::Expression(assigned),
                             )) = field.declarators.first.initializer.as_mut()
-                            && let parser::operators::Operation::Operand(annotated) =
+                            && let parser::operators::Operation::Operand(condition) =
                                 &mut assigned.target.condition
                         {
-                            let parsed = annotated.clone();
-                            if let parser::operators::Operand::Annotated(_, operand, ..) = annotated
+                            let parsed = condition.clone();
+                            if let parser::operators::Operand::Annotated(_, operand, ..) = condition
                             {
                                 without(operand, parsed);
                             }
