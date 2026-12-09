@@ -52,8 +52,13 @@ fn semicolons_outside<'n>(
         .collect()
 }
 
-fn body_semicolons(context: &Context, body: &Node, owner: &Node) -> Vec<Request> {
-    let (Some(body_span), Some((owner_start, _))) = (span(body), span(owner)) else {
+fn body_semicolons(
+    context: &Context,
+    (class_start, class_end): (usize, usize),
+    body: &Node,
+    owner: &Node,
+) -> Vec<Request> {
+    let Some((owner_start, _)) = span(owner) else {
         return Vec::new();
     };
     let members: Vec<(NodeKind, (usize, usize))> = body
@@ -85,7 +90,7 @@ fn body_semicolons(context: &Context, body: &Node, owner: &Node) -> Vec<Request>
         .iter()
         .filter(|(kind, _)| *kind != NodeKind::EnumConstant)
         .map(|(_, (low, _))| *low)
-        .fold(body_span.1, usize::min);
+        .fold(class_end, usize::min);
     let separator = context
         .semicolons
         .iter()
@@ -99,7 +104,7 @@ fn body_semicolons(context: &Context, body: &Node, owner: &Node) -> Vec<Request>
         Element::Node(member) => Some(member),
         Element::Token(_) => None,
     });
-    semicolons_outside(context, body_span, nodes, separator)
+    semicolons_outside(context, (class_start, class_end), nodes, separator)
 }
 
 fn requests(context: &Context, node: &Node) -> Vec<Request> {
@@ -116,8 +121,8 @@ fn requests(context: &Context, node: &Node) -> Vec<Request> {
         .copied()
         .into_iter()
         .find(|child| matches!(child.kind, NodeKind::ClassBody | NodeKind::EnumBody));
-    let before = match (node.kind, body) {
-        (NodeKind::CompilationUnit, _) => {
+    let before = match (node.kind, body, span(node)) {
+        (NodeKind::CompilationUnit, _, _) => {
             semicolons_outside(context, (0, context.length), nodes.iter().copied(), None)
         }
         (
@@ -127,15 +132,16 @@ fn requests(context: &Context, node: &Node) -> Vec<Request> {
             | NodeKind::RecordDecl
             | NodeKind::AnnotationTypeDecl,
             Some(body),
-        ) => body_semicolons(context, body, node),
-        (_, _) => Vec::new(),
+            Some(class),
+        ) => body_semicolons(context, class, body, node),
+        (_, _, _) => Vec::new(),
     };
     let children = nodes.iter().copied().flat_map(|child| {
-        let anonymous = match (node.kind, child.kind) {
-            (NodeKind::NewClass | NodeKind::EnumConstant, NodeKind::ClassBody) => {
-                body_semicolons(context, child, node)
+        let anonymous = match (node.kind, child.kind, span(child)) {
+            (NodeKind::NewClass | NodeKind::EnumConstant, NodeKind::ClassBody, Some(class)) => {
+                body_semicolons(context, class, child, node)
             }
-            (_, _) => Vec::new(),
+            (_, _, _) => Vec::new(),
         };
         let empty = match (node.kind, child.kind, span(child)) {
             (
@@ -423,6 +429,18 @@ mod tests {
             ),
             ("enum E { X(1) { ; } }\n", "enum E { X(1) { ; } }\n"),
             ("enum E { X() { ; } }\n", "enum E { X() {} }\n"),
+            (
+                "@B(f(() -> { g(); })) class A {}\n",
+                "@B(f(() -> { g()})) class A {}\n",
+            ),
+            (
+                "class A { Object o = new @B(f(() -> { g(); })) A() {}; }\n",
+                "class A { Object o = new @B(f(() -> { g(); })) A() {}; }\n",
+            ),
+            (
+                "enum E { @B(f(() -> { g(); })) X(1) {} }\n",
+                "enum E { @B(f(() -> { g(); })) X(1) {} }\n",
+            ),
             ("class A { void f() { ; } }\n", "class A { void f() {} }\n"),
             (
                 "class A { void f() {\n  ;\n} }\n",
