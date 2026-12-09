@@ -676,37 +676,9 @@ fn annotated(annotations: &[Annotation], decoded: &Translated) -> Result<String,
 fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<String, Unformatted> {
     match rest {
         [] => Ok(printed),
-        [
-            Rest::Dotted(_, Dotted::Select(Select::Field(name))),
-            rest @ ..,
-        ] => selected(
-            format!(
-                "{printed}.{}",
-                decoded.decoded(name.token.start, name.token.end)
-            ),
-            rest,
-            decoded,
-        ),
-        [
-            Rest::Dotted(
-                _,
-                Dotted::Select(Select::Invoked(Invoked {
-                    arguments,
-                    name,
-                    call,
-                })),
-            ),
-            rest @ ..,
-        ] => applied(
-            format!(
-                "{printed}.{}{}",
-                explicit(arguments.as_ref(), decoded)?,
-                decoded.decoded(name.token.start, name.token.end)
-            ),
-            call,
-            decoded,
-        )
-        .and_then(|printed| selected(printed, rest, decoded)),
+        [Rest::Dotted(_, Dotted::Select(select)), rest @ ..] => {
+            chosen(printed, select, decoded).and_then(|printed| selected(printed, rest, decoded))
+        }
         [Rest::Index(Index { index, .. }), rest @ ..] => assigned(index, NO_PREC, decoded)
             .map(|index| format!("{printed}[{index}]"))
             .and_then(|printed| selected(printed, rest, decoded)),
@@ -716,6 +688,28 @@ fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<Stri
         [Rest::Reference(reference), rest @ ..] => referenced(printed, reference, decoded)
             .and_then(|printed| selected(printed, rest, decoded)),
         _ => Err(Unformatted::Deferred),
+    }
+}
+
+fn chosen(printed: String, select: &Select, decoded: &Translated) -> Result<String, Unformatted> {
+    match select {
+        Select::Field(name) => Ok(format!(
+            "{printed}.{}",
+            decoded.decoded(name.token.start, name.token.end)
+        )),
+        Select::Invoked(Invoked {
+            arguments,
+            name,
+            call,
+        }) => applied(
+            format!(
+                "{printed}.{}{}",
+                explicit(arguments.as_ref(), decoded)?,
+                decoded.decoded(name.token.start, name.token.end)
+            ),
+            call,
+            decoded,
+        ),
     }
 }
 
