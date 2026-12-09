@@ -1,19 +1,44 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
-use super::declarations::NODE;
+use super::declarations::{Declaration, NODE};
 use super::{
     CLOSE, Direction, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO,
 };
 use crate::parser::grammar::Lexeme;
+use crate::parser::instanceof::TestedType;
 use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{
     Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
 };
 
+#[derive(Clone, Copy)]
+pub(super) enum DeclaredType<'a> {
+    OrVoid(&'a TypeOrVoid),
+    Type(&'a Type),
+}
+
+impl<'a> DeclaredType<'a> {
+    pub(super) fn tested(ty: &'a TestedType) -> Option<Self> {
+        match ty {
+            TestedType::Void(void) => Some(DeclaredType::OrVoid(void.as_ref())),
+            TestedType::Type {
+                ty,
+                arguments: None,
+                rest,
+                referenced: None,
+            } if rest.selected.is_empty() && rest.bracketed.is_none() => {
+                Some(DeclaredType::Type(ty.as_ref()))
+            }
+            TestedType::Type { .. } => None,
+        }
+    }
+}
+
 pub(super) struct Declared<'a> {
+    pub(super) kind: Declaration,
     pub(super) modifiers: Option<(&'a [Modifier], &'a Node, Direction)>,
-    pub(super) ty: &'a TypeOrVoid,
+    pub(super) ty: DeclaredType<'a>,
     pub(super) ty_node: &'a Node,
     pub(super) varargs: Option<(&'a [Annotation], &'a Lexeme)>,
     pub(super) name: Option<&'a Lexeme>,
@@ -28,7 +53,20 @@ impl<'a> Visitor<'a> {
         {
             let type_break = self.builder.tag();
             let annotation_break = self.builder.tag();
-            self.builder.add(OPEN_ZERO)?;
+            let annotated = declared.modifiers.is_some_and(|(_, modifiers, _)| {
+                self.split_modifiers(modifiers)
+                    .0
+                    .iter()
+                    .filter_map(NODE)
+                    .count()
+                    > 0
+            });
+            match (declared.kind, annotated) {
+                (Declaration::Parameter, true) => self.builder.add(OPEN_PLUS_FOUR)?,
+                (Declaration::Parameter | Declaration::Field | Declaration::Local, _) => {
+                    self.builder.add(OPEN_ZERO)?;
+                }
+            }
             let annotations = match declared.modifiers {
                 Some((typed, modifiers, direction)) => {
                     self.typed_modifiers(typed, modifiers, direction, Some(annotation_break))?
@@ -43,42 +81,46 @@ impl<'a> Visitor<'a> {
                 self.builder.add(FILL_SPACE)?;
             }
             match declared.ty {
-                TypeOrVoid::Type(Type {
-                    base:
-                        Base {
-                            annotations,
-                            kind:
-                                BaseKind::Class(ClassType {
-                                    name:
-                                        TypeName {
-                                            lexeme,
-                                            kind: NameKind::Var,
-                                        },
-                                    arguments: None,
-                                    members,
-                                }),
-                        },
-                    ..
-                }) if annotations.is_empty() && members.is_empty() => {
-                    self.token(&lexeme.token, ZERO, None)?;
-                }
-                TypeOrVoid::Type(typed) => {
-                    for base in ty
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .take(1)
-                        .filter(|_| !typed.dimensions.is_empty())
-                        .chain(std::iter::once(ty).filter(|_| typed.dimensions.is_empty()))
-                    {
-                        self.typed_base(&typed.base, base)?;
+                DeclaredType::OrVoid(TypeOrVoid::Type(typed)) | DeclaredType::Type(typed) => {
+                    match typed {
+                        Type {
+                            base:
+                                Base {
+                                    annotations,
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    lexeme,
+                                                    kind: NameKind::Var,
+                                                },
+                                            arguments: None,
+                                            members,
+                                        }),
+                                },
+                            ..
+                        } if annotations.is_empty() && members.is_empty() => {
+                            self.token(&lexeme.token, ZERO, None)?;
+                        }
+                        typed => {
+                            for base in ty
+                                .children
+                                .iter()
+                                .filter_map(NODE)
+                                .take(1)
+                                .filter(|_| !typed.dimensions.is_empty())
+                                .chain(std::iter::once(ty).filter(|_| typed.dimensions.is_empty()))
+                            {
+                                self.typed_base(&typed.base, base)?;
+                            }
+                            self.builder.add(OPEN_PLUS_FOUR)?;
+                            self.typed_dimensions(&typed.dimensions, ty)?;
+                            self.declared_varargs(declared.varargs, node)?;
+                            self.builder.add(CLOSE)?;
+                        }
                     }
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.typed_dimensions(&typed.dimensions, ty)?;
-                    self.declared_varargs(declared.varargs, node)?;
-                    self.builder.add(CLOSE)?;
                 }
-                TypeOrVoid::Void { .. } => {
+                DeclaredType::OrVoid(TypeOrVoid::Void { .. }) => {
                     self.scan(ty)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.declared_varargs(declared.varargs, node)?;

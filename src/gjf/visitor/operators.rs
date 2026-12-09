@@ -1,11 +1,12 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::BreakMode;
 use super::declarations::NODE;
+use super::declared::DeclaredType;
 use super::expressions::Items;
 use super::{CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::grammar::Lexeme;
-use crate::parser::instanceof::{Target, Tested, TestedType};
+use crate::parser::instanceof::{Target, TestedType};
 use crate::parser::modifiers::Modifier;
 use crate::parser::operators::{Assigned, Conditioned, Operation};
 use crate::parser::syntax::{Node, NodeKind};
@@ -178,11 +179,13 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)
             }
             Operation::TypeTest(left, keyword, Target::Type(tested)) => match &tested.ty {
-                TestedType::Void(void) => {
-                    self.typed_type_test(left, keyword, tested, node, |visitor, target| {
-                        visitor.typed_type_or_void(void.as_ref(), target)
-                    })
-                }
+                TestedType::Void(void) => self.typed_type_test(
+                    left,
+                    keyword,
+                    &tested.modifiers.modifiers,
+                    node,
+                    |visitor, target| visitor.typed_type_or_void(void.as_ref(), target),
+                ),
                 TestedType::Type {
                     ty,
                     arguments: None,
@@ -199,13 +202,45 @@ impl<'a> Visitor<'a> {
                                 BaseKind::Primitive(_) => true,
                             }) =>
                 {
-                    self.typed_type_test(left, keyword, tested, node, |visitor, target| {
-                        visitor.typed_type(ty.as_ref(), target)
-                    })
+                    self.typed_type_test(
+                        left,
+                        keyword,
+                        &tested.modifiers.modifiers,
+                        node,
+                        |visitor, target| visitor.typed_type(ty.as_ref(), target),
+                    )
                 }
                 TestedType::Type { .. } => self.scan(node),
             },
-            Operation::TypeTest(..) => self.scan(node),
+            Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => {
+                match DeclaredType::tested(&tested.ty) {
+                    Some(ty) => {
+                        self.typed_type_test(left, keyword, &[], node, |visitor, pattern| {
+                            visitor.typed_binding(&tested.modifiers, ty, name, pattern)
+                        })
+                    }
+                    None => self.scan(node),
+                }
+            }
+            Operation::TypeTest(left, keyword, Target::Record(tested, components)) => {
+                match DeclaredType::tested(&tested.ty) {
+                    Some(ty) => {
+                        self.typed_type_test(left, keyword, &[], node, |visitor, pattern| {
+                            visitor.typed_record_pattern(
+                                components,
+                                pattern,
+                                |visitor, deconstructor| match ty {
+                                    DeclaredType::OrVoid(ty) => {
+                                        visitor.typed_type_or_void(ty, deconstructor)
+                                    }
+                                    DeclaredType::Type(ty) => visitor.typed_type(ty, deconstructor),
+                                },
+                            )
+                        })
+                    }
+                    None => self.scan(node),
+                }
+            }
         }
     }
 
@@ -213,42 +248,33 @@ impl<'a> Visitor<'a> {
         &mut self,
         left: &'a Operation,
         keyword: &'a Lexeme,
-        tested: &'a Tested,
+        annotations: &'a [Modifier],
         node: &'a Node,
-        visit: impl Fn(&mut Self, &'a Node) -> Result<(), Unformatted>,
+        visit: impl FnOnce(&mut Self, &'a Node) -> Result<(), Unformatted>,
     ) -> Result<(), Unformatted> {
+        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+        let (expression, rest) = parts.split_first().ok_or(Unformatted::Deferred)?;
+        let (target, modifiers) = rest.split_last().ok_or(Unformatted::Deferred)?;
         self.sync(node)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
-        for ((expression, modifiers), target) in node
-            .children
+        self.typed_operation(left, expression)?;
+        self.builder.add(SPACE_BREAK)?;
+        self.builder.add(OPEN_ZERO)?;
+        self.token(&keyword.token, ZERO, None)?;
+        self.builder.add(SPACE_BREAK)?;
+        let annotation_nodes = modifiers
             .iter()
-            .filter_map(NODE)
-            .zip(node.children.iter().filter_map(NODE).skip(1))
-            .zip(node.children.iter().filter_map(NODE).skip(2))
-            .take(1)
-        {
-            self.typed_operation(left, expression)?;
-            self.builder.add(SPACE_BREAK)?;
-            self.builder.add(OPEN_ZERO)?;
-            self.token(&keyword.token, ZERO, None)?;
-            self.builder.add(SPACE_BREAK)?;
-            let annotation_nodes = modifiers
-                .children
-                .iter()
-                .filter_map(NODE)
-                .filter(|child| child.kind == NodeKind::Annotation);
-            for (modifier, annotation_node) in
-                tested.modifiers.modifiers.iter().zip(annotation_nodes)
-            {
-                let Modifier::Annotation(annotation) = modifier else {
-                    return Err(Unformatted::Deferred);
-                };
-                self.typed_annotation(annotation, annotation_node)?;
-                self.builder.add(FILL_SPACE)?;
-            }
-            visit(self, target)?;
-            self.builder.add(CLOSE)?;
+            .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
+            .filter(|child| child.kind == NodeKind::Annotation);
+        for (modifier, annotation_node) in annotations.iter().zip(annotation_nodes) {
+            let Modifier::Annotation(annotation) = modifier else {
+                return Err(Unformatted::Deferred);
+            };
+            self.typed_annotation(annotation, annotation_node)?;
+            self.builder.add(FILL_SPACE)?;
         }
+        visit(self, target)?;
+        self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)
     }
 }

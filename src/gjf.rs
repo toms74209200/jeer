@@ -611,6 +611,42 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/instanceof-binding-annotation-array-creation-value/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-binding-annotation-array-creation-value/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/instanceof-void-record-pattern/input.java"),
+                include_str!("../tests/fixtures/gjf/instanceof-void-record-pattern/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/void-instanceof-pattern-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/void-instanceof-pattern-after-newline/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/case-label-void-pattern/input.java"),
+                include_str!("../tests/fixtures/gjf/case-label-void-pattern/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-array-method-reference-patterns/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-array-method-reference-patterns/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/case-label-void-record-pattern/input.java"),
+                include_str!("../tests/fixtures/gjf/case-label-void-record-pattern/expected.java"),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/decl-modifier-annotation-array-creation-values/input.java"
                 ),
                 include_str!(
@@ -3124,7 +3160,10 @@ mod tests {
 
     #[test]
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
-        let cases = ["/// `a \u{2028}b`\nclass A {}\n"];
+        let cases = [
+            "/// `a \u{2028}b`\nclass A {}\n",
+            "class A {\n  void f() {\n    x = a instanceof B[].x y;\n  }\n}\n",
+        ];
         for input in cases {
             let unit = parser::parse(input).ok();
 

@@ -2,7 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
-use super::declared::Declared;
+use super::declared::{Declared, DeclaredType};
 use super::expressions::Argued;
 use super::statements::Collapse;
 use super::{
@@ -504,7 +504,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn split_modifiers(&self, modifiers: &'a Node) -> (&'a [Element], Vec<&'a Node>) {
+    pub(super) fn split_modifiers(&self, modifiers: &'a Node) -> (&'a [Element], Vec<&'a Node>) {
         let items = modifiers.children.as_slice();
         let suffix = items
             .iter()
@@ -2931,12 +2931,13 @@ impl<'a> Visitor<'a> {
                         self.builder.add(OPEN_ZERO)?;
                         self.sync_start(parameter)?;
                         self.typed_declared(Declared {
+                            kind: Declaration::Local,
                             modifiers: Some((
                                 &catch.modifiers.modifiers,
                                 modifiers,
                                 field_annotation_direction(modifiers),
                             )),
-                            ty: catch.first.as_ref(),
+                            ty: DeclaredType::OrVoid(catch.first.as_ref()),
                             ty_node: ty,
                             varargs: None,
                             name: Some(&catch.name),
@@ -2974,8 +2975,9 @@ impl<'a> Visitor<'a> {
                     self.builder.add(SPACE)?;
                     for last in alternatives.iter().skip(catch.rest.len()) {
                         self.typed_declared(Declared {
+                            kind: Declaration::Local,
                             modifiers: None,
-                            ty: last_type.as_ref(),
+                            ty: DeclaredType::OrVoid(last_type.as_ref()),
                             ty_node: last,
                             varargs: None,
                             name: Some(&catch.name),
@@ -3080,9 +3082,9 @@ impl<'a> Visitor<'a> {
                                     self.typed_expression(constant, label)?;
                                 }
                             }
-                            CaseLabel::Pattern(_) => {
+                            CaseLabel::Pattern(pattern) => {
                                 for label in nodes.by_ref().take(1) {
-                                    self.scan(label)?;
+                                    self.typed_pattern(pattern, label)?;
                                 }
                             }
                         }
