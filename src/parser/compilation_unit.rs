@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 68] = [
+        let cases: [Case; 71] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -634,6 +634,18 @@ mod tests {
                     7,
                     "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
                 )),
+            ),
+            (
+                "class C { @A({1 int f() {} }",
+                Err((15, "annotation is missing element value")),
+            ),
+            (
+                "class C { @A({,) int f() {} }",
+                Err((15, "annotation is missing element value")),
+            ),
+            (
+                "<T> @A({,) int f() {}",
+                Err((9, "annotation is missing element value")),
             ),
             ("<T> @ int f() {}", Err((5, "<identifier> expected"))),
             ("<T> @ void f() {}", Err((5, "<identifier> expected"))),
