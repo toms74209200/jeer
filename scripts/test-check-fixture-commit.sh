@@ -80,5 +80,10 @@ expect 2 --rev HEAD extra
 expect 2 --other HEAD
 case=missing
 expect 2 --rev missing
+case=outside-repository
+cd "$work" || exit 2
+export GIT_CEILING_DIRECTORIES="${work%/*}"
+expect 2 --staged
+unset GIT_CEILING_DIRECTORIES
 [ $failures -eq 0 ] && echo "check-fixture-commit: all cases pass"
 [ $failures -eq 0 ]
