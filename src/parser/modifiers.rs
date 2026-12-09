@@ -218,7 +218,15 @@ impl Grammar for ElementValueGrammar {
             Some(TokenKind::Punct(Punct::LBrace)) => {
                 let (open, after) = Any.run(input)?;
                 let (elements, after) = elements(after)?;
-                let (close, rest) = Is(Accept::RightBrace).run(after)?;
+                let (close, rest) = Alt(
+                    Is(Accept::RightBrace),
+                    Fail(
+                        Message::AnnotationMissingElementValue,
+                        Rule::PreviousEnd,
+                        PhantomData,
+                    ),
+                )
+                .run(after)?;
                 Ok((
                     ElementValue::Array {
                         open,

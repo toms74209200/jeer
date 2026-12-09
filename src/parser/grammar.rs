@@ -130,6 +130,7 @@ pub(super) enum Message {
     IntegerTooLarge,
     FloatTooLarge,
     FloatTooSmall,
+    AnnotationMissingElementValue,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -345,6 +346,9 @@ impl Scan<'_> {
             (Some(_), Message::IntegerTooLarge) => "integer number too large".to_owned(),
             (Some(_), Message::FloatTooLarge) => "floating-point number too large".to_owned(),
             (Some(_), Message::FloatTooSmall) => "floating-point number too small".to_owned(),
+            (Some(_), Message::AnnotationMissingElementValue) => {
+                "annotation is missing element value".to_owned()
+            }
             (Some(_), Message::UnnamedMember) => "underscore not allowed here (...)".to_owned(),
             (Some(_), Message::InitializerInInterface) => {
                 "initializers not allowed in interfaces".to_owned()
