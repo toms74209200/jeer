@@ -142,7 +142,7 @@ const ELEMENT: VariableInitializerGrammar = VariableInitializerGrammar;
 type BodyGrammar = Map<Seq<Peek<OneOf>, ClassBodyGrammar>, fn(((), ClassBody)) -> ClassBody>;
 
 const BODY: BodyGrammar = Map(
-    Seq(Peek(OPEN_BRACE), ClassBodyGrammar(TypeContext::Other)),
+    Seq(Peek(OPEN_BRACE), ClassBodyGrammar(TypeContext::Class(None))),
     |((), body)| body,
 );
 

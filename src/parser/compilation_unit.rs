@@ -245,7 +245,7 @@ fn definition<'a>(
             rest
         }
         Some(Start::Member) => {
-            let (member, rest) = MemberGrammar(TypeContext::Other).run(input)?;
+            let (member, rest) = MemberGrammar(TypeContext::Class(None)).run(input)?;
             read.push(Item::Member(Box::new(member)));
             rest
         }
@@ -335,15 +335,14 @@ fn speculated(input: Input<'_>) -> Option<Start> {
             }),
         _ => (Parameters::Untyped, input),
     };
-    let (annotations, after) = ANNOTATIONS.run(after).ok()?;
-    match (kind(after, 0), kind(after, 1), annotations.as_slice()) {
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), []) => Some(Start::Member),
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), [_, ..]) => None,
-        (TokenKind::Keyword(Keyword::Void), _, _) => match (kind(after, 1), kind(after, 2)) {
+    let (_, after) = ANNOTATIONS.run(after).ok()?;
+    match (kind(after, 0), kind(after, 1)) {
+        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
+        (TokenKind::Keyword(Keyword::Void), _) => match (kind(after, 1), kind(after, 2)) {
             (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
             (_, _) => None,
         },
-        (_, _, _) => {
+        (_, _) => {
             let (_, named) = TYPE.run(after).ok()?;
             match (kind(named, 0), kind(named, 1), parameters) {
                 (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), _)
@@ -401,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 46] = [
+        let cases: [Case; 48] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -577,10 +576,21 @@ mod tests {
             ),
             (
                 "<T> @Q B() {}",
-                Err((
-                    0,
-                    "class, interface, annotation type, enum, record, method or field expected",
-                )),
+                Ok(
+                    "(CompilationUnit (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "@P <T> @Q @R B() {}",
+                Ok(
+                    "(CompilationUnit (ConstructorDecl (Modifiers (Annotation (QualifiedName))) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (Annotation (QualifiedName)) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "class A {} <T> @Q A() {}",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody)) (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))",
+                ),
             ),
             (
                 "<T> @1 int f() {}",

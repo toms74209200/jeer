@@ -2816,6 +2816,38 @@ mod tests {
                     "../tests/fixtures/gjf/reject-top-level-method-annotation-type-parameters-then-annotation/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-constructor-type-parameters-then-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-constructor-type-parameters-then-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-constructor-type-parameters-then-annotation-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-constructor-type-parameters-then-annotation-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-comment/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -4361,6 +4393,42 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-top-level-method-annotation-type-parameters-then-annotation/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-constructor-type-parameters-then-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-constructor-type-parameters-then-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-constructor-type-parameters-then-annotation-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-constructor-type-parameters-then-annotation-after-comment/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-comment/expected.error"
                 ),
             ),
         ];

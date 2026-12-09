@@ -315,7 +315,7 @@ fn initializer(context: TypeContext, static_: Option<Lexeme>, input: Input<'_>) 
             PhantomData,
         )
         .run(input),
-        (TypeContext::Record(_), Some(_)) | (TypeContext::Other, _) => {
+        (TypeContext::Record(_), Some(_)) | (TypeContext::Class(_), _) => {
             let (block, rest) = BlockGrammar.run(input)?;
             Ok((Member::Initializer { static_, block }, rest))
         }
@@ -338,12 +338,6 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         (TokenKind::Keyword(Keyword::Void), _, _, _) => Head::Void,
         (
             TokenKind::Identifier,
-            TokenKind::Punct(Punct::LParen),
-            TypeContext::Record(_) | TypeContext::Other,
-            Some(annotation),
-        )
-        | (
-            TokenKind::Identifier,
             TokenKind::Punct(Punct::LBrace),
             TypeContext::Record(_),
             Some(annotation),
@@ -358,8 +352,8 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         (
             TokenKind::Identifier,
             TokenKind::Punct(Punct::LParen),
-            TypeContext::Record(_) | TypeContext::Other,
-            None,
+            TypeContext::Record(_) | TypeContext::Class(_),
+            _,
         ) => Head::Constructor,
         (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), None) => {
             Head::Compact
@@ -382,7 +376,41 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
     match head {
         Head::Constructor => {
             let (name, after) = Any.run(typed)?;
-            method(modifiers, parameters, Returns::Constructor, name, after)
+            let spelled = |lexeme: Lexeme| {
+                typed
+                    .scan
+                    .text
+                    .decoded(lexeme.token.start, lexeme.token.end)
+            };
+            match (context, annotations.first()) {
+                (
+                    TypeContext::Record(class) | TypeContext::Class(Some(class)),
+                    Some(annotation),
+                ) if spelled(class) == spelled(name) => Fail(
+                    Message::IllegalStartOfType,
+                    Rule::Earlier(annotation.at.at),
+                    PhantomData,
+                )
+                .run(typed),
+                (_, _) => method(
+                    Modifiers {
+                        modifiers: modifiers
+                            .modifiers
+                            .into_iter()
+                            .chain(
+                                annotations
+                                    .into_iter()
+                                    .map(|annotation| Modifier::Annotation(Box::new(annotation))),
+                            )
+                            .collect(),
+                        flags: modifiers.flags,
+                    },
+                    parameters,
+                    Returns::Constructor,
+                    name,
+                    after,
+                ),
+            }
         }
         Head::Compact => {
             let ((name, block), rest) = Seq(Any, BlockGrammar).run(typed)?;
@@ -466,7 +494,7 @@ fn field(
 ) -> Ran<'_, Member> {
     let scope = match context {
         TypeContext::Interface => Scope::Constant,
-        TypeContext::Record(_) | TypeContext::Other => Scope::Member,
+        TypeContext::Record(_) | TypeContext::Class(_) => Scope::Member,
     };
     let (declarators, after) = declarators(VariableType::Explicit, scope, input)?;
     let (semicolon, rest) = SEMICOLON.run(after)?;
@@ -478,15 +506,17 @@ fn field(
             PhantomData,
         )
         .run(rest),
-        (TypeContext::Record(_), true) | (TypeContext::Other | TypeContext::Interface, _) => Ok((
-            Member::Field(Box::new(Field {
-                modifiers,
-                ty,
-                declarators,
-                semicolon,
-            })),
-            rest,
-        )),
+        (TypeContext::Record(_), true) | (TypeContext::Class(_) | TypeContext::Interface, _) => {
+            Ok((
+                Member::Field(Box::new(Field {
+                    modifiers,
+                    ty,
+                    declarators,
+                    semicolon,
+                })),
+                rest,
+            ))
+        }
     }
 }
 
@@ -1013,21 +1043,43 @@ impl From<Method> for Tree {
             ],
             Body::Abstract(semicolon) => vec![Piece::Token(semicolon)],
         };
+        let opened = method
+            .parameters
+            .as_ref()
+            .map_or(usize::MAX, |parameters| parameters.open.at);
+        let (leading, appended): (Vec<Modifier>, Vec<Modifier>) = method
+            .modifiers
+            .modifiers
+            .into_iter()
+            .partition(|modifier| match modifier {
+                Modifier::Annotation(annotation) => annotation.at.at < opened,
+                Modifier::Keyword(_) => true,
+            });
         Tree {
             kind,
-            children: std::iter::once(Piece::Tree(Tree::from(method.modifiers)))
-                .chain(method.parameters.map(Piece::from))
-                .chain(returns)
-                .chain([Piece::Token(method.name), Piece::from(method.formals)])
-                .chain(
-                    method
-                        .dimensions
-                        .into_iter()
-                        .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
-                )
-                .chain(throws)
-                .chain(body)
-                .collect(),
+            children: std::iter::once(Piece::Tree(Tree::from(Modifiers {
+                modifiers: leading,
+                flags: method.modifiers.flags,
+            })))
+            .chain(method.parameters.map(Piece::from))
+            .chain(
+                Tree::from(Modifiers {
+                    modifiers: appended,
+                    flags: Vec::new(),
+                })
+                .children,
+            )
+            .chain(returns)
+            .chain([Piece::Token(method.name), Piece::from(method.formals)])
+            .chain(
+                method
+                    .dimensions
+                    .into_iter()
+                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+            )
+            .chain(throws)
+            .chain(body)
+            .collect(),
         }
     }
 }
@@ -1157,7 +1209,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 65] = [
+        let cases: [Case; 76] = [
             (
                 "interface I { {} }",
                 Err((14, "initializers not allowed in interfaces")),
@@ -1290,6 +1342,64 @@ mod tests {
             (
                 "class A { <T> @A A() {} }",
                 Err((14, "illegal start of type")),
+            ),
+            (
+                "class A { <T> @Q B() {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))))",
+                ),
+            ),
+            (
+                "class A { public @P <T> @Q @R(1) B() {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers (Annotation (QualifiedName))) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (Annotation (QualifiedName) (AnnotationArguments (Literal))) (FormalParameters) (Block)))))",
+                ),
+            ),
+            (
+                "class A { <T> @Q \\u0041() {} }",
+                Err((14, "illegal start of type")),
+            ),
+            (
+                "class A { class B { <T> @Q B() {} } }",
+                Err((24, "illegal start of type")),
+            ),
+            (
+                "class A { class B { <T> @Q A() {} } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))))))",
+                ),
+            ),
+            (
+                "enum E { X; <T> @Q E() {} }",
+                Err((16, "illegal start of type")),
+            ),
+            (
+                "enum E { X; <T> @Q B() {} }",
+                Ok(
+                    "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers)) (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))))",
+                ),
+            ),
+            (
+                "enum E { X { <T> @Q E() {} } }",
+                Ok(
+                    "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { Object o = new Object() { <T> @Q A() {} }; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (NewClass (ClassType) (Arguments) (ClassBody (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))))))))",
+                ),
+            ),
+            (
+                "record R() { <T> @Q B() {} }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))))",
+                ),
+            ),
+            (
+                "record R() { <T> @Q R() {} }",
+                Err((17, "illegal start of type")),
             ),
             (
                 "class A { <T> void f() {} }",

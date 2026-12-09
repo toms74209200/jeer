@@ -259,7 +259,7 @@ const DECLARATION_EXPECTED: &str =
 enum TypeContext {
     Record(grammar::Lexeme),
     Interface,
-    Other,
+    Class(Option<grammar::Lexeme>),
 }
 
 #[cfg(test)]

@@ -186,7 +186,7 @@ impl Grammar for TypeDeclarationGrammar {
                 .run(after)?;
                 let (implements, after) = TypeList(IMPLEMENTS).run(after)?;
                 let (permits, after) = permits(sealing, after)?;
-                let (body, rest) = ClassBodyGrammar(TypeContext::Other).run(after)?;
+                let (body, rest) = ClassBodyGrammar(TypeContext::Class(Some(name))).run(after)?;
                 Ok((
                     TypeDeclaration {
                         modifiers,
@@ -624,7 +624,7 @@ fn enumerated<'a>(
             Fail(Message::EnumConstantExpected, Rule::Current, PhantomData).run(after)
         }
         (Placement::Member | Placement::Unknown, Section::Members) => {
-            let (member, after) = MemberGrammar(TypeContext::Other).run(after)?;
+            let (member, after) = MemberGrammar(TypeContext::Class(Some(name))).run(after)?;
             read.push(EnumItem::Member(member));
             enumerated(name, section, read, after)
         }
@@ -693,7 +693,7 @@ impl Grammar for EnumConstantGrammar {
         };
         let (arguments, after) = Opt(CallGrammar).run(after)?;
         let (body, rest) = Opt(Map(
-            Seq(Peek(LEFT_BRACE), ClassBodyGrammar(TypeContext::Other)),
+            Seq(Peek(LEFT_BRACE), ClassBodyGrammar(TypeContext::Class(None))),
             |((), body)| body,
         ))
         .run(after)?;
