@@ -219,6 +219,20 @@ impl<'a> From<&'a Member> for BodyMember<'a> {
     }
 }
 
+enum UnitItem<'a> {
+    Member(BodyMember<'a>),
+    Emitted(&'a Item),
+}
+
+fn unit_item(implicit: bool, item: &Item) -> UnitItem<'_> {
+    match (implicit, item) {
+        (true, Item::Empty(semicolon)) => UnitItem::Member(BodyMember::Empty(semicolon)),
+        (true, Item::Declaration(declaration)) => UnitItem::Member(BodyMember::Type(declaration)),
+        (_, Item::Member(member)) => UnitItem::Member(BodyMember::from(&**member)),
+        (_, _) => UnitItem::Emitted(item),
+    }
+}
+
 struct Declarator<'a> {
     name: &'a Token,
     dims: &'a [Element],
@@ -264,17 +278,15 @@ impl<'a> Visitor<'a> {
             .enumerate()
             .map(|(index, (item, node))| (index, item, node))
             .collect();
-        let (members, emitted): (Vec<_>, Vec<_>) = items
-            .iter()
-            .map(|&(index, item, node)| match (implicit, item) {
-                (true, Item::Empty(semicolon)) => Ok((BodyMember::Empty(semicolon), node)),
-                (true, Item::Declaration(declaration)) => Ok((BodyMember::Type(declaration), node)),
-                (_, Item::Member(member)) => Ok((BodyMember::from(&**member), node)),
-                (_, _) => Err((index, item, node)),
-            })
-            .partition(Result::is_ok);
-        let members: Vec<(BodyMember<'a>, &'a Node)> = members.into_iter().flatten().collect();
-        for (index, item, node) in emitted.into_iter().filter_map(Result::err) {
+        let mut members: Vec<(BodyMember<'a>, &'a Node)> = Vec::new();
+        let mut emitted: Vec<(usize, &'a Item, &'a Node)> = Vec::new();
+        for &(index, item, node) in &items {
+            match unit_item(implicit, item) {
+                UnitItem::Member(member) => members.push((member, node)),
+                UnitItem::Emitted(item) => emitted.push((index, item, node)),
+            }
+        }
+        for (index, item, node) in emitted {
             let after_first = packaged > 0 || index > 0;
             match item {
                 Item::Import { keyword, body } => {
