@@ -719,7 +719,7 @@ fn supered(
     match suffix {
         SuperSuffix::Reference(reference) => referenced(printed, reference, decoded),
         SuperSuffix::Select(_, select) => chosen(printed, select, decoded),
-        SuperSuffix::Call(_) => Err(Unformatted::Deferred),
+        SuperSuffix::Call(call) => applied(printed, call, decoded),
     }
 }
 
