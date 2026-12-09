@@ -409,16 +409,14 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                                 decoded.decoded(this.token.start, this.token.end)
                             )),
                             Qualified::Created(inner) => created(selected, inner, decoded),
-                            Qualified::Super(keyword, SuperSuffix::Reference(reference)) => {
-                                referenced(
-                                    format!(
-                                        "{selected}.{}",
-                                        decoded.decoded(keyword.token.start, keyword.token.end)
-                                    ),
-                                    reference,
-                                    decoded,
-                                )
-                            }
+                            Qualified::Super(keyword, suffix) => supered(
+                                format!(
+                                    "{selected}.{}",
+                                    decoded.decoded(keyword.token.start, keyword.token.end)
+                                ),
+                                suffix,
+                                decoded,
+                            ),
                             _ => Err(Unformatted::Deferred),
                         },
                         Some(End::Index(Index { index, .. })) => assigned(index, NO_PREC, decoded)
@@ -498,9 +496,9 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                 _ => Err(Unformatted::Deferred),
             },
             Head::This(this, None) => Ok(decoded.decoded(this.token.start, this.token.end)),
-            Head::Super(keyword, SuperSuffix::Reference(reference)) => referenced(
+            Head::Super(keyword, suffix) => supered(
                 decoded.decoded(keyword.token.start, keyword.token.end),
-                reference,
+                suffix,
                 decoded,
             ),
             _ => Err(Unformatted::Deferred),
@@ -710,6 +708,18 @@ fn chosen(printed: String, select: &Select, decoded: &Translated) -> Result<Stri
             call,
             decoded,
         ),
+    }
+}
+
+fn supered(
+    printed: String,
+    suffix: &SuperSuffix,
+    decoded: &Translated,
+) -> Result<String, Unformatted> {
+    match suffix {
+        SuperSuffix::Reference(reference) => referenced(printed, reference, decoded),
+        SuperSuffix::Select(_, select) => chosen(printed, select, decoded),
+        SuperSuffix::Call(_) => Err(Unformatted::Deferred),
     }
 }
 
