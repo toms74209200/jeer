@@ -373,6 +373,14 @@ mod tests {
                 ),
             ),
             (Profile::GjfReflow, "class A {", Err((1, 10))),
+            (
+                Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/expr-tabular-array-creation-rows/input.java"),
+                Ok(include_str!(
+                    "../tests/fixtures/gjf/expr-tabular-array-creation-rows/expected.java"
+                )
+                .to_owned()),
+            ),
         ];
         for (profile, source, expected) in cases {
             let formatted = profile.pipeline()(source).map_err(|r| (r.line, r.column));
