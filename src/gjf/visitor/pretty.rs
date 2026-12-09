@@ -12,7 +12,8 @@ use crate::parser::names::{self, Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
 use crate::parser::patterns::{Components, Pattern};
 use crate::parser::selectors::{
-    Call, Dotted, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest, Segment, Select,
+    Call, Dotted, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest, Segment,
+    Select, SuperSuffix,
 };
 use crate::parser::types::{
     Argument as TypeArgument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Dimension,
@@ -408,6 +409,16 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                                 decoded.decoded(this.token.start, this.token.end)
                             )),
                             Qualified::Created(inner) => created(selected, inner, decoded),
+                            Qualified::Super(keyword, SuperSuffix::Reference(reference)) => {
+                                referenced(
+                                    format!(
+                                        "{selected}.{}",
+                                        decoded.decoded(keyword.token.start, keyword.token.end)
+                                    ),
+                                    reference,
+                                    decoded,
+                                )
+                            }
                             _ => Err(Unformatted::Deferred),
                         },
                         Some(End::Index(Index { index, .. })) => assigned(index, NO_PREC, decoded)
@@ -487,6 +498,11 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
                 _ => Err(Unformatted::Deferred),
             },
             Head::This(this, None) => Ok(decoded.decoded(this.token.start, this.token.end)),
+            Head::Super(keyword, SuperSuffix::Reference(reference)) => referenced(
+                decoded.decoded(keyword.token.start, keyword.token.end),
+                reference,
+                decoded,
+            ),
             _ => Err(Unformatted::Deferred),
         }
         .and_then(|printed| selected(printed, rest, decoded)),
@@ -697,23 +713,26 @@ fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<Stri
         [Rest::Dotted(_, Dotted::Created(inner)), rest @ ..] => {
             created(printed, inner, decoded).and_then(|printed| selected(printed, rest, decoded))
         }
-        [
-            Rest::Reference(Reference {
-                arguments, name, ..
-            }),
-            rest @ ..,
-        ] => explicit(arguments.as_ref(), decoded).and_then(|arguments| {
-            selected(
-                format!(
-                    "{printed}::{arguments}{}",
-                    decoded.decoded(name.token.start, name.token.end)
-                ),
-                rest,
-                decoded,
-            )
-        }),
+        [Rest::Reference(reference), rest @ ..] => referenced(printed, reference, decoded)
+            .and_then(|printed| selected(printed, rest, decoded)),
         _ => Err(Unformatted::Deferred),
     }
+}
+
+fn referenced(
+    printed: String,
+    reference: &Reference,
+    decoded: &Translated,
+) -> Result<String, Unformatted> {
+    let Reference {
+        arguments, name, ..
+    } = reference;
+    explicit(arguments.as_ref(), decoded).map(|arguments| {
+        format!(
+            "{printed}::{arguments}{}",
+            decoded.decoded(name.token.start, name.token.end)
+        )
+    })
 }
 
 fn explicit(
