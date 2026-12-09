@@ -195,11 +195,17 @@ impl<'a> From<&'a Component> for Formal<'a> {
 }
 
 #[derive(Clone, Copy)]
+enum Appended {
+    Once,
+    Twice,
+}
+
+#[derive(Clone, Copy)]
 enum BodyMember<'a> {
     Empty(&'a Lexeme),
     Type(&'a TypeDeclaration),
     Field(&'a Field),
-    Method(&'a Method),
+    Method(&'a Method, Appended),
     Initializer(Option<&'a Lexeme>, &'a Block),
     Compact(&'a Lexeme, &'a Block),
 }
@@ -210,7 +216,7 @@ impl<'a> From<&'a Member> for BodyMember<'a> {
             Member::Empty(semicolon) => BodyMember::Empty(semicolon),
             Member::Type(declaration) => BodyMember::Type(declaration),
             Member::Field(field) => BodyMember::Field(field),
-            Member::Method(method) => BodyMember::Method(method),
+            Member::Method(method) => BodyMember::Method(method, Appended::Once),
             Member::Initializer { static_, block } => {
                 BodyMember::Initializer(static_.as_ref(), block)
             }
@@ -228,7 +234,10 @@ fn unit_item(implicit: bool, item: &Item) -> UnitItem<'_> {
     match (implicit, item) {
         (true, Item::Empty(semicolon)) => UnitItem::Member(BodyMember::Empty(semicolon)),
         (true, Item::Declaration(declaration)) => UnitItem::Member(BodyMember::Type(declaration)),
-        (_, Item::Member(member)) => UnitItem::Member(BodyMember::from(&**member)),
+        (_, Item::Member(member)) => UnitItem::Member(match &**member {
+            Member::Method(method) => BodyMember::Method(method, Appended::Twice),
+            member => BodyMember::from(member),
+        }),
         (_, _) => UnitItem::Emitted(item),
     }
 }
@@ -1199,9 +1208,9 @@ impl<'a> Visitor<'a> {
                     self.typed_field(field, node)?;
                     Ok(Some(gets_blank))
                 }
-                BodyMember::Method(method) => {
+                BodyMember::Method(method, appended) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.typed_method(method, node)?;
+                    self.typed_method(method, appended, node)?;
                     Ok(Some(gets_blank))
                 }
                 BodyMember::Initializer(static_, block) => {
@@ -3447,7 +3456,12 @@ impl<'a> Visitor<'a> {
         self.token(&block.close.token, PLUS_TWO, None)
     }
 
-    fn typed_method(&mut self, method: &'a Method, node: &'a Node) -> Result<(), Unformatted> {
+    fn typed_method(
+        &mut self,
+        method: &'a Method,
+        appended: Appended,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
         self.markdown_javadoc(node)?;
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let of = |kind: NodeKind| {
@@ -3504,9 +3518,13 @@ impl<'a> Visitor<'a> {
             (Some(_), Returns::Void { .. } | Returns::Value(_), 0) => {
                 (type_annotations, Vec::new())
             }
-            (Some(_), Returns::Void { .. } | Returns::Value(_), _) => {
-                (type_annotations, own_annotations)
-            }
+            (Some(_), Returns::Void { .. } | Returns::Value(_), _) => (
+                type_annotations,
+                match appended {
+                    Appended::Once => own_annotations,
+                    Appended::Twice => own_annotations.repeat(2),
+                },
+            ),
         };
         self.builder.add(OPEN_PLUS_FOUR)?;
         let before_name = self.builder.tag();
