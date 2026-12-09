@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 62] = [
+        let cases: [Case; 68] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -597,6 +597,42 @@ mod tests {
                 Err((
                     0,
                     "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @this int f() {}",
+                Err((
+                    5,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "<T> @assert int f() {}",
+                Err((
+                    5,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "<T> @enum int f() {}",
+                Err((
+                    5,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            ("<T> @_ int f() {}", Err((5, "underscore not allowed here"))),
+            (
+                "<T> @A.this int f() {}",
+                Err((
+                    7,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "<T> @A.assert int f() {}",
+                Err((
+                    7,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
                 )),
             ),
             ("<T> @ int f() {}", Err((5, "<identifier> expected"))),
