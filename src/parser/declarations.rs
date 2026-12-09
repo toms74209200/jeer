@@ -108,6 +108,7 @@ pub(crate) enum Member {
     },
     Compact {
         modifiers: Modifiers,
+        parameters: Option<Box<TypeParameters>>,
         name: Lexeme,
         block: Block,
     },
@@ -192,10 +193,14 @@ enum Start {
 }
 
 enum Head {
-    Constructor,
-    Compact,
+    Constructor(Shape),
     Void,
     Typed,
+}
+
+enum Shape {
+    Formals,
+    Compact,
 }
 
 const THROWS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Throws)]);
@@ -338,25 +343,12 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         (TokenKind::Keyword(Keyword::Void), _, _, _) => Head::Void,
         (
             TokenKind::Identifier,
-            TokenKind::Punct(Punct::LBrace),
-            TypeContext::Record(_),
-            Some(annotation),
-        ) => {
-            return Fail(
-                Message::IllegalStartOfType,
-                Rule::Earlier(annotation.at.at),
-                PhantomData,
-            )
-            .run(typed);
-        }
-        (
-            TokenKind::Identifier,
             TokenKind::Punct(Punct::LParen),
             TypeContext::Record(_) | TypeContext::Class(_),
             _,
-        ) => Head::Constructor,
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), None) => {
-            Head::Compact
+        ) => Head::Constructor(Shape::Formals),
+        (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), _) => {
+            Head::Constructor(Shape::Compact)
         }
         (
             TokenKind::Identifier,
@@ -374,7 +366,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         (_, _, _, _) => Head::Typed,
     };
     match head {
-        Head::Constructor => {
+        Head::Constructor(shape) => {
             let (name, after) = Any.run(typed)?;
             let spelled = |lexeme: Lexeme| {
                 typed
@@ -392,8 +384,8 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
                     PhantomData,
                 )
                 .run(typed),
-                (_, _) => method(
-                    Modifiers {
+                (_, _) => {
+                    let modifiers = Modifiers {
                         modifiers: modifiers
                             .modifiers
                             .into_iter()
@@ -404,24 +396,26 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
                             )
                             .collect(),
                         flags: modifiers.flags,
-                    },
-                    parameters,
-                    Returns::Constructor,
-                    name,
-                    after,
-                ),
+                    };
+                    match shape {
+                        Shape::Formals => {
+                            method(modifiers, parameters, Returns::Constructor, name, after)
+                        }
+                        Shape::Compact => {
+                            let (block, rest) = BlockGrammar.run(after)?;
+                            Ok((
+                                Member::Compact {
+                                    modifiers,
+                                    parameters: parameters.map(Box::new),
+                                    name,
+                                    block,
+                                },
+                                rest,
+                            ))
+                        }
+                    }
+                }
             }
-        }
-        Head::Compact => {
-            let ((name, block), rest) = Seq(Any, BlockGrammar).run(typed)?;
-            Ok((
-                Member::Compact {
-                    modifiers,
-                    name,
-                    block,
-                },
-                rest,
-            ))
         }
         Head::Void => {
             let (keyword, after) = Any.run(typed)?;
@@ -966,15 +960,18 @@ impl From<Member> for Tree {
             },
             Member::Compact {
                 modifiers,
+                parameters,
                 name,
                 block,
             } => Tree {
                 kind: NodeKind::CompactConstructorDecl,
-                children: vec![
-                    Piece::Tree(Tree::from(modifiers)),
-                    Piece::Token(name),
-                    Piece::Tree(project(Construct::Block(block))),
-                ],
+                children: headed(modifiers, parameters.map(|parameters| *parameters))
+                    .into_iter()
+                    .chain([
+                        Piece::Token(name),
+                        Piece::Tree(project(Construct::Block(block))),
+                    ])
+                    .collect(),
             },
             Member::Method(method) => Tree::from(*method),
             Member::Field(field) => Tree {
@@ -990,6 +987,32 @@ impl From<Member> for Tree {
             },
         }
     }
+}
+
+fn headed(modifiers: Modifiers, parameters: Option<TypeParameters>) -> Vec<Piece> {
+    let opened = parameters
+        .as_ref()
+        .map_or(usize::MAX, |parameters| parameters.open.at);
+    let (leading, appended): (Vec<Modifier>, Vec<Modifier>) = modifiers
+        .modifiers
+        .into_iter()
+        .partition(|modifier| match modifier {
+            Modifier::Annotation(annotation) => annotation.at.at < opened,
+            Modifier::Keyword(_) => true,
+        });
+    std::iter::once(Piece::Tree(Tree::from(Modifiers {
+        modifiers: leading,
+        flags: modifiers.flags,
+    })))
+    .chain(parameters.map(Piece::from))
+    .chain(
+        Tree::from(Modifiers {
+            modifiers: appended,
+            flags: Vec::new(),
+        })
+        .children,
+    )
+    .collect()
 }
 
 impl From<Method> for Tree {
@@ -1043,43 +1066,21 @@ impl From<Method> for Tree {
             ],
             Body::Abstract(semicolon) => vec![Piece::Token(semicolon)],
         };
-        let opened = method
-            .parameters
-            .as_ref()
-            .map_or(usize::MAX, |parameters| parameters.open.at);
-        let (leading, appended): (Vec<Modifier>, Vec<Modifier>) = method
-            .modifiers
-            .modifiers
-            .into_iter()
-            .partition(|modifier| match modifier {
-                Modifier::Annotation(annotation) => annotation.at.at < opened,
-                Modifier::Keyword(_) => true,
-            });
         Tree {
             kind,
-            children: std::iter::once(Piece::Tree(Tree::from(Modifiers {
-                modifiers: leading,
-                flags: method.modifiers.flags,
-            })))
-            .chain(method.parameters.map(Piece::from))
-            .chain(
-                Tree::from(Modifiers {
-                    modifiers: appended,
-                    flags: Vec::new(),
-                })
-                .children,
-            )
-            .chain(returns)
-            .chain([Piece::Token(method.name), Piece::from(method.formals)])
-            .chain(
-                method
-                    .dimensions
-                    .into_iter()
-                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
-            )
-            .chain(throws)
-            .chain(body)
-            .collect(),
+            children: headed(method.modifiers, method.parameters)
+                .into_iter()
+                .chain(returns)
+                .chain([Piece::Token(method.name), Piece::from(method.formals)])
+                .chain(
+                    method
+                        .dimensions
+                        .into_iter()
+                        .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+                )
+                .chain(throws)
+                .chain(body)
+                .collect(),
         }
     }
 }
@@ -1209,7 +1210,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 76] = [
+        let cases: [Case; 81] = [
             (
                 "interface I { {} }",
                 Err((14, "initializers not allowed in interfaces")),
@@ -1399,6 +1400,34 @@ mod tests {
             ),
             (
                 "record R() { <T> @Q R() {} }",
+                Err((17, "illegal start of type")),
+            ),
+            (
+                "record R() { <T> R {} }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (CompactConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Block)))))",
+                ),
+            ),
+            (
+                "record R() { <T> B {} }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (CompactConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Block)))))",
+                ),
+            ),
+            (
+                "record R() { <T> @Q B {} }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (CompactConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (Block)))))",
+                ),
+            ),
+            (
+                "record R() { public @P <T> @Q @R(1) B {} }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (CompactConstructorDecl (Modifiers (Annotation (QualifiedName))) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (Annotation (QualifiedName) (AnnotationArguments (Literal))) (Block)))))",
+                ),
+            ),
+            (
+                "record R() { <T> @Q R {} }",
                 Err((17, "illegal start of type")),
             ),
             (
