@@ -1,4 +1,4 @@
-use super::annotated::AnnotatedName;
+use super::annotated::{AnnotatedName, AnnotatedReference, Qualifier, Selected, Unreferenced};
 use super::blocks::{
     Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, LocalVariable,
     Modifiers, Resource, Statement, StatementExpressions,
@@ -1390,19 +1390,7 @@ impl From<Operand> for Tree {
                 rest.into_iter()
                     .fold(qualident.on(base), |selected, rest| rest.on(selected))
             }
-            Operand::Annotated(annotations, reference) => {
-                let Tree { kind, children } = Tree::from(*reference);
-                let mut children = children.into_iter();
-                let first = children
-                    .next()
-                    .map(|first| annotated(first, annotations))
-                    .into_iter()
-                    .flatten();
-                Tree {
-                    kind,
-                    children: first.chain(children).collect(),
-                }
-            }
+            Operand::Annotated(_, _, split) => Tree::from(*split),
             Operand::Basic(basic) => Tree::from(*basic),
             Operand::Cast(cast) => {
                 let Cast {
@@ -1454,6 +1442,97 @@ impl From<Operand> for Tree {
                 kind: NodeKind::Postfix,
                 children: vec![Tree::from(*operand).into(), Piece::Token(operator)],
             },
+        }
+    }
+}
+
+impl From<AnnotatedReference> for Tree {
+    fn from(split: AnnotatedReference) -> Self {
+        let AnnotatedReference {
+            annotations: (first, more),
+            qualifier,
+            reference,
+        } = split;
+        let Tree { kind, children } = reference.on(Tree::from(qualifier));
+        let mut children = children.into_iter();
+        let annotated = children
+            .next()
+            .map(|qualifier| annotated(qualifier, std::iter::once(first).chain(more).collect()))
+            .into_iter()
+            .flatten();
+        Tree {
+            kind,
+            children: annotated.chain(children).collect(),
+        }
+    }
+}
+
+impl From<Qualifier> for Tree {
+    fn from(qualifier: Qualifier) -> Self {
+        let named = |name, read| {
+            Tree::from(Named {
+                name,
+                read,
+                rest: Vec::new(),
+            })
+        };
+        match qualifier {
+            Qualifier::Names { name, fields } => named(name, Read::Referenced { fields }),
+            Qualifier::Super(keyword) => Tree {
+                kind: NodeKind::Super,
+                children: vec![Piece::Token(keyword)],
+            },
+            Qualifier::QualifiedSuper {
+                name,
+                segments,
+                dot,
+                keyword,
+            } => Tree {
+                kind: NodeKind::Super,
+                children: vec![
+                    named(
+                        name,
+                        Read::Qualified(Qualident {
+                            segments,
+                            end: None,
+                        }),
+                    )
+                    .into(),
+                    Piece::Token(dot),
+                    Piece::Token(keyword),
+                ],
+            },
+            Qualifier::Selected(selected) => Tree::from(match selected {
+                Selected::Lambda(lambda, rest) => Operand::Lambda(lambda, rest),
+                Selected::Named { name, read, rest } => Operand::Named(Box::new(Named {
+                    name,
+                    read: match *read {
+                        Unreferenced::Typed { fields, typed } => Read::Typed { fields, typed },
+                        Unreferenced::ClassLiteral { fields, literal } => {
+                            Read::ClassLiteral { fields, literal }
+                        }
+                        Unreferenced::Qualified(qualident) => Read::Qualified(qualident),
+                    },
+                    rest,
+                })),
+                Selected::Referenced {
+                    name,
+                    fields,
+                    reference,
+                    rest,
+                } => Operand::Named(Box::new(Named {
+                    name,
+                    read: Read::Referenced { fields },
+                    rest: std::iter::once(Rest::Reference(reference))
+                        .chain(rest)
+                        .collect(),
+                })),
+                Selected::Basic(basic) => Operand::Basic(basic),
+                Selected::Parenthesized(parenthesized, rest) => {
+                    Operand::Parenthesized(parenthesized, rest)
+                }
+                Selected::Headed(head, rest) => Operand::Headed(head, rest),
+            }),
         }
     }
 }

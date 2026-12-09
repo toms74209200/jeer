@@ -1,4 +1,4 @@
-use super::annotated::{AnnotatedHead, AnnotatedName, Monkeys};
+use super::annotated::{AnnotatedHead, AnnotatedName, AnnotatedReference, Monkeys};
 use super::grammar::{
     Accept, Alt, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, OneOf,
     Opt, Ran, Rule, Seq,
@@ -23,7 +23,7 @@ pub(crate) enum Operand {
     Basic(Box<BasicTerm>),
     Parenthesized(Box<Parenthesized>, Vec<Rest>),
     Headed(Box<Head>, Vec<Rest>),
-    Annotated(Vec<Annotation>, Box<Operand>),
+    Annotated(Vec<Annotation>, Box<Operand>, Box<AnnotatedReference>),
     AnnotatedName(Box<AnnotatedName>),
     Prefix(Lexeme, Box<Operand>),
     Postfix(Box<Operand>, Lexeme),

@@ -2,44 +2,254 @@ use super::grammar::{
     AT, Ahead, Alt, DOT, Failure, Grammar, Here, IDENTIFIER, Input, Lexeme, Many, Map, Message,
     Miss, Name, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
-use super::modifiers::Annotation;
-use super::names::LoopAnnotations;
+use super::lambdas::Lambda;
+use super::modifiers::{Annotation, AnnotationGrammar};
+use super::names::{BasicTerm, LoopAnnotations, Named, Read, Typed};
 use super::operators::{Mode, Operand, Unary};
+use super::parens::Parenthesized;
 use super::projection::Tree;
-use super::selectors::{Qualident, Qualify, Rest, RestSelector};
+use super::selectors::{
+    ClassLiteral, End, Head, Qualident, Qualified, Qualify, Reference, Rest, RestSelector, Segment,
+    SuperSuffix,
+};
 use super::syntax::NodeKind;
 use super::types::ANNOTATIONS;
 use crate::lexer::token::Token;
 
+#[derive(Clone)]
+pub(crate) struct AnnotatedReference {
+    pub(crate) annotations: (Annotation, Vec<Annotation>),
+    pub(crate) qualifier: Qualifier,
+    pub(crate) reference: Reference,
+}
+
+#[derive(Clone)]
+pub(crate) enum Qualifier {
+    Names {
+        name: Lexeme,
+        fields: Vec<(Lexeme, Lexeme)>,
+    },
+    Super(Lexeme),
+    QualifiedSuper {
+        name: Lexeme,
+        segments: Vec<(Lexeme, Segment)>,
+        dot: Lexeme,
+        keyword: Lexeme,
+    },
+    Selected(Selected),
+}
+
+#[derive(Clone)]
+pub(crate) enum Selected {
+    Lambda(Box<Lambda>, Vec<Rest>),
+    Named {
+        name: Lexeme,
+        read: Box<Unreferenced>,
+        rest: Vec<Rest>,
+    },
+    Referenced {
+        name: Lexeme,
+        fields: Vec<(Lexeme, Lexeme)>,
+        reference: Reference,
+        rest: Vec<Rest>,
+    },
+    Basic(Box<BasicTerm>),
+    Parenthesized(Box<Parenthesized>, Vec<Rest>),
+    Headed(Box<Head>, Vec<Rest>),
+}
+
+#[derive(Clone)]
+pub(crate) enum Unreferenced {
+    Typed {
+        fields: Vec<(Lexeme, Lexeme)>,
+        typed: Typed,
+    },
+    ClassLiteral {
+        fields: Vec<(Lexeme, Lexeme)>,
+        literal: ClassLiteral,
+    },
+    Qualified(Qualident),
+}
+
 enum Tag {
-    Reference(Box<Operand>),
+    Reference(Box<Operand>, Box<(Qualifier, Reference)>),
     ClassSelect,
     Select,
     Other,
 }
 
 fn tag(operand: Operand) -> Tag {
-    match Tree::from(operand.clone()) {
-        Tree {
-            kind: NodeKind::MethodReference,
-            ..
-        } => Tag::Reference(Box::new(operand)),
-        Tree {
-            kind: NodeKind::ClassLiteral,
-            ..
-        } => Tag::ClassSelect,
-        Tree {
-            kind: NodeKind::FieldAccess | NodeKind::Super,
-            ..
-        } => Tag::Select,
-        Tree {
-            kind: NodeKind::This,
-            children,
-        } => match children.len() {
-            1 => Tag::Other,
-            _ => Tag::Select,
+    let selected = |selected: Selected, reference: &Reference| {
+        Some((Qualifier::Selected(selected), reference.clone()))
+    };
+    let split = match &operand {
+        Operand::Lambda(lambda, rest) => match rest.as_slice() {
+            [before @ .., Rest::Reference(reference)] => {
+                selected(Selected::Lambda(lambda.clone(), before.to_vec()), reference)
+            }
+            _ => None,
         },
-        _ => Tag::Other,
+        Operand::Parenthesized(parenthesized, rest) => match rest.as_slice() {
+            [before @ .., Rest::Reference(reference)] => selected(
+                Selected::Parenthesized(parenthesized.clone(), before.to_vec()),
+                reference,
+            ),
+            _ => None,
+        },
+        Operand::Headed(head, rest) => match (head.as_ref(), rest.as_slice()) {
+            (Head::Super(keyword, SuperSuffix::Reference(reference)), []) => {
+                Some((Qualifier::Super(*keyword), reference.clone()))
+            }
+            (_, [before @ .., Rest::Reference(reference)]) => {
+                selected(Selected::Headed(head.clone(), before.to_vec()), reference)
+            }
+            _ => None,
+        },
+        Operand::Basic(basic) => match basic.as_ref() {
+            BasicTerm::Primitive {
+                keyword,
+                dimensions,
+                suffix,
+                rest,
+            } => match rest.as_slice() {
+                [before @ .., Rest::Reference(reference)] => selected(
+                    Selected::Basic(Box::new(BasicTerm::Primitive {
+                        keyword: *keyword,
+                        dimensions: dimensions.clone(),
+                        suffix: suffix.clone(),
+                        rest: before.to_vec(),
+                    })),
+                    reference,
+                ),
+                _ => None,
+            },
+            BasicTerm::Void {
+                keyword,
+                literal,
+                rest,
+            } => match rest.as_slice() {
+                [before @ .., Rest::Reference(reference)] => selected(
+                    Selected::Basic(Box::new(BasicTerm::Void {
+                        keyword: *keyword,
+                        literal: literal.clone(),
+                        rest: before.to_vec(),
+                    })),
+                    reference,
+                ),
+                _ => None,
+            },
+        },
+        Operand::Named(named) => {
+            let Named { name, read, rest } = named.as_ref();
+            let unreferenced = |read: Unreferenced, before: &[Rest], reference: &Reference| {
+                selected(
+                    Selected::Named {
+                        name: *name,
+                        read: Box::new(read),
+                        rest: before.to_vec(),
+                    },
+                    reference,
+                )
+            };
+            match (read, rest.as_slice()) {
+                (Read::Referenced { fields }, [Rest::Reference(reference)]) => Some((
+                    Qualifier::Names {
+                        name: *name,
+                        fields: fields.clone(),
+                    },
+                    reference.clone(),
+                )),
+                (
+                    Read::Referenced { fields },
+                    [
+                        Rest::Reference(first),
+                        before @ ..,
+                        Rest::Reference(reference),
+                    ],
+                ) => selected(
+                    Selected::Referenced {
+                        name: *name,
+                        fields: fields.clone(),
+                        reference: first.clone(),
+                        rest: before.to_vec(),
+                    },
+                    reference,
+                ),
+                (
+                    Read::Qualified(Qualident {
+                        segments,
+                        end: Some(End::Dotted(dot, qualified)),
+                    }),
+                    [],
+                ) => match qualified.as_ref() {
+                    Qualified::Super(keyword, SuperSuffix::Reference(reference)) => Some((
+                        Qualifier::QualifiedSuper {
+                            name: *name,
+                            segments: segments.clone(),
+                            dot: *dot,
+                            keyword: *keyword,
+                        },
+                        reference.clone(),
+                    )),
+                    _ => None,
+                },
+                (Read::Typed { fields, typed }, [before @ .., Rest::Reference(reference)]) => {
+                    unreferenced(
+                        Unreferenced::Typed {
+                            fields: fields.clone(),
+                            typed: typed.clone(),
+                        },
+                        before,
+                        reference,
+                    )
+                }
+                (
+                    Read::ClassLiteral { fields, literal },
+                    [before @ .., Rest::Reference(reference)],
+                ) => unreferenced(
+                    Unreferenced::ClassLiteral {
+                        fields: fields.clone(),
+                        literal: literal.clone(),
+                    },
+                    before,
+                    reference,
+                ),
+                (Read::Qualified(qualident), [before @ .., Rest::Reference(reference)]) => {
+                    unreferenced(
+                        Unreferenced::Qualified(qualident.clone()),
+                        before,
+                        reference,
+                    )
+                }
+                _ => None,
+            }
+        }
+        Operand::Cast(_)
+        | Operand::Annotated(..)
+        | Operand::AnnotatedName(_)
+        | Operand::Prefix(..)
+        | Operand::Postfix(..) => None,
+    };
+    match split {
+        Some(split) => Tag::Reference(Box::new(operand), Box::new(split)),
+        None => match Tree::from(operand) {
+            Tree {
+                kind: NodeKind::ClassLiteral,
+                ..
+            } => Tag::ClassSelect,
+            Tree {
+                kind: NodeKind::FieldAccess | NodeKind::Super,
+                ..
+            } => Tag::Select,
+            Tree {
+                kind: NodeKind::This,
+                children,
+            } => match children.len() {
+                1 => Tag::Other,
+                _ => Tag::Select,
+            },
+            _ => Tag::Other,
+        },
     }
 }
 
@@ -62,8 +272,8 @@ impl Grammar for Monkeys {
                 committed: true,
             })
         };
-        let ((annotations, operand), rest) =
-            Seq(ANNOTATIONS, Unary(self.0))
+        let (((first, more), operand), rest) =
+            Seq(Seq(AnnotationGrammar, ANNOTATIONS), Unary(self.0))
                 .run(input)
                 .map_err(|failure| {
                     Miss::Failed(Failure {
@@ -72,7 +282,21 @@ impl Grammar for Monkeys {
                     })
                 })?;
         match tag(operand) {
-            Tag::Reference(reference) => Ok((Operand::Annotated(annotations, reference), rest)),
+            Tag::Reference(operand, split) => Ok((
+                Operand::Annotated(
+                    std::iter::once(first.clone()).chain(more.clone()).collect(),
+                    operand,
+                    Box::new({
+                        let (qualifier, reference) = *split;
+                        AnnotatedReference {
+                            annotations: (first, more),
+                            qualifier,
+                            reference,
+                        }
+                    }),
+                ),
+                rest,
+            )),
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
             Tag::Select => Err(failed(Message::IllegalStartOfExpression, rest)),
             Tag::Other => Err(failed(Message::IllegalStartOfExpression, input)),
@@ -110,7 +334,9 @@ impl Grammar for AnnotatedAfterArguments {
                 })?;
         match tag(operand) {
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
-            Tag::Select | Tag::Reference(_) => Err(failed(Message::IllegalStartOfExpression, rest)),
+            Tag::Select | Tag::Reference(..) => {
+                Err(failed(Message::IllegalStartOfExpression, rest))
+            }
             Tag::Other => Err(failed(Message::IllegalStartOfExpression, input)),
         }
     }
@@ -189,8 +415,11 @@ impl Grammar for AnnotatedHead {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::operators::{Assignment, Expression, STATEMENT_OPERAND, UNARY};
+    use super::{AnnotatedReference, Qualifier, Selected, Unreferenced};
+    use crate::parser::grammar::Lexeme;
+    use crate::parser::operators::{Assignment, Expression, Operand, STATEMENT_OPERAND, UNARY};
     use crate::parser::projection::Tree;
+    use crate::parser::selectors::Segment;
 
     use crate::parser::{Parser, Scanned};
 
@@ -198,7 +427,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_type_annotations_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 34] = [
+        let cases: [Case; 43] = [
             (
                 "@A B::m",
                 Ok("(MethodReference (ClassType (Annotation (QualifiedName))))"),
@@ -308,6 +537,42 @@ mod tests {
                 "@A super::m",
                 Ok("(MethodReference (Annotation (QualifiedName)) (Super))"),
             ),
+            (
+                "@A a.B::m",
+                Ok("(MethodReference (ClassType (Annotation (QualifiedName))))"),
+            ),
+            (
+                "@A a::m::n",
+                Ok("(MethodReference (Annotation (QualifiedName)) (MethodReference (ClassType)))"),
+            ),
+            (
+                "@A f().g::m",
+                Ok(
+                    "(MethodReference (Annotation (QualifiedName)) (FieldAccess (MethodCall (Name) (Arguments))))",
+                ),
+            ),
+            (
+                "@A B<T>::m",
+                Ok(
+                    "(MethodReference (ClassType (Annotation (QualifiedName)) (TypeArguments (ClassType))))",
+                ),
+            ),
+            (
+                "@A B.class::m",
+                Ok("(MethodReference (Annotation (QualifiedName)) (ClassLiteral (ClassType)))"),
+            ),
+            (
+                "@A void.class::m",
+                Ok("(MethodReference (Annotation (QualifiedName)) (ClassLiteral (VoidType)))"),
+            ),
+            (
+                "@A() (a)::m",
+                Ok(
+                    "(MethodReference (Annotation (QualifiedName) (AnnotationArguments)) (Parenthesized (Name)))",
+                ),
+            ),
+            ("@A() (a);", Err((0, "illegal start of expression"))),
+            ("@A -a::m;", Err((0, "illegal start of expression"))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect(source);
@@ -386,6 +651,97 @@ mod tests {
                     .map_err(|(offset, message)| (offset, message.to_owned())),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_annotated_method_reference_with_each_qualifier_then_returns_its_split() {
+        let cases = [
+            ("@A a.B::m", "1 names a.B :: m"),
+            ("@A @B super::m", "2 super :: m"),
+            ("@A a.B.super::m", "1 super after a.B :: m"),
+            ("@A f().g::m", "1 qualified named f with 1 selectors :: m"),
+            ("@A B<T>::m", "1 typed named B with 0 selectors :: m"),
+            (
+                "@A B.class::m",
+                "1 class literal named B with 0 selectors :: m",
+            ),
+            ("@A a::m::n", "1 referenced a::m with 0 selectors :: n"),
+            ("@A this::m", "1 headed with 0 selectors :: m"),
+            ("@A int[]::new", "1 basic :: new"),
+            ("@A x -> {}::m", "1 lambda with 0 selectors :: m"),
+            ("@A() (a)[0]::m", "1 parenthesized with 1 selectors :: m"),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+            let text = |lexeme: Lexeme| &source[lexeme.token.start..lexeme.token.end];
+            let names = |name: Lexeme, fields: Vec<(Lexeme, Lexeme)>| {
+                std::iter::once(text(name))
+                    .chain(fields.into_iter().map(|(_, field)| text(field)))
+                    .collect::<Vec<_>>()
+                    .join(".")
+            };
+
+            let described = match parser.read(UNARY) {
+                Ok(Operand::Annotated(_, _, split)) => {
+                    let AnnotatedReference {
+                        annotations: (_, more),
+                        qualifier,
+                        reference,
+                    } = *split;
+                    let qualifier = match qualifier {
+                        Qualifier::Names { name, fields } => {
+                            format!("names {}", names(name, fields))
+                        }
+                        Qualifier::Super(_) => "super".to_owned(),
+                        Qualifier::QualifiedSuper { name, segments, .. } => format!(
+                            "super after {}",
+                            std::iter::once(text(name))
+                                .chain(segments.into_iter().map(|(_, segment)| match segment {
+                                    Segment::Field(name) | Segment::Typed(_, name) => text(name),
+                                }))
+                                .collect::<Vec<_>>()
+                                .join(".")
+                        ),
+                        Qualifier::Selected(Selected::Named { name, read, rest }) => format!(
+                            "{} named {} with {} selectors",
+                            match *read {
+                                Unreferenced::Typed { .. } => "typed",
+                                Unreferenced::ClassLiteral { .. } => "class literal",
+                                Unreferenced::Qualified(_) => "qualified",
+                            },
+                            text(name),
+                            rest.len()
+                        ),
+                        Qualifier::Selected(Selected::Referenced {
+                            name,
+                            fields,
+                            reference,
+                            rest,
+                        }) => format!(
+                            "referenced {}::{} with {} selectors",
+                            names(name, fields),
+                            text(reference.name),
+                            rest.len()
+                        ),
+                        Qualifier::Selected(Selected::Headed(_, rest)) => {
+                            format!("headed with {} selectors", rest.len())
+                        }
+                        Qualifier::Selected(Selected::Basic(_)) => "basic".to_owned(),
+                        Qualifier::Selected(Selected::Lambda(_, rest)) => {
+                            format!("lambda with {} selectors", rest.len())
+                        }
+                        Qualifier::Selected(Selected::Parenthesized(_, rest)) => {
+                            format!("parenthesized with {} selectors", rest.len())
+                        }
+                    };
+                    format!("{} {qualifier} :: {}", 1 + more.len(), text(reference.name))
+                }
+                _ => "no split".to_owned(),
+            };
+
+            assert_eq!(described, expected, "{source}");
         }
     }
 }
