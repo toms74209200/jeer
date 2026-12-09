@@ -14,14 +14,32 @@ use crate::parser::types::{
 
 #[derive(Clone, Copy)]
 pub(super) enum DeclaredType<'a> {
-    OrVoid(&'a TypeOrVoid),
+    Void {
+        annotations: &'a [Annotation],
+        keyword: &'a Lexeme,
+    },
     Type(&'a Type),
+}
+
+impl<'a> From<&'a TypeOrVoid> for DeclaredType<'a> {
+    fn from(ty: &'a TypeOrVoid) -> Self {
+        match ty {
+            TypeOrVoid::Void {
+                annotations,
+                keyword,
+            } => DeclaredType::Void {
+                annotations,
+                keyword,
+            },
+            TypeOrVoid::Type(ty) => DeclaredType::Type(ty),
+        }
+    }
 }
 
 impl<'a> DeclaredType<'a> {
     pub(super) fn tested(ty: &'a TestedType) -> Option<Self> {
         match ty {
-            TestedType::Void(void) => Some(DeclaredType::OrVoid(void.as_ref())),
+            TestedType::Void(void) => Some(void.as_ref().into()),
             TestedType::Type {
                 ty,
                 arguments: None,
@@ -81,46 +99,44 @@ impl<'a> Visitor<'a> {
                 self.builder.add(FILL_SPACE)?;
             }
             match declared.ty {
-                DeclaredType::OrVoid(TypeOrVoid::Type(typed)) | DeclaredType::Type(typed) => {
-                    match typed {
-                        Type {
-                            base:
-                                Base {
-                                    annotations,
-                                    kind:
-                                        BaseKind::Class(ClassType {
-                                            name:
-                                                TypeName {
-                                                    lexeme,
-                                                    kind: NameKind::Var,
-                                                },
-                                            arguments: None,
-                                            members,
-                                        }),
-                                },
-                            ..
-                        } if annotations.is_empty() && members.is_empty() => {
-                            self.token(&lexeme.token, ZERO, None)?;
-                        }
-                        typed => {
-                            for base in ty
-                                .children
-                                .iter()
-                                .filter_map(NODE)
-                                .take(1)
-                                .filter(|_| !typed.dimensions.is_empty())
-                                .chain(std::iter::once(ty).filter(|_| typed.dimensions.is_empty()))
-                            {
-                                self.typed_base(&typed.base, base)?;
-                            }
-                            self.builder.add(OPEN_PLUS_FOUR)?;
-                            self.typed_dimensions(&typed.dimensions, ty)?;
-                            self.declared_varargs(declared.varargs, node)?;
-                            self.builder.add(CLOSE)?;
-                        }
+                DeclaredType::Type(typed) => match typed {
+                    Type {
+                        base:
+                            Base {
+                                annotations,
+                                kind:
+                                    BaseKind::Class(ClassType {
+                                        name:
+                                            TypeName {
+                                                lexeme,
+                                                kind: NameKind::Var,
+                                            },
+                                        arguments: None,
+                                        members,
+                                    }),
+                            },
+                        ..
+                    } if annotations.is_empty() && members.is_empty() => {
+                        self.token(&lexeme.token, ZERO, None)?;
                     }
-                }
-                DeclaredType::OrVoid(TypeOrVoid::Void { .. }) => {
+                    typed => {
+                        for base in ty
+                            .children
+                            .iter()
+                            .filter_map(NODE)
+                            .take(1)
+                            .filter(|_| !typed.dimensions.is_empty())
+                            .chain(std::iter::once(ty).filter(|_| typed.dimensions.is_empty()))
+                        {
+                            self.typed_base(&typed.base, base)?;
+                        }
+                        self.builder.add(OPEN_PLUS_FOUR)?;
+                        self.typed_dimensions(&typed.dimensions, ty)?;
+                        self.declared_varargs(declared.varargs, node)?;
+                        self.builder.add(CLOSE)?;
+                    }
+                },
+                DeclaredType::Void { .. } => {
                     self.scan(ty)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.declared_varargs(declared.varargs, node)?;

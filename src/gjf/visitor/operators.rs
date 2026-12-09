@@ -229,11 +229,8 @@ impl<'a> Visitor<'a> {
                             visitor.typed_record_pattern(
                                 components,
                                 pattern,
-                                |visitor, deconstructor| match ty {
-                                    DeclaredType::OrVoid(ty) => {
-                                        visitor.typed_type_or_void(ty, deconstructor)
-                                    }
-                                    DeclaredType::Type(ty) => visitor.typed_type(ty, deconstructor),
+                                |visitor, deconstructor| {
+                                    visitor.typed_type_or_void(ty, deconstructor)
                                 },
                             )
                         })
