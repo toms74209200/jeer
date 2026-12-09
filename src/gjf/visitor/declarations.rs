@@ -207,7 +207,7 @@ enum BodyMember<'a> {
     Field(&'a Field),
     Method(&'a Method, Appended),
     Initializer(Option<&'a Lexeme>, &'a Block),
-    Compact(&'a Lexeme, &'a Block),
+    Compact(Option<&'a TypeParameters>, &'a Block),
 }
 
 impl<'a> From<&'a Member> for BodyMember<'a> {
@@ -220,7 +220,9 @@ impl<'a> From<&'a Member> for BodyMember<'a> {
             Member::Initializer { static_, block } => {
                 BodyMember::Initializer(static_.as_ref(), block)
             }
-            Member::Compact { name, block, .. } => BodyMember::Compact(name, block),
+            Member::Compact {
+                parameters, block, ..
+            } => BodyMember::Compact(parameters.as_deref(), block),
         }
     }
 }
@@ -1242,10 +1244,10 @@ impl<'a> Visitor<'a> {
                     self.token(&block.close.token, PLUS_TWO, None)?;
                     Ok(Some(gets_blank))
                 }
-                BodyMember::Compact(name, block) => {
+                BodyMember::Compact(parameters, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
                     self.sync(node)?;
-                    self.typed_compact(name, block, node)?;
+                    self.typed_compact(parameters, block, node)?;
                     Ok(Some(gets_blank))
                 }
             })?;
@@ -3401,7 +3403,7 @@ impl<'a> Visitor<'a> {
 
     fn typed_compact(
         &mut self,
-        name: &'a Lexeme,
+        parameters: Option<&'a TypeParameters>,
         block: &'a Block,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
@@ -3415,8 +3417,31 @@ impl<'a> Visitor<'a> {
         let before_name = self.builder.tag();
         let before_type = self.builder.tag();
         self.builder.add(OPEN_ZERO)?;
+        for (parameters, parameters_node) in parameters.iter().zip(
+            nodes
+                .iter()
+                .filter(|child| child.kind == NodeKind::TypeParameters),
+        ) {
+            self.token(&parameters.open.token, ZERO, None)?;
+            self.typed_type_parameters(parameters, parameters_node, PLUS_FOUR)?;
+            self.builder.add(Op::Break {
+                mode: BreakMode::Fill,
+                flat: " ",
+                plus_indent: ZERO,
+                tag: Some(before_name),
+            })?;
+        }
         self.builder.add(OPEN_ZERO)?;
-        self.token(&name.token, ZERO, None)?;
+        let input = self.builder.input;
+        let next = input
+            .tokens
+            .get(self.builder.next)
+            .map_or("", |token| token.tok.text.as_str());
+        self.builder.add(Op::Token {
+            text: next,
+            comments_indent: ZERO,
+            trailing: None,
+        })?;
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
         self.builder.add(Op::Open(Indent::If(

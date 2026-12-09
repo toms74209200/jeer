@@ -664,6 +664,22 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/record-compact-constructor-type-parameters/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/record-compact-constructor-type-parameters/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/record-compact-constructor-type-parameters-other-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/record-compact-constructor-type-parameters-other-name/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/imports-module-single/input.java"),
                 include_str!("../tests/fixtures/gjf/imports-module-single/expected.java"),
             ),
@@ -2848,6 +2864,14 @@ mod tests {
                     "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-comment/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-other-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-other-name/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -4429,6 +4453,15 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-member-constructor-type-parameters-then-annotation-after-comment/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-other-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-other-name/expected.error"
                 ),
             ),
         ];
