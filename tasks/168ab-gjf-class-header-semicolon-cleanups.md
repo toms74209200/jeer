@@ -6,4 +6,6 @@ Found by task 168b4-gjf-typed-dot-chains as a parser case (task 168ab-parser-top
 
 ## Done when
 - The cleanup scans a named class declaration from its first token, as GJF does, and the skipped fixtures reject-top-level-annotation-block-lambda-statement and reject-top-level-annotation-block-lambda-return pass with the oracle's message and line, each with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
+- Oracle fixtures of the other headers, a nested class, a local class, a class type parameter's annotation (`class T<@B(f(() -> { g(); })) X> {}`) and a record component's annotation (`record R(@B(f(() -> { g(); })) int x) {}`), are added in a fixtures commit first, and pass with the oracle's message and line, with the same rows
+- Oracle fixtures of an anonymous class and of an enum constant with arguments, each with a block lambda statement that the oracle keeps, are added in a fixtures commit first, and pass, guarding that the widened scan leaves those semicolons
 - Every fixture and the dev corpus pass
