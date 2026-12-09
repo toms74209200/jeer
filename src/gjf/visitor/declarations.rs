@@ -194,6 +194,31 @@ impl<'a> From<&'a Component> for Formal<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum BodyMember<'a> {
+    Empty(&'a Lexeme),
+    Type(&'a TypeDeclaration),
+    Field(&'a Field),
+    Method(&'a Method),
+    Initializer(Option<&'a Lexeme>, &'a Block),
+    Compact(&'a Lexeme, &'a Block),
+}
+
+impl<'a> From<&'a Member> for BodyMember<'a> {
+    fn from(member: &'a Member) -> Self {
+        match member {
+            Member::Empty(semicolon) => BodyMember::Empty(semicolon),
+            Member::Type(declaration) => BodyMember::Type(declaration),
+            Member::Field(field) => BodyMember::Field(field),
+            Member::Method(method) => BodyMember::Method(method),
+            Member::Initializer { static_, block } => {
+                BodyMember::Initializer(static_.as_ref(), block)
+            }
+            Member::Compact { name, block, .. } => BodyMember::Compact(name, block),
+        }
+    }
+}
+
 struct Declarator<'a> {
     name: &'a Token,
     dims: &'a [Element],
@@ -241,9 +266,15 @@ impl<'a> Visitor<'a> {
             .collect();
         let (members, emitted): (Vec<_>, Vec<_>) = items
             .iter()
-            .partition(|(_, item, _)| implicit && !matches!(item, Item::Import { .. }));
-        let members: Vec<&'a Node> = members.into_iter().map(|&(_, _, node)| node).collect();
-        for &(index, item, node) in emitted {
+            .map(|&(index, item, node)| match (implicit, item) {
+                (true, Item::Empty(semicolon)) => Ok((BodyMember::Empty(semicolon), node)),
+                (true, Item::Declaration(declaration)) => Ok((BodyMember::Type(declaration), node)),
+                (_, Item::Member(member)) => Ok((BodyMember::from(&**member), node)),
+                (_, _) => Err((index, item, node)),
+            })
+            .partition(Result::is_ok);
+        let members: Vec<(BodyMember<'a>, &'a Node)> = members.into_iter().flatten().collect();
+        for (index, item, node) in emitted.into_iter().filter_map(Result::err) {
             let after_first = packaged > 0 || index > 0;
             match item {
                 Item::Import { keyword, body } => {
@@ -275,7 +306,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(Op::BlankLine(BlankLine::Yes))?;
             }
             self.builder.add(Op::Open(MINUS_TWO))?;
-            self.members(&members, |_| Some(BlankLine::Preserve))?;
+            self.typed_members(&members, |_| Some(BlankLine::Preserve))?;
             self.builder.add(CLOSE)?;
             self.builder.add(FORCED)?;
         }
@@ -814,11 +845,11 @@ impl<'a> Visitor<'a> {
             })
             .zip(entries.iter().copied())
             .collect();
-        let members: Vec<(&'a Member, &'a Node)> = body
+        let members: Vec<(BodyMember<'a>, &'a Node)> = body
             .items
             .iter()
             .filter_map(|item| match item {
-                EnumItem::Member(member) => Some(member),
+                EnumItem::Member(member) => Some(BodyMember::from(member)),
                 EnumItem::Constant(_) | EnumItem::Separator(_) => None,
             })
             .zip(entries.iter().copied().skip(constants.len()))
@@ -1080,9 +1111,10 @@ impl<'a> Visitor<'a> {
         body: &'a ClassBody,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let members: Vec<(&'a Member, &'a Node)> = body
+        let members: Vec<(BodyMember<'a>, &'a Node)> = body
             .members
             .iter()
+            .map(BodyMember::from)
             .zip(node.children.iter().filter_map(NODE))
             .collect();
         self.builder.add(SPACE)?;
@@ -1133,34 +1165,34 @@ impl<'a> Visitor<'a> {
 
     fn typed_members(
         &mut self,
-        members: &[(&'a Member, &'a Node)],
+        members: &[(BodyMember<'a>, &'a Node)],
         first_blank_line: fn(bool) -> Option<BlankLine>,
     ) -> Result<(), Unformatted> {
         self.builder.add(OPEN_PLUS_TWO)?;
         members
             .iter()
             .try_fold(None, |last, &(member, node)| match member {
-                Member::Empty(semicolon) => {
+                BodyMember::Empty(semicolon) => {
                     self.builder.add(FORCED)?;
                     self.token(&semicolon.token, ZERO, None)?;
                     Ok::<_, Unformatted>(last)
                 }
-                Member::Type(declaration) => {
+                BodyMember::Type(declaration) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
                     self.type_declaration(declaration, node)?;
                     Ok(Some(gets_blank))
                 }
-                Member::Field(field) => {
+                BodyMember::Field(field) => {
                     let gets_blank = self.member_blank_line(true, last, first_blank_line)?;
                     self.typed_field(field, node)?;
                     Ok(Some(gets_blank))
                 }
-                Member::Method(method) => {
+                BodyMember::Method(method) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
                     self.typed_method(method, node)?;
                     Ok(Some(gets_blank))
                 }
-                Member::Initializer { static_, block } => {
+                BodyMember::Initializer(static_, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
                     self.sync(node)?;
                     if let Some(keyword) = static_ {
@@ -1189,7 +1221,7 @@ impl<'a> Visitor<'a> {
                     self.token(&block.close.token, PLUS_TWO, None)?;
                     Ok(Some(gets_blank))
                 }
-                Member::Compact { name, block, .. } => {
+                BodyMember::Compact(name, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
                     self.sync(node)?;
                     self.typed_compact(name, block, node)?;

@@ -636,6 +636,18 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/modern-implicit-class-import/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/modern-implicit-class-members/input.java"),
+                include_str!("../tests/fixtures/gjf/modern-implicit-class-members/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/modern-implicit-class-leading-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/modern-implicit-class-leading-semicolon/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/decl-type-parameter-annotations/input.java"),
                 include_str!("../tests/fixtures/gjf/decl-type-parameter-annotations/expected.java"),
             ),
@@ -2958,6 +2970,16 @@ mod tests {
         let reflowed = reflow_strings(&input);
 
         assert_eq!(reflowed, Err(Unformatted::Deferred));
+    }
+
+    #[test]
+    fn when_format_cleaned_with_an_implicit_class_semicolon_then_returns_it_as_a_member() {
+        let input = ";\nint x;\n\nvoid main() {}\n";
+        let unit = parser::parse(input).unwrap();
+
+        let formatted = format_cleaned(input, &unit);
+
+        assert_eq!(formatted, Ok(input.to_owned()));
     }
 
     #[test]
