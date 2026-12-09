@@ -19,7 +19,7 @@ With that port, the second fixture printed two spaces before `...`, likely a gjf
 ## Oracle findings (JDK 25)
 Each of these gives `expected token: '@'; generated { instead` at L1/L2:
 - `java.lang.@A(new int[] @B {}) String ... y`
-- `java.lang.@A(...) String[] ... y`
+- `java.lang.@A(new int[] @B {}) String[] ... y`
 - `List<@A(new int[] @B {}) String> @C ... y`
 - Record components: `record R(List<@A(new int[] @B {}) String> ... y)` and `record R(String @A(x = new int[] @B {}) ... y)`
 - Explicit lambda parameters: `(List<@A(new int[] @B {}) String> ... y) -> 1` and `(String @A(new int[] @B {}) ... y) -> 1`. These go through src/parser/lambdas.rs, a separate path, and are task 168b13b
@@ -28,7 +28,7 @@ Without `...`, `List<@A(new int[] @B {}) String> y` gives `illegal start of type
 
 ## Done when
 - The parser reads the pushed-back annotations as the varargs parameter's annotations, as javac's formalParameter does, for method parameters and record components, with a small test of each tree
-- Fixtures for the record component forms (`record R(List<@A(new int[] @B {}) String> ... y)`, `record R(String @A(x = new int[] @B {}) ... y)`) are added first, in a fixtures task of their own (§8.7) merged before the implementation, and pass
-- reject-varargs-annotation-creator-pushback, reject-varargs-type-argument-annotated-creator and the record component fixtures pass with GJF's token check message and line (`expected token: '@'; generated { instead`), each with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
+- Fixtures for the qualified type name forms (`void f(java.lang.@A(new int[] @B {}) String ... y)`, `void f(java.lang.@A(new int[] @B {}) String[] ... y)`), the form with annotations written directly before `...` (`void f(List<@A(new int[] @B {}) String> @C ... y)`) and the record component forms (`record R(List<@A(new int[] @B {}) String> ... y)`, `record R(String @A(x = new int[] @B {}) ... y)`) are added first, in a fixtures task of their own (§8.7) merged before the implementation, and pass
+- reject-varargs-annotation-creator-pushback, reject-varargs-type-argument-annotated-creator, the qualified type name, direct annotation and record component fixtures pass with GJF's token check message and line (`expected token: '@'; generated { instead`), each with a row in `when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message` and in `when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_line`
 - The two spaces before `...` seen in the reverted attempt are checked; if they remain and are gjf's, a gjf task file records them
 - Every fixture and the dev corpus pass
