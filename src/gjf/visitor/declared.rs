@@ -5,14 +5,14 @@ use super::{
     CLOSE, Direction, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO,
 };
 use crate::parser::grammar::Lexeme;
-use crate::parser::modifiers::Annotation;
+use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{
     Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
 };
 
 pub(super) struct Declared<'a> {
-    pub(super) modifiers: Option<(&'a Node, Direction)>,
+    pub(super) modifiers: Option<(&'a [Modifier], &'a Node, Direction)>,
     pub(super) ty: &'a TypeOrVoid,
     pub(super) ty_node: &'a Node,
     pub(super) varargs: Option<(&'a [Annotation], &'a Lexeme)>,
@@ -30,8 +30,8 @@ impl<'a> Visitor<'a> {
             let annotation_break = self.builder.tag();
             self.builder.add(OPEN_ZERO)?;
             let annotations = match declared.modifiers {
-                Some((modifiers, direction)) => {
-                    self.modifiers(modifiers, direction, Some(annotation_break))?
+                Some((typed, modifiers, direction)) => {
+                    self.typed_modifiers(typed, modifiers, direction, Some(annotation_break))?
                 }
                 None => Vec::new(),
             };

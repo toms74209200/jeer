@@ -107,7 +107,11 @@ impl<'a> Visitor<'a> {
             .take(1)
         {
             self.typed_declared(Declared {
-                modifiers: Some((modifiers, field_annotation_direction(modifiers))),
+                modifiers: Some((
+                    &parameter.modifiers.modifiers,
+                    modifiers,
+                    field_annotation_direction(modifiers),
+                )),
                 ty: &parameter.declared,
                 ty_node: ty,
                 varargs: parameter

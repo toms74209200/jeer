@@ -13,7 +13,7 @@ use super::{
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use crate::parser::blocks::{
     Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, LocalVariable,
-    Resource, Statement, StatementExpression, StatementExpressions,
+    Modifiers as LocalModifiers, Resource, Statement, StatementExpression, StatementExpressions,
 };
 use crate::parser::case_labels::CaseLabel;
 use crate::parser::compilation_unit::{CompilationUnit, Item, Package};
@@ -42,6 +42,30 @@ pub(super) enum Declaration {
     Local,
     Field,
     Parameter,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Annotated<'a> {
+    Node(&'a Node),
+    Typed(&'a Annotation, &'a Node),
+}
+
+impl<'a> From<&'a Node> for Annotated<'a> {
+    fn from(annotation: &'a Node) -> Self {
+        Annotated::Node(annotation)
+    }
+}
+
+impl<'a> From<(&'a Annotation, &'a Node)> for Annotated<'a> {
+    fn from((annotation, node): (&'a Annotation, &'a Node)) -> Self {
+        Annotated::Typed(annotation, node)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ModifierItem<'a> {
+    Token(&'a Token),
+    Annotation(Annotated<'a>),
 }
 
 pub(super) const NODE: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
@@ -132,6 +156,7 @@ fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragm
 }
 
 struct Formal<'a> {
+    modifiers: &'a [Modifier],
     ty: &'a TypeOrVoid,
     named: Named<'a>,
 }
@@ -149,13 +174,14 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
     fn from(parameter: &'a Parameter) -> Self {
         match parameter {
             Parameter::Formal {
+                modifiers,
                 ty,
                 annotations,
                 ellipsis,
                 name,
                 dimensions,
-                ..
             } => Formal {
+                modifiers: &modifiers.modifiers,
                 ty,
                 named: Named::Name {
                     varargs: ellipsis
@@ -166,11 +192,12 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
                 },
             },
             Parameter::Receiver {
+                modifiers,
                 ty,
                 qualifier,
                 this,
-                ..
             } => Formal {
+                modifiers: &modifiers.modifiers,
                 ty,
                 named: Named::Receiver(qualifier.as_ref(), this),
             },
@@ -181,6 +208,7 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
 impl<'a> From<&'a Component> for Formal<'a> {
     fn from(component: &'a Component) -> Self {
         Formal {
+            modifiers: &component.modifiers.modifiers,
             ty: &component.ty,
             named: Named::Name {
                 varargs: component
@@ -207,7 +235,7 @@ enum BodyMember<'a> {
     Field(&'a Field),
     Method(&'a Method, Appended),
     Initializer(Option<&'a Lexeme>, &'a Block),
-    Compact(Option<&'a TypeParameters>, &'a Block),
+    Compact(&'a [Modifier], Option<&'a TypeParameters>, &'a Block),
 }
 
 impl<'a> From<&'a Member> for BodyMember<'a> {
@@ -221,8 +249,11 @@ impl<'a> From<&'a Member> for BodyMember<'a> {
                 BodyMember::Initializer(static_.as_ref(), block)
             }
             Member::Compact {
-                parameters, block, ..
-            } => BodyMember::Compact(parameters.as_deref(), block),
+                modifiers,
+                parameters,
+                block,
+                ..
+            } => BodyMember::Compact(&modifiers.modifiers, parameters.as_deref(), block),
         }
     }
 }
@@ -496,26 +527,36 @@ impl<'a> Visitor<'a> {
         (declaration, annotations)
     }
 
-    pub(super) fn inline_annotations(
-        &mut self,
-        annotations: &[&'a Node],
-    ) -> Result<(), Unformatted> {
+    pub(super) fn inline_annotations<A>(&mut self, annotations: &[A]) -> Result<(), Unformatted>
+    where
+        A: Copy + Into<Annotated<'a>>,
+    {
         for (index, annotation) in annotations.iter().enumerate() {
             if index > 0 {
                 self.builder.add(FILL_SPACE)?;
             }
-            self.annotation(annotation)?;
+            self.annotated((*annotation).into())?;
         }
         Ok(())
     }
 
-    fn vertical_annotations(&mut self, annotations: &[&'a Node]) -> Result<(), Unformatted> {
+    fn vertical_annotations<A>(&mut self, annotations: &[A]) -> Result<(), Unformatted>
+    where
+        A: Copy + Into<Annotated<'a>>,
+    {
         for annotation in annotations {
             self.builder.add(FORCED)?;
-            self.annotation(annotation)?;
+            self.annotated((*annotation).into())?;
             self.builder.add(FORCED)?;
         }
         Ok(())
+    }
+
+    fn annotated(&mut self, annotation: Annotated<'a>) -> Result<(), Unformatted> {
+        match annotation {
+            Annotated::Node(node) => self.annotation(node),
+            Annotated::Typed(annotation, node) => self.typed_annotation(annotation, node),
+        }
     }
 
     pub(super) fn modifiers(
@@ -524,9 +565,63 @@ impl<'a> Visitor<'a> {
         direction: Direction,
         tag: Option<super::super::doc::BreakTag>,
     ) -> Result<Vec<&'a Node>, Unformatted> {
-        let (items, annotations) = self.split_modifiers(modifiers);
+        let (declaration, annotations) = self.split_modifiers(modifiers);
+        let items: Vec<ModifierItem<'a>> = declaration
+            .iter()
+            .map(|child| match child {
+                Element::Token(token) => ModifierItem::Token(token),
+                Element::Node(annotation) => ModifierItem::Annotation(annotation.into()),
+            })
+            .collect();
+        self.declaration_modifiers(&items, direction, tag)?;
+        Ok(annotations)
+    }
+
+    pub(super) fn typed_modifiers(
+        &mut self,
+        typed: &'a [Modifier],
+        modifiers: &'a Node,
+        direction: Direction,
+        tag: Option<super::super::doc::BreakTag>,
+    ) -> Result<Vec<(&'a Annotation, &'a Node)>, Unformatted> {
+        let (declaration, annotations) = self.split_modifiers(modifiers);
+        let paired: Vec<(&'a Annotation, &'a Node)> = typed
+            .iter()
+            .filter_map(|modifier| match modifier {
+                Modifier::Annotation(annotation) => Some(annotation.as_ref()),
+                Modifier::Keyword(_) => None,
+            })
+            .zip(modifiers.children.iter().filter_map(NODE))
+            .collect();
+        let items: Vec<ModifierItem<'a>> = typed
+            .iter()
+            .scan(paired.iter(), |pairs, modifier| {
+                Some(match modifier {
+                    Modifier::Keyword(keyword) => Some(ModifierItem::Token(&keyword.token)),
+                    Modifier::Annotation(_) => pairs
+                        .next()
+                        .map(|&pair| ModifierItem::Annotation(pair.into())),
+                })
+            })
+            .flatten()
+            .take(declaration.len())
+            .collect();
+        self.declaration_modifiers(&items, direction, tag)?;
+        Ok(paired
+            .iter()
+            .copied()
+            .skip(paired.len().saturating_sub(annotations.len()))
+            .collect())
+    }
+
+    fn declaration_modifiers(
+        &mut self,
+        items: &[ModifierItem<'a>],
+        direction: Direction,
+        tag: Option<super::super::doc::BreakTag>,
+    ) -> Result<(), Unformatted> {
         if items.is_empty() {
-            return Ok(annotations);
+            return Ok(());
         }
         let separator = match direction {
             Direction::Vertical => Op::Break {
@@ -544,17 +639,17 @@ impl<'a> Visitor<'a> {
         };
         self.builder.add(OPEN_ZERO)?;
         let mut index = 0;
-        while let Some(Element::Node(annotation)) = items.get(index) {
+        while let Some(ModifierItem::Annotation(annotation)) = items.get(index) {
             if index > 0 {
                 self.builder.add(separator.clone())?;
             }
-            self.annotation(annotation)?;
+            self.annotated(*annotation)?;
             index += 1;
         }
         self.builder.add(CLOSE)?;
         if index == items.len() {
             self.builder.add(separator)?;
-            return Ok(annotations);
+            return Ok(());
         }
         if index > 0 {
             self.builder.add(separator)?;
@@ -568,21 +663,21 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)?;
             }
             match item {
-                Element::Token(token) if &self.source[token.start..token.end] == "non" => {
+                ModifierItem::Token(token) if &self.source[token.start..token.end] == "non" => {
                     for part in items.get(index..index + 3).ok_or(Unformatted::Deferred)? {
-                        let Element::Token(part) = part else {
+                        let ModifierItem::Token(part) = part else {
                             return Err(Unformatted::Deferred);
                         };
                         self.token(part, ZERO, None)?;
                     }
                     index += 3;
                 }
-                Element::Token(token) => {
+                ModifierItem::Token(token) => {
                     self.token(token, ZERO, None)?;
                     index += 1;
                 }
-                Element::Node(annotation) => {
-                    self.annotation(annotation)?;
+                ModifierItem::Annotation(annotation) => {
+                    self.annotated(*annotation)?;
                     index += 1;
                 }
             }
@@ -592,7 +687,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(OPEN_ZERO)?;
         self.builder.add(FILL_SPACE)?;
         self.builder.add(CLOSE)?;
-        Ok(annotations)
+        Ok(())
     }
 
     pub(super) fn annotation(&mut self, annotation: &'a Node) -> Result<(), Unformatted> {
@@ -729,7 +824,7 @@ impl<'a> Visitor<'a> {
                 at: Some(at), body, ..
             } => {
                 self.builder.add(OPEN_ZERO)?;
-                self.modifier_annotations(&children)?;
+                self.modifier_annotations(&typed.modifiers.modifiers, &children)?;
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&at.token, ZERO, None)?;
                 self.token(&typed.keyword.token, ZERO, None)?;
@@ -749,7 +844,7 @@ impl<'a> Visitor<'a> {
                 permits,
                 body,
             } => {
-                self.modifier_annotations(&children)?;
+                self.modifier_annotations(&typed.modifiers.modifiers, &children)?;
                 self.type_name(typed, parameters)?;
                 let indent = match (extends, implements, permits) {
                     (None, None, None) => ZERO,
@@ -786,7 +881,7 @@ impl<'a> Visitor<'a> {
                 permits,
                 body,
             } => {
-                self.modifier_annotations(&children)?;
+                self.modifier_annotations(&typed.modifiers.modifiers, &children)?;
                 self.type_name(typed, parameters)?;
                 let indent = match (extends, permits) {
                     (None, None) => ZERO,
@@ -814,7 +909,7 @@ impl<'a> Visitor<'a> {
                 implements,
                 body,
             } => {
-                self.modifier_annotations(&children)?;
+                self.modifier_annotations(&typed.modifiers.modifiers, &children)?;
                 self.type_name(typed, parameters)?;
                 let indent = match implements {
                     Some(_) => PLUS_FOUR,
@@ -888,7 +983,7 @@ impl<'a> Visitor<'a> {
             })
             .partition(|separator| separator.token.kind == TokenKind::Punct(Punct::Comma));
         self.builder.add(OPEN_ZERO)?;
-        self.modifier_annotations(children)?;
+        self.modifier_annotations(&typed.modifiers.modifiers, children)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.token(&typed.keyword.token, ZERO, None)?;
         self.builder.add(SPACE_BREAK)?;
@@ -1115,9 +1210,13 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    fn modifier_annotations(&mut self, children: &[&'a Node]) -> Result<(), Unformatted> {
+    fn modifier_annotations(
+        &mut self,
+        typed: &'a [Modifier],
+        children: &[&'a Node],
+    ) -> Result<(), Unformatted> {
         for modifiers in children.iter().take(1) {
-            let annotations = self.modifiers(modifiers, Direction::Vertical, None)?;
+            let annotations = self.typed_modifiers(typed, modifiers, Direction::Vertical, None)?;
             self.vertical_annotations(&annotations)?;
         }
         Ok(())
@@ -1252,10 +1351,10 @@ impl<'a> Visitor<'a> {
                     self.token(&block.close.token, PLUS_TWO, None)?;
                     Ok(Some(gets_blank))
                 }
-                BodyMember::Compact(parameters, block) => {
+                BodyMember::Compact(modifiers, parameters, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
                     self.sync(node)?;
-                    self.typed_compact(parameters, block, node)?;
+                    self.typed_compact(modifiers, parameters, block, node)?;
                     Ok(Some(gets_blank))
                 }
             })?;
@@ -1974,8 +2073,12 @@ impl<'a> Visitor<'a> {
                 0 => self.builder.add(OPEN_ZERO)?,
                 _ => self.builder.add(OPEN_PLUS_FOUR)?,
             }
-            let annotations =
-                self.modifiers(modifiers, Direction::Horizontal, Some(annotation_break))?;
+            let annotations = self.typed_modifiers(
+                formal.modifiers,
+                modifiers,
+                Direction::Horizontal,
+                Some(annotation_break),
+            )?;
             self.builder.add(OPEN_PLUS_FOUR)?;
             self.builder.add(OPEN_ZERO)?;
             self.builder.add(OPEN_ZERO)?;
@@ -2102,8 +2205,12 @@ impl<'a> Visitor<'a> {
                     let blank_line = BlankLine::Conditional(vec![annotation_break]);
                     self.builder.add(Op::BlankLine(blank_line.clone()))?;
                     self.builder.add(OPEN_ZERO)?;
-                    let annotations =
-                        self.modifiers(modifiers, direction, Some(annotation_break))?;
+                    let annotations = self.typed_modifiers(
+                        &field.modifiers.modifiers,
+                        modifiers,
+                        direction,
+                        Some(annotation_break),
+                    )?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.builder.add(OPEN_ZERO)?;
                     self.builder.add(OPEN_ZERO)?;
@@ -2162,7 +2269,12 @@ impl<'a> Visitor<'a> {
                 }
                 _ => {
                     self.builder.add(OPEN_ZERO)?;
-                    let annotations = self.modifiers(modifiers, direction, None)?;
+                    let annotations = self.typed_modifiers(
+                        &field.modifiers.modifiers,
+                        modifiers,
+                        direction,
+                        None,
+                    )?;
                     self.inline_annotations(&annotations)?;
                     if !annotations.is_empty() {
                         self.builder.add(FILL_SPACE)?;
@@ -2819,7 +2931,11 @@ impl<'a> Visitor<'a> {
                         self.builder.add(OPEN_ZERO)?;
                         self.sync_start(parameter)?;
                         self.typed_declared(Declared {
-                            modifiers: Some((modifiers, field_annotation_direction(modifiers))),
+                            modifiers: Some((
+                                &catch.modifiers.modifiers,
+                                modifiers,
+                                field_annotation_direction(modifiers),
+                            )),
                             ty: catch.first.as_ref(),
                             ty_node: ty,
                             varargs: None,
@@ -2834,7 +2950,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_ZERO)?;
                     self.builder.add(OPEN_ZERO)?;
                     self.sync_start(parameter)?;
-                    let annotations = self.modifiers(modifiers, Direction::Horizontal, None)?;
+                    let annotations = self.typed_modifiers(
+                        &catch.modifiers.modifiers,
+                        modifiers,
+                        Direction::Horizontal,
+                        None,
+                    )?;
                     self.inline_annotations(&annotations)?;
                     if !annotations.is_empty() {
                         self.builder.add(FILL_SPACE)?;
@@ -3058,6 +3179,10 @@ impl<'a> Visitor<'a> {
                 Some(trailing),
             ),
             _ => {
+                let typed_modifiers: &'a [Modifier] = match &variable.modifiers {
+                    LocalModifiers::Absent => &[],
+                    LocalModifiers::Read(modifiers) => &modifiers.modifiers,
+                };
                 for (modifiers, ty) in node
                     .children
                     .iter()
@@ -3066,7 +3191,8 @@ impl<'a> Visitor<'a> {
                     .take(1)
                 {
                     self.builder.add(OPEN_ZERO)?;
-                    let annotations = self.modifiers(modifiers, direction, None)?;
+                    let annotations =
+                        self.typed_modifiers(typed_modifiers, modifiers, direction, None)?;
                     self.inline_annotations(&annotations)?;
                     if !annotations.is_empty() {
                         self.builder.add(FILL_SPACE)?;
@@ -3120,6 +3246,10 @@ impl<'a> Visitor<'a> {
         fragment: Fragment<'a>,
         trailing: Option<&'a Lexeme>,
     ) -> Result<(), Unformatted> {
+        let typed_modifiers: &'a [Modifier] = match &variable.modifiers {
+            LocalModifiers::Absent => &[],
+            LocalModifiers::Read(modifiers) => &modifiers.modifiers,
+        };
         for (modifiers, ty) in node
             .children
             .iter()
@@ -3142,7 +3272,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_ZERO)?;
                 }
             }
-            let annotations = self.modifiers(modifiers, direction, Some(annotation_break))?;
+            let annotations = self.typed_modifiers(
+                typed_modifiers,
+                modifiers,
+                direction,
+                Some(annotation_break),
+            )?;
             self.builder.add(OPEN_PLUS_FOUR)?;
             self.builder.add(OPEN_ZERO)?;
             self.builder.add(OPEN_ZERO)?;
@@ -3418,6 +3553,7 @@ impl<'a> Visitor<'a> {
 
     fn typed_compact(
         &mut self,
+        typed_modifiers: &'a [Modifier],
         parameters: Option<&'a TypeParameters>,
         block: &'a Block,
         node: &'a Node,
@@ -3425,7 +3561,8 @@ impl<'a> Visitor<'a> {
         self.markdown_javadoc(node)?;
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         for modifiers in nodes.iter().take(1) {
-            let annotations = self.modifiers(modifiers, Direction::Vertical, None)?;
+            let annotations =
+                self.typed_modifiers(typed_modifiers, modifiers, Direction::Vertical, None)?;
             self.vertical_annotations(&annotations)?;
         }
         self.builder.add(OPEN_PLUS_FOUR)?;
@@ -3519,15 +3656,23 @@ impl<'a> Visitor<'a> {
                 Returns::Void { .. } | Returns::Value(_) => 1,
             })
             .collect();
-        let own = match &method.returns {
-            Returns::Void { annotations, .. } => annotations.len(),
-            Returns::Value(ty) => ty.base.annotations.len(),
-            Returns::Constructor => 0,
+        let own_typed: &'a [Annotation] = match &method.returns {
+            Returns::Void { annotations, .. } => annotations,
+            Returns::Value(ty) => &ty.base.annotations,
+            Returns::Constructor => &[],
         };
-        let type_annotations: Vec<&'a Node> = nodes
+        let own = own_typed.len();
+        let type_annotations: Vec<(&'a Annotation, &'a Node)> = nodes
             .iter()
             .take(1)
-            .map(|modifiers| self.modifiers(modifiers, Direction::Vertical, None))
+            .map(|modifiers| {
+                self.typed_modifiers(
+                    &method.modifiers.modifiers,
+                    modifiers,
+                    Direction::Vertical,
+                    None,
+                )
+            })
             .collect::<Result<Vec<_>, _>>()?
             .concat();
         let arrayed = match &method.returns {
@@ -3545,9 +3690,13 @@ impl<'a> Visitor<'a> {
                     .unwrap_or(ty)
             })
             .collect();
-        let own_annotations: Vec<&'a Node> = bases
+        let own_annotations: Vec<(&'a Annotation, &'a Node)> = bases
             .iter()
-            .flat_map(|base| base.children.iter().take(own).filter_map(NODE))
+            .flat_map(|base| {
+                own_typed
+                    .iter()
+                    .zip(base.children.iter().take(own).filter_map(NODE))
+            })
             .collect();
         let (leading, return_annotations) = match (&method.parameters, &method.returns, own) {
             (_, Returns::Constructor, _) => {
