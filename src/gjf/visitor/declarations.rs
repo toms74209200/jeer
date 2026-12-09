@@ -3617,7 +3617,23 @@ impl<'a> Visitor<'a> {
         if returned.is_empty() {
             self.builder.add(OPEN_ZERO)?;
         }
-        self.token(&method.name.token, ZERO, None)?;
+        match method.returns {
+            Returns::Constructor => {
+                let input = self.builder.input;
+                let next = input
+                    .tokens
+                    .get(self.builder.next)
+                    .ok_or(Unformatted::Deferred)?;
+                self.builder.add(Op::Token {
+                    text: &next.tok.text,
+                    comments_indent: ZERO,
+                    trailing: None,
+                })?;
+            }
+            Returns::Void { .. } | Returns::Value(_) => {
+                self.token(&method.name.token, ZERO, None)?;
+            }
+        }
         self.token(&method.formals.open.token, ZERO, None)?;
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;

@@ -5180,6 +5180,144 @@ mod tests {
     }
 
     #[test]
+    fn when_compilation_unit_with_a_top_level_constructor_annotated_after_type_parameters_then_returns_its_token_check_rejection()
+     {
+        let cases = [
+            "class A{<T> @Q void B() {}}",
+            "class A{@P <T> @Q void B() {}}",
+            "class A{<T> @Q @R void B() {}}",
+        ];
+        for member_source in cases {
+            let mut top_level = parser::parse(member_source).unwrap();
+            let parsed = Node::from(&top_level);
+            let void = member_source.find("void").unwrap();
+            let member_node = parsed
+                .children
+                .iter()
+                .flat_map(|class| match class {
+                    Element::Node(class) => class.children.iter(),
+                    Element::Token(_) => [].iter(),
+                })
+                .filter_map(|child| match child {
+                    Element::Node(body) if body.kind == parser::syntax::NodeKind::ClassBody => {
+                        Some(body)
+                    }
+                    _ => None,
+                })
+                .flat_map(|body| body.children.iter())
+                .filter_map(|member| match member {
+                    Element::Node(member) => Some(member),
+                    Element::Token(_) => None,
+                })
+                .next()
+                .unwrap()
+                .clone();
+            let without_void = |element: &Element| -> Option<Element> {
+                match element {
+                    Element::Token(token) if token.start == void => None,
+                    Element::Token(_) => Some(element.clone()),
+                    Element::Node(node) => Some(Element::Node(Node {
+                        kind: node.kind,
+                        children: node
+                            .children
+                            .iter()
+                            .filter(|child| {
+                                !matches!(child, Element::Token(token) if token.start == void)
+                            })
+                            .cloned()
+                            .collect(),
+                    })),
+                }
+            };
+            let member_node = Node {
+                kind: member_node.kind,
+                children: member_node
+                    .children
+                    .iter()
+                    .filter_map(without_void)
+                    .collect(),
+            };
+            let members = top_level
+                .unit
+                .items
+                .drain(..)
+                .filter_map(|item| match item {
+                    parser::compilation_unit::Item::Declaration(declaration) => {
+                        match declaration.form {
+                            parser::type_declarations::Form::Class { body, .. } => {
+                                Some(body.members)
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                })
+                .flatten()
+                .map(|member| match member {
+                    parser::declarations::Member::Method(method) => {
+                        let parser::declarations::Method {
+                            modifiers, returns, ..
+                        } = *method.clone();
+                        let appended = match returns {
+                            parser::declarations::Returns::Void { annotations, .. } => annotations,
+                            _ => Vec::new(),
+                        };
+                        parser::declarations::Member::Method(Box::new(
+                            parser::declarations::Method {
+                                modifiers: parser::modifiers::Modifiers {
+                                    modifiers: modifiers
+                                        .modifiers
+                                        .into_iter()
+                                        .chain(appended.into_iter().map(|annotation| {
+                                            parser::modifiers::Modifier::Annotation(Box::new(
+                                                annotation,
+                                            ))
+                                        }))
+                                        .collect(),
+                                    flags: modifiers.flags,
+                                },
+                                returns: parser::declarations::Returns::Constructor,
+                                ..*method
+                            },
+                        ))
+                    }
+                    other => other,
+                })
+                .map(|member| parser::compilation_unit::Item::Member(Box::new(member)));
+            top_level.unit.items = members.collect();
+            let unit = Node {
+                kind: parser::syntax::NodeKind::CompilationUnit,
+                children: vec![Element::Node(member_node)],
+            };
+            let source = format!(
+                "{}{}{}{} ",
+                " ".repeat("class A{".len()),
+                &member_source["class A{".len()..void],
+                " ".repeat("void".len()),
+                &member_source[void + "void".len()..member_source.len() - 1]
+            );
+            let input = input::build(&source, &unit.tokens());
+            let tree = significant(&unit);
+            let mut visitor = Visitor {
+                builder: Builder::from(&input),
+                source: &source,
+                decoded: &top_level.text,
+                hug_points: HashMap::new(),
+                not_huggable: std::collections::HashSet::new(),
+                type_annotations: std::collections::HashSet::new(),
+                markdown_positions: HashMap::new(),
+            };
+
+            let visited = visitor.compilation_unit(&top_level.unit, &tree);
+
+            assert!(
+                matches!(&visited, Err(Unformatted::Rejected { message, .. }) if message == "expected token: 'Q'; generated ( instead"),
+                "{member_source}: {visited:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_compilation_unit_with_call_arguments_over_nodes_of_another_count_then_returns_deferred()
     {
         let cases = [
