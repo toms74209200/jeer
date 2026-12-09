@@ -1,5 +1,6 @@
 use super::super::builder::Unformatted;
 use super::declarations::NODE;
+use super::declared::DeclaredType;
 use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -8,7 +9,6 @@ use crate::parser::modifiers::Annotation;
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{
     Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Type, TypeArguments,
-    TypeOrVoid,
 };
 
 pub(super) const TYPE_ARGUMENTS: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
@@ -263,12 +263,12 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_type_or_void(
         &mut self,
-        ty: &'a TypeOrVoid,
+        ty: impl Into<DeclaredType<'a>>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        match ty {
-            TypeOrVoid::Type(ty) => self.typed_type(ty, node),
-            TypeOrVoid::Void {
+        match ty.into() {
+            DeclaredType::Type(ty) => self.typed_type(ty, node),
+            DeclaredType::Void {
                 annotations,
                 keyword,
             } => {

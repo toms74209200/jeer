@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::output::BlankLine;
-use super::declarations::{NODE, field_annotation_direction};
+use super::declarations::{Declaration, NODE, field_annotation_direction};
 use super::declared::Declared;
 use super::statements::Collapse;
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
@@ -107,12 +107,13 @@ impl<'a> Visitor<'a> {
             .take(1)
         {
             self.typed_declared(Declared {
+                kind: Declaration::Local,
                 modifiers: Some((
                     &parameter.modifiers.modifiers,
                     modifiers,
                     field_annotation_direction(modifiers),
                 )),
-                ty: &parameter.declared,
+                ty: (&parameter.declared).into(),
                 ty_node: ty,
                 varargs: parameter
                     .varargs
