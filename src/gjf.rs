@@ -2768,6 +2768,54 @@ mod tests {
                     "../tests/fixtures/gjf/reject-top-level-annotation-block-lambda-statement/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-int/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-int/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-class-type/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-class-type/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotations/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotations/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-annotation-type-parameters-then-annotation/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-annotation-type-parameters-then-annotation/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -4259,6 +4307,60 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-top-level-annotation-block-lambda-statement/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-after-comment/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-int/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-int/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-class-type/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-class-type/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotations/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotations/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-annotation-type-parameters-then-annotation/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-annotation-type-parameters-then-annotation/expected.error"
                 ),
             ),
         ];

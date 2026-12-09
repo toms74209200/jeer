@@ -11,7 +11,7 @@ use super::modifiers::{Modifiers, ModifiersGrammar};
 use super::projection::{Construct, Piece, Tree, project};
 use super::syntax::NodeKind;
 use super::type_declarations::{RecoveredTypeParameters, TypeDeclaration, TypeDeclarationGrammar};
-use super::types::TYPE;
+use super::types::{ANNOTATIONS, TYPE};
 use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -335,9 +335,10 @@ fn speculated(input: Input<'_>) -> Option<Start> {
             }),
         _ => (Parameters::Untyped, input),
     };
-    match (kind(after, 0), kind(after, 1), parameters) {
-        (TokenKind::Punct(Punct::At), _, Parameters::Typed) => None,
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), _) => Some(Start::Member),
+    let (annotations, after) = ANNOTATIONS.run(after).ok()?;
+    match (kind(after, 0), kind(after, 1), annotations.as_slice()) {
+        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), []) => Some(Start::Member),
+        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), [_, ..]) => None,
         (TokenKind::Keyword(Keyword::Void), _, _) => match (kind(after, 1), kind(after, 2)) {
             (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
             (_, _) => None,
@@ -400,7 +401,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 42] = [
+        let cases: [Case; 45] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -558,6 +559,24 @@ mod tests {
             ),
             (
                 "<T> @A int f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @A void f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (VoidType (Annotation (QualifiedName))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "@B <T> @A String f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers (Annotation (QualifiedName))) (TypeParameters (TypeParameter (Modifiers))) (ClassType (Annotation (QualifiedName))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @Q B() {}",
                 Err((
                     0,
                     "class, interface, annotation type, enum, record, method or field expected",
