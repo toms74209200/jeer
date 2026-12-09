@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 45] = [
+        let cases: [Case; 46] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -577,6 +577,13 @@ mod tests {
             ),
             (
                 "<T> @Q B() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @1 int f() {}",
                 Err((
                     0,
                     "class, interface, annotation type, enum, record, method or field expected",
