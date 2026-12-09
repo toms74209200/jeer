@@ -3432,7 +3432,16 @@ impl<'a> Visitor<'a> {
             })?;
         }
         self.builder.add(OPEN_ZERO)?;
-        self.peeked_name()?;
+        let input = self.builder.input;
+        let next = input
+            .tokens
+            .get(self.builder.next)
+            .map_or("", |token| token.tok.text.as_str());
+        self.builder.add(Op::Token {
+            text: next,
+            comments_indent: ZERO,
+            trailing: None,
+        })?;
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
         self.builder.add(Op::Open(Indent::If(
@@ -3470,19 +3479,6 @@ impl<'a> Visitor<'a> {
             }
         }
         self.token(&block.close.token, PLUS_TWO, None)
-    }
-
-    fn peeked_name(&mut self) -> Result<(), Unformatted> {
-        let input = self.builder.input;
-        let next = input
-            .tokens
-            .get(self.builder.next)
-            .map_or("", |token| token.tok.text.as_str());
-        self.builder.add(Op::Token {
-            text: next,
-            comments_indent: ZERO,
-            trailing: None,
-        })
     }
 
     fn typed_method(
@@ -3647,7 +3643,18 @@ impl<'a> Visitor<'a> {
             self.builder.add(OPEN_ZERO)?;
         }
         match method.returns {
-            Returns::Constructor => self.peeked_name()?,
+            Returns::Constructor => {
+                let input = self.builder.input;
+                let next = input
+                    .tokens
+                    .get(self.builder.next)
+                    .map_or("", |token| token.tok.text.as_str());
+                self.builder.add(Op::Token {
+                    text: next,
+                    comments_indent: ZERO,
+                    trailing: None,
+                })?;
+            }
             Returns::Void { .. } | Returns::Value(_) => {
                 self.token(&method.name.token, ZERO, None)?;
             }
