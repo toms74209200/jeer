@@ -582,6 +582,18 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/type-annotation-values/input.java"),
+                include_str!("../tests/fixtures/gjf/type-annotation-values/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/type-annotation-array-creation-values/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/type-annotation-array-creation-values/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-array-creations-annotated/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-array-creations-annotated/expected.java"),
             ),

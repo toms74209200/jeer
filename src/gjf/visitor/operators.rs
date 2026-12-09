@@ -108,7 +108,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_conditioned(
+    pub(super) fn typed_conditioned(
         &mut self,
         conditioned: &'a Conditioned,
         node: &'a Node,
@@ -237,14 +237,13 @@ impl<'a> Visitor<'a> {
                 .iter()
                 .filter_map(NODE)
                 .filter(|child| child.kind == NodeKind::Annotation);
-            for (_, annotation) in tested
-                .modifiers
-                .modifiers
-                .iter()
-                .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
-                .zip(annotation_nodes)
+            for (modifier, annotation_node) in
+                tested.modifiers.modifiers.iter().zip(annotation_nodes)
             {
-                self.annotation(annotation)?;
+                let Modifier::Annotation(annotation) = modifier else {
+                    return Err(Unformatted::Deferred);
+                };
+                self.typed_annotation(annotation, annotation_node)?;
                 self.builder.add(FILL_SPACE)?;
             }
             visit(self, target)?;

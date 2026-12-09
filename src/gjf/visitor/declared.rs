@@ -120,18 +120,21 @@ impl<'a> Visitor<'a> {
                 true => self.builder.add(FILL)?,
                 false => {
                     self.builder.add(FILL_SPACE)?;
-                    for (index, annotation) in node
-                        .children
+                    for (index, (annotation, annotation_node)) in annotations
                         .iter()
-                        .filter_map(NODE)
-                        .skip(2)
-                        .filter(|child| child.kind == NodeKind::Annotation)
+                        .zip(
+                            node.children
+                                .iter()
+                                .filter_map(NODE)
+                                .skip(2)
+                                .filter(|child| child.kind == NodeKind::Annotation),
+                        )
                         .enumerate()
                     {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.annotation(annotation)?;
+                        self.typed_annotation(annotation, annotation_node)?;
                     }
                     self.builder.add(FILL_SPACE)?;
                 }

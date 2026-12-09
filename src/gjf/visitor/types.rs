@@ -128,8 +128,8 @@ impl<'a> Visitor<'a> {
             .iter()
             .filter_map(NODE)
             .filter(|child| child.kind == NodeKind::Annotation);
-        for (_, annotation) in annotations.iter().zip(annotation_nodes) {
-            self.annotation(annotation)?;
+        for (annotation, annotation_node) in annotations.iter().zip(annotation_nodes) {
+            self.typed_annotation(annotation, annotation_node)?;
             self.builder.add(FILL_SPACE)?;
         }
         Ok(())
