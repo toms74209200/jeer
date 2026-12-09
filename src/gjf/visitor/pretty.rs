@@ -25,7 +25,6 @@ mod floating;
 const NO_PREC: u8 = 0;
 const ASSIGN_PREC: u8 = 1;
 const ASSIGNOP_PREC: u8 = 2;
-const BLOCK_FIRST_LINE: &str = "{\n";
 
 pub(super) fn annotation(
     annotation: &Annotation,
@@ -785,7 +784,7 @@ fn created(printed: String, inner: &Inner, decoded: &Translated) -> Result<Strin
     )
     .map(|created| match body {
         None => created,
-        Some(_) => format!("{created}{BLOCK_FIRST_LINE}"),
+        Some(_) => format!("{created}{{\n"),
     })
 }
 
