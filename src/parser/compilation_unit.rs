@@ -7,11 +7,11 @@ use super::grammar::{
     Ahead, Any, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek, Ran, Rule,
     Word,
 };
-use super::modifiers::{Modifiers, ModifiersGrammar};
+use super::modifiers::{Modifiers, ModifiersGrammar, RecoveredAnnotations};
 use super::projection::{Construct, Piece, Tree, project};
 use super::syntax::NodeKind;
 use super::type_declarations::{RecoveredTypeParameters, TypeDeclaration, TypeDeclarationGrammar};
-use super::types::{ANNOTATIONS, TYPE};
+use super::types::TYPE;
 use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -335,7 +335,7 @@ fn speculated(input: Input<'_>) -> Option<Start> {
             }),
         _ => (Parameters::Untyped, input),
     };
-    let (_, after) = ANNOTATIONS.run(after).ok()?;
+    let ((), after) = RecoveredAnnotations.run(after).ok()?;
     match (kind(after, 0), kind(after, 1)) {
         (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
         (TokenKind::Keyword(Keyword::Void), _) => match (kind(after, 1), kind(after, 2)) {
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 48] = [
+        let cases: [Case; 62] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -594,6 +594,50 @@ mod tests {
             ),
             (
                 "<T> @1 int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            ("<T> @ int f() {}", Err((5, "<identifier> expected"))),
+            ("<T> @ void f() {}", Err((5, "<identifier> expected"))),
+            ("<T> @A. int f() {}", Err((7, "<identifier> expected"))),
+            (
+                "<T> @A(x=) int f() {}",
+                Err((9, "illegal start of expression")),
+            ),
+            ("<T> @A(x=1 int f() {}", Err((10, "')' expected"))),
+            (
+                "<T> @A(x,) int f() {}",
+                Err((9, "illegal start of expression")),
+            ),
+            ("<T> @A(@) int f() {}", Err((8, "<identifier> expected"))),
+            (
+                "<T> @A({) int f() {}",
+                Err((8, "illegal start of expression")),
+            ),
+            (
+                "<T> @A({1,,}) int f() {}",
+                Err((10, "illegal start of expression")),
+            ),
+            ("<T> @A({,} int f() {}", Err((10, "')' expected"))),
+            ("<T> @ @B int f() {}", Err((5, "<identifier> expected"))),
+            (
+                "<T> @A(x=]) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A(1 + ]) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A(;) int f() {}",
                 Err((
                     0,
                     "class, interface, annotation type, enum, record, method or field expected",

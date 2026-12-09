@@ -2,8 +2,8 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    Accept, Ahead, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map,
-    Message, Name, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
+    AT, Accept, Ahead, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many,
+    Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::operators::{Conditional, Conditioned, UNARY};
 use super::projection::{Piece, Tree};
@@ -232,6 +232,179 @@ impl Grammar for ElementValueGrammar {
                 ElementValue::Expression(Box::new(value))
             })
             .run(input),
+        }
+    }
+}
+
+const RECOVERED_NAME: OneOf = OneOf(&[
+    TokenKind::Identifier,
+    TokenKind::Keyword(Keyword::Assert),
+    TokenKind::Keyword(Keyword::Enum),
+    TokenKind::Keyword(Keyword::This),
+    TokenKind::Keyword(Keyword::Underscore),
+]);
+
+#[derive(Clone, Copy)]
+pub(super) struct RecoveredAnnotations;
+
+impl Grammar for RecoveredAnnotations {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Many(Seq(Peek(AT), RecoveredAnnotation)).run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredAnnotation;
+
+impl Grammar for RecoveredAnnotation {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Seq(
+            Seq(
+                Any,
+                Seq(Opt(RECOVERED_NAME), Many(Seq(DOT, Opt(RECOVERED_NAME)))),
+            ),
+            Opt(Seq(
+                Is(Accept::LeftParen),
+                Seq(
+                    Opt(Seq(
+                        Not(TokenKind::Punct(Punct::RParen)),
+                        Seq(RecoveredArgument, Many(Seq(COMMA, RecoveredArgument))),
+                    )),
+                    Opt(Is(Accept::RightParen)),
+                ),
+            )),
+        )
+        .run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredArgument;
+
+impl Grammar for RecoveredArgument {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        Alt(
+            Map(
+                Seq(
+                    Peek(Ahead(LAX_IDENTIFIER, ASSIGN)),
+                    Seq(Name, Seq(Any, RecoveredValue)),
+                ),
+                |_| (),
+            ),
+            RecoveredValue,
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredValue;
+
+impl Grammar for RecoveredValue {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let right_brace = TokenKind::Punct(Punct::RBrace);
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::At)) => RecoveredAnnotation.run(input),
+            Some(TokenKind::Punct(Punct::LBrace)) => {
+                let (_, after) = Seq(
+                    Any,
+                    Seq(
+                        Alt(
+                            Map(COMMA, |_| ()),
+                            Map(
+                                Opt(Seq(
+                                    Not(right_brace),
+                                    Seq(
+                                        RecoveredValue,
+                                        Seq(
+                                            Many(Seq(
+                                                Peek(Ahead(COMMA, Not(right_brace))),
+                                                Seq(COMMA, RecoveredValue),
+                                            )),
+                                            Opt(COMMA),
+                                        ),
+                                    ),
+                                )),
+                                |_| (),
+                            ),
+                        ),
+                        Opt(Is(Accept::RightBrace)),
+                    ),
+                )
+                .run(input)?;
+                Ok(((), after))
+            }
+            Some(
+                TokenKind::Identifier
+                | TokenKind::True
+                | TokenKind::False
+                | TokenKind::Null
+                | TokenKind::IntegerLiteral
+                | TokenKind::FloatingLiteral
+                | TokenKind::CharLiteral
+                | TokenKind::StringLiteral
+                | TokenKind::TextBlock
+                | TokenKind::Keyword(
+                    Keyword::This
+                    | Keyword::Super
+                    | Keyword::New
+                    | Keyword::Underscore
+                    | Keyword::Assert
+                    | Keyword::Enum
+                    | Keyword::Byte
+                    | Keyword::Short
+                    | Keyword::Char
+                    | Keyword::Int
+                    | Keyword::Long
+                    | Keyword::Float
+                    | Keyword::Double
+                    | Keyword::Boolean
+                    | Keyword::Void
+                    | Keyword::Switch
+                    | Keyword::Instanceof,
+                )
+                | TokenKind::Punct(
+                    Punct::Question
+                    | Punct::PlusPlus
+                    | Punct::MinusMinus
+                    | Punct::Bang
+                    | Punct::Tilde
+                    | Punct::Plus
+                    | Punct::Minus
+                    | Punct::LParen
+                    | Punct::Lt
+                    | Punct::PipePipe
+                    | Punct::AmpAmp
+                    | Punct::Pipe
+                    | Punct::Caret
+                    | Punct::Amp
+                    | Punct::EqEq
+                    | Punct::BangEq
+                    | Punct::Gt
+                    | Punct::LtEq
+                    | Punct::GtEq
+                    | Punct::LtLt
+                    | Punct::GtGt
+                    | Punct::GtGtGt
+                    | Punct::Star
+                    | Punct::Slash
+                    | Punct::Percent,
+                ),
+            ) => {
+                let (_, after) = Cut(ElementValueGrammar).run(input)?;
+                Ok(((), after))
+            }
+            Some(_) | None => Ok(((), input)),
         }
     }
 }
