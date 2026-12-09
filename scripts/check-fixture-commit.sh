@@ -1,9 +1,20 @@
 #!/bin/bash
 set -u
 
-[ $# -eq 2 ] && [ "$1" = "--rev" ] || { echo "usage: check-fixture-commit.sh --rev <commit>" >&2; exit 2; }
-rev=$2
-changes=$(git diff-tree --no-commit-id --root -r --name-status -M "$rev") || exit 2
+case "$#:${1-}" in
+2:--rev)
+	changes=$(git diff-tree --no-commit-id --root -r --name-status -M "$2") || exit 2
+	subject=$(git log -1 --format='%h %s' "$2") || exit 2
+	;;
+1:--staged)
+	changes=$(git diff --cached --name-status -M) || exit 2
+	subject='the staged changes'
+	;;
+*)
+	echo "usage: check-fixture-commit.sh --rev <commit> | --staged" >&2
+	exit 2
+	;;
+esac
 
 violations=''
 touches_src=$(printf '%s\n' "$changes" | awk -F'\t' '$NF ~ /^src\// {print "y"; exit}')
@@ -31,6 +42,6 @@ while IFS=$'\t' read -r status path rest; do
 done <<<"$changes"
 
 if [ -n "$violations" ]; then
-	echo "fixture rule violations in $(git log -1 --format='%h %s' "$rev"):$violations" >&2
+	echo "fixture rule violations in $subject:$violations" >&2
 	exit 1
 fi

@@ -11,6 +11,11 @@ git -C "$tree" apply --index --allow-empty "$staged" || {
 	echo "pre-commit: cannot apply the staged changes to a clean tree" >&2
 	exit 1
 }
+(cd "$tree" && scripts/check-fixture-commit.sh --staged) || {
+	status=$?
+	echo "pre-commit: the staged changes break the fixture commit rule (docs/development.md §8.4)" >&2
+	exit $status
+}
 root=$(git rev-parse --show-toplevel)
 [ -d "$root/out/tools" ] && mkdir -p "$tree/out" && cp -r "$root/out/tools" "$tree/out/tools"
 CARGO_TARGET_DIR="$root/out/pre-commit-target" "$tree/scripts/check-small.sh" && exit 0
