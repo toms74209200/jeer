@@ -184,40 +184,42 @@ impl Grammar for TypeTestTarget {
         )
         .run(input)?;
         let (modified, modifiers) = modifiers;
-        let reference = |first: Option<&Dimension>, rest: Input<'a>| {
-            let dropped = first
-                .and_then(|dimension| dimension.annotations.first())
-                .map(|annotation| annotation.at.at);
-            match (rest.current().map(|lexeme| lexeme.token.kind), dropped) {
-                (Some(TokenKind::Punct(Punct::ColonColon)), Some(annotation)) => Err(Failure {
-                    reason: Reason::Failed(Proposition {
-                        message: Message::IllegalStartOfExpression,
-                        rule: Rule::Earlier(annotation),
-                        at: rest.pos,
-                        split: rest.split,
-                    }),
-                    committed: true,
-                }),
-                (Some(TokenKind::Punct(Punct::ColonColon)), None) => {
-                    let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
-                    Ok((
+        let reference = |first: Dimension, rest: Input<'a>| match rest
+            .current()
+            .map(|lexeme| lexeme.token.kind)
+        {
+            Some(TokenKind::Punct(Punct::ColonColon)) => {
+                let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
+                Ok((
+                    (
+                        Dimension {
+                            annotations: Vec::new(),
+                            ..first
+                        },
                         Some(Referenced {
                             rest: selectors,
                             postfixes,
                         }),
-                        rest,
-                    ))
-                }
-                (_, _) => Ok((None, rest)),
+                    ),
+                    rest,
+                ))
             }
+            _ => Ok(((first, None), rest)),
         };
         let (ty, rest) = match ty.ending() {
             Ending::Void(void) => (TestedType::Void(void), rest),
-            Ending::Closed(ty) => {
-                let (referenced, rest) = reference(ty.0.dimensions.first(), rest)?;
+            Ending::Closed {
+                base: Unrestricted(base),
+                first,
+                dimensions,
+            } => {
+                let ((first, referenced), rest) = reference(first, rest)?;
                 (
                     TestedType::Type {
-                        ty,
+                        ty: Unrestricted(Type {
+                            base,
+                            dimensions: std::iter::once(first).chain(dimensions).collect(),
+                        }),
                         arguments: None,
                         rest: TypeRest {
                             selected: Vec::new(),
@@ -235,16 +237,28 @@ impl Grammar for TypeTestTarget {
                         .map_err(commit)?,
                     (_, _) => (None, rest),
                 };
-                let (type_rest, rest) = TypeRestGrammar.run(rest).map_err(commit)?;
-                let (referenced, rest) = match &type_rest.bracketed {
-                    Some(bracketed) => reference(Some(&bracketed.first), rest)?,
-                    None => (None, rest),
+                let (
+                    TypeRest {
+                        selected,
+                        bracketed,
+                    },
+                    rest,
+                ) = TypeRestGrammar.run(rest).map_err(commit)?;
+                let ((bracketed, referenced), rest) = match bracketed {
+                    Some(Bracketed { first, dimensions }) => {
+                        let ((first, referenced), rest) = reference(first, rest)?;
+                        ((Some(Bracketed { first, dimensions }), referenced), rest)
+                    }
+                    None => ((None, None), rest),
                 };
                 (
                     TestedType::Type {
                         ty,
                         arguments,
-                        rest: type_rest,
+                        rest: TypeRest {
+                            selected,
+                            bracketed,
+                        },
                         referenced,
                     },
                     rest,
@@ -365,7 +379,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 71] = [
+        let cases: [Case; 75] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -432,11 +446,39 @@ mod tests {
             ),
             (
                 "a instanceof B<T> @A []::m",
-                Err((18, "illegal start of expression")),
+                Ok(
+                    "(InstanceOf (Name) (Modifiers) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))))",
+                ),
+            ),
+            (
+                "a instanceof B<T>.C @A []::m",
+                Ok(
+                    "(InstanceOf (Name) (Modifiers) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))))",
+                ),
+            ),
+            (
+                "a instanceof B<T> @A [] @C []::m",
+                Ok(
+                    "(InstanceOf (Name) (Modifiers) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension) (Dimension (Annotation (QualifiedName))))))",
+                ),
+            ),
+            (
+                "a instanceof B<T> @A []::m()",
+                Ok(
+                    "(InstanceOf (Name) (RecordPattern (Modifiers) (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension)))))",
+                ),
             ),
             (
                 "a instanceof B[].x @A []::m",
-                Err((19, "illegal start of expression")),
+                Ok(
+                    "(InstanceOf (Name) (Modifiers) (MethodReference (ArrayType (ClassType (ArrayType (ClassType) (Dimension))) (Dimension))))",
+                ),
+            ),
+            (
+                "a instanceof B[].x @A []::m()",
+                Ok(
+                    "(InstanceOf (Name) (RecordPattern (Modifiers) (MethodReference (ArrayType (ClassType (ArrayType (ClassType) (Dimension))) (Dimension)))))",
+                ),
             ),
             (
                 "a instanceof @A B<T>[]::m",
