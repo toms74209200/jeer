@@ -3064,6 +3064,30 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-cast-selected-type-argument-empty-annotation-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-selected-type-argument-empty-annotation-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-selected-type-argument-empty-annotation-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-selected-type-argument-empty-annotation-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-before-dot/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-before-dot/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-cast-selected-type-argument-annotation-arguments/input.java"
                 ),
                 include_str!(
@@ -4686,6 +4710,33 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-arguments-before-dot/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-selected-type-argument-empty-annotation-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-selected-type-argument-empty-annotation-arguments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-selected-type-argument-empty-annotation-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-selected-type-argument-empty-annotation-arguments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-before-dot/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-before-dot/expected.error"
                 ),
             ),
             (
