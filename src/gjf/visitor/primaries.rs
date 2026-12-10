@@ -73,8 +73,7 @@ pub(super) enum Innermost<'a> {
 
 pub(super) enum Class<'a> {
     Names(&'a Token, &'a [(Lexeme, Lexeme)]),
-    Member(Selected<'a>),
-    Type(Innermost<'a>),
+    Ended(Box<Ended<'a>>),
 }
 
 pub(super) struct Selected<'a> {
@@ -446,12 +445,7 @@ impl<'a> Visitor<'a> {
                     Class::Names(name, fields) => {
                         self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))?
                     }
-                    Class::Member(selected) => {
-                        self.parameterized_type(Ended::Selected(selected), start)?
-                    }
-                    Class::Type(innermost) => {
-                        self.parameterized_type(Ended::Type(innermost), start)?
-                    }
+                    Class::Ended(ended) => self.parameterized_type(*ended, start)?,
                 }
                 self.typed_type_arguments(parameterized.arguments, parameterized.arguments_node)
             }
@@ -477,13 +471,13 @@ impl<'a> Visitor<'a> {
         let (base, members) = levels.split_last().ok_or(Unformatted::Deferred)?;
         let first = match arguments {
             Some(arguments) => Ended::Parameterized(Parameterized {
-                class: Class::Type(Innermost::Type(
+                class: Class::Ended(Box::new(Ended::Type(Innermost::Type(
                     ty,
                     base.children
                         .iter()
                         .find_map(NODE)
                         .ok_or(Unformatted::Deferred)?,
-                )),
+                )))),
                 arguments,
                 arguments_node: base
                     .children
@@ -509,7 +503,7 @@ impl<'a> Visitor<'a> {
                 match &member.arguments {
                     None => Ok(Ended::Selected(selected)),
                     Some(arguments) => Ok(Ended::Parameterized(Parameterized {
-                        class: Class::Member(selected),
+                        class: Class::Ended(Box::new(Ended::Selected(selected))),
                         arguments,
                         arguments_node: level
                             .children
@@ -531,37 +525,41 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         let mut arguments_nodes = node.children.iter().filter_map(TYPE_ARGUMENTS);
-        let mut parameterized = |class, arguments| {
+        let mut parameterized = |ended, arguments| {
             arguments_nodes
                 .next()
                 .map(|arguments_node| {
                     Ended::Parameterized(Parameterized {
-                        class,
+                        class: Class::Ended(Box::new(ended)),
                         arguments,
                         arguments_node,
                     })
                 })
                 .ok_or(Unformatted::Deferred)
         };
-        let innermost = Innermost::Annotated(annotations, &class.name.lexeme.token, node);
+        let innermost = Ended::Type(Innermost::Annotated(
+            annotations,
+            &class.name.lexeme.token,
+            node,
+        ));
         let first = match &class.arguments {
-            None => Ended::Type(innermost),
-            Some(arguments) => parameterized(Class::Type(innermost), arguments)?,
+            None => innermost,
+            Some(arguments) => parameterized(innermost, arguments)?,
         };
         let ended = class.members.iter().try_fold(first, |ended, member| {
             if !member.annotations.is_empty() {
                 return Err(Unformatted::Deferred);
             }
-            let selected = ended.select(Link {
+            let selected = Ended::Selected(ended.select(Link {
                 dot: Some(&member.dot.token),
                 name: &member.name.token,
                 call: None,
                 indices: Vec::new(),
                 end: member.name.token.end,
-            });
+            }));
             match &member.arguments {
-                None => Ok(Ended::Selected(selected)),
-                Some(arguments) => parameterized(Class::Member(selected), arguments),
+                None => Ok(selected),
+                Some(arguments) => parameterized(selected, arguments),
             }
         })?;
         let (start, _) = self.span(node)?;
@@ -677,7 +675,7 @@ impl<'a> Visitor<'a> {
                         match member_arguments {
                             None => Ok(Ended::Selected(selected)),
                             Some(member_arguments) => Ok(Ended::Parameterized(Parameterized {
-                                class: Class::Member(selected),
+                                class: Class::Ended(Box::new(Ended::Selected(selected))),
                                 arguments: member_arguments,
                                 arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
                             })),
