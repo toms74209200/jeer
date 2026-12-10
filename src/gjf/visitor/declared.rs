@@ -203,6 +203,7 @@ impl<'a> Visitor<'a> {
                         }),
                         ty,
                     )?;
+                    self.declared_varargs(declared.varargs, node)?;
                     self.builder.add(CLOSE)?;
                 }
                 DeclaredType::Referenced { .. } => self.typed_type_or_void(declared.ty, ty)?,
