@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_case_label_or_pattern_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 21] = [
+        let cases: [Case; 25] = [
             (
                 "{ switch (o) { case 1, 2 -> {} } }",
                 Ok(
@@ -323,7 +323,33 @@ mod tests {
             ),
             (
                 "{ switch (o) { case R(final _) -> {} } }",
-                Err((28, "underscore not allowed here")),
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (MatchAllPattern))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(@A _) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (MatchAllPattern))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(final @A _) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (MatchAllPattern))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case final _ -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (MatchAllPattern)) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case @A _ -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (MatchAllPattern)) (Block)))))",
+                ),
             ),
             (
                 "{ switch (o) { case String -> {} } }",
