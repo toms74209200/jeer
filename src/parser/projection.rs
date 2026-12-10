@@ -1643,7 +1643,11 @@ impl From<Explicit> for Vec<Piece> {
             });
         let children = [
             Piece::from(parameter.modifiers),
-            Piece::Tree(project(Construct::TypeOrVoid(parameter.declared))),
+            Piece::Tree(
+                parameter
+                    .rest
+                    .on(project(Construct::TypeOrVoid(parameter.declared))),
+            ),
         ]
         .into_iter()
         .chain(annotations.into_iter().map(Piece::from))

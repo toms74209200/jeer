@@ -6,13 +6,14 @@ use super::grammar::{
     Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Ran, Reason, Refuse, Rule,
     Seq,
 };
+use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Modified, Modifiers, ModifiersGrammar};
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
 use super::types::{
-    ANNOTATIONS, Arrayed, DIMENSIONS, Dimension, Dimensions, Restriction, TypeOrVoid,
-    UNCHECKED_TYPE_OR_VOID, shape,
+    ANNOTATIONS, ArgumentType, Arrayed, DIMENSIONS, Dimension, Dimensions, Restriction,
+    SELECTED_UNCHECKED_TYPE_OR_VOID, Selection, TypeOrVoid, shape,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
@@ -54,6 +55,7 @@ pub(crate) struct Implicit {
 pub(crate) struct Explicit {
     pub(crate) modifiers: Modifiers,
     pub(crate) declared: TypeOrVoid,
+    pub(crate) rest: TypeRest,
     pub(crate) varargs: Option<(Vec<Annotation>, Lexeme)>,
     pub(crate) name: Option<Lexeme>,
     pub(crate) dimensions: Vec<Dimension>,
@@ -277,12 +279,20 @@ impl Grammar for ExplicitParameter {
     type Output = (Explicit, Parameter);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
-        let ((modifiers, ty), rest) = Seq(ModifiersGrammar, UNCHECKED_TYPE_OR_VOID).run(input)?;
-        let declared = match ty.restriction() {
-            Restriction::Unrestricted => Declared::Explicit,
-            Restriction::Var(arrayed, _) => Declared::Var(arrayed),
-            Restriction::Restricted(failure) => return Err(failure),
+        let ((modifiers, selection), rest) =
+            Seq(ModifiersGrammar, SELECTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
+        let declared = match &selection {
+            Selection::Plain(ty) => match ty.restriction() {
+                Restriction::Unrestricted => Declared::Explicit,
+                Restriction::Var(arrayed, _) => Declared::Var(arrayed),
+                Restriction::Restricted(failure) => return Err(failure),
+            },
+            Selection::Selects(..) => Declared::Explicit,
         };
+        let ArgumentType {
+            ty,
+            rest: type_rest,
+        } = selection.into();
         let (varargs, rest) = match &ty {
             TypeOrVoid::Void { .. } => Map(Opt(ELLIPSIS), |ellipsis: Option<Lexeme>| {
                 ellipsis.map(|ellipsis| (Vec::new(), ellipsis))
@@ -350,6 +360,7 @@ impl Grammar for ExplicitParameter {
                 Explicit {
                     modifiers,
                     declared: ty,
+                    rest: type_rest,
                     varargs,
                     name,
                     dimensions,
@@ -554,7 +565,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 35] = [
+        let cases: [Case; 50] = [
             ("x -> y", Ok("(Lambda (LambdaParameters) (Name))")),
             ("_ -> 1", Ok("(Lambda (LambdaParameters) (Literal))")),
             ("(a, b) -> a", Ok("(Lambda (LambdaParameters) (Name))")),
@@ -673,6 +684,85 @@ mod tests {
             ("(int a) 1", Err((7, "-> expected"))),
             ("x -> ", Err((5, "reached end of file while parsing"))),
             ("(record a) -> 1", Err((1, "'record' is not allowed here"))),
+            (
+                "(int.x a) -> {}",
+                Ok("(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType))) (Block))"),
+            ),
+            (
+                "(int.x[] a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ArrayType (ClassType) (Dimension)))) (Block))",
+                ),
+            ),
+            (
+                "(int.x.y a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType (ClassType)))) (Block))",
+                ),
+            ),
+            (
+                "(int.x<T> a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType (TypeArguments (ClassType))))) (Block))",
+                ),
+            ),
+            (
+                "(int[].x a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType (ArrayType (PrimitiveType) (Dimension))))) (Block))",
+                ),
+            ),
+            (
+                "(A[].x a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))))) (Block))",
+                ),
+            ),
+            (
+                "(int.x... a) -> {}",
+                Ok("(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType))) (Block))"),
+            ),
+            (
+                "(int[].x... a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType (ArrayType (PrimitiveType) (Dimension))))) (Block))",
+                ),
+            ),
+            (
+                "(int.x a[]) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType) (Dimension))) (Block))",
+                ),
+            ),
+            (
+                "(@B int.x a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers (Annotation (QualifiedName))) (ClassType))) (Block))",
+                ),
+            ),
+            (
+                "(int.@B x a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType (Annotation (QualifiedName))))) (Block))",
+                ),
+            ),
+            (
+                "(final int.x a) -> {}",
+                Ok("(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType))) (Block))"),
+            ),
+            (
+                "(int.x a, int b) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType)) (FormalParameter (Modifiers) (PrimitiveType))) (Block))",
+                ),
+            ),
+            (
+                "(int.x @B ... a) -> {}",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType) (Annotation (QualifiedName)))) (Block))",
+                ),
+            ),
+            ("(void.x a) -> {}", Err((5, "',', ')', or '[' expected"))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");

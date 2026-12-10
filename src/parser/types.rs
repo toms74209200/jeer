@@ -1041,14 +1041,14 @@ pub(super) const UNRESTRICTED_SELECTED_TYPE_OR_VOID: UnrestrictedGrammar<
     ArgumentType,
 > = Check(SELECTED_TYPE_OR_VOID, UNRESTRICTED_SELECTION);
 
+pub(super) const SELECTED_UNCHECKED_TYPE_OR_VOID: Selects<TypeOrVoidGrammar<UncheckedGrammar>> =
+    Selects(UNCHECKED_TYPE_OR_VOID, PushBack::Permitted);
+
 pub(super) const UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID: UnrestrictedGrammar<
     Selects<TypeOrVoidGrammar<UncheckedGrammar>>,
     Selection,
     ArgumentType,
-> = Check(
-    Selects(UNCHECKED_TYPE_OR_VOID, PushBack::Permitted),
-    UNRESTRICTED_SELECTION,
-);
+> = Check(SELECTED_UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_SELECTION);
 
 impl From<Unrestricted<TypeOrVoid>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
