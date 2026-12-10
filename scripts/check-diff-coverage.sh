@@ -5,17 +5,27 @@ root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 base=$(git merge-base HEAD origin/master 2>/dev/null || git merge-base HEAD master) || exit 2
 mkdir -p out || exit 2
+# --lcov <file> judges the coverage a run of scripts/test-small.sh on this tree already wrote, instead of running it
+lcov=out/small.lcov
+case "$#:${1:-}" in
+0:) ;;
+2:--lcov) lcov=$2 ;;
+*) echo "usage: check-diff-coverage.sh [--lcov <file>]" >&2; exit 2 ;;
+esac
 [ -n "${SMALL_LOCKED:-}" ] || exec env SMALL_LOCKED=1 flock out/small.lock "$0" "$@"
-scripts/test-small.sh >out/diff-coverage-small.log 2>&1
-status=$?
-[ $status -eq 0 ] || { tail -n 20 out/diff-coverage-small.log; exit $status; }
+if [ $# -eq 0 ]; then
+	scripts/test-small.sh >out/diff-coverage-small.log 2>&1
+	status=$?
+	[ $status -eq 0 ] || { tail -n 20 out/diff-coverage-small.log; exit $status; }
+fi
+[ -f "$lcov" ] || { echo "check-diff-coverage: no coverage at $lcov" >&2; exit 2; }
 untracked=$(git ls-files --others --exclude-standard -- 'src/*.rs') || exit 2
 git diff -U0 --no-renames "$base" -- 'src/*.rs' >out/diff-coverage.diff || exit 2
 for file in $untracked; do
 	git diff -U0 --no-renames --no-index /dev/null "$file" >>out/diff-coverage.diff
 	[ $? -le 1 ] || exit 2
 done
-python3 -I - out/diff-coverage.diff out/small.lcov scripts/side-effect-modules.txt "$root" <<'PY'
+python3 -I - out/diff-coverage.diff "$lcov" scripts/side-effect-modules.txt "$root" <<'PY'
 import re
 import sys
 
