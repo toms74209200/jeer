@@ -237,7 +237,6 @@ impl<'a> Visitor<'a> {
                             ),
                             ty.as_ref(),
                             target,
-                            Visitor::typed_annotated_class,
                         )
                     },
                 ),

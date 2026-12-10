@@ -646,6 +646,12 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/annotated-member-name-chain-types/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/annotated-member-name-chain-types/expected.java"
+                ),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/void-instanceof-pattern-after-newline/input.java"
                 ),
