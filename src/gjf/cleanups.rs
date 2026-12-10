@@ -136,7 +136,30 @@ fn requests(context: &Context, node: &Node) -> Vec<Request> {
         ) => body_semicolons(context, class, body, node),
         (_, _, _) => Vec::new(),
     };
-    let children = nodes.iter().copied().flat_map(|child| {
+    let dropped: Vec<&Node> = match node.kind {
+        NodeKind::ClassType => node
+            .children
+            .iter()
+            .filter(|child| match child {
+                Element::Token(token) => matches!(token.kind.class(), TokenClass::Significant),
+                Element::Node(_) => true,
+            })
+            .skip_while(|child| matches!(child, Element::Node(child) if child.kind == NodeKind::Annotation))
+            .skip(1)
+            .take_while(|child| !matches!(child, Element::Token(token) if token.kind == TokenKind::Punct(Punct::Dot)))
+            .filter_map(|child| match child {
+                Element::Node(child) if child.kind == NodeKind::Annotation => Some(child),
+                Element::Node(_) | Element::Token(_) => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let javac = nodes.iter().copied().filter(|child| {
+        !dropped
+            .iter()
+            .any(|annotation| std::ptr::eq(*annotation, *child))
+    });
+    let children = javac.flat_map(|child| {
         let anonymous = match (node.kind, child.kind, span(child)) {
             (NodeKind::NewClass | NodeKind::EnumConstant, NodeKind::ClassBody, Some(class)) => {
                 body_semicolons(context, class, child, node)
@@ -458,6 +481,14 @@ mod tests {
             ("class A { @A()int x; }\n", "class A { @A int x; }\n"),
             ("@A(/* c */) class A {}\n", "@A(/* c */) class A {}\n"),
             ("@A(@B()) class A {}\n", "@A(@B) class A {}\n"),
+            (
+                "class A { List<@A() B[].x @A() @C(@D()) .y.@A() z> v; }\n",
+                "class A { List<@A B[].x @A() @C(@D()) .y.@A z> v; }\n",
+            ),
+            (
+                "class A { List<int @A() []. x @A() .y> v; }\n",
+                "class A { List<int @A []. x @A() .y> v; }\n",
+            ),
             (
                 "class A { @A\u{1d400}() int x; }\n",
                 "class A { @A\u{1d400} int x; }\n",
