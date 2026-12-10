@@ -1821,6 +1821,14 @@ mod tests {
                     "../tests/fixtures/gjf/instanceof-generic-array-method-reference/expected.java"
                 ),
             ),
+            (
+                include_str!("../tests/fixtures/gjf/cast-primitive-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/cast-primitive-selects/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/case-label-primitive-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/case-label-primitive-selects/expected.java"),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -3310,6 +3318,30 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-record-pattern-var-array-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-type-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-type-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-type-arguments-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-type-arguments-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-final-underscore-component/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-final-underscore-component/expected.error"
                 ),
             ),
         ];
@@ -5247,6 +5279,33 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-record-pattern-var-array-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-type-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-type-arguments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-type-arguments-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-type-arguments-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-final-underscore-component/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-case-final-underscore-component/expected.error"
                 ),
             ),
         ];
