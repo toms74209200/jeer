@@ -2,7 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
-use super::primaries::{Ended, Parameterized, Primary};
+use super::primaries::{Ended, Innermost, Parameterized, Primary};
 use super::selectors::{Enclosed, Referenced};
 use super::statements::Collapse;
 use super::{
@@ -19,7 +19,7 @@ use crate::parser::selectors::{
     self, Dotted, End, Head as Started, Qualident, Qualified, Rest, Select, SuperSuffix,
 };
 use crate::parser::syntax::{Element, Node, NodeKind};
-use crate::parser::types::{ArgumentType, Type, TypeArguments};
+use crate::parser::types::{ArgumentType, TypeArguments};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Literal {
@@ -108,7 +108,7 @@ pub(super) type Segment<'n> = (Option<&'n Token>, &'n Token, Option<&'n Node>);
 pub(super) enum Head<'n> {
     Node(&'n Node, Vec<Index<'n>>),
     Type(Vec<Segment<'n>>),
-    Declared(&'n Type, &'n Node),
+    Declared(Innermost<'n>),
     Parameterized(Parameterized<'n>),
     Primary(Primary<'n>, &'n Node, Vec<Index<'n>>),
     Reference(Referenced<'n>, &'n Node, Vec<Index<'n>>),
@@ -1287,8 +1287,8 @@ impl<'a> Visitor<'a> {
                     self.parameterized(&segments)?;
                     Vec::new()
                 }
-                Head::Declared(ty, node) => {
-                    self.typed_type(ty, node)?;
+                Head::Declared(innermost) => {
+                    self.parameterized_type(Ended::Type(innermost), start)?;
                     Vec::new()
                 }
                 Head::Parameterized(parameterized) => {

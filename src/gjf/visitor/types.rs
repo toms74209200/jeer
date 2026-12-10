@@ -143,7 +143,12 @@ impl<'a> Visitor<'a> {
                 self.type_annotations(annotations, node)?;
                 self.token(&keyword.token, ZERO, None)
             }
-            BaseKind::Class(class) => self.typed_class_type(annotations, class, node),
+            BaseKind::Class(class) => match annotations {
+                TypeAnnotations::Moved(_) if !class.members.is_empty() => {
+                    self.typed_annotated_class(annotations, class, node)
+                }
+                annotations => self.typed_class_type(annotations, class, node),
+            },
         }
     }
 

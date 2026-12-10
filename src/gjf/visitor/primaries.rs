@@ -21,7 +21,7 @@ use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{End, Head, Qualident, Qualified, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
-use crate::parser::types::{ArgumentType, Dimension, Type, TypeArguments};
+use crate::parser::types::{ArgumentType, ClassType, Dimension, Type, TypeArguments};
 
 #[derive(Clone, Copy)]
 pub(super) enum Primary<'a> {
@@ -66,10 +66,15 @@ pub(super) struct Parameterized<'a> {
     arguments_node: &'a Node,
 }
 
+pub(super) enum Innermost<'a> {
+    Type(&'a Type, &'a Node),
+    Annotated(TypeAnnotations<'a>, &'a Token, &'a Node),
+}
+
 pub(super) enum Class<'a> {
     Names(&'a Token, &'a [(Lexeme, Lexeme)]),
     Member(Selected<'a>),
-    Type(&'a Type, &'a Node),
+    Type(Innermost<'a>),
 }
 
 pub(super) struct Selected<'a> {
@@ -79,7 +84,7 @@ pub(super) struct Selected<'a> {
 }
 
 pub(super) enum Ended<'a> {
-    Type(&'a Type, &'a Node),
+    Type(Innermost<'a>),
     Parameterized(Parameterized<'a>),
     Selected(Selected<'a>),
 }
@@ -87,8 +92,8 @@ pub(super) enum Ended<'a> {
 impl<'a> Ended<'a> {
     fn select(self, link: Link<'a>) -> Selected<'a> {
         match self {
-            Ended::Type(ty, node) => Selected {
-                head: Box::new(expressions::Head::Declared(ty, node)),
+            Ended::Type(innermost) => Selected {
+                head: Box::new(expressions::Head::Declared(innermost)),
                 links: Vec::new(),
                 last: link,
             },
@@ -430,7 +435,11 @@ impl<'a> Visitor<'a> {
         start: usize,
     ) -> Result<(), Unformatted> {
         match ended {
-            Ended::Type(ty, node) => self.typed_type(ty, node),
+            Ended::Type(Innermost::Type(ty, node)) => self.typed_type(ty, node),
+            Ended::Type(Innermost::Annotated(annotations, name, node)) => {
+                self.type_annotations(annotations, node)?;
+                self.token(name, ZERO, None)
+            }
             Ended::Parameterized(parameterized) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 match parameterized.class {
@@ -440,7 +449,9 @@ impl<'a> Visitor<'a> {
                     Class::Member(selected) => {
                         self.parameterized_type(Ended::Selected(selected), start)?
                     }
-                    Class::Type(ty, node) => self.typed_type(ty, node)?,
+                    Class::Type(innermost) => {
+                        self.parameterized_type(Ended::Type(innermost), start)?
+                    }
                 }
                 self.typed_type_arguments(parameterized.arguments, parameterized.arguments_node)
             }
@@ -466,13 +477,13 @@ impl<'a> Visitor<'a> {
         let (base, members) = levels.split_last().ok_or(Unformatted::Deferred)?;
         let first = match arguments {
             Some(arguments) => Ended::Parameterized(Parameterized {
-                class: Class::Type(
+                class: Class::Type(Innermost::Type(
                     ty,
                     base.children
                         .iter()
                         .find_map(NODE)
                         .ok_or(Unformatted::Deferred)?,
-                ),
+                )),
                 arguments,
                 arguments_node: base
                     .children
@@ -480,7 +491,7 @@ impl<'a> Visitor<'a> {
                     .find_map(TYPE_ARGUMENTS)
                     .ok_or(Unformatted::Deferred)?,
             }),
-            None => Ended::Type(ty, base),
+            None => Ended::Type(Innermost::Type(ty, base)),
         };
         let ended = selected.iter().zip(members.iter().rev()).try_fold(
             first,
@@ -509,6 +520,50 @@ impl<'a> Visitor<'a> {
                 }
             },
         )?;
+        let (start, _) = self.span(node)?;
+        self.parameterized_type(ended, start)
+    }
+
+    pub(super) fn typed_annotated_class(
+        &mut self,
+        annotations: TypeAnnotations<'a>,
+        class: &'a ClassType<TypeArguments>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        let mut arguments_nodes = node.children.iter().filter_map(TYPE_ARGUMENTS);
+        let mut parameterized = |class, arguments| {
+            arguments_nodes
+                .next()
+                .map(|arguments_node| {
+                    Ended::Parameterized(Parameterized {
+                        class,
+                        arguments,
+                        arguments_node,
+                    })
+                })
+                .ok_or(Unformatted::Deferred)
+        };
+        let innermost = Innermost::Annotated(annotations, &class.name.lexeme.token, node);
+        let first = match &class.arguments {
+            None => Ended::Type(innermost),
+            Some(arguments) => parameterized(Class::Type(innermost), arguments)?,
+        };
+        let ended = class.members.iter().try_fold(first, |ended, member| {
+            if !member.annotations.is_empty() {
+                return Err(Unformatted::Deferred);
+            }
+            let selected = ended.select(Link {
+                dot: Some(&member.dot.token),
+                name: &member.name.token,
+                call: None,
+                indices: Vec::new(),
+                end: member.name.token.end,
+            });
+            match &member.arguments {
+                None => Ok(Ended::Selected(selected)),
+                Some(arguments) => parameterized(Class::Member(selected), arguments),
+            }
+        })?;
         let (start, _) = self.span(node)?;
         self.parameterized_type(ended, start)
     }
