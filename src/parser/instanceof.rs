@@ -102,7 +102,10 @@ impl TypeRestGrammar {
                     Some(TokenKind::Punct(Punct::RBracket)) => {
                         let ((close, (dimensions, ())), rest) = Seq(
                             RIGHT_BRACKET,
-                            Seq(DIMENSIONS, BracketsTail(Message::IllegalStartOfType)),
+                            Seq(
+                                DIMENSIONS,
+                                BracketsTail(Message::IllegalStartOfType, self.0),
+                            ),
                         )
                         .run(inside)
                         .map_err(commit)?;
