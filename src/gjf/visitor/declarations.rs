@@ -2429,22 +2429,28 @@ impl<'a> Visitor<'a> {
             .iter()
             .filter_map(NODE)
             .filter(|child| child.kind == NodeKind::Dimension);
-        let mut annotated = dimensions
-            .into_iter()
-            .zip(dimension_nodes)
-            .filter(|(dimension, _)| !dimension.annotations.is_empty());
-        let mut last_was_annotation = false;
+        self.dimension_tokens(
+            FILL,
+            dimensions
+                .into_iter()
+                .zip(dimension_nodes)
+                .filter(|(dimension, _)| !dimension.annotations.is_empty()),
+        )
+    }
+
+    fn dimension_tokens(
+        &mut self,
+        bracket_break: Op<'static>,
+        mut annotated: impl Iterator<Item = (&'a Dimension, &'a Node)>,
+    ) -> Result<(), Unformatted> {
         let input = self.builder.input;
-        loop {
-            match input
-                .tokens
-                .get(self.builder.next)
-                .map(|next| next.tok.text.as_str())
-            {
-                Some("@") => {
-                    let Some((dimension, dimension_node)) = annotated.next() else {
-                        return Ok(());
-                    };
+        match input
+            .tokens
+            .get(self.builder.next)
+            .map(|next| next.tok.text.as_str())
+        {
+            Some("@") => match annotated.next() {
+                Some((dimension, dimension_node)) => {
                     self.builder.add(FILL_SPACE)?;
                     for (index, (annotation, annotation_node)) in dimension
                         .annotations
@@ -2463,24 +2469,22 @@ impl<'a> Visitor<'a> {
                         }
                         self.typed_annotation(annotation, annotation_node)?;
                     }
-                    last_was_annotation = true;
+                    self.dimension_tokens(FILL_SPACE, annotated)
                 }
-                Some("[") => {
-                    self.builder.add(match last_was_annotation {
-                        true => FILL_SPACE,
-                        false => FILL,
+                None => Ok(()),
+            },
+            Some("[") => {
+                self.builder.add(bracket_break)?;
+                for bracket in ["[", "]"] {
+                    self.builder.add(Op::Token {
+                        text: bracket,
+                        comments_indent: ZERO,
+                        trailing: None,
                     })?;
-                    for bracket in ["[", "]"] {
-                        self.builder.add(Op::Token {
-                            text: bracket,
-                            comments_indent: ZERO,
-                            trailing: None,
-                        })?;
-                    }
-                    last_was_annotation = false;
                 }
-                _ => return Ok(()),
+                self.dimension_tokens(FILL, annotated)
             }
+            _ => Ok(()),
         }
     }
 
