@@ -2,7 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
-use super::primaries::{Ended, Innermost, Parameterized, Primary};
+use super::primaries::{Class, Ended, Innermost, Parameterized, Primary};
 use super::selectors::{Enclosed, Referenced};
 use super::statements::Collapse;
 use super::{
@@ -1288,7 +1288,7 @@ impl<'a> Visitor<'a> {
                     Vec::new()
                 }
                 Head::Declared(innermost) => {
-                    self.parameterized_type(Ended::Type(innermost), start)?;
+                    self.parameterized_type(Ended::Class(Class::Type(innermost)), start)?;
                     Vec::new()
                 }
                 Head::Parameterized(parameterized) => {
