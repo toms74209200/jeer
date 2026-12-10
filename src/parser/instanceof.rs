@@ -44,6 +44,27 @@ pub(crate) struct Referenced {
     pub(crate) postfixes: Vec<Lexeme>,
 }
 
+impl Referenced {
+    fn innermost(&self) -> Referenced {
+        match self.postfixes.is_empty() {
+            true => Referenced {
+                rest: self.rest[..self.rest.len()
+                    - self
+                        .rest
+                        .iter()
+                        .rev()
+                        .take_while(|selector| {
+                            matches!(selector, Rest::Dotted(_, Dotted::Select(Select::Field(_))))
+                        })
+                        .count()]
+                    .to_vec(),
+                postfixes: Vec::new(),
+            },
+            false => self.clone(),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum TestedType {
     Void(Unrestricted<TypeOrVoid>),
@@ -369,36 +390,14 @@ impl Grammar for TypeTestTarget {
                                 ty,
                                 arguments,
                                 rest: type_rest,
-                                referenced:
-                                    Some(Referenced {
-                                        rest: selectors,
-                                        postfixes,
-                                    }),
+                                referenced: Some(referenced),
                             },
                         ) => {
                             let innermost = TestedType::Type {
                                 ty: ty.clone(),
                                 arguments: arguments.clone(),
                                 rest: type_rest.clone(),
-                                referenced: Some(Referenced {
-                                    rest: match postfixes.is_empty() {
-                                        true => selectors
-                                            .iter()
-                                            .rposition(|selector| {
-                                                !matches!(
-                                                    selector,
-                                                    Rest::Dotted(
-                                                        _,
-                                                        Dotted::Select(Select::Field(_))
-                                                    )
-                                                )
-                                            })
-                                            .map_or(&selectors[..0], |last| &selectors[..=last])
-                                            .to_vec(),
-                                        false => selectors.clone(),
-                                    },
-                                    postfixes: postfixes.clone(),
-                                }),
+                                referenced: Some(referenced.innermost()),
                             };
                             match String::try_from(Tree(&innermost, rest.scan.text)) {
                                 Ok(printed) => Err(Failure {
@@ -434,9 +433,56 @@ impl Grammar for TypeTestTarget {
 
 #[cfg(test)]
 mod tests {
+    use super::{Grammar, Input, Target, TestedType, TypeTestTarget};
     use crate::parser::operators::Expression;
+    use crate::parser::pretty;
     use crate::parser::projection::Tree;
     use crate::parser::{Parser, Scanned};
+
+    #[test]
+    fn when_innermost_with_each_reference_then_returns_it_without_trailing_field_selects_unless_postfixed()
+     {
+        let cases = [
+            ("B<T>[]::m", "B<T>[]::m"),
+            ("B<T>[]::m.x.y", "B<T>[]::m"),
+            ("B<T>[]::m[0].x", "B<T>[]::m[0]"),
+            ("B<T>[]::m.x()", "B<T>[]::m.x()"),
+            ("B<T>[]::m.x.y()", "B<T>[]::m.x.y()"),
+            ("B<T>[]::m.x++", "B<T>[]::m.x++"),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                split: None,
+            };
+            let Ok((Target::Type(tested), _)) = TypeTestTarget.run(input) else {
+                panic!("the type test target reads: {source}");
+            };
+            let TestedType::Type {
+                ty,
+                arguments,
+                rest,
+                referenced: Some(referenced),
+            } = tested.ty
+            else {
+                panic!("the type test target is a reference: {source}");
+            };
+
+            let printed = String::try_from(pretty::Tree(
+                &TestedType::Type {
+                    ty,
+                    arguments,
+                    rest,
+                    referenced: Some(referenced.innermost()),
+                },
+                &scanned.text,
+            ));
+
+            assert_eq!(printed.ok().as_deref(), Some(expected), "{source}");
+        }
+    }
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
