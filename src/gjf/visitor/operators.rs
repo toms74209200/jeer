@@ -200,23 +200,6 @@ impl<'a> Visitor<'a> {
                 ),
                 TestedType::Type {
                     ty,
-                    arguments,
-                    rest,
-                    referenced: None,
-                } if tested.modifiers.modifiers.is_empty() => {
-                    self.typed_type_test(left, keyword, node, |visitor, _, target| {
-                        visitor.typed_type_or_void(
-                            DeclaredType::Selected(DeclaredHead::Tested {
-                                ty: ty.as_ref(),
-                                arguments: arguments.as_deref(),
-                                rest,
-                            }),
-                            target,
-                        )
-                    })
-                }
-                TestedType::Type {
-                    ty,
                     arguments: None,
                     rest,
                     referenced: None,
@@ -254,7 +237,31 @@ impl<'a> Visitor<'a> {
                         target,
                     )
                 }),
-                TestedType::Type { .. } => self.scan(node),
+                TestedType::Type {
+                    ty,
+                    arguments,
+                    rest,
+                    referenced: None,
+                } => self.typed_type_test(
+                    left,
+                    keyword,
+                    node,
+                    |visitor, annotation_nodes, target| {
+                        visitor.typed_tested_type(
+                            tested
+                                .modifiers
+                                .modifiers
+                                .iter()
+                                .filter_map(ANNOTATION)
+                                .zip(annotation_nodes)
+                                .collect(),
+                            ty.as_ref(),
+                            arguments.as_deref(),
+                            rest,
+                            target,
+                        )
+                    },
+                ),
             },
             Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => self
                 .typed_type_test(left, keyword, node, |visitor, _, pattern| {

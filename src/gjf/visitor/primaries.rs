@@ -22,7 +22,7 @@ use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{End, Head, Qualident, Qualified, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::syntax::Node;
-use crate::parser::types::{ArgumentType, ClassType, Dimension, Type, TypeArguments};
+use crate::parser::types::{ArgumentType, BaseKind, ClassType, Dimension, Type, TypeArguments};
 
 #[derive(Clone, Copy)]
 pub(super) enum Primary<'a> {
@@ -69,7 +69,7 @@ pub(super) struct Parameterized<'a> {
 }
 
 pub(super) enum Innermost<'a> {
-    Type(&'a Type, &'a Node),
+    Type(Vec<(&'a Annotation, &'a Node)>, &'a Type, &'a Node),
     Annotated(TypeAnnotations<'a>, &'a Token, &'a Node),
     Member(
         Box<Ended<'a>>,
@@ -490,7 +490,19 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         match ended {
             Ended::Class(Class::Names(name, fields)) => self.typed_names(name, fields.into_iter()),
-            Ended::Class(Class::Type(Innermost::Type(ty, node))) => self.typed_type(ty, node),
+            Ended::Class(Class::Type(Innermost::Type(annotations, ty, node))) => {
+                let first = ty
+                    .dimensions
+                    .first()
+                    .map(|dimension| dimension.annotations.as_slice());
+                let start = match (annotations.first(), first) {
+                    (Some((_, annotation)), None | Some([_, ..])) => annotation,
+                    (None, _) | (Some(_), Some([])) => node,
+                };
+                self.sync(start)?;
+                self.type_annotations(TypeAnnotations::Paired(annotations), node)?;
+                self.typed_type(ty, node)
+            }
             Ended::Class(Class::Type(Innermost::Annotated(annotations, name, node))) => {
                 self.type_annotations(annotations, node)?;
                 self.token(name, ZERO, None)
@@ -522,19 +534,25 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_selected_type(
         &mut self,
+        annotations: Vec<(&'a Annotation, &'a Node)>,
         ty: &'a Type,
         arguments: Option<&'a TypeArguments>,
         selected: &'a [instanceof::Selected],
         node: &'a Node,
     ) -> Result<(), Unformatted> {
+        let depth = match (arguments, &ty.base.kind, ty.dimensions.as_slice(), selected) {
+            (None, BaseKind::Primitive(_), [], [_, ..]) => selected.len(),
+            (_, _, _, _) => selected.len() + 1,
+        };
         let levels: Vec<&'a Node> =
             std::iter::successors(Some(node), |level| level.children.iter().find_map(NODE))
-                .take(selected.len() + 1)
+                .take(depth)
                 .collect();
-        let (base, members) = levels.split_last().ok_or(Unformatted::Deferred)?;
+        let (base, _) = levels.split_last().ok_or(Unformatted::Deferred)?;
         let first = match arguments {
             Some(arguments) => Ended::Parameterized(Parameterized {
                 class: Class::Type(Innermost::Type(
+                    annotations,
                     ty,
                     base.children
                         .iter()
@@ -548,14 +566,12 @@ impl<'a> Visitor<'a> {
                     .find_map(TYPE_ARGUMENTS)
                     .ok_or(Unformatted::Deferred)?,
             }),
-            None => Ended::Class(Class::Type(Innermost::Type(ty, base))),
+            None => Ended::Class(Class::Type(Innermost::Type(annotations, ty, base))),
         };
-        let ended = selected.iter().zip(members.iter().rev()).try_fold(
-            first,
-            |ended, (member, level)| {
-                if !member.annotations.is_empty() {
-                    return Err(Unformatted::Deferred);
-                }
+        let ended = selected
+            .iter()
+            .zip(levels.iter().take(selected.len()).rev())
+            .try_fold(first, |ended, (member, level)| {
                 ended.member(
                     &member.dot,
                     TypeAnnotations::Own(&member.type_annotations),
@@ -564,8 +580,7 @@ impl<'a> Visitor<'a> {
                     member.arguments.as_ref(),
                     || level.children.iter().find_map(TYPE_ARGUMENTS),
                 )
-            },
-        )?;
+            })?;
         let (start, _) = self.span(node)?;
         self.parameterized_type(ended, start)
     }

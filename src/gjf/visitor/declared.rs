@@ -186,7 +186,7 @@ impl<'a> Visitor<'a> {
                             .ok_or(Unformatted::Deferred)?,
                         None => ty,
                     };
-                    self.typed_selected_type(tested, arguments, &rest.selected, base)?;
+                    self.typed_selected_type(Vec::new(), tested, arguments, &rest.selected, base)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.typed_dimensions(
                         rest.bracketed.iter().flat_map(|bracketed| {
