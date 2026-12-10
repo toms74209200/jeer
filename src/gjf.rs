@@ -3054,6 +3054,14 @@ mod tests {
                     "../tests/fixtures/gjf/reject-instanceof-annotation-array-select/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-arguments-before-dot/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-arguments-before-dot/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -3270,10 +3278,7 @@ mod tests {
 
     #[test]
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
-        let cases = [
-            "/// `a \u{2028}b`\nclass A {}\n",
-            "class A {\n  void f() {\n    x = a instanceof B[].x @A(1) .y;\n  }\n}\n",
-        ];
+        let cases = ["/// `a \u{2028}b`\nclass A {}\n"];
         for input in cases {
             let unit = parser::parse(input).ok();
 
@@ -4656,6 +4661,15 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-instanceof-annotation-array-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-arguments-before-dot/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-arguments-before-dot/expected.error"
                 ),
             ),
         ];

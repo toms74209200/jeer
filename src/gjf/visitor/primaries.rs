@@ -572,9 +572,6 @@ impl<'a> Visitor<'a> {
             .iter()
             .zip(levels.iter().take(selected.len()).rev())
             .try_fold(first, |ended, (member, level)| {
-                if !member.annotations.is_empty() {
-                    return Err(Unformatted::Deferred);
-                }
                 ended.member(
                     &member.dot,
                     TypeAnnotations::Own(&member.type_annotations),
