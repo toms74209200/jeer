@@ -368,22 +368,24 @@ impl From<Pattern> for Piece {
             Pattern::Binding {
                 modifiers,
                 ty,
+                rest,
                 name,
             } => (
                 NodeKind::TypePattern,
                 vec![
                     Piece::from(modifiers),
-                    Piece::Tree(ty.tree()),
+                    Piece::Tree(rest.on(ty.tree())),
                     Piece::Token(name),
                 ],
             ),
             Pattern::Record {
                 modifiers,
                 ty,
+                rest,
                 components,
             } => (
                 NodeKind::RecordPattern,
-                [Piece::from(modifiers), Piece::Tree(ty.tree())]
+                [Piece::from(modifiers), Piece::Tree(rest.on(ty.tree()))]
                     .into_iter()
                     .chain(Vec::from(*components))
                     .collect(),
@@ -1402,16 +1404,15 @@ impl From<Operand> for Tree {
                 } = *cast;
                 Tree {
                     kind: NodeKind::Cast,
-                    children: [
-                        Piece::Token(open),
-                        Piece::Tree(project(Construct::from(ty))),
-                    ]
-                    .into_iter()
-                    .chain(bounds.into_iter().flat_map(|(amp, ty)| {
-                        [Piece::Token(amp), Piece::Tree(project(Construct::from(ty)))]
-                    }))
-                    .chain([Piece::Token(close), Tree::from(operand).into()])
-                    .collect(),
+                    children: [Piece::Token(open), Piece::Tree(ty.0.tree())]
+                        .into_iter()
+                        .chain(
+                            bounds.into_iter().flat_map(|(amp, ty)| {
+                                [Piece::Token(amp), Piece::Tree(ty.0.tree())]
+                            }),
+                        )
+                        .chain([Piece::Token(close), Tree::from(operand).into()])
+                        .collect(),
                 }
             }
             Operand::Parenthesized(parenthesized, rest) => {

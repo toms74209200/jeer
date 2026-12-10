@@ -3,6 +3,7 @@ use super::grammar::{
     Accept, Alt, Any, COMMA, Failure, Grammar, Here, Input, Is, Lexeme, Many, Map, Message, Name,
     OneOf, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
+use super::instanceof::TypeRest;
 use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
 use super::types::{Annotated, Restriction, TYPE_OR_VOID, TypeOrVoid};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -28,11 +29,13 @@ pub(crate) enum Pattern {
     Binding {
         modifiers: Modifiers,
         ty: TypeOrVoid,
+        rest: TypeRest,
         name: Lexeme,
     },
     Record {
         modifiers: Modifiers,
         ty: TypeOrVoid,
+        rest: TypeRest,
         components: Box<Components>,
     },
 }
@@ -129,6 +132,7 @@ pub(super) fn patterned<'a>(
                             Pattern::Record {
                                 modifiers: read,
                                 ty,
+                                rest: TypeRest::default(),
                                 components: Box::new(components),
                             },
                             rest,
@@ -141,6 +145,7 @@ pub(super) fn patterned<'a>(
                         Pattern::Binding {
                             modifiers: read,
                             ty,
+                            rest: TypeRest::default(),
                             name,
                         },
                         rest,

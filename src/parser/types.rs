@@ -985,6 +985,21 @@ impl From<Unrestricted<Type>> for Construct {
     }
 }
 
+impl From<Unrestricted<TypeOrVoid>> for Unrestricted<ArgumentType> {
+    fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
+        Unrestricted(ArgumentType {
+            ty,
+            rest: TypeRest::default(),
+        })
+    }
+}
+
+impl AsRef<TypeOrVoid> for Unrestricted<ArgumentType> {
+    fn as_ref(&self) -> &TypeOrVoid {
+        &self.0.ty
+    }
+}
+
 impl From<Unrestricted<TypeOrVoid>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
         Construct::TypeOrVoid(ty)
