@@ -285,9 +285,12 @@ impl<'a> Visitor<'a> {
                 Some(bracketed) => {
                     self.sync(node)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
-                    for base in node.children.iter().filter_map(NODE).take(1) {
-                        self.typed_selected_type(ty, arguments, &rest.selected, base)?;
-                    }
+                    let base = node
+                        .children
+                        .iter()
+                        .find_map(NODE)
+                        .ok_or(Unformatted::Deferred)?;
+                    self.typed_selected_type(ty, arguments, &rest.selected, base)?;
                     self.typed_dimensions(
                         std::iter::once(&bracketed.first).chain(&bracketed.dimensions),
                         node,
