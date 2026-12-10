@@ -276,6 +276,10 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/variable-var-select-named-var/input.java"),
+                include_str!("../tests/fixtures/gjf/variable-var-select-named-var/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/pattern-var-type-named-var/input.java"),
                 include_str!("../tests/fixtures/gjf/pattern-var-type-named-var/expected.java"),
             ),
@@ -3205,6 +3209,18 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/reject-field-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-field-var-select/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-local-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-local-var-select/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-for-variable-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-for-variable-var-select/expected.error"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-pattern-var-select/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-pattern-var-select/expected.error"),
             ),
@@ -5083,6 +5099,21 @@ mod tests {
                 include_str!(
                     "../tests/fixtures/gjf/reject-catch-parameter-union-var-select/expected.error"
                 ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-field-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-field-var-select/expected.error"),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-local-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-local-var-select/expected.error"),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-for-variable-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-for-variable-var-select/expected.error"),
             ),
             (
                 crate::pipeline::Profile::Gjf,
