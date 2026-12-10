@@ -252,6 +252,14 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/lambda-parameter-var-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/lambda-parameter-var-select-named-var/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/parameter-primitive-selects/input.java"),
                 include_str!("../tests/fixtures/gjf/parameter-primitive-selects/expected.java"),
             ),
@@ -3140,6 +3148,20 @@ mod tests {
                     "../tests/fixtures/gjf/reject-qualified-receiver-var-select/expected.error"
                 ),
             ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-lambda-parameter-var-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-var-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-var-array-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-var-array-select/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -4919,6 +4941,22 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-qualified-receiver-var-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-lambda-parameter-var-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-var-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-var-array-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-var-array-select/expected.error"
                 ),
             ),
         ];
