@@ -634,6 +634,18 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/instanceof-annotated-member-type/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotated-member-type/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/instanceof-annotated-member-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotated-member-select/expected.java"
+                ),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/void-instanceof-pattern-after-newline/input.java"
                 ),
@@ -3174,7 +3186,7 @@ mod tests {
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
         let cases = [
             "/// `a \u{2028}b`\nclass A {}\n",
-            "class A {\n  void f() {\n    x = a instanceof B[].@A x y;\n  }\n}\n",
+            "class A {\n  void f() {\n    x = a instanceof B[].x @A(1) .y;\n  }\n}\n",
         ];
         for input in cases {
             let unit = parser::parse(input).ok();

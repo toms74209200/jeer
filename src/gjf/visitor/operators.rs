@@ -10,7 +10,6 @@ use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Target, TestedType};
 use crate::parser::operators::{Assigned, Conditioned, Operation};
 use crate::parser::syntax::{Node, NodeKind};
-use crate::parser::types::BaseKind;
 
 const PRECEDENCE: [(Punct, u8); 19] = [
     (Punct::PipePipe, 4),
@@ -185,7 +184,7 @@ impl<'a> Visitor<'a> {
                     node,
                     |visitor, annotation_nodes, target| {
                         visitor.type_annotations(
-                            TypeAnnotations::Moved(
+                            TypeAnnotations::Paired(
                                 tested
                                     .modifiers
                                     .modifiers
@@ -221,34 +220,27 @@ impl<'a> Visitor<'a> {
                     arguments: None,
                     rest,
                     referenced: None,
-                } if rest.selected.is_empty()
-                    && rest.bracketed.is_none()
-                    && match &ty.as_ref().base.kind {
-                        BaseKind::Class(class) => class.members.is_empty(),
-                        BaseKind::Primitive(_) => true,
-                    } =>
-                {
-                    self.typed_type_test(
-                        left,
-                        keyword,
-                        node,
-                        |visitor, annotation_nodes, target| {
-                            visitor.typed_type_annotated_by(
-                                TypeAnnotations::Moved(
-                                    tested
-                                        .modifiers
-                                        .modifiers
-                                        .iter()
-                                        .filter_map(ANNOTATION)
-                                        .zip(annotation_nodes)
-                                        .collect(),
-                                ),
-                                ty.as_ref(),
-                                target,
-                            )
-                        },
-                    )
-                }
+                } if rest.selected.is_empty() && rest.bracketed.is_none() => self.typed_type_test(
+                    left,
+                    keyword,
+                    node,
+                    |visitor, annotation_nodes, target| {
+                        visitor.typed_type_annotated_by(
+                            TypeAnnotations::Paired(
+                                tested
+                                    .modifiers
+                                    .modifiers
+                                    .iter()
+                                    .filter_map(ANNOTATION)
+                                    .zip(annotation_nodes)
+                                    .collect(),
+                            ),
+                            ty.as_ref(),
+                            target,
+                            Visitor::typed_annotated_class,
+                        )
+                    },
+                ),
                 TestedType::Type { .. } => self.scan(node),
             },
             Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => {

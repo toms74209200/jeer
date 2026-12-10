@@ -29,8 +29,15 @@ pub(super) const ANNOTATION: for<'m> fn(&'m Modifier) -> Option<&'m Annotation> 
 
 pub(super) enum TypeAnnotations<'a> {
     Own(&'a [Annotation]),
-    Moved(Vec<(&'a Annotation, &'a Node)>),
+    Paired(Vec<(&'a Annotation, &'a Node)>),
 }
+
+pub(super) type ClassVisit<'a> = fn(
+    &mut Visitor<'a>,
+    TypeAnnotations<'a>,
+    &'a ClassType<TypeArguments>,
+    &'a Node,
+) -> Result<(), Unformatted>;
 
 pub(super) trait TypedArgument<'a> {
     fn typed(&'a self, visitor: &mut Visitor<'a>, node: &'a Node) -> Result<(), Unformatted>;
@@ -101,7 +108,12 @@ impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for CreatorArguments<X> {
 impl<'a> Visitor<'a> {
     pub(super) fn typed_type(&mut self, ty: &'a Type, node: &'a Node) -> Result<(), Unformatted> {
         self.sync(node)?;
-        self.typed_type_annotated_by(TypeAnnotations::Own(&ty.base.annotations), ty, node)
+        self.typed_type_annotated_by(
+            TypeAnnotations::Own(&ty.base.annotations),
+            ty,
+            node,
+            Visitor::typed_class_type,
+        )
     }
 
     pub(super) fn typed_type_annotated_by(
@@ -109,13 +121,14 @@ impl<'a> Visitor<'a> {
         annotations: TypeAnnotations<'a>,
         ty: &'a Type,
         node: &'a Node,
+        class_visit: ClassVisit<'a>,
     ) -> Result<(), Unformatted> {
         match ty.dimensions.is_empty() {
-            true => self.typed_base_annotated_by(annotations, &ty.base.kind, node),
+            true => self.typed_base_annotated_by(annotations, &ty.base.kind, node, class_visit),
             false => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 if let Some(base) = node.children.iter().find_map(NODE) {
-                    self.typed_base_annotated_by(annotations, &ty.base.kind, base)?;
+                    self.typed_base_annotated_by(annotations, &ty.base.kind, base, class_visit)?;
                 }
                 self.typed_dimensions(&ty.dimensions, node)?;
                 self.builder.add(CLOSE)
@@ -129,7 +142,12 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         self.sync(node)?;
-        self.typed_base_annotated_by(TypeAnnotations::Own(&base.annotations), &base.kind, node)
+        self.typed_base_annotated_by(
+            TypeAnnotations::Own(&base.annotations),
+            &base.kind,
+            node,
+            Visitor::typed_class_type,
+        )
     }
 
     fn typed_base_annotated_by(
@@ -137,13 +155,14 @@ impl<'a> Visitor<'a> {
         annotations: TypeAnnotations<'a>,
         kind: &'a BaseKind<TypeArguments>,
         node: &'a Node,
+        class_visit: ClassVisit<'a>,
     ) -> Result<(), Unformatted> {
         match kind {
             BaseKind::Primitive(keyword) => {
                 self.type_annotations(annotations, node)?;
                 self.token(&keyword.token, ZERO, None)
             }
-            BaseKind::Class(class) => self.typed_class_type(annotations, class, node),
+            BaseKind::Class(class) => class_visit(self, annotations, class, node),
         }
     }
 
@@ -162,7 +181,7 @@ impl<'a> Visitor<'a> {
                         .filter(|child| child.kind == NodeKind::Annotation),
                 )
                 .collect(),
-            TypeAnnotations::Moved(annotations) => annotations,
+            TypeAnnotations::Paired(annotations) => annotations,
         };
         for (annotation, annotation_node) in annotations {
             self.typed_annotation(annotation, annotation_node)?;
