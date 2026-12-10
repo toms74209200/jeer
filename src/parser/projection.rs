@@ -1692,13 +1692,11 @@ impl From<Lambda> for Tree {
                     open,
                     listed: None,
                     close,
-                    ..
                 } => vec![Piece::Token(open), Piece::Token(close)],
                 Declarations {
                     open,
-                    listed: Some(listed),
+                    listed: Some((_, listed)),
                     close,
-                    ..
                 } => Enclosed {
                     open,
                     listed,
