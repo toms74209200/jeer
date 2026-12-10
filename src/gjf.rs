@@ -268,6 +268,14 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/catch-parameter-var-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/catch-parameter-var-select-named-var/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/pattern-var-type-named-var/input.java"),
                 include_str!("../tests/fixtures/gjf/pattern-var-type-named-var/expected.java"),
             ),
@@ -3183,6 +3191,20 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/reject-catch-parameter-var-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-parameter-var-select/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-parameter-union-var-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-parameter-union-var-select/expected.error"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-pattern-var-select/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-pattern-var-select/expected.error"),
             ),
@@ -5044,6 +5066,22 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-lambda-parameter-var-type-arguments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-catch-parameter-var-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-parameter-var-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-parameter-union-var-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-catch-parameter-union-var-select/expected.error"
                 ),
             ),
             (
