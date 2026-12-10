@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::BreakMode;
 use super::declarations::NODE;
-use super::declared::DeclaredType;
+use super::declared::{DeclaredHead, DeclaredType};
 use super::expressions::Items;
 use super::types::{ANNOTATION, TypeAnnotations};
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
@@ -206,11 +206,11 @@ impl<'a> Visitor<'a> {
                 } if tested.modifiers.modifiers.is_empty() => {
                     self.typed_type_test(left, keyword, node, |visitor, _, target| {
                         visitor.typed_type_or_void(
-                            DeclaredType::Tested {
+                            DeclaredType::Selected(DeclaredHead::Tested {
                                 ty: ty.as_ref(),
                                 arguments: arguments.as_deref(),
                                 rest,
-                            },
+                            }),
                             target,
                         )
                     })
@@ -240,28 +240,37 @@ impl<'a> Visitor<'a> {
                         )
                     },
                 ),
+                TestedType::Type {
+                    ty,
+                    arguments,
+                    rest,
+                    referenced: Some(referenced),
+                } => self.typed_type_test(left, keyword, node, |visitor, _, target| {
+                    visitor.typed_type_or_void(
+                        DeclaredType::Referenced {
+                            head: DeclaredHead::new(ty.as_ref(), arguments.as_deref(), rest),
+                            referenced,
+                        },
+                        target,
+                    )
+                }),
                 TestedType::Type { .. } => self.scan(node),
             },
-            Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => {
-                match DeclaredType::tested(&tested.ty) {
-                    Some(ty) => self.typed_type_test(left, keyword, node, |visitor, _, pattern| {
-                        visitor.typed_binding(&tested.modifiers, ty, name, pattern)
-                    }),
-                    None => self.scan(node),
-                }
-            }
-            Operation::TypeTest(left, keyword, Target::Record(tested, components)) => {
-                match DeclaredType::tested(&tested.ty) {
-                    Some(ty) => self.typed_type_test(left, keyword, node, |visitor, _, pattern| {
-                        visitor.typed_record_pattern(
-                            components,
-                            pattern,
-                            |visitor, deconstructor| visitor.typed_type_or_void(ty, deconstructor),
-                        )
-                    }),
-                    None => self.scan(node),
-                }
-            }
+            Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => self
+                .typed_type_test(left, keyword, node, |visitor, _, pattern| {
+                    visitor.typed_binding(
+                        &tested.modifiers,
+                        DeclaredType::tested(&tested.ty),
+                        name,
+                        pattern,
+                    )
+                }),
+            Operation::TypeTest(left, keyword, Target::Record(tested, components)) => self
+                .typed_type_test(left, keyword, node, |visitor, _, pattern| {
+                    visitor.typed_record_pattern(components, pattern, |visitor, deconstructor| {
+                        visitor.typed_type_or_void(DeclaredType::tested(&tested.ty), deconstructor)
+                    })
+                }),
         }
     }
 

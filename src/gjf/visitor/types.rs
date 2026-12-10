@@ -1,6 +1,8 @@
 use super::super::builder::Unformatted;
 use super::declarations::NODE;
-use super::declared::DeclaredType;
+use super::declared::{DeclaredHead, DeclaredType};
+use super::primaries::Primary;
+use super::selectors;
 use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -303,7 +305,7 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         match ty.into() {
-            DeclaredType::Type(ty) => self.typed_type(ty, node),
+            DeclaredType::Selected(DeclaredHead::Type(ty)) => self.typed_type(ty, node),
             DeclaredType::Void {
                 annotations,
                 keyword,
@@ -312,11 +314,11 @@ impl<'a> Visitor<'a> {
                 self.type_annotations(TypeAnnotations::Own(annotations), node)?;
                 self.token(&keyword.token, ZERO, None)
             }
-            DeclaredType::Tested {
+            DeclaredType::Selected(DeclaredHead::Tested {
                 ty,
                 arguments,
                 rest,
-            } => match &rest.bracketed {
+            }) => match &rest.bracketed {
                 None => self.typed_selected_type(ty, arguments, &rest.selected, node),
                 Some(bracketed) => {
                     self.sync(node)?;
@@ -334,6 +336,25 @@ impl<'a> Visitor<'a> {
                     self.builder.add(CLOSE)
                 }
             },
+            DeclaredType::Referenced { head, referenced } => {
+                let operand = referenced.postfixes.iter().try_fold(node, |outer, _| {
+                    self.sync(outer)?;
+                    outer
+                        .children
+                        .iter()
+                        .find_map(NODE)
+                        .ok_or(Unformatted::Deferred)
+                })?;
+                self.typed_selectors(
+                    &referenced.rest,
+                    operand,
+                    &selectors::Base::Primary(Primary::Declared(head)),
+                )?;
+                referenced
+                    .postfixes
+                    .iter()
+                    .try_for_each(|operator| self.token(&operator.token, ZERO, None))
+            }
         }
     }
 }
