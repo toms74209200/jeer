@@ -1116,7 +1116,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 58] = [
+        let cases: [Case; 59] = [
             (
                 "class A {}",
                 Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
@@ -1269,6 +1269,12 @@ mod tests {
                 "record R(int.x... a) {}",
                 Ok(
                     "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int.x @B ... a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType) (Annotation (QualifiedName)))) (ClassBody)))",
                 ),
             ),
             (

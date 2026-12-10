@@ -1,7 +1,7 @@
 use super::ParseError;
 use super::grammar::{
     Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
-    Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    Opt, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
@@ -68,7 +68,7 @@ pub(crate) enum Target {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct TypeRestGrammar;
+pub(super) struct TypeRestGrammar(pub(super) PushBack);
 
 impl Grammar for TypeRestGrammar {
     type Output = TypeRest;
@@ -150,15 +150,17 @@ impl TypeRestGrammar {
                     }
                 }
             }
-            _ => match annotations.is_empty() {
-                true => Ok((
+            _ => match (annotations.is_empty(), self.0) {
+                (true, _) | (false, PushBack::Permitted) => Ok((
                     TypeRest {
                         selected,
                         bracketed: None,
                     },
                     input,
                 )),
-                false => Err(refused(Message::IllegalStartOfType, Rule::Current, input)),
+                (false, PushBack::Refused) => {
+                    Err(refused(Message::IllegalStartOfType, Rule::Current, input))
+                }
             },
         }
     }
@@ -243,7 +245,9 @@ impl Grammar for TypeTestTarget {
                         bracketed,
                     },
                     rest,
-                ) = TypeRestGrammar.run(rest).map_err(commit)?;
+                ) = TypeRestGrammar(PushBack::Refused)
+                    .run(rest)
+                    .map_err(commit)?;
                 let ((bracketed, referenced), rest) = match bracketed {
                     Some(Bracketed { first, dimensions }) => {
                         let ((first, referenced), rest) = reference(first, rest)?;

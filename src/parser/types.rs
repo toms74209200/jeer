@@ -5,7 +5,7 @@ use super::declarations::{Compound, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar,
     IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
-    Probe, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
+    Probe, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar};
@@ -609,7 +609,7 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
         };
         match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
             (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let (selected, after) = TypeRestGrammar.run(rest)?;
+                let (selected, after) = TypeRestGrammar(PushBack::Refused).run(rest)?;
                 Ok((
                     ArgumentType {
                         ty: TypeOrVoid::Type(ty),
@@ -656,7 +656,7 @@ impl From<Ending<TypeOrVoid, Type, Base<TypeArguments>>> for TypeOrVoid {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Selects<T>(T);
+pub(super) struct Selects<T>(T, PushBack);
 
 pub(super) enum Selection {
     Plain(TypeOrVoid),
@@ -685,7 +685,7 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Selects<T> 
         let (ty, rest) = self.0.run(input)?;
         match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
             (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let (selected, after) = TypeRestGrammar.run(rest)?;
+                let (selected, after) = TypeRestGrammar(self.1).run(rest)?;
                 Ok((Selection::Selects(ty, selected), after))
             }
             (ending, _) => Ok((Selection::Plain(ending.into()), rest)),
@@ -1025,7 +1025,7 @@ impl From<Unrestricted<Type>> for Construct {
 }
 
 pub(super) const SELECTED_TYPE_OR_VOID: Selects<TypeOrVoidGrammar<TypeGrammar>> =
-    Selects(TYPE_OR_VOID);
+    Selects(TYPE_OR_VOID, PushBack::Refused);
 
 const UNRESTRICTED_SELECTION: fn(Selection) -> Result<Unrestricted<ArgumentType>, Failure> =
     |selection| match selection {
@@ -1045,7 +1045,10 @@ pub(super) const UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID: UnrestrictedGramm
     Selects<TypeOrVoidGrammar<UncheckedGrammar>>,
     Selection,
     ArgumentType,
-> = Check(Selects(UNCHECKED_TYPE_OR_VOID), UNRESTRICTED_SELECTION);
+> = Check(
+    Selects(UNCHECKED_TYPE_OR_VOID, PushBack::Permitted),
+    UNRESTRICTED_SELECTION,
+);
 
 impl From<Unrestricted<TypeOrVoid>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
