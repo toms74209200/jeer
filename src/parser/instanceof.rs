@@ -11,8 +11,8 @@ use super::operators::POSTFIX;
 use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::selectors::{REST, Rest};
 use super::types::{
-    ANNOTATIONS, Annotated, BaseKind, DIMENSIONS, Dimension, Ending, TYPE_ARGUMENTS, Type,
-    TypeArguments, TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted,
+    ANNOTATIONS, Annotated, BaseKind, DIMENSIONS, Dimension, Ending, Restriction, TYPE_ARGUMENTS,
+    TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, Unrestricted,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
@@ -180,14 +180,19 @@ impl Grammar for TypeTestTarget {
             committed: true,
             ..failure
         };
-        let ((modifiers_at, (modifiers, ((at, split), ty))), rest) = Seq(
-            Here,
-            Seq(
-                PatternModifiersGrammar,
-                Seq(Here, UNRESTRICTED_TYPE_OR_VOID),
-            ),
-        )
-        .run(input)?;
+        let ((modifiers_at, (modifiers, ((at, split), ty))), rest) =
+            Seq(Here, Seq(PatternModifiersGrammar, Seq(Here, TYPE_OR_VOID))).run(input)?;
+        let ty = match (
+            rest.current().map(|lexeme| lexeme.token.kind),
+            ty.restriction(),
+        ) {
+            (Some(TokenKind::Punct(Punct::Dot)), _) | (_, Restriction::Unrestricted) => {
+                Unrestricted(ty)
+            }
+            (_, Restriction::Var(_, failure) | Restriction::Restricted(failure)) => {
+                return Err(failure);
+            }
+        };
         let (modified, modifiers) = modifiers;
         let reference = |first: Dimension, rest: Input<'a>| match rest
             .current()
@@ -386,7 +391,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 75] = [
+        let cases: [Case; 78] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -620,6 +625,22 @@ mod tests {
                 Ok("(InstanceOf (Name) (TypePattern (Modifiers) (ClassType)))"),
             ),
             ("a instanceof var x", Err((13, "'var' is not allowed here"))),
+            (
+                "a instanceof var[] x",
+                Err((16, "'var' is not allowed here")),
+            ),
+            (
+                "a instanceof var[].x var",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers) (ClassType (ArrayType (ClassType) (Dimension)))))",
+                ),
+            ),
+            (
+                "a instanceof var[].x(int y)",
+                Ok(
+                    "(InstanceOf (Name) (RecordPattern (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))) (TypePattern (Modifiers) (PrimitiveType))))",
+                ),
+            ),
             (
                 "a instanceof void",
                 Ok("(InstanceOf (Name) (Modifiers) (VoidType))"),
