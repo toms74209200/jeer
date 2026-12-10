@@ -1,6 +1,6 @@
 use super::super::builder::Unformatted;
 use super::declarations::{Declaration, NODE};
-use super::declared::{Declared, DeclaredType};
+use super::declared::{Declared, DeclaredTree};
 use super::{BREAK, CLOSE, Direction, OPEN_PLUS_FOUR, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::Modifiers;
@@ -20,14 +20,17 @@ impl<'a> Visitor<'a> {
                 ty,
                 rest,
                 name,
-            } => self.typed_binding(modifiers, DeclaredType::selected(ty, rest), name, node),
+            } => self.typed_binding(modifiers, DeclaredTree::pattern(ty, rest), name, node),
             Pattern::Record {
                 ty,
                 rest,
                 components,
                 ..
             } => self.typed_record_pattern(components, node, |visitor, deconstructor| {
-                visitor.typed_type_or_void(DeclaredType::selected(ty, rest), deconstructor)
+                match DeclaredTree::pattern(ty, rest) {
+                    DeclaredTree::Kept(ty) => visitor.typed_type_or_void(ty, deconstructor),
+                    DeclaredTree::Dropped(_) => Ok(()),
+                }
             }),
         }
     }
@@ -35,7 +38,7 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_binding(
         &mut self,
         modifiers: &'a Modifiers,
-        ty: DeclaredType<'a>,
+        ty: DeclaredTree<'a>,
         name: &'a Lexeme,
         node: &'a Node,
     ) -> Result<(), Unformatted> {

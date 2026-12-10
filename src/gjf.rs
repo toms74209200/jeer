@@ -3202,6 +3202,44 @@ mod tests {
                     "../tests/fixtures/gjf/reject-component-pattern-var-array-select/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-pattern-var-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-pattern-var-select-named-var/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-select-named-var/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-array-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-array-select-named-var/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-test-component-pattern-var-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-test-component-pattern-var-select-named-var/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-record-pattern-var-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-pattern-var-select/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -5029,6 +5067,49 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-component-pattern-var-array-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-pattern-var-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-pattern-var-select-named-var/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-select-named-var/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-array-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-array-select-named-var/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-test-component-pattern-var-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-type-test-component-pattern-var-select-named-var/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-record-pattern-var-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-pattern-var-select/expected.error"
                 ),
             ),
         ];
