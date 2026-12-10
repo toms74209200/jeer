@@ -246,6 +246,10 @@ mod tests {
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (
+                include_str!("../tests/fixtures/gjf/parameter-primitive-selects/input.java"),
+                include_str!("../tests/fixtures/gjf/parameter-primitive-selects/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-annotated-name-selects/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-annotated-name-selects/expected.java"),
             ),
