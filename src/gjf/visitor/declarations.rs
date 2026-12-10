@@ -2,7 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
-use super::declared::Declared;
+use super::declared::{Declared, DeclaredHead, DeclaredType};
 use super::expressions::Argued;
 use super::statements::Collapse;
 use super::{
@@ -157,7 +157,7 @@ fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragm
 
 struct Formal<'a> {
     modifiers: &'a [Modifier],
-    ty: &'a TypeOrVoid,
+    ty: DeclaredType<'a>,
     named: Named<'a>,
 }
 
@@ -176,14 +176,14 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
             Parameter::Formal {
                 modifiers,
                 ty,
+                rest,
                 annotations,
                 ellipsis,
                 name,
                 dimensions,
-                ..
             } => Formal {
                 modifiers: &modifiers.modifiers,
-                ty,
+                ty: DeclaredType::selected(ty, rest),
                 named: Named::Name {
                     varargs: ellipsis
                         .as_ref()
@@ -195,12 +195,12 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
             Parameter::Receiver {
                 modifiers,
                 ty,
+                rest,
                 qualifier,
                 this,
-                ..
             } => Formal {
                 modifiers: &modifiers.modifiers,
-                ty,
+                ty: DeclaredType::selected(ty, rest),
                 named: Named::Receiver(qualifier.as_ref(), this),
             },
         }
@@ -211,7 +211,7 @@ impl<'a> From<&'a Component> for Formal<'a> {
     fn from(component: &'a Component) -> Self {
         Formal {
             modifiers: &component.modifiers.modifiers,
-            ty: &component.ty,
+            ty: DeclaredType::selected(&component.ty, &component.rest),
             named: Named::Name {
                 varargs: component
                     .ellipsis
@@ -2089,7 +2089,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(FILL_SPACE)?;
             }
             match ty {
-                TypeOrVoid::Type(ty) => {
+                DeclaredType::Selected(DeclaredHead::Type(ty)) => {
                     for base in ty_node
                         .children
                         .iter()
@@ -2103,8 +2103,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.typed_dimensions(&ty.dimensions, ty_node)?;
                 }
-                TypeOrVoid::Void { .. } => {
+                DeclaredType::Void { .. } => {
                     self.scan(ty_node)?;
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                }
+                ty => {
+                    self.typed_type_or_void(ty, ty_node)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                 }
             }
