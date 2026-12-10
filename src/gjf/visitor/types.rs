@@ -5,7 +5,7 @@ use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::parser::grammar::Closing;
-use crate::parser::modifiers::Annotation;
+use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{
     Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Type, TypeArguments,
@@ -20,6 +20,12 @@ pub(super) const TYPE_ARGUMENTS: for<'n> fn(&'n Element) -> Option<&'n Node> = |
     ) => Some(node),
     Element::Node(_) | Element::Token(_) => None,
 };
+
+#[derive(Clone, Copy)]
+pub(super) enum TypeAnnotations<'a> {
+    Own(&'a [Annotation]),
+    Moved(&'a [Modifier], &'a Node),
+}
 
 pub(super) trait TypedArgument<'a> {
     fn typed(&'a self, visitor: &mut Visitor<'a>, node: &'a Node) -> Result<(), Unformatted>;
@@ -41,7 +47,7 @@ pub(super) trait ClassArguments<'a> {
     fn typed_parameterized<C>(
         &'a self,
         visitor: &mut Visitor<'a>,
-        annotations: &'a [Annotation],
+        annotations: TypeAnnotations<'a>,
         class: &'a ClassType<C>,
         node: &'a Node,
     ) -> Result<(), Unformatted>;
@@ -51,7 +57,7 @@ impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for TypeArguments<X> {
     fn typed_parameterized<C>(
         &'a self,
         visitor: &mut Visitor<'a>,
-        annotations: &'a [Annotation],
+        annotations: TypeAnnotations<'a>,
         class: &'a ClassType<C>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
@@ -70,7 +76,7 @@ impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for CreatorArguments<X> {
     fn typed_parameterized<C>(
         &'a self,
         visitor: &mut Visitor<'a>,
-        annotations: &'a [Annotation],
+        annotations: TypeAnnotations<'a>,
         class: &'a ClassType<C>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
@@ -89,13 +95,22 @@ impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for CreatorArguments<X> {
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_type(&mut self, ty: &'a Type, node: &'a Node) -> Result<(), Unformatted> {
+        self.sync(node)?;
+        self.typed_type_annotated_by(TypeAnnotations::Own(&ty.base.annotations), ty, node)
+    }
+
+    pub(super) fn typed_type_annotated_by(
+        &mut self,
+        annotations: TypeAnnotations<'a>,
+        ty: &'a Type,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
         match ty.dimensions.is_empty() {
-            true => self.typed_base(&ty.base, node),
+            true => self.typed_base_annotated_by(annotations, &ty.base.kind, node),
             false => {
-                self.sync(node)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 for base in node.children.iter().filter_map(NODE).take(1) {
-                    self.typed_base(&ty.base, base)?;
+                    self.typed_base_annotated_by(annotations, &ty.base.kind, base)?;
                 }
                 self.typed_dimensions(&ty.dimensions, node)?;
                 self.builder.add(CLOSE)
@@ -109,27 +124,52 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         self.sync(node)?;
-        match &base.kind {
+        self.typed_base_annotated_by(TypeAnnotations::Own(&base.annotations), &base.kind, node)
+    }
+
+    fn typed_base_annotated_by(
+        &mut self,
+        annotations: TypeAnnotations<'a>,
+        kind: &'a BaseKind<TypeArguments>,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        match kind {
             BaseKind::Primitive(keyword) => {
-                self.type_annotations(&base.annotations, node)?;
+                self.type_annotations(annotations, node)?;
                 self.token(&keyword.token, ZERO, None)
             }
-            BaseKind::Class(class) => self.typed_class_type(&base.annotations, class, node),
+            BaseKind::Class(class) => self.typed_class_type(annotations, class, node),
         }
     }
 
     pub(super) fn type_annotations(
         &mut self,
-        annotations: &'a [Annotation],
+        annotations: TypeAnnotations<'a>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let annotation_nodes = node
+        let (annotations, holder): (Vec<Result<&'a Annotation, Unformatted>>, &'a Node) =
+            match annotations {
+                TypeAnnotations::Own(annotations) => (annotations.iter().map(Ok).collect(), node),
+                TypeAnnotations::Moved(modifiers, holder) => (
+                    modifiers
+                        .iter()
+                        .map(|modifier| {
+                            let Modifier::Annotation(annotation) = modifier else {
+                                return Err(Unformatted::Deferred);
+                            };
+                            Ok(annotation.as_ref())
+                        })
+                        .collect(),
+                    holder,
+                ),
+            };
+        let annotation_nodes = holder
             .children
             .iter()
             .filter_map(NODE)
             .filter(|child| child.kind == NodeKind::Annotation);
-        for (annotation, annotation_node) in annotations.iter().zip(annotation_nodes) {
-            self.typed_annotation(annotation, annotation_node)?;
+        for (annotation, annotation_node) in annotations.into_iter().zip(annotation_nodes) {
+            self.typed_annotation(annotation?, annotation_node)?;
             self.builder.add(FILL_SPACE)?;
         }
         Ok(())
@@ -137,7 +177,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_class_type<A: ClassArguments<'a>>(
         &mut self,
-        annotations: &'a [Annotation],
+        annotations: TypeAnnotations<'a>,
         class: &'a ClassType<A>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
@@ -152,7 +192,7 @@ impl<'a> Visitor<'a> {
                 .skip(1)
                 .all(|member| member.arguments.is_none())
             && (class.members.is_empty() || class.arguments.is_none())
-            && (class.members.is_empty() || annotations.is_empty());
+            && (class.members.is_empty() || matches!(annotations, TypeAnnotations::Own([])));
         let last = class
             .members
             .last()
@@ -198,7 +238,7 @@ impl<'a> Visitor<'a> {
 
     fn typed_class_name<C>(
         &mut self,
-        annotations: &'a [Annotation],
+        annotations: TypeAnnotations<'a>,
         class: &'a ClassType<C>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
@@ -227,7 +267,7 @@ impl<'a> Visitor<'a> {
                 bound,
             } => {
                 self.sync(node)?;
-                self.type_annotations(annotations, node)?;
+                self.type_annotations(TypeAnnotations::Own(annotations), node)?;
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&question.token, ZERO, None)?;
                 for ((keyword, bound), bound_node) in bound.iter().zip(
@@ -273,7 +313,7 @@ impl<'a> Visitor<'a> {
                 keyword,
             } => {
                 self.sync(node)?;
-                self.type_annotations(annotations, node)?;
+                self.type_annotations(TypeAnnotations::Own(annotations), node)?;
                 self.token(&keyword.token, ZERO, None)
             }
             DeclaredType::Tested {

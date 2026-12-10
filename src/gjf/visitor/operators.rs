@@ -3,6 +3,7 @@ use super::super::doc::BreakMode;
 use super::declarations::NODE;
 use super::declared::DeclaredType;
 use super::expressions::Items;
+use super::types::TypeAnnotations;
 use super::{CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::grammar::Lexeme;
@@ -210,21 +211,24 @@ impl<'a> Visitor<'a> {
                     referenced: None,
                 } if rest.selected.is_empty()
                     && rest.bracketed.is_none()
-                    && ty.as_ref().dimensions.is_empty()
                     && match &ty.as_ref().base.kind {
-                        BaseKind::Class(class) => {
-                            class.members.is_empty() && class.arguments.is_none()
-                        }
+                        BaseKind::Class(class) => class.members.is_empty(),
                         BaseKind::Primitive(_) => true,
                     } =>
                 {
-                    self.typed_type_test(
-                        left,
-                        keyword,
-                        &tested.modifiers.modifiers,
-                        node,
-                        |visitor, target| visitor.typed_type(ty.as_ref(), target),
-                    )
+                    let modifiers = node
+                        .children
+                        .iter()
+                        .filter_map(NODE)
+                        .nth(1)
+                        .ok_or(Unformatted::Deferred)?;
+                    self.typed_type_test(left, keyword, &[], node, |visitor, target| {
+                        visitor.typed_type_annotated_by(
+                            TypeAnnotations::Moved(&tested.modifiers.modifiers, modifiers),
+                            ty.as_ref(),
+                            target,
+                        )
+                    })
                 }
                 TestedType::Type { .. } => self.scan(node),
             },

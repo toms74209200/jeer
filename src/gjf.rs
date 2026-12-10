@@ -627,6 +627,14 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotated-array-generic-type/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotated-array-generic-type/expected.java"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/void-instanceof-pattern-after-newline/input.java"
                 ),
                 include_str!(
