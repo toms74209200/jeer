@@ -4,7 +4,7 @@ use super::blocks::{
 };
 use super::grammar::{
     Accept, Ahead, Alt, Any, Cut, Failure, Grammar, IDENTIFIER, Input, Is, Lexeme, Many, Map,
-    Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq,
+    Message, Name, Not, OneOf, Opt, Peek, Proposition, PushBack, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{Modifiers, PatternModifiersGrammar};
 use super::names::BracketsTail;
@@ -246,7 +246,7 @@ impl Grammar for CatchClause {
             Seq(
                 DIMENSIONS,
                 Seq(
-                    BracketsTail(Message::IllegalStartOfType),
+                    BracketsTail(Message::IllegalStartOfType, PushBack::Refused),
                     Seq(RIGHT_PAREN, BlockGrammar),
                 ),
             ),

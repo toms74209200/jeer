@@ -3,8 +3,8 @@ use std::marker::PhantomData;
 use super::Parser;
 use super::grammar::{
     AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
-    Reason, Rule, Seq,
+    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, PushBack, RIGHT_BRACKET,
+    Ran, Reason, Rule, Seq,
 };
 use super::operators::Mode;
 use super::selectors::{
@@ -168,7 +168,7 @@ impl Grammar for UnboundMemberRef {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct BracketsTail(pub(super) Message);
+pub(super) struct BracketsTail(pub(super) Message, pub(super) PushBack);
 
 impl Grammar for BracketsTail {
     type Output = ();
@@ -187,14 +187,15 @@ impl Grammar for BracketsTail {
         match (
             rest.current().map(|lexeme| lexeme.token.kind),
             annotations.is_empty(),
+            self.1,
         ) {
-            (Some(TokenKind::Punct(Punct::LBracket)), _) => Err(refused(
+            (Some(TokenKind::Punct(Punct::LBracket)), _, _) => Err(refused(
                 Message::Expected(Accept::RightBracket),
                 Rule::PreviousEnd,
                 rest.pos + 1,
             )),
-            (_, false) => Err(refused(self.0, Rule::Current, input.pos)),
-            (_, true) => Ok(((), input)),
+            (_, false, PushBack::Refused) => Err(refused(self.0, Rule::Current, input.pos)),
+            (_, true, _) | (_, false, PushBack::Permitted) => Ok(((), input)),
         }
     }
 }
@@ -276,10 +277,12 @@ impl Grammar for ArrayEnd {
             Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET))
                 .run(input)
                 .map_err(commit)?;
-        let ((dimensions, ()), rest) =
-            Seq(DIMENSIONS, BracketsTail(Message::IllegalStartOfExpression))
-                .run(rest)
-                .map_err(commit)?;
+        let ((dimensions, ()), rest) = Seq(
+            DIMENSIONS,
+            BracketsTail(Message::IllegalStartOfExpression, PushBack::Refused),
+        )
+        .run(rest)
+        .map_err(commit)?;
         let first = Dimension {
             annotations,
             open,
@@ -330,7 +333,7 @@ impl Grammar for GenericEnd {
             true => Message::IllegalStartOfExpression,
             false => Message::IllegalStartOfType,
         };
-        let ((dimensions, ()), rest) = Seq(DIMENSIONS, BracketsTail(illegal))
+        let ((dimensions, ()), rest) = Seq(DIMENSIONS, BracketsTail(illegal, PushBack::Refused))
             .run(rest)
             .map_err(commit)?;
         match rest.current().map(|lexeme| lexeme.token.kind) {
@@ -512,10 +515,12 @@ impl Grammar for BasicTermGrammar {
         let selectors = Many(RestSelector(self.0));
         match (PRIMITIVE.run(input), VOID.run(input)) {
             (Ok((keyword, rest)), _) => {
-                let ((dimensions, ()), rest) =
-                    Seq(DIMENSIONS, BracketsTail(Message::IllegalStartOfExpression))
-                        .run(rest)
-                        .map_err(commit)?;
+                let ((dimensions, ()), rest) = Seq(
+                    DIMENSIONS,
+                    BracketsTail(Message::IllegalStartOfExpression, PushBack::Refused),
+                )
+                .run(rest)
+                .map_err(commit)?;
                 let (suffix, rest) = match dimensions
                     .iter()
                     .any(|dimension| !dimension.annotations.is_empty())

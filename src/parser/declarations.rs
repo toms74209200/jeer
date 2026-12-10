@@ -1231,7 +1231,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 94] = [
+        let cases: [Case; 97] = [
             (
                 "interface I { {} }",
                 Err((14, "initializers not allowed in interfaces")),
@@ -1331,6 +1331,20 @@ mod tests {
             (
                 "class A { void m(int.x @B a) {} }",
                 Err((23, "illegal start of type")),
+            ),
+            (
+                "class A { void m(int.x @B [] @C ... a) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ArrayType (ClassType) (Dimension (Annotation (QualifiedName)))) (Annotation (QualifiedName)))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(int.x @B [] @C a) {} }",
+                Err((29, "illegal start of type")),
+            ),
+            (
+                "class A { void m() { if (o instanceof int.x @B [] @C ... a) {} } }",
+                Err((50, "illegal start of type")),
             ),
             (
                 "class A { void m() { if (o instanceof int.x @B ... a) {} } }",

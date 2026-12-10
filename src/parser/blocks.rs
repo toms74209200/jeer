@@ -229,7 +229,10 @@ impl Grammar for Classify {
                 PRIMITIVE,
                 Seq(
                     DIMENSIONS,
-                    Seq(BracketsTail(Message::IllegalStartOfExpression), ending),
+                    Seq(
+                        BracketsTail(Message::IllegalStartOfExpression, PushBack::Refused),
+                        ending,
+                    ),
                 ),
             ),
             |(_, (_, ((), decision)))| decision,
@@ -241,7 +244,10 @@ impl Grammar for Classify {
                     Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET)),
                     Seq(
                         DIMENSIONS,
-                        Seq(BracketsTail(Message::IllegalStartOfExpression), ending),
+                        Seq(
+                            BracketsTail(Message::IllegalStartOfExpression, PushBack::Refused),
+                            ending,
+                        ),
                     ),
                 ),
             ),
