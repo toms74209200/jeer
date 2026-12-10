@@ -31,7 +31,7 @@ pub(crate) struct Bracketed {
     pub(crate) dimensions: Vec<Dimension>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct TypeRest {
     pub(crate) selected: Vec<Selected>,
     pub(crate) bracketed: Option<Bracketed>,

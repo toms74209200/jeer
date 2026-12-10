@@ -6,7 +6,7 @@ use super::lambdas::LambdaTerm;
 use super::modifiers::annotation_end;
 use super::operators::{Assigned, Assignment, Mode, Operand, Unary};
 use super::selectors::{Rest, RestSelector};
-use super::types::{TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
+use super::types::{ArgumentType, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,8 +26,8 @@ enum Parens {
 #[derive(Clone)]
 pub(crate) struct Cast {
     pub(crate) open: Lexeme,
-    pub(crate) ty: Unrestricted<TypeOrVoid>,
-    pub(crate) bounds: Vec<(Lexeme, Unrestricted<TypeOrVoid>)>,
+    pub(crate) ty: Unrestricted<ArgumentType>,
+    pub(crate) bounds: Vec<(Lexeme, Unrestricted<ArgumentType>)>,
     pub(crate) close: Lexeme,
     pub(crate) operand: Operand,
 }
@@ -243,8 +243,11 @@ impl Grammar for CastTerm {
         Ok((
             Operand::Cast(Box::new(Cast {
                 open,
-                ty,
-                bounds,
+                ty: ty.into(),
+                bounds: bounds
+                    .into_iter()
+                    .map(|(amp, bound)| (amp, bound.into()))
+                    .collect(),
                 close,
                 operand,
             })),
