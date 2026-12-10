@@ -14,6 +14,7 @@ pub(crate) mod names;
 pub(crate) mod operators;
 pub(crate) mod parens;
 pub(crate) mod patterns;
+pub(crate) mod pretty;
 pub(crate) mod projection;
 pub(crate) mod selectors;
 pub(crate) mod switch;
