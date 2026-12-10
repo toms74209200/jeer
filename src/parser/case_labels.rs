@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_case_label_or_pattern_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 41] = [
+        let cases: [Case; 44] = [
             (
                 "{ switch (o) { case 1, 2 -> {} } }",
                 Ok(
@@ -302,6 +302,22 @@ mod tests {
             (
                 "{ switch (o) { case var x -> {} } }",
                 Err((20, "'var' is not allowed here")),
+            ),
+            (
+                "{ switch (o) { case var[] x -> {} } }",
+                Err((23, "'var' is not allowed here")),
+            ),
+            (
+                "{ switch (o) { case var[].x y -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case var[].x(int y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))) (TypePattern (Modifiers) (PrimitiveType)))) (Block)))))",
+                ),
             ),
             (
                 "{ switch (o) { case @A R(int x) -> {} } }",
