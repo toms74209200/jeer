@@ -1,8 +1,9 @@
-use crate::lexer::token::{Punct, TokenKind};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::creators::{Inner, Instance};
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
+use crate::parser::lambdas::{Body, Enclosed, Implicit, Lambda, Parameters};
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
@@ -521,6 +522,35 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
             _ => Err(Unprinted),
         }
         .and_then(|printed| selected(printed, rest, decoded)),
+        Operand::Lambda(lambda, rest) => {
+            let Lambda {
+                parameters, body, ..
+            } = lambda.as_ref();
+            let named = |name: &Lexeme| match name.token.kind {
+                TokenKind::Keyword(Keyword::Underscore) => String::new(),
+                _ => decoded.decoded(name.token.start, name.token.end),
+            };
+            let parameters = match parameters {
+                Parameters::Single(name) => Ok(named(name)),
+                Parameters::Implicit(Enclosed {
+                    listed: (first, others),
+                    ..
+                }) => std::iter::once(first)
+                    .chain(others.iter().map(|(_, parameter)| parameter))
+                    .map(|Implicit { name }| name.as_ref().map(named).ok_or(Unprinted))
+                    .collect::<Result<Vec<String>, Unprinted>>()
+                    .map(|names| names.join(",")),
+                Parameters::Explicit(enclosed) => match enclosed.listed {
+                    None => Ok(String::new()),
+                    Some(_) => Err(Unprinted),
+                },
+            }?;
+            let body = match body {
+                Body::Block(_) => Ok("{\n".to_owned()),
+                Body::Expression(expression) => assigned(expression, NO_PREC, decoded),
+            }?;
+            selected(format!("({parameters})->{body}"), rest, decoded)
+        }
         _ => Err(Unprinted),
     }
 }
@@ -847,7 +877,7 @@ mod tests {
 
     #[test]
     fn when_try_from_printing_with_each_annotation_then_returns_gjf_s_text_or_unprinted() {
-        let cases: [(&str, Result<&str, Unprinted>); 67] = [
+        let cases: [(&str, Result<&str, Unprinted>); 68] = [
             (
                 r#"@A({(int @B []) x, (int @B [] @C []) x, (int[] @B []) x, (String @B @C []) x, (@B int @C []) x})"#,
                 Ok(
@@ -1118,7 +1148,13 @@ mod tests {
             ),
             (r#"@A()"#, Ok(r#"@A"#)),
             (r#"@x.B"#, Ok(r#"@x.B"#)),
-            (r#"@A(() -> x)"#, Err(Unprinted)),
+            (
+                r#"@A({() -> x, x -> x, (x, y) -> x, _ -> 1, (_) -> 1, (x, _) -> x, x -> y -> x + 1, (x -> x).y, () -> {}})"#,
+                Ok(
+                    "@A({()->x, (x)->x, (x,y)->x, ()->1, ()->1, (x,)->x, (x)->(y)->x + 1, ((x)->x).y, ()->{\n})",
+                ),
+            ),
+            (r#"@A((int x) -> x)"#, Err(Unprinted)),
             (r#"@A(switch (x) { default -> 1; })"#, Err(Unprinted)),
             (r#"@A(new int[0])"#, Err(Unprinted)),
             (r#"@A(new X())"#, Err(Unprinted)),
