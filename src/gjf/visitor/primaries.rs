@@ -421,13 +421,13 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                 }
                 for ty in parts.iter().take(1) {
-                    self.typed_type_or_void(cast.ty.as_ref(), ty)?;
+                    self.typed_argument_type(cast.ty.as_ref(), ty)?;
                 }
                 for ((amp, bound), ty) in cast.bounds.iter().zip(parts.iter().skip(1)) {
                     self.builder.add(FILL_SPACE)?;
                     self.token(&amp.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.typed_type_or_void(bound.as_ref(), ty)?;
+                    self.typed_argument_type(bound.as_ref(), ty)?;
                 }
                 if !cast.bounds.is_empty() {
                     self.builder.add(CLOSE)?;

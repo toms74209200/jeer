@@ -12,7 +12,6 @@ use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{
     Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Type, TypeArguments,
-    TypeOrVoid,
 };
 
 pub(super) const TYPE_ARGUMENTS: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
@@ -293,19 +292,8 @@ impl<'a> Visitor<'a> {
         argument: &'a ArgumentType,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        match argument {
-            ArgumentType {
-                ty: TypeOrVoid::Type(ty),
-                rest,
-            } => self.typed_type_or_void(
-                DeclaredType::Selected(DeclaredHead::new(ty, None, rest)),
-                node,
-            ),
-            ArgumentType {
-                ty: void @ TypeOrVoid::Void { .. },
-                ..
-            } => self.typed_type_or_void(void, node),
-        }
+        let ArgumentType { ty, rest } = argument;
+        self.typed_type_or_void(DeclaredType::selected(ty, rest), node)
     }
 
     pub(super) fn typed_tested_type(

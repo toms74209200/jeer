@@ -276,17 +276,22 @@ fn pattern(pattern: &Pattern, decoded: &Translated) -> Result<String, Unformatte
         Pattern::Binding {
             modifiers,
             ty,
+            rest,
             name,
-            ..
         } => Ok(format!(
             "{}{} {}",
             modified(modifiers, "\n", decoded)?,
-            declared(ty)?,
+            type_rest(declared(ty)?, rest, decoded)?,
             decoded.decoded(name.token.start, name.token.end)
         )),
-        Pattern::Record { ty, components, .. } => Ok(format!(
+        Pattern::Record {
+            modifiers: _,
+            ty,
+            rest,
+            components,
+        } => Ok(format!(
             "{}{}",
-            declared(ty)?,
+            type_rest(declared(ty)?, rest, decoded)?,
             deconstructed(components, decoded)?
         )),
     }
@@ -308,7 +313,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unformatte
         }),
         Operand::Cast(cast) => std::iter::once(&cast.ty)
             .chain(cast.bounds.iter().map(|(_, bound)| bound))
-            .map(|ty| cast_type(ty.as_ref(), decoded))
+            .map(|ty| argument_type(ty.as_ref(), decoded))
             .collect::<Result<Vec<String>, Unformatted>>()
             .and_then(|types| {
                 self::operand(&cast.operand, decoded)
