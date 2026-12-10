@@ -180,6 +180,7 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
                 ellipsis,
                 name,
                 dimensions,
+                ..
             } => Formal {
                 modifiers: &modifiers.modifiers,
                 ty,
@@ -196,6 +197,7 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
                 ty,
                 qualifier,
                 this,
+                ..
             } => Formal {
                 modifiers: &modifiers.modifiers,
                 ty,
