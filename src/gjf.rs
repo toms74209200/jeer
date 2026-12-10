@@ -3062,6 +3062,22 @@ mod tests {
                     "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-arguments-before-dot/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-selected-type-argument-annotation-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-selected-type-argument-annotation-arguments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-selected-type-argument-annotation-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-selected-type-argument-annotation-arguments/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -4670,6 +4686,24 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-instanceof-array-select-annotation-arguments-before-dot/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-selected-type-argument-annotation-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cast-selected-type-argument-annotation-arguments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-selected-type-argument-annotation-arguments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-local-selected-type-argument-annotation-arguments/expected.error"
                 ),
             ),
         ];
