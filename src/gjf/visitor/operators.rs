@@ -200,23 +200,6 @@ impl<'a> Visitor<'a> {
                 ),
                 TestedType::Type {
                     ty,
-                    arguments,
-                    rest,
-                    referenced: None,
-                } if tested.modifiers.modifiers.is_empty() => {
-                    self.typed_type_test(left, keyword, node, |visitor, _, target| {
-                        visitor.typed_type_or_void(
-                            DeclaredType::Selected(DeclaredHead::Tested {
-                                ty: ty.as_ref(),
-                                arguments: arguments.as_deref(),
-                                rest,
-                            }),
-                            target,
-                        )
-                    })
-                }
-                TestedType::Type {
-                    ty,
                     arguments: None,
                     rest,
                     referenced: None,
