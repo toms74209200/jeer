@@ -90,7 +90,10 @@ impl TryFrom<Tailed<'_>> for String {
                     "{printed}.{}super()",
                     explicit(arguments.as_ref(), decoded)?
                 )),
-                Selector::Recovered(Recovered::Index) => Ok(format!("{printed}[(ERROR)]")),
+                Selector::Recovered(Recovered::Index(index)) => Ok(format!(
+                    "{printed}[{}]",
+                    recovered(index, NO_PREC, decoded)?
+                )),
             })
             .map(|printed| {
                 tail.postfixes.iter().fold(printed, |printed, operator| {
