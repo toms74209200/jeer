@@ -658,29 +658,37 @@ impl From<Ending<TypeOrVoid, Type, Base<TypeArguments>>> for TypeOrVoid {
 #[derive(Clone, Copy)]
 pub(super) struct Selects<T>(T);
 
+pub(super) enum Selection {
+    Plain(TypeOrVoid),
+    Selects(Type, TypeRest),
+}
+
+impl From<Selection> for ArgumentType {
+    fn from(selection: Selection) -> Self {
+        match selection {
+            Selection::Plain(ty) => ArgumentType {
+                ty,
+                rest: TypeRest::default(),
+            },
+            Selection::Selects(ty, rest) => ArgumentType {
+                ty: TypeOrVoid::Type(ty),
+                rest,
+            },
+        }
+    }
+}
+
 impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Selects<T> {
-    type Output = ArgumentType;
+    type Output = Selection;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ArgumentType> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Selection> {
         let (ty, rest) = self.0.run(input)?;
         match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
             (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
                 let (selected, after) = TypeRestGrammar.run(rest)?;
-                Ok((
-                    ArgumentType {
-                        ty: TypeOrVoid::Type(ty),
-                        rest: selected,
-                    },
-                    after,
-                ))
+                Ok((Selection::Selects(ty, selected), after))
             }
-            (ending, _) => Ok((
-                ArgumentType {
-                    ty: ending.into(),
-                    rest: TypeRest::default(),
-                },
-                rest,
-            )),
+            (ending, _) => Ok((Selection::Plain(ending.into()), rest)),
         }
     }
 }
@@ -990,7 +998,8 @@ pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = type_or_void!(TY
 pub(super) const UNCHECKED_TYPE_OR_VOID: TypeOrVoidGrammar<UncheckedGrammar> =
     type_or_void!(UNCHECKED_TYPE);
 
-pub(super) type UnrestrictedGrammar<G, T> = Check<G, fn(T) -> Result<Unrestricted<T>, Failure>>;
+pub(super) type UnrestrictedGrammar<G, T, U = T> =
+    Check<G, fn(T) -> Result<Unrestricted<U>, Failure>>;
 
 pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<TypeGrammar, Type> =
     Check(TYPE, |ty| match ty.restriction() {
@@ -1025,17 +1034,13 @@ pub(super) const SELECTED_TYPE_OR_VOID: Selects<TypeOrVoidGrammar<TypeGrammar>> 
 
 pub(super) const UNRESTRICTED_SELECTED_TYPE_OR_VOID: UnrestrictedGrammar<
     Selects<TypeOrVoidGrammar<TypeGrammar>>,
+    Selection,
     ArgumentType,
-> = Check(SELECTED_TYPE_OR_VOID, |ty| {
-    match ty.rest.selected.as_slice() {
-        [] => UNRESTRICTED(ty.ty).map(|Unrestricted(read)| {
-            Unrestricted(ArgumentType {
-                ty: read,
-                rest: ty.rest,
-            })
-        }),
-        [_, ..] => Ok(Unrestricted(ty)),
+> = Check(SELECTED_TYPE_OR_VOID, |selection| match selection {
+    Selection::Plain(ty) => {
+        UNRESTRICTED(ty).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
     }
+    Selection::Selects(..) => Ok(Unrestricted(selection.into())),
 });
 
 impl From<Unrestricted<TypeOrVoid>> for Construct {

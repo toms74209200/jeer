@@ -103,7 +103,8 @@ pub(super) fn patterned<'a>(
             Map(Any, |underscore| Pattern::Any { underscore }).run(input)
         }
         _ => {
-            let (ArgumentType { ty, rest: selected }, after) = SELECTED_TYPE_OR_VOID.run(input)?;
+            let (selection, after) = SELECTED_TYPE_OR_VOID.run(input)?;
+            let ArgumentType { ty, rest: selected } = selection.into();
             match (ty.restriction(), position) {
                 (Restriction::Unrestricted, _)
                 | (Restriction::Var(..), PatternPosition::Component) => {}
