@@ -184,7 +184,7 @@ impl<'a> Visitor<'a> {
                     node,
                     |visitor, annotation_nodes, target| {
                         visitor.type_annotations(
-                            TypeAnnotations::Moved(
+                            TypeAnnotations::Paired(
                                 tested
                                     .modifiers
                                     .modifiers
@@ -226,7 +226,7 @@ impl<'a> Visitor<'a> {
                     node,
                     |visitor, annotation_nodes, target| {
                         visitor.typed_type_annotated_by(
-                            TypeAnnotations::Moved(
+                            TypeAnnotations::Paired(
                                 tested
                                     .modifiers
                                     .modifiers

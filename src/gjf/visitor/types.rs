@@ -29,7 +29,7 @@ pub(super) const ANNOTATION: for<'m> fn(&'m Modifier) -> Option<&'m Annotation> 
 
 pub(super) enum TypeAnnotations<'a> {
     Own(&'a [Annotation]),
-    Moved(Vec<(&'a Annotation, &'a Node)>),
+    Paired(Vec<(&'a Annotation, &'a Node)>),
 }
 
 pub(super) trait TypedArgument<'a> {
@@ -144,7 +144,7 @@ impl<'a> Visitor<'a> {
                 self.token(&keyword.token, ZERO, None)
             }
             BaseKind::Class(class) => match annotations {
-                TypeAnnotations::Moved(_) if !class.members.is_empty() => {
+                TypeAnnotations::Paired(_) if !class.members.is_empty() => {
                     self.typed_annotated_class(annotations, class, node)
                 }
                 annotations => self.typed_class_type(annotations, class, node),
@@ -167,7 +167,7 @@ impl<'a> Visitor<'a> {
                         .filter(|child| child.kind == NodeKind::Annotation),
                 )
                 .collect(),
-            TypeAnnotations::Moved(annotations) => annotations,
+            TypeAnnotations::Paired(annotations) => annotations,
         };
         for (annotation, annotation_node) in annotations {
             self.typed_annotation(annotation, annotation_node)?;
