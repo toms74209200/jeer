@@ -1,6 +1,8 @@
 use super::super::builder::Unformatted;
 use super::declarations::NODE;
 use super::declared::DeclaredType;
+use super::primaries::Primary;
+use super::selectors;
 use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -334,6 +336,32 @@ impl<'a> Visitor<'a> {
                     self.builder.add(CLOSE)
                 }
             },
+            DeclaredType::Referenced {
+                ty,
+                arguments,
+                rest,
+                referenced,
+            } => {
+                let operand = referenced.postfixes.iter().try_fold(node, |outer, _| {
+                    self.sync(outer)?;
+                    outer
+                        .children
+                        .iter()
+                        .find_map(NODE)
+                        .ok_or(Unformatted::Deferred)
+                })?;
+                self.typed_selectors(
+                    &referenced.rest,
+                    operand,
+                    &selectors::Base::Primary(Primary::Declared(DeclaredType::selected(
+                        ty, arguments, rest,
+                    ))),
+                )?;
+                referenced
+                    .postfixes
+                    .iter()
+                    .try_for_each(|operator| self.token(&operator.token, ZERO, None))
+            }
         }
     }
 }

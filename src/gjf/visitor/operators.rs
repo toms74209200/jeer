@@ -240,28 +240,29 @@ impl<'a> Visitor<'a> {
                         )
                     },
                 ),
+                TestedType::Type {
+                    referenced: Some(_),
+                    ..
+                } => self.typed_type_test(left, keyword, node, |visitor, _, target| {
+                    visitor.typed_type_or_void(DeclaredType::tested(&tested.ty), target)
+                }),
                 TestedType::Type { .. } => self.scan(node),
             },
-            Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => {
-                match DeclaredType::tested(&tested.ty) {
-                    Some(ty) => self.typed_type_test(left, keyword, node, |visitor, _, pattern| {
-                        visitor.typed_binding(&tested.modifiers, ty, name, pattern)
-                    }),
-                    None => self.scan(node),
-                }
-            }
-            Operation::TypeTest(left, keyword, Target::Record(tested, components)) => {
-                match DeclaredType::tested(&tested.ty) {
-                    Some(ty) => self.typed_type_test(left, keyword, node, |visitor, _, pattern| {
-                        visitor.typed_record_pattern(
-                            components,
-                            pattern,
-                            |visitor, deconstructor| visitor.typed_type_or_void(ty, deconstructor),
-                        )
-                    }),
-                    None => self.scan(node),
-                }
-            }
+            Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => self
+                .typed_type_test(left, keyword, node, |visitor, _, pattern| {
+                    visitor.typed_binding(
+                        &tested.modifiers,
+                        DeclaredType::tested(&tested.ty),
+                        name,
+                        pattern,
+                    )
+                }),
+            Operation::TypeTest(left, keyword, Target::Record(tested, components)) => self
+                .typed_type_test(left, keyword, node, |visitor, _, pattern| {
+                    visitor.typed_record_pattern(components, pattern, |visitor, deconstructor| {
+                        visitor.typed_type_or_void(DeclaredType::tested(&tested.ty), deconstructor)
+                    })
+                }),
         }
     }
 

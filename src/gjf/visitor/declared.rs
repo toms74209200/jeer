@@ -5,7 +5,7 @@ use super::{
     CLOSE, Direction, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO,
 };
 use crate::parser::grammar::Lexeme;
-use crate::parser::instanceof::{TestedType, TypeRest};
+use crate::parser::instanceof::{Referenced, TestedType, TypeRest};
 use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{
@@ -23,6 +23,12 @@ pub(super) enum DeclaredType<'a> {
         ty: &'a Type,
         arguments: Option<&'a TypeArguments>,
         rest: &'a TypeRest,
+    },
+    Referenced {
+        ty: &'a Type,
+        arguments: Option<&'a TypeArguments>,
+        rest: &'a TypeRest,
+        referenced: &'a Referenced,
     },
 }
 
@@ -42,31 +48,41 @@ impl<'a> From<&'a TypeOrVoid> for DeclaredType<'a> {
 }
 
 impl<'a> DeclaredType<'a> {
-    pub(super) fn tested(ty: &'a TestedType) -> Option<Self> {
+    pub(super) fn tested(ty: &'a TestedType) -> Self {
         match ty {
-            TestedType::Void(void) => Some(void.as_ref().into()),
-            TestedType::Type {
-                ty,
-                arguments: None,
-                rest,
-                referenced: None,
-            } if rest.selected.is_empty() && rest.bracketed.is_none() => {
-                Some(DeclaredType::Type(ty.as_ref()))
-            }
+            TestedType::Void(void) => void.as_ref().into(),
             TestedType::Type {
                 ty,
                 arguments,
                 rest,
                 referenced: None,
-            } => Some(DeclaredType::Tested {
+            } => DeclaredType::selected(ty.as_ref(), arguments.as_deref(), rest),
+            TestedType::Type {
+                ty,
+                arguments,
+                rest,
+                referenced: Some(referenced),
+            } => DeclaredType::Referenced {
                 ty: ty.as_ref(),
                 arguments: arguments.as_deref(),
                 rest,
-            }),
-            TestedType::Type {
-                referenced: Some(_),
-                ..
-            } => None,
+                referenced,
+            },
+        }
+    }
+
+    pub(super) fn selected(
+        ty: &'a Type,
+        arguments: Option<&'a TypeArguments>,
+        rest: &'a TypeRest,
+    ) -> Self {
+        match arguments {
+            None if rest.selected.is_empty() && rest.bracketed.is_none() => DeclaredType::Type(ty),
+            _ => DeclaredType::Tested {
+                ty,
+                arguments,
+                rest,
+            },
         }
     }
 }
@@ -177,6 +193,7 @@ impl<'a> Visitor<'a> {
                     )?;
                     self.builder.add(CLOSE)?;
                 }
+                DeclaredType::Referenced { .. } => self.typed_type_or_void(declared.ty, ty)?,
                 DeclaredType::Void { .. } => {
                     self.scan(ty)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;

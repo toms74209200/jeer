@@ -672,6 +672,62 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-array-method-reference-operators/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-array-method-reference-operators/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-array-method-reference-selectors/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-array-method-reference-selectors/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-member-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-generic-member-array-method-reference/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-array-select-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-array-select-array-method-reference/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotation-array-method-reference-binding/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotation-array-method-reference-binding/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotated-generic-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotated-generic-array-method-reference/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-array-type-arguments-forms/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-array-type-arguments-forms/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/case-label-void-record-pattern/input.java"),
                 include_str!("../tests/fixtures/gjf/case-label-void-record-pattern/expected.java"),
             ),

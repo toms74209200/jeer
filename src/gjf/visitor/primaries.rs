@@ -1,5 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
+use super::declared::DeclaredType;
 use super::expressions::{self, Argued, Link};
 use super::selectors::{Base, Leader, Named, Qualifying, Referenced};
 use super::types::ClassArguments;
@@ -34,6 +35,7 @@ pub(super) enum Primary<'a> {
     Lambda(&'a Lambda),
     Type(TypeHead<'a>),
     Annotated(AnnotatedType<'a>),
+    Declared(DeclaredType<'a>),
 }
 
 #[derive(Clone, Copy)]
@@ -664,6 +666,7 @@ impl<'a> Visitor<'a> {
                 })
             }
             Primary::Lambda(lambda) => self.typed_lambda(lambda, node),
+            Primary::Declared(ty) => self.typed_type_or_void(ty, node),
             Primary::Annotated(annotated) => {
                 self.sync(node)?;
                 self.typed_annotated_member_select(annotated, node)
