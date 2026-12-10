@@ -18,14 +18,17 @@ impl<'a> Visitor<'a> {
             Pattern::Binding {
                 modifiers,
                 ty,
+                rest,
                 name,
+            } => self.typed_binding(modifiers, DeclaredType::selected(ty, rest), name, node),
+            Pattern::Record {
+                ty,
+                rest,
+                components,
                 ..
-            } => self.typed_binding(modifiers, ty.into(), name, node),
-            Pattern::Record { ty, components, .. } => {
-                self.typed_record_pattern(components, node, |visitor, deconstructor| {
-                    visitor.typed_type_or_void(ty, deconstructor)
-                })
-            }
+            } => self.typed_record_pattern(components, node, |visitor, deconstructor| {
+                visitor.typed_type_or_void(DeclaredType::selected(ty, rest), deconstructor)
+            }),
         }
     }
 

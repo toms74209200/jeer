@@ -35,6 +35,15 @@ pub(super) enum DeclaredType<'a> {
     },
 }
 
+impl<'a> DeclaredType<'a> {
+    pub(super) fn selected(ty: &'a TypeOrVoid, rest: &'a TypeRest) -> Self {
+        match ty {
+            TypeOrVoid::Type(ty) => DeclaredType::Selected(DeclaredHead::new(ty, None, rest)),
+            void @ TypeOrVoid::Void { .. } => void.into(),
+        }
+    }
+}
+
 impl<'a> From<&'a TypeOrVoid> for DeclaredType<'a> {
     fn from(ty: &'a TypeOrVoid) -> Self {
         match ty {
