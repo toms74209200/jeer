@@ -6,9 +6,7 @@ use crate::parser::creators::{
 use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
-use crate::parser::lambdas::{
-    Body, Declarations, Enclosed, Explicit, Implicit, Kind, Lambda, Parameters,
-};
+use crate::parser::lambdas::{Body, Enclosed, Explicit, Implicit, Kind, Lambda, Parameters};
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
@@ -548,27 +546,19 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                     .map(|Implicit { name }| name.as_ref().map(named).ok_or(Unprinted))
                     .collect::<Result<Vec<String>, Unprinted>>()
                     .map(|names| names.join(",")),
-                Parameters::Explicit(declarations) => match declarations.as_ref() {
-                    Declarations { listed: None, .. } => Ok(String::new()),
-                    Declarations {
-                        listed: Some((first, others)),
-                        kind,
-                        ..
-                    } => {
-                        let parameters = std::iter::once(first)
-                            .chain(others.iter().map(|(_, parameter)| parameter));
-                        match kind {
-                            Some(Kind::Var) => parameters
-                                .map(|Explicit { name, .. }| {
-                                    name.as_ref().map(named).ok_or(Unprinted)
-                                })
-                                .collect::<Result<Vec<String>, Unprinted>>()
-                                .map(|names| names.join(",")),
-                            Some(Kind::Explicit | Kind::Implicit) | None => parameters
-                                .map(|parameter| declaration(parameter, decoded))
-                                .collect::<Result<Vec<String>, Unprinted>>()
-                                .map(|parameters| parameters.join(", ")),
-                        }
+                Parameters::Explicit(declarations) => match Option::from(declarations.as_ref()) {
+                    None => Ok(String::new()),
+                    Some((Kind::Var, (first, others))) => std::iter::once(first)
+                        .chain(others.iter().map(|(_, parameter)| parameter))
+                        .map(|Explicit { name, .. }| name.as_ref().map(named).ok_or(Unprinted))
+                        .collect::<Result<Vec<String>, Unprinted>>()
+                        .map(|names| names.join(",")),
+                    Some((Kind::Explicit | Kind::Implicit, (first, others))) => {
+                        std::iter::once(first)
+                            .chain(others.iter().map(|(_, parameter)| parameter))
+                            .map(|parameter| declaration(parameter, decoded))
+                            .collect::<Result<Vec<String>, Unprinted>>()
+                            .map(|parameters| parameters.join(", "))
                     }
                 },
             }?;

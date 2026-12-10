@@ -47,6 +47,12 @@ pub(crate) struct Declarations {
     pub(crate) close: Lexeme,
 }
 
+impl<'a> From<&'a Declarations> for Option<(Kind, &'a Listed<Explicit>)> {
+    fn from(declarations: &'a Declarations) -> Self {
+        declarations.kind.zip(declarations.listed.as_ref())
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Enclosed<L> {
     pub(crate) open: Lexeme,
