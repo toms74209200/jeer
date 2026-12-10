@@ -38,6 +38,16 @@ impl TryFrom<Printing<'_>> for String {
     }
 }
 
+pub(crate) struct Tree<'a>(pub(crate) &'a TestedType, pub(crate) &'a Translated);
+
+impl TryFrom<Tree<'_>> for String {
+    type Error = Unprinted;
+
+    fn try_from(Tree(ty, decoded): Tree<'_>) -> Result<Self, Unprinted> {
+        tested_type(ty, decoded)
+    }
+}
+
 fn annotation(annotation: &Annotation, decoded: &Translated) -> Result<String, Unprinted> {
     let annotation_type = std::iter::once(&annotation.name.first)
         .chain(annotation.name.rest.iter().map(|(_, id)| id))

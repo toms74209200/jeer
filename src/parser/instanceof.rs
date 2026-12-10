@@ -9,7 +9,8 @@ use super::modifiers::{
 use super::names::BracketsTail;
 use super::operators::POSTFIX;
 use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
-use super::selectors::{REST, Rest};
+use super::pretty::{Tree, Unprinted};
+use super::selectors::{Dotted, REST, Rest, Select};
 use super::types::{
     ANNOTATIONS, Annotated, BaseKind, DIMENSIONS, Dimension, Ending, Restriction, TYPE_ARGUMENTS,
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, Unrestricted,
@@ -365,14 +366,64 @@ impl Grammar for TypeTestTarget {
                         (
                             PatternModifiers::Annotated(..),
                             TestedType::Type {
-                                referenced: Some(_),
-                                ..
+                                ty,
+                                arguments,
+                                rest: type_rest,
+                                referenced:
+                                    Some(Referenced {
+                                        rest: selectors,
+                                        postfixes,
+                                    }),
                             },
-                        ) => Err(failed(
-                            Message::IllegalStartOfExpression,
-                            Rule::Earlier(modifiers_at.0),
-                            (at, split),
-                        )),
+                        ) => {
+                            let innermost = TestedType::Type {
+                                ty: ty.clone(),
+                                arguments: arguments.clone(),
+                                rest: type_rest.clone(),
+                                referenced: Some(Referenced {
+                                    rest: match postfixes.is_empty() {
+                                        true => selectors
+                                            .iter()
+                                            .rposition(|selector| {
+                                                !matches!(
+                                                    selector,
+                                                    Rest::Dotted(
+                                                        _,
+                                                        Dotted::Select(Select::Field(_))
+                                                    )
+                                                )
+                                            })
+                                            .map_or(&selectors[..0], |last| &selectors[..=last])
+                                            .to_vec(),
+                                        false => selectors.clone(),
+                                    },
+                                    postfixes: postfixes.clone(),
+                                }),
+                            };
+                            match String::try_from(Tree(&innermost, rest.scan.text)) {
+                                Ok(printed) => Err(Failure {
+                                    reason: Reason::Reported(ParseError {
+                                        offset: rest
+                                            .current()
+                                            .map_or(rest.scan.source.len(), |lexeme| {
+                                                lexeme.token.start
+                                            }),
+                                        message: format!(
+                                            "Unexpected type tree: {} (...)",
+                                            printed
+                                                .split_once('\n')
+                                                .map_or(printed.as_str(), |(line, _)| line)
+                                        ),
+                                    }),
+                                    committed: true,
+                                }),
+                                Err(Unprinted) => Err(failed(
+                                    Message::IllegalStartOfExpression,
+                                    Rule::Earlier(modifiers_at.0),
+                                    (at, split),
+                                )),
+                            }
+                        }
                         (_, _) => Ok((Target::Type(tested), rest)),
                     }
                 }
@@ -391,7 +442,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 78] = [
+        let cases: [Case; 91] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -494,6 +545,61 @@ mod tests {
             ),
             (
                 "a instanceof @A B<T>[]::m",
+                Err((25, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B[].x[]::m;",
+                Err((26, "Unexpected type tree: B[].x[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T,U>[]::<V>m",
+                Err((30, "Unexpected type tree: B<T, U>[]::<V>m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(a+b)[0]",
+                Err((35, "Unexpected type tree: B<T>[]::m.n(a + b)[0] (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m++",
+                Err((27, "Unexpected type tree: B<T>[]::m++ (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[] @C []::m",
+                Err((31, "Unexpected type tree: B<T>[] @C []::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>.@C D[]::m",
+                Err((30, "Unexpected type tree: B<T>.@C D[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B[]<T>[]::m",
+                Err((27, "Unexpected type tree: B[]<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x.y",
+                Err((29, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m[0].x",
+                Err((30, "Unexpected type tree: B<T>[]::m[0] (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x()",
+                Err((29, "Unexpected type tree: B<T>[]::m.x() (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x++",
+                Err((29, "Unexpected type tree: B<T>[]::m.x++ (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(b instanceof @X C c)",
+                Err((
+                    48,
+                    "Unexpected type tree: B<T>[]::m.n(b instanceof @X (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(x -> x)",
                 Err((13, "illegal start of expression")),
             ),
             (
