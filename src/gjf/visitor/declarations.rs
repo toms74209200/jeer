@@ -161,6 +161,7 @@ struct Formal<'a> {
     named: Named<'a>,
 }
 
+#[derive(Clone, Copy)]
 enum Named<'a> {
     Name {
         varargs: Option<(&'a [Annotation], &'a Lexeme)>,
@@ -2088,8 +2089,59 @@ impl<'a> Visitor<'a> {
             if !annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
-            match ty {
-                DeclaredType::Selected(DeclaredHead::Type(ty)) => {
+            let varargs = match formal.named {
+                Named::Name { varargs, .. } => varargs,
+                Named::Receiver(..) => None,
+            };
+            let varargs = match (ty, formal.named) {
+                (
+                    DeclaredType::Selected(
+                        DeclaredHead::Type(Type {
+                            base:
+                                Base {
+                                    annotations,
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    lexeme: var,
+                                                    kind: NameKind::Var,
+                                                },
+                                            ..
+                                        }),
+                                },
+                            ..
+                        })
+                        | DeclaredHead::Tested {
+                            ty:
+                                Type {
+                                    base:
+                                        Base {
+                                            annotations,
+                                            kind:
+                                                BaseKind::Class(ClassType {
+                                                    name:
+                                                        TypeName {
+                                                            lexeme: var,
+                                                            kind: NameKind::Var,
+                                                        },
+                                                    ..
+                                                }),
+                                        },
+                                    ..
+                                },
+                            ..
+                        },
+                    ),
+                    Named::Name { name, .. },
+                ) if annotations.is_empty()
+                    && &self.source[name.token.start..name.token.end] != "var" =>
+                {
+                    self.token(&var.token, ZERO, None)?;
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    None
+                }
+                (DeclaredType::Selected(DeclaredHead::Type(ty)), _) => {
                     for base in ty_node
                         .children
                         .iter()
@@ -2102,21 +2154,20 @@ impl<'a> Visitor<'a> {
                     }
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.typed_dimensions(&ty.dimensions, ty_node)?;
+                    varargs
                 }
-                DeclaredType::Void { .. } => {
+                (DeclaredType::Void { .. }, _) => {
                     self.scan(ty_node)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
+                    varargs
                 }
-                ty => {
+                (ty, _) => {
                     self.typed_type_or_void(ty, ty_node)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
+                    varargs
                 }
-            }
-            if let Named::Name {
-                varargs: Some((annotations, ellipsis)),
-                ..
-            } = formal.named
-            {
+            };
+            if let Some((annotations, ellipsis)) = varargs {
                 match annotations.is_empty() {
                     true => self.builder.add(FILL)?,
                     false => {
