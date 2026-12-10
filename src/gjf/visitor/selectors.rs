@@ -1,7 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::expressions::{self, Argued, Head, Indexed, Link, TypeArgued};
-use super::pretty;
 use super::primaries::{AnnotatedType, Primary, TypeHead};
 use super::types::TypeAnnotations;
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
@@ -9,6 +8,7 @@ use crate::lexer::token::Token;
 use crate::parser::creators::Inner;
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::modifiers::Annotation;
+use crate::parser::pretty::{Printing, Unprinted};
 use crate::parser::selectors::{
     Call, ClassLiteral, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
     SuperSuffix,
@@ -574,8 +574,9 @@ impl<'a> Visitor<'a> {
                                 annotations
                                     .iter()
                                     .try_fold(format!("{selected}."), |printed, annotation| {
-                                        pretty::annotation(annotation, decoded)
+                                        String::try_from(Printing(annotation, decoded))
                                             .map(|annotation| format!("{printed}{annotation} "))
+                                            .map_err(|Unprinted| Unformatted::Deferred)
                                     })
                                     .map(|printed| {
                                         printed + &decoded.decoded(name.token.start, name.token.end)
