@@ -19,6 +19,7 @@ impl<'a> Visitor<'a> {
                 modifiers,
                 ty,
                 name,
+                ..
             } => self.typed_binding(modifiers, ty.into(), name, node),
             Pattern::Record { ty, components, .. } => {
                 self.typed_record_pattern(components, node, |visitor, deconstructor| {

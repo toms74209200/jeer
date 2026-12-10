@@ -277,17 +277,14 @@ fn pattern(pattern: &Pattern, decoded: &Translated) -> Result<String, Unformatte
             modifiers,
             ty,
             name,
+            ..
         } => Ok(format!(
             "{}{} {}",
             modified(modifiers, "\n", decoded)?,
             declared(ty)?,
             decoded.decoded(name.token.start, name.token.end)
         )),
-        Pattern::Record {
-            modifiers: _,
-            ty,
-            components,
-        } => Ok(format!(
+        Pattern::Record { ty, components, .. } => Ok(format!(
             "{}{}",
             declared(ty)?,
             deconstructed(components, decoded)?
