@@ -42,14 +42,16 @@ pub(crate) enum Parameters {
 #[derive(Clone)]
 pub(crate) struct Declarations {
     pub(crate) open: Lexeme,
-    pub(crate) listed: Option<Listed<Explicit>>,
-    pub(crate) kind: Option<Kind>,
+    pub(crate) listed: Option<(Kind, Listed<Explicit>)>,
     pub(crate) close: Lexeme,
 }
 
 impl<'a> From<&'a Declarations> for Option<(Kind, &'a Listed<Explicit>)> {
     fn from(declarations: &'a Declarations) -> Self {
-        declarations.kind.zip(declarations.listed.as_ref())
+        declarations
+            .listed
+            .as_ref()
+            .map(|(kind, listed)| (*kind, listed))
     }
 }
 
@@ -447,8 +449,7 @@ impl Grammar for ExplicitParameters {
             Classified::Empty => Ok((
                 Parameters::Explicit(Box::new(Declarations {
                     open,
-                    listed,
-                    kind: None,
+                    listed: None,
                     close,
                 })),
                 rest,
@@ -456,8 +457,7 @@ impl Grammar for ExplicitParameters {
             Classified::Uniform(kind) => Ok((
                 Parameters::Explicit(Box::new(Declarations {
                     open,
-                    listed,
-                    kind: Some(kind),
+                    listed: listed.map(|listed| (kind, listed)),
                     close,
                 })),
                 rest,
