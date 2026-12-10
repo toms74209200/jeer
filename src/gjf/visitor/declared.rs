@@ -99,10 +99,62 @@ impl<'a> DeclaredHead<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum DeclaredTree<'a> {
+    Kept(DeclaredType<'a>),
+    Dropped(DeclaredHead<'a>),
+}
+
+impl<'a> DeclaredTree<'a> {
+    pub(super) fn pattern(ty: &'a TypeOrVoid, rest: &'a TypeRest) -> Self {
+        match DeclaredType::selected(ty, rest) {
+            DeclaredType::Selected(
+                head @ (DeclaredHead::Type(Type {
+                    base:
+                        Base {
+                            kind:
+                                BaseKind::Class(ClassType {
+                                    name:
+                                        TypeName {
+                                            kind: NameKind::Var,
+                                            ..
+                                        },
+                                    ..
+                                }),
+                            ..
+                        },
+                    ..
+                })
+                | DeclaredHead::Tested {
+                    ty:
+                        Type {
+                            base:
+                                Base {
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    kind: NameKind::Var,
+                                                    ..
+                                                },
+                                            ..
+                                        }),
+                                    ..
+                                },
+                            ..
+                        },
+                    ..
+                }),
+            ) => DeclaredTree::Dropped(head),
+            ty => DeclaredTree::Kept(ty),
+        }
+    }
+}
+
 pub(super) struct Declared<'a> {
     pub(super) kind: Declaration,
     pub(super) modifiers: Option<(&'a [Modifier], &'a Node, Direction)>,
-    pub(super) ty: DeclaredType<'a>,
+    pub(super) ty: DeclaredTree<'a>,
     pub(super) ty_node: &'a Node,
     pub(super) varargs: Option<(&'a [Annotation], &'a Lexeme)>,
     pub(super) name: Option<&'a Lexeme>,
@@ -137,18 +189,76 @@ impl<'a> Visitor<'a> {
                 }
                 None => Vec::new(),
             };
-            self.builder.add(OPEN_PLUS_FOUR)?;
+            let named_var = declared
+                .name
+                .is_some_and(|name| &self.source[name.token.start..name.token.end] == "var");
+            let (typed, trailing) = match declared.ty {
+                DeclaredTree::Kept(ty) => (Some(ty), (declared.dimensions, node)),
+                DeclaredTree::Dropped(
+                    head @ DeclaredHead::Type(Type {
+                        base:
+                            Base {
+                                kind:
+                                    BaseKind::Class(ClassType {
+                                        arguments: None,
+                                        members,
+                                        ..
+                                    }),
+                                ..
+                            },
+                        dimensions,
+                    }),
+                ) if members.is_empty() && dimensions.is_empty() => (
+                    Some(DeclaredType::Selected(head)),
+                    (declared.dimensions, node),
+                ),
+                DeclaredTree::Dropped(head) if !named_var => (
+                    Some(DeclaredType::Selected(head)),
+                    (declared.dimensions, node),
+                ),
+                DeclaredTree::Dropped(head) => {
+                    let (dropped, depth) = match head {
+                        DeclaredHead::Type(dropped) => (dropped, 0),
+                        DeclaredHead::Tested {
+                            ty: dropped, rest, ..
+                        } => (
+                            dropped,
+                            rest.selected.len() + usize::from(rest.bracketed.is_some()),
+                        ),
+                    };
+                    let leading = match &dropped.base.kind {
+                        BaseKind::Class(ClassType {
+                            arguments: None,
+                            members,
+                            ..
+                        }) if members.is_empty() => dropped
+                            .dimensions
+                            .split(|dimension| !dimension.annotations.is_empty())
+                            .next()
+                            .unwrap_or_default(),
+                        _ => &[],
+                    };
+                    let dimensions_node = std::iter::successors(Some(ty), |level| {
+                        level.children.iter().find_map(NODE)
+                    })
+                    .nth(depth)
+                    .ok_or(Unformatted::Deferred)?;
+                    (None, (leading, dimensions_node))
+                }
+            };
+            match typed {
+                Some(_) => self.builder.add(OPEN_PLUS_FOUR)?,
+                None => self.builder.add(OPEN_ZERO)?,
+            }
             self.builder.add(OPEN_ZERO)?;
             self.builder.add(OPEN_ZERO)?;
             self.inline_annotations(&annotations)?;
             if !annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
-            let named_var = declared
-                .name
-                .is_some_and(|name| &self.source[name.token.start..name.token.end] == "var");
-            match declared.ty {
-                DeclaredType::Selected(DeclaredHead::Type(typed)) => match typed {
+            match typed {
+                None => {}
+                Some(DeclaredType::Selected(DeclaredHead::Type(typed))) => match typed {
                     Type {
                         base:
                             Base {
@@ -190,7 +300,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(CLOSE)?;
                     }
                 },
-                DeclaredType::Selected(DeclaredHead::Tested {
+                Some(DeclaredType::Selected(DeclaredHead::Tested {
                     ty:
                         Type {
                             base:
@@ -209,14 +319,14 @@ impl<'a> Visitor<'a> {
                             ..
                         },
                     ..
-                }) if annotations.is_empty() && !named_var => {
+                })) if annotations.is_empty() && !named_var => {
                     self.token(&lexeme.token, ZERO, None)?;
                 }
-                DeclaredType::Selected(DeclaredHead::Tested {
+                Some(DeclaredType::Selected(DeclaredHead::Tested {
                     ty: tested,
                     arguments,
                     rest,
-                }) => {
+                })) => {
                     let base = match &rest.bracketed {
                         Some(_) => ty
                             .children
@@ -236,8 +346,10 @@ impl<'a> Visitor<'a> {
                     self.declared_varargs(declared.varargs, node)?;
                     self.builder.add(CLOSE)?;
                 }
-                DeclaredType::Referenced { .. } => self.typed_type_or_void(declared.ty, ty)?,
-                DeclaredType::Void { .. } => {
+                Some(referenced @ DeclaredType::Referenced { .. }) => {
+                    self.typed_type_or_void(referenced, ty)?;
+                }
+                Some(DeclaredType::Void { .. }) => {
                     self.scan(ty)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.declared_varargs(declared.varargs, node)?;
@@ -245,12 +357,14 @@ impl<'a> Visitor<'a> {
                 }
             }
             self.builder.add(CLOSE)?;
-            self.builder.add(Op::Break {
-                mode: BreakMode::Fill,
-                flat: " ",
-                plus_indent: ZERO,
-                tag: Some(type_break),
-            })?;
+            if typed.is_some() {
+                self.builder.add(Op::Break {
+                    mode: BreakMode::Fill,
+                    flat: " ",
+                    plus_indent: ZERO,
+                    tag: Some(type_break),
+                })?;
+            }
             self.builder.add(Op::Open(Indent::If(
                 type_break,
                 Box::new(PLUS_FOUR),
@@ -260,7 +374,7 @@ impl<'a> Visitor<'a> {
                 .name
                 .iter()
                 .try_for_each(|name| self.token(&name.token, ZERO, None))?;
-            self.typed_dimensions(declared.dimensions, node)?;
+            self.typed_dimensions(trailing.0, trailing.1)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;

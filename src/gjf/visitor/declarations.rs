@@ -2,7 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
-use super::declared::{Declared, DeclaredHead, DeclaredType};
+use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType};
 use super::expressions::Argued;
 use super::statements::Collapse;
 use super::{
@@ -2995,7 +2995,7 @@ impl<'a> Visitor<'a> {
                                 modifiers,
                                 field_annotation_direction(modifiers),
                             )),
-                            ty: catch.first.as_ref().into(),
+                            ty: DeclaredTree::Kept(catch.first.as_ref().into()),
                             ty_node: ty,
                             varargs: None,
                             name: Some(&catch.name),
@@ -3035,7 +3035,7 @@ impl<'a> Visitor<'a> {
                         self.typed_declared(Declared {
                             kind: Declaration::Local,
                             modifiers: None,
-                            ty: last_type.as_ref().into(),
+                            ty: DeclaredTree::Kept(last_type.as_ref().into()),
                             ty_node: last,
                             varargs: None,
                             name: Some(&catch.name),
