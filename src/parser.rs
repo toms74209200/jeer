@@ -2,6 +2,7 @@ pub(crate) mod annotated;
 pub(crate) mod blocks;
 pub(crate) mod case_labels;
 pub(crate) mod compilation_unit;
+pub(crate) mod continued;
 pub(crate) mod control;
 pub(crate) mod creators;
 pub(crate) mod declarations;

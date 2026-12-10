@@ -133,7 +133,7 @@ pub(super) const POSTFIX: OneOf = OneOf(&[
     TokenKind::Punct(Punct::MinusMinus),
 ]);
 
-const ASSIGN: OneOf = OneOf(&[
+pub(super) const ASSIGN: OneOf = OneOf(&[
     TokenKind::Punct(Punct::Assign),
     TokenKind::Punct(Punct::PlusEq),
     TokenKind::Punct(Punct::MinusEq),
@@ -148,11 +148,11 @@ const ASSIGN: OneOf = OneOf(&[
     TokenKind::Punct(Punct::GtGtGtEq),
 ]);
 
-const INSTANCEOF: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Instanceof)]);
+pub(super) const INSTANCEOF: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Instanceof)]);
 
-const QUESTION: OneOf = OneOf(&[TokenKind::Punct(Punct::Question)]);
+pub(super) const QUESTION: OneOf = OneOf(&[TokenKind::Punct(Punct::Question)]);
 
-const COLON: Is = Is(Accept::Colon);
+pub(super) const COLON: Is = Is(Accept::Colon);
 
 const FIX: fn((Operand, Vec<Lexeme>)) -> Operand = |(leaf, postfixes)| {
     postfixes.into_iter().fold(leaf, |operand, operator| {

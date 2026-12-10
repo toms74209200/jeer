@@ -1,5 +1,6 @@
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
+use crate::parser::continued::{self, Continued, Infix, Step, Term, Ternary};
 use crate::parser::creators::{
     ArrayInitializer, Created, Creator, Elements as ArrayElements, Inner, Instance,
 };
@@ -89,13 +90,100 @@ impl TryFrom<Tailed<'_>> for String {
                     "{printed}.{}super()",
                     explicit(arguments.as_ref(), decoded)?
                 )),
-                Selector::Recovered(Recovered::Index) => Ok(format!("{printed}[(ERROR)]")),
+                Selector::Recovered(Recovered::Index(index)) => Ok(format!(
+                    "{printed}[{}]",
+                    recovered(index, NO_PREC, decoded)?
+                )),
             })
             .map(|printed| {
                 tail.postfixes.iter().fold(printed, |printed, operator| {
                     printed + &decoded.decoded(operator.token.start, operator.token.end)
                 })
             })
+    }
+}
+
+pub(super) struct Continuing<'a>(
+    pub(super) String,
+    pub(super) &'a Continued,
+    pub(super) &'a Translated,
+);
+
+impl TryFrom<Continuing<'_>> for String {
+    type Error = Unprinted;
+
+    fn try_from(
+        Continuing(printed, continued, decoded): Continuing<'_>,
+    ) -> Result<Self, Unprinted> {
+        infix(printed, &continued.infix, decoded)
+            .and_then(|printed| valued(printed, continued.value.as_ref(), NO_PREC, decoded))
+    }
+}
+
+fn term(term: &Term, decoded: &Translated) -> Result<String, Unprinted> {
+    match term {
+        Term::Read(read) => operand(read, decoded),
+        Term::Erroneous => Ok("(ERROR)".to_owned()),
+    }
+}
+
+fn infix(printed: String, infix: &Infix, decoded: &Translated) -> Result<String, Unprinted> {
+    let printed = infix
+        .steps
+        .iter()
+        .try_fold(printed, |printed, step| match step {
+            Step::Binary(operator, read) => Ok(format!(
+                "{printed} {} {}",
+                decoded.decoded(operator.token.start, operator.token.end),
+                term(read, decoded)?
+            )),
+            Step::TypeTest(tested) => {
+                Ok(format!("{printed} instanceof {}", target(tested, decoded)?))
+            }
+        })?;
+    match &infix.branches {
+        None => Ok(printed),
+        Some(continued::Branches { then, otherwise }) => Ok(format!(
+            "{printed} ? {} : {}",
+            recovered(then, NO_PREC, decoded)?,
+            self::infix(term(&otherwise.head, decoded)?, &otherwise.infix, decoded)?
+        )),
+    }
+}
+
+fn recovered(
+    expression: &continued::Expression,
+    context: u8,
+    decoded: &Translated,
+) -> Result<String, Unprinted> {
+    let Ternary { head, infix } = &expression.target;
+    self::infix(term(head, decoded)?, infix, decoded)
+        .and_then(|printed| valued(printed, expression.value.as_ref(), context, decoded))
+}
+
+fn valued(
+    printed: String,
+    value: Option<&(Lexeme, Box<continued::Expression>)>,
+    context: u8,
+    decoded: &Translated,
+) -> Result<String, Unprinted> {
+    match value {
+        None => Ok(printed),
+        Some((operator, value)) => {
+            let own = match operator.token.kind {
+                TokenKind::Punct(Punct::Assign) => ASSIGN_PREC,
+                _ => ASSIGNOP_PREC,
+            };
+            let printed = format!(
+                "{printed} {} {}",
+                decoded.decoded(operator.token.start, operator.token.end),
+                recovered(value, own, decoded)?
+            );
+            Ok(match own < context {
+                true => format!("({printed})"),
+                false => printed,
+            })
+        }
     }
 }
 
@@ -205,56 +293,60 @@ fn operation(operation: &Operation, decoded: &Translated) -> Result<String, Unpr
         Operation::TypeTest(operand, _, target) => Ok(format!(
             "{} instanceof {}",
             self::operation(operand, decoded)?,
-            match target {
-                Target::Type(test) => match &test.ty {
-                    TestedType::Type {
-                        ty,
-                        arguments,
-                        rest,
-                        referenced: None,
-                    } if !test.modifiers.modifiers.is_empty()
-                        && (arguments.is_some() || !rest.selected.is_empty()) =>
-                    {
-                        let annotations = modified(&test.modifiers, " ", decoded)?;
-                        let Type { base, dimensions } = ty.as_ref();
-                        let annotated = match dimensions.as_slice() {
-                            [first, others @ ..] if first.annotations.is_empty() => format!(
-                                "{} {annotations}[]{}",
-                                typed(
-                                    &Type {
-                                        base: base.clone(),
-                                        dimensions: Vec::new(),
-                                    },
-                                    decoded
-                                )?,
-                                bracketed(others, decoded)?
-                            ),
-                            _ => format!("{annotations}{}", typed(ty.as_ref(), decoded)?),
-                        };
-                        type_rest(
-                            argued(annotated, arguments.as_deref(), decoded)?,
-                            rest,
-                            decoded,
-                        )?
-                    }
-                    ty => format!(
-                        "{}{}",
-                        modified(&test.modifiers, " ", decoded)?,
-                        tested_type(ty, decoded)?
+            self::target(target, decoded)?
+        )),
+    }
+}
+
+fn target(target: &Target, decoded: &Translated) -> Result<String, Unprinted> {
+    match target {
+        Target::Type(test) => match &test.ty {
+            TestedType::Type {
+                ty,
+                arguments,
+                rest,
+                referenced: None,
+            } if !test.modifiers.modifiers.is_empty()
+                && (arguments.is_some() || !rest.selected.is_empty()) =>
+            {
+                let annotations = modified(&test.modifiers, " ", decoded)?;
+                let Type { base, dimensions } = ty.as_ref();
+                let annotated = match dimensions.as_slice() {
+                    [first, others @ ..] if first.annotations.is_empty() => format!(
+                        "{} {annotations}[]{}",
+                        typed(
+                            &Type {
+                                base: base.clone(),
+                                dimensions: Vec::new(),
+                            },
+                            decoded
+                        )?,
+                        bracketed(others, decoded)?
                     ),
-                },
-                Target::Binding(test, name) => format!(
-                    "{}{} {}",
-                    modified(&test.modifiers, "\n", decoded)?,
-                    tested_type(&test.ty, decoded)?,
-                    decoded.decoded(name.token.start, name.token.end)
-                ),
-                Target::Record(test, components) => format!(
-                    "{}{}",
-                    tested_type(&test.ty, decoded)?,
-                    deconstructed(components, decoded)?
-                ),
+                    _ => format!("{annotations}{}", typed(ty.as_ref(), decoded)?),
+                };
+                type_rest(
+                    argued(annotated, arguments.as_deref(), decoded)?,
+                    rest,
+                    decoded,
+                )
             }
+            ty => Ok(format!(
+                "{}{}",
+                modified(&test.modifiers, " ", decoded)?,
+                tested_type(ty, decoded)?
+            )),
+        },
+        Target::Binding(test, name) => Ok(format!(
+            "{}{} {}",
+            modified(&test.modifiers, "\n", decoded)?,
+            tested_type(&test.ty, decoded)?,
+            decoded.decoded(name.token.start, name.token.end)
+        )),
+        Target::Record(test, components) => Ok(format!(
+            "{}{}",
+            tested_type(&test.ty, decoded)?,
+            deconstructed(components, decoded)?
         )),
     }
 }

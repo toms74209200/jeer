@@ -1,5 +1,7 @@
+use super::continued::{Expression, ExpressionGrammar};
 use super::grammar::{
-    DOT, Fails, Failure, Grammar, Input, LEFT_BRACKET, Lexeme, Many, Miss, Opt, Ran,
+    DOT, Fails, Failure, Grammar, Input, LEFT_BRACKET, Lexeme, Many, Miss, Opt, RIGHT_BRACKET, Ran,
+    Seq,
 };
 use super::instanceof::Referenced;
 use super::operators::{Mode, POSTFIX};
@@ -24,7 +26,7 @@ pub(super) enum Applied {
 pub(super) enum Recovered {
     Select(Named, Applied),
     Super(Option<Explicit>),
-    Index,
+    Index(Expression),
 }
 
 #[derive(Clone)]
@@ -166,12 +168,8 @@ impl Grammar for RecoveredSelector {
             }
             Some(TokenKind::Punct(Punct::LBracket)) => {
                 let (_, inside) = LEFT_BRACKET.run(input)?;
-                match kind(inside) {
-                    Some(TokenKind::Punct(Punct::RBracket)) => {
-                        Ok(((Recovered::Index, Loop::Continues), next(inside)))
-                    }
-                    _ => Err(Miss::Declined),
-                }
+                let ((index, _), rest) = Seq(ExpressionGrammar, Opt(RIGHT_BRACKET)).run(inside)?;
+                Ok(((Recovered::Index(index), Loop::Continues), rest))
             }
             _ => Err(Miss::Declined),
         }
