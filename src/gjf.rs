@@ -3106,6 +3106,22 @@ mod tests {
                     "../tests/fixtures/gjf/reject-local-selected-type-argument-annotation-arguments/expected.error"
                 ),
             ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-parameter-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-parameter-var-select/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-record-component-var-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-component-var-select/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-parameter-var-array-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-var-array-select/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -3318,6 +3334,67 @@ mod tests {
         let formatted = format_cleaned(input, &unit);
 
         assert_eq!(formatted, Ok(input.to_owned()));
+    }
+
+    #[test]
+    fn when_format_with_a_var_led_parameter_type_then_returns_its_token_check_rejection() {
+        let cases = [
+            (
+                "class A {\n  void m(var<T> a) {}\n}\n",
+                "expected token: '<'; generated a instead",
+            ),
+            (
+                "class A {\n  void m(var<T>.x a) {}\n}\n",
+                "expected token: '<'; generated a instead",
+            ),
+            (
+                "class A {\n  void m(@B var.x a) {}\n}\n",
+                "expected token: '.'; generated a instead",
+            ),
+            (
+                "class A {\n  void m(final var.x a) {}\n}\n",
+                "expected token: '.'; generated a instead",
+            ),
+            (
+                "class A {\n  void m(var.x... a) {}\n}\n",
+                "expected token: '.'; generated a instead",
+            ),
+            (
+                "class A {\n  void m(int a, var.var b) {}\n}\n",
+                "expected token: '.'; generated b instead",
+            ),
+            (
+                "record R(var<T> a) {}\n",
+                "expected token: '<'; generated a instead",
+            ),
+        ];
+        for (input, expected) in cases {
+            let unit = parser::parse(input).ok();
+
+            let message = match unit.map(|unit| format(input, &unit)) {
+                Some(Err(
+                    Unformatted::Rejected { message, .. } | Unformatted::RejectedAt { message, .. },
+                )) => message,
+                Some(Ok(_) | Err(Unformatted::Deferred)) | None => String::new(),
+            };
+
+            assert_eq!(message, expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn when_format_with_a_var_led_parameter_type_named_var_then_returns_it_unchanged() {
+        let cases = [
+            "class A {\n  void m(var.x var) {}\n}\n",
+            "record R(var.x var) {}\n",
+        ];
+        for input in cases {
+            let unit = parser::parse(input).ok();
+
+            let formatted = unit.map(|unit| format(input, &unit));
+
+            assert_eq!(formatted, Some(Ok(input.to_owned())), "{input}");
+        }
     }
 
     #[test]
@@ -4759,6 +4836,25 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-local-selected-type-argument-annotation-arguments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-parameter-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-parameter-var-select/expected.error"),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-record-component-var-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-component-var-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-parameter-var-array-select/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-parameter-var-array-select/expected.error"
                 ),
             ),
         ];
