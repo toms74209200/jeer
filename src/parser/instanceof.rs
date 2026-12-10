@@ -339,9 +339,6 @@ impl Grammar for TypeTestTarget {
                         (
                             PatternModifiers::Annotated(..),
                             TestedType::Type {
-                                arguments: Some(_), ..
-                            }
-                            | TestedType::Type {
                                 referenced: Some(_),
                                 ..
                             },
@@ -368,7 +365,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 70] = [
+        let cases: [Case; 71] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -480,8 +477,16 @@ mod tests {
                 ),
             ),
             (
-                "a instanceof @A B[]<T>",
-                Err((13, "illegal start of expression")),
+                "x instanceof @B B[]<T>",
+                Ok(
+                    "(InstanceOf (Name) (Modifiers (Annotation (QualifiedName))) (ClassType (ArrayType (ClassType) (Dimension)) (TypeArguments (ClassType))))",
+                ),
+            ),
+            (
+                "x instanceof @B B[]<T>.x",
+                Ok(
+                    "(InstanceOf (Name) (Modifiers (Annotation (QualifiedName))) (ClassType (ClassType (ArrayType (ClassType) (Dimension)) (TypeArguments (ClassType)))))",
+                ),
             ),
             ("a instanceof B[]<>", Err((17, "illegal start of type"))),
             (
