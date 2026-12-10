@@ -69,6 +69,13 @@ pub(super) struct Parameterized<'a> {
 pub(super) enum Innermost<'a> {
     Type(&'a Type, &'a Node),
     Annotated(TypeAnnotations<'a>, &'a Token, &'a Node),
+    Member(
+        Box<Ended<'a>>,
+        &'a Token,
+        TypeAnnotations<'a>,
+        &'a Token,
+        &'a Node,
+    ),
 }
 
 pub(super) enum Class<'a> {
@@ -439,6 +446,12 @@ impl<'a> Visitor<'a> {
                 self.type_annotations(annotations, node)?;
                 self.token(name, ZERO, None)
             }
+            Ended::Type(Innermost::Member(qualifier, dot, annotations, name, node)) => {
+                self.parameterized_type(*qualifier, start)?;
+                self.token(dot, ZERO, None)?;
+                self.type_annotations(annotations, node)?;
+                self.token(name, ZERO, None)
+            }
             Ended::Parameterized(parameterized) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 match parameterized.class {
@@ -490,20 +503,29 @@ impl<'a> Visitor<'a> {
         let ended = selected.iter().zip(members.iter().rev()).try_fold(
             first,
             |ended, (member, level)| {
-                if !member.annotations.is_empty() || !member.type_annotations.is_empty() {
+                if !member.annotations.is_empty() {
                     return Err(Unformatted::Deferred);
                 }
-                let selected = ended.select(Link {
-                    dot: Some(&member.dot.token),
-                    name: &member.name.token,
-                    call: None,
-                    indices: Vec::new(),
-                    end: member.name.token.end,
-                });
+                let selected = match member.type_annotations.as_slice() {
+                    [] => Ended::Selected(ended.select(Link {
+                        dot: Some(&member.dot.token),
+                        name: &member.name.token,
+                        call: None,
+                        indices: Vec::new(),
+                        end: member.name.token.end,
+                    })),
+                    annotations => Ended::Type(Innermost::Member(
+                        Box::new(ended),
+                        &member.dot.token,
+                        TypeAnnotations::Own(annotations),
+                        &member.name.token,
+                        level,
+                    )),
+                };
                 match &member.arguments {
-                    None => Ok(Ended::Selected(selected)),
+                    None => Ok(selected),
                     Some(arguments) => Ok(Ended::Parameterized(Parameterized {
-                        class: Class::Ended(Box::new(Ended::Selected(selected))),
+                        class: Class::Ended(Box::new(selected)),
                         arguments,
                         arguments_node: level
                             .children
@@ -524,10 +546,9 @@ impl<'a> Visitor<'a> {
         class: &'a ClassType<TypeArguments>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let mut arguments_nodes = node.children.iter().filter_map(TYPE_ARGUMENTS);
-        let mut parameterized = |ended, arguments| {
-            arguments_nodes
-                .next()
+        let mut nodes = node.children.iter().filter_map(NODE);
+        let parameterized = |ended, arguments, arguments_node: Option<&'a Node>| {
+            arguments_node
                 .map(|arguments_node| {
                     Ended::Parameterized(Parameterized {
                         class: Class::Ended(Box::new(ended)),
@@ -544,22 +565,28 @@ impl<'a> Visitor<'a> {
         ));
         let first = match &class.arguments {
             None => innermost,
-            Some(arguments) => parameterized(innermost, arguments)?,
+            Some(arguments) => parameterized(innermost, arguments, nodes.next())?,
         };
         let ended = class.members.iter().try_fold(first, |ended, member| {
-            if !member.annotations.is_empty() {
-                return Err(Unformatted::Deferred);
-            }
-            let selected = Ended::Selected(ended.select(Link {
-                dot: Some(&member.dot.token),
-                name: &member.name.token,
-                call: None,
-                indices: Vec::new(),
-                end: member.name.token.end,
-            }));
+            let selected = match member.annotations.as_slice() {
+                [] => Ended::Selected(ended.select(Link {
+                    dot: Some(&member.dot.token),
+                    name: &member.name.token,
+                    call: None,
+                    indices: Vec::new(),
+                    end: member.name.token.end,
+                })),
+                annotations => Ended::Type(Innermost::Member(
+                    Box::new(ended),
+                    &member.dot.token,
+                    TypeAnnotations::Paired(annotations.iter().zip(nodes.by_ref()).collect()),
+                    &member.name.token,
+                    node,
+                )),
+            };
             match &member.arguments {
                 None => Ok(selected),
-                Some(arguments) => parameterized(selected, arguments),
+                Some(arguments) => parameterized(selected, arguments, nodes.next()),
             }
         })?;
         let (start, _) = self.span(node)?;
