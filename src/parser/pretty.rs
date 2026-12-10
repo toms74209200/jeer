@@ -1,6 +1,6 @@
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
-use crate::parser::creators::{Inner, Instance};
+use crate::parser::creators::{Created, Creator, Inner, Instance};
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
 use crate::parser::lambdas::{Body, Enclosed, Implicit, Lambda, Parameters};
@@ -519,6 +519,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                 suffix,
                 decoded,
             ),
+            Head::Created(creator) => creation(creator, decoded),
             Head::Switch(switch) => assigned(&switch.selector.expression, NO_PREC, decoded)
                 .map(|selector| format!("switch ({selector}) {{\n")),
             _ => Err(Unprinted),
@@ -835,6 +836,72 @@ fn created(printed: String, inner: &Inner, decoded: &Translated) -> Result<Strin
         None => created,
         Some(_) => format!("{created}{{\n"),
     })
+}
+
+fn creation(creator: &Creator, decoded: &Translated) -> Result<String, Unprinted> {
+    let Creator {
+        arguments, created, ..
+    } = creator;
+    match created {
+        Created::Class(Instance {
+            annotations,
+            class,
+            call,
+            body,
+        }) => applied(
+            format!(
+                "new {}{}{}",
+                explicit(arguments.as_ref(), decoded)?,
+                annotated(annotations, decoded)?,
+                class_created(class, decoded)?
+            ),
+            call,
+            decoded,
+        )
+        .map(|created| match body {
+            None => created,
+            Some(_) => format!("{created}{{\n"),
+        }),
+        _ => Err(Unprinted),
+    }
+}
+
+fn class_created(
+    class: &ClassType<CreatorArguments>,
+    decoded: &Translated,
+) -> Result<String, Unprinted> {
+    let ClassType {
+        name,
+        arguments,
+        members,
+    } = class;
+    let diamond = |printed: String, arguments: Option<&CreatorArguments>| match arguments {
+        None => Ok(printed),
+        Some(CreatorArguments::Diamond { .. }) => Ok(printed + "<>"),
+        Some(CreatorArguments::Arguments(listed)) => argued(printed, Some(listed), decoded),
+    };
+    members.iter().try_fold(
+        diamond(
+            decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+            arguments.as_ref(),
+        )?,
+        |printed,
+         Member {
+             annotations,
+             name,
+             arguments,
+             ..
+         }| {
+            diamond(
+                format!(
+                    "{printed}.{}{}",
+                    annotated(annotations, decoded)?,
+                    decoded.decoded(name.token.start, name.token.end)
+                ),
+                arguments.as_ref(),
+            )
+        },
+    )
 }
 
 fn applied(callee: String, call: &Call, decoded: &Translated) -> Result<String, Unprinted> {
@@ -1161,8 +1228,13 @@ mod tests {
                 r#"@A({switch (x) { default -> 1; }, switch ((x)) {}, switch (x = 1) { case 1 -> 2; }.y})"#,
                 Ok("@A({switch (x) {\n, switch ((x)) {\n, switch (x = 1) {\n.y})"),
             ),
+            (
+                r#"@A({new X(), new <T, U>X<V>(1, y), new @B a.X(), new a.@B X<?>.Y<>(), new X<>().y, new X() { void g() {} }})"#,
+                Ok(
+                    "@A({new X(), new <T, U>X<V>(1, y), new @B a.X(), new a.@B X<?>.Y<>(), new X<>().y, new X(){\n})",
+                ),
+            ),
             (r#"@A(new int[0])"#, Err(Unprinted)),
-            (r#"@A(new X())"#, Err(Unprinted)),
             (r#"@A(this())"#, Err(Unprinted)),
             (r#"@A(<T>this())"#, Err(Unprinted)),
             (r#"@A(x().super())"#, Err(Unprinted)),
