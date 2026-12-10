@@ -95,20 +95,11 @@ pub(super) fn patterned<'a>(
         }),
         committed: true,
     };
-    match (input.current().map(|lexeme| lexeme.token.kind), classified) {
-        (Some(TokenKind::Keyword(Keyword::Underscore)), PatternModifiers::None) => {
+    match input.current().map(|lexeme| lexeme.token.kind) {
+        Some(TokenKind::Keyword(Keyword::Underscore)) => {
             Map(Any, |underscore| Pattern::Any { underscore }).run(input)
         }
-        (Some(TokenKind::Keyword(Keyword::Underscore)), _) => Err(Failure {
-            reason: Reason::Failed(Proposition {
-                message: Message::UnderscoreName,
-                rule: Rule::Current,
-                at: input.pos,
-                split: input.split,
-            }),
-            committed: true,
-        }),
-        (_, classified) => {
+        _ => {
             let (ty, after) = TYPE_OR_VOID.run(input)?;
             match (ty.restriction(), position) {
                 (Restriction::Unrestricted, _)
