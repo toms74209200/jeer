@@ -3266,6 +3266,22 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-annotated-array-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-annotated-array-select-named-var/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-array-annotated-array-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-array-annotated-array-select-named-var/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-type-test-component-pattern-var-select-named-var/input.java"
                 ),
                 include_str!(
@@ -5163,6 +5179,24 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-component-pattern-var-array-select-named-var/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-annotated-array-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-annotated-array-select-named-var/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-array-annotated-array-select-named-var/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-component-pattern-var-array-annotated-array-select-named-var/expected.error"
                 ),
             ),
             (
