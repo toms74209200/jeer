@@ -3344,6 +3344,22 @@ mod tests {
                     "../tests/fixtures/gjf/reject-case-final-underscore-component/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-generic-annotated-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-generic-annotated-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-member-annotated-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-member-annotated-array-method-reference/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -5306,6 +5322,24 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-case-final-underscore-component/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-generic-annotated-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-generic-annotated-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-member-annotated-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-member-annotated-array-method-reference/expected.error"
                 ),
             ),
         ];

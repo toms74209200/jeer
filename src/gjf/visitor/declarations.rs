@@ -2429,12 +2429,59 @@ impl<'a> Visitor<'a> {
             .iter()
             .filter_map(NODE)
             .filter(|child| child.kind == NodeKind::Dimension);
-        for (dimension, dimension_node) in dimensions.into_iter().zip(dimension_nodes) {
-            self.bracket_annotations(&dimension.annotations, dimension_node)?;
-            self.token(&dimension.open.token, ZERO, None)?;
-            self.token(&dimension.close.token, ZERO, None)?;
+        let mut annotated = dimensions
+            .into_iter()
+            .zip(dimension_nodes)
+            .filter(|(dimension, _)| !dimension.annotations.is_empty());
+        let mut last_was_annotation = false;
+        let input = self.builder.input;
+        loop {
+            match input
+                .tokens
+                .get(self.builder.next)
+                .map(|next| next.tok.text.as_str())
+            {
+                Some("@") => {
+                    let Some((dimension, dimension_node)) = annotated.next() else {
+                        return Ok(());
+                    };
+                    self.builder.add(FILL_SPACE)?;
+                    for (index, (annotation, annotation_node)) in dimension
+                        .annotations
+                        .iter()
+                        .zip(
+                            dimension_node
+                                .children
+                                .iter()
+                                .filter_map(NODE)
+                                .filter(|child| child.kind == NodeKind::Annotation),
+                        )
+                        .enumerate()
+                    {
+                        if index > 0 {
+                            self.builder.add(FILL_SPACE)?;
+                        }
+                        self.typed_annotation(annotation, annotation_node)?;
+                    }
+                    last_was_annotation = true;
+                }
+                Some("[") => {
+                    self.builder.add(match last_was_annotation {
+                        true => FILL_SPACE,
+                        false => FILL,
+                    })?;
+                    for bracket in ["[", "]"] {
+                        self.builder.add(Op::Token {
+                            text: bracket,
+                            comments_indent: ZERO,
+                            trailing: None,
+                        })?;
+                    }
+                    last_was_annotation = false;
+                }
+                _ => return Ok(()),
+            }
         }
-        Ok(())
     }
 
     pub(super) fn bracket_annotations(
