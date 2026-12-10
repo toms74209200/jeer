@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::BreakMode;
 use super::declarations::NODE;
-use super::declared::DeclaredType;
+use super::declared::{DeclaredHead, DeclaredType};
 use super::expressions::Items;
 use super::types::{ANNOTATION, TypeAnnotations};
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
@@ -206,11 +206,11 @@ impl<'a> Visitor<'a> {
                 } if tested.modifiers.modifiers.is_empty() => {
                     self.typed_type_test(left, keyword, node, |visitor, _, target| {
                         visitor.typed_type_or_void(
-                            DeclaredType::Tested {
+                            DeclaredType::Selected(DeclaredHead::Tested {
                                 ty: ty.as_ref(),
                                 arguments: arguments.as_deref(),
                                 rest,
-                            },
+                            }),
                             target,
                         )
                     })
@@ -248,9 +248,7 @@ impl<'a> Visitor<'a> {
                 } => self.typed_type_test(left, keyword, node, |visitor, _, target| {
                     visitor.typed_type_or_void(
                         DeclaredType::Referenced {
-                            ty: ty.as_ref(),
-                            arguments: arguments.as_deref(),
-                            rest,
+                            head: DeclaredHead::new(ty.as_ref(), arguments.as_deref(), rest),
                             referenced,
                         },
                         target,
