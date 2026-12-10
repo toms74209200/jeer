@@ -7,6 +7,7 @@ use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::parser::grammar::Closing;
+use crate::parser::instanceof::TypeRest;
 use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{
@@ -299,6 +300,33 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    pub(super) fn typed_tested_type(
+        &mut self,
+        annotations: Vec<(&'a Annotation, &'a Node)>,
+        ty: &'a Type,
+        arguments: Option<&'a TypeArguments>,
+        rest: &'a TypeRest,
+        node: &'a Node,
+    ) -> Result<(), Unformatted> {
+        match &rest.bracketed {
+            None => self.typed_selected_type(annotations, ty, arguments, &rest.selected, node),
+            Some(bracketed) => {
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                let base = node
+                    .children
+                    .iter()
+                    .find_map(NODE)
+                    .ok_or(Unformatted::Deferred)?;
+                self.typed_selected_type(annotations, ty, arguments, &rest.selected, base)?;
+                self.typed_dimensions(
+                    std::iter::once(&bracketed.first).chain(&bracketed.dimensions),
+                    node,
+                )?;
+                self.builder.add(CLOSE)
+            }
+        }
+    }
+
     pub(super) fn typed_type_or_void(
         &mut self,
         ty: impl Into<DeclaredType<'a>>,
@@ -318,24 +346,7 @@ impl<'a> Visitor<'a> {
                 ty,
                 arguments,
                 rest,
-            }) => match &rest.bracketed {
-                None => self.typed_selected_type(ty, arguments, &rest.selected, node),
-                Some(bracketed) => {
-                    self.sync(node)?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    let base = node
-                        .children
-                        .iter()
-                        .find_map(NODE)
-                        .ok_or(Unformatted::Deferred)?;
-                    self.typed_selected_type(ty, arguments, &rest.selected, base)?;
-                    self.typed_dimensions(
-                        std::iter::once(&bracketed.first).chain(&bracketed.dimensions),
-                        node,
-                    )?;
-                    self.builder.add(CLOSE)
-                }
-            },
+            }) => self.typed_tested_type(Vec::new(), ty, arguments, rest, node),
             DeclaredType::Referenced { head, referenced } => {
                 let operand = referenced.postfixes.iter().try_fold(node, |outer, _| {
                     self.sync(outer)?;

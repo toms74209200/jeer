@@ -661,6 +661,14 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotated-primitive-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-annotated-primitive-select/expected.java"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/void-instanceof-pattern-after-newline/input.java"
                 ),
                 include_str!(
@@ -3038,6 +3046,14 @@ mod tests {
                     "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-other-name/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-select/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -4631,6 +4647,15 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-generic-compact-constructor-other-name/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-select/expected.error"
                 ),
             ),
         ];

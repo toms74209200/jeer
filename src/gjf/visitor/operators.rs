@@ -254,7 +254,31 @@ impl<'a> Visitor<'a> {
                         target,
                     )
                 }),
-                TestedType::Type { .. } => self.scan(node),
+                TestedType::Type {
+                    ty,
+                    arguments,
+                    rest,
+                    referenced: None,
+                } => self.typed_type_test(
+                    left,
+                    keyword,
+                    node,
+                    |visitor, annotation_nodes, target| {
+                        visitor.typed_tested_type(
+                            tested
+                                .modifiers
+                                .modifiers
+                                .iter()
+                                .filter_map(ANNOTATION)
+                                .zip(annotation_nodes)
+                                .collect(),
+                            ty.as_ref(),
+                            arguments.as_deref(),
+                            rest,
+                            target,
+                        )
+                    },
+                ),
             },
             Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => self
                 .typed_type_test(left, keyword, node, |visitor, _, pattern| {
