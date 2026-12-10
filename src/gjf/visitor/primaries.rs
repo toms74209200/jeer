@@ -527,9 +527,9 @@ impl<'a> Visitor<'a> {
         selected: &'a [instanceof::Selected],
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let depth = match (arguments, &ty.base.kind, ty.dimensions.as_slice()) {
-            (None, BaseKind::Primitive(_), []) => selected.len(),
-            (_, _, _) => selected.len() + 1,
+        let depth = match (arguments, &ty.base.kind, ty.dimensions.as_slice(), selected) {
+            (None, BaseKind::Primitive(_), [], [_, ..]) => selected.len(),
+            (_, _, _, _) => selected.len() + 1,
         };
         let levels: Vec<&'a Node> =
             std::iter::successors(Some(node), |level| level.children.iter().find_map(NODE))

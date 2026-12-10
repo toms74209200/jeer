@@ -656,6 +656,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/instanceof-primitive-select/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/instanceof-primitive-type/input.java"),
+                include_str!("../tests/fixtures/gjf/instanceof-primitive-type/expected.java"),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/void-instanceof-pattern-after-newline/input.java"
                 ),
