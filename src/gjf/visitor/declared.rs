@@ -144,6 +144,9 @@ impl<'a> Visitor<'a> {
             if !annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
+            let named_var = declared
+                .name
+                .is_some_and(|name| &self.source[name.token.start..name.token.end] == "var");
             match declared.ty {
                 DeclaredType::Selected(DeclaredHead::Type(typed)) => match typed {
                     Type {
@@ -157,12 +160,17 @@ impl<'a> Visitor<'a> {
                                                 lexeme,
                                                 kind: NameKind::Var,
                                             },
-                                        arguments: None,
+                                        arguments,
                                         members,
                                     }),
                             },
-                        ..
-                    } if annotations.is_empty() && members.is_empty() => {
+                        dimensions,
+                    } if annotations.is_empty()
+                        && (!named_var
+                            || arguments.is_none()
+                                && members.is_empty()
+                                && dimensions.is_empty()) =>
+                    {
                         self.token(&lexeme.token, ZERO, None)?;
                     }
                     typed => {
@@ -182,6 +190,28 @@ impl<'a> Visitor<'a> {
                         self.builder.add(CLOSE)?;
                     }
                 },
+                DeclaredType::Selected(DeclaredHead::Tested {
+                    ty:
+                        Type {
+                            base:
+                                Base {
+                                    annotations,
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    lexeme,
+                                                    kind: NameKind::Var,
+                                                },
+                                            ..
+                                        }),
+                                },
+                            ..
+                        },
+                    ..
+                }) if annotations.is_empty() && !named_var => {
+                    self.token(&lexeme.token, ZERO, None)?;
+                }
                 DeclaredType::Selected(DeclaredHead::Tested {
                     ty: tested,
                     arguments,
