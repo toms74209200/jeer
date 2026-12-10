@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_case_label_or_pattern_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 25] = [
+        let cases: [Case; 41] = [
             (
                 "{ switch (o) { case 1, 2 -> {} } }",
                 Ok(
@@ -372,6 +372,100 @@ mod tests {
                 Ok(
                     "(Block (IfStmt (Parenthesized (InstanceOf (Name) (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers (Annotation (QualifiedName))) (ClassType))))) (Block)))",
                 ),
+            ),
+            (
+                "{ switch (o) { case int.x y -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case int.x(var y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType)))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(int.x y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType)))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case int.x[] y -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ArrayType (ClassType) (Dimension)))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case int.x.y y -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType (ClassType)))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case int.x<T> y -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType (TypeArguments (ClassType))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case int.x<T>(var y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType (TypeArguments (ClassType))) (TypePattern (Modifiers) (ClassType)))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case int.x.y(var y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType (ClassType)) (TypePattern (Modifiers) (ClassType)))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(int.x[] y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ArrayType (ClassType) (Dimension))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(int.x.y y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType (ClassType))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(int.x<T> y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType (TypeArguments (ClassType)))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(int.x(var z)) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case int[].x y -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType (ArrayType (PrimitiveType) (Dimension))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case A[].x y -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case R(int[].x y) -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (ClassType (ArrayType (PrimitiveType) (Dimension)))))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case int.x[].y y -> {} } }",
+                Err((27, "<identifier> expected")),
             ),
         ];
         for (source, expected) in cases {

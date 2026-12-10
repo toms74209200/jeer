@@ -607,18 +607,6 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                 bracketed: None,
             },
         };
-        let whole = |ending| match ending {
-            Ending::Void(void) => void,
-            Ending::Open(ty) => TypeOrVoid::Type(ty),
-            Ending::Closed {
-                base,
-                first,
-                dimensions,
-            } => TypeOrVoid::Type(Type {
-                base,
-                dimensions: std::iter::once(first).chain(dimensions).collect(),
-            }),
-        };
         match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
             (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
                 let (selected, after) = TypeRestGrammar.run(rest)?;
@@ -635,7 +623,7 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                 Some(TokenKind::Punct(Punct::Dot)),
             ) => Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
                 .run(rest)
-                .and(Ok((unselected(whole(ending)), rest))),
+                .and(Ok((unselected(ending.into()), rest))),
             (_, Some(TokenKind::Punct(Punct::LBracket))) => Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::Expected(Accept::RightBracket),
@@ -645,7 +633,54 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                 }),
                 committed: true,
             }),
-            (ending, Some(_) | None) => Ok((unselected(whole(ending)), rest)),
+            (ending, Some(_) | None) => Ok((unselected(ending.into()), rest)),
+        }
+    }
+}
+
+impl From<Ending<TypeOrVoid, Type, Base<TypeArguments>>> for TypeOrVoid {
+    fn from(ending: Ending<TypeOrVoid, Type, Base<TypeArguments>>) -> Self {
+        match ending {
+            Ending::Void(void) => void,
+            Ending::Open(ty) => TypeOrVoid::Type(ty),
+            Ending::Closed {
+                base,
+                first,
+                dimensions,
+            } => TypeOrVoid::Type(Type {
+                base,
+                dimensions: std::iter::once(first).chain(dimensions).collect(),
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Selects<T>(T);
+
+impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Selects<T> {
+    type Output = ArgumentType;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ArgumentType> {
+        let (ty, rest) = self.0.run(input)?;
+        match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
+            (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
+                let (selected, after) = TypeRestGrammar.run(rest)?;
+                Ok((
+                    ArgumentType {
+                        ty: TypeOrVoid::Type(ty),
+                        rest: selected,
+                    },
+                    after,
+                ))
+            }
+            (ending, _) => Ok((
+                ArgumentType {
+                    ty: ending.into(),
+                    rest: TypeRest::default(),
+                },
+                rest,
+            )),
         }
     }
 }
@@ -985,20 +1020,23 @@ impl From<Unrestricted<Type>> for Construct {
     }
 }
 
-impl From<Unrestricted<TypeOrVoid>> for Unrestricted<ArgumentType> {
-    fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
-        Unrestricted(ArgumentType {
-            ty,
-            rest: TypeRest::default(),
-        })
-    }
-}
+pub(super) const SELECTED_TYPE_OR_VOID: Selects<TypeOrVoidGrammar<TypeGrammar>> =
+    Selects(TYPE_OR_VOID);
 
-impl AsRef<TypeOrVoid> for Unrestricted<ArgumentType> {
-    fn as_ref(&self) -> &TypeOrVoid {
-        &self.0.ty
+pub(super) const UNRESTRICTED_SELECTED_TYPE_OR_VOID: UnrestrictedGrammar<
+    Selects<TypeOrVoidGrammar<TypeGrammar>>,
+    ArgumentType,
+> = Check(SELECTED_TYPE_OR_VOID, |ty| {
+    match ty.rest.selected.as_slice() {
+        [] => UNRESTRICTED(ty.ty).map(|Unrestricted(read)| {
+            Unrestricted(ArgumentType {
+                ty: read,
+                rest: ty.rest,
+            })
+        }),
+        [_, ..] => Ok(Unrestricted(ty)),
     }
-}
+});
 
 impl From<Unrestricted<TypeOrVoid>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {

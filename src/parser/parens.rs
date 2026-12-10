@@ -6,7 +6,7 @@ use super::lambdas::LambdaTerm;
 use super::modifiers::annotation_end;
 use super::operators::{Assigned, Assignment, Mode, Operand, Unary};
 use super::selectors::{Rest, RestSelector};
-use super::types::{ArgumentType, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
+use super::types::{ArgumentType, UNRESTRICTED_SELECTED_TYPE_OR_VOID, Unrestricted};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -232,9 +232,9 @@ impl Grammar for CastTerm {
         let ((open, (ty, (bounds, (close, operand)))), rest) = Seq(
             LEFT_PAREN,
             Seq(
-                UNRESTRICTED_TYPE_OR_VOID,
+                UNRESTRICTED_SELECTED_TYPE_OR_VOID,
                 Seq(
-                    Many(Seq(AMP, UNRESTRICTED_TYPE_OR_VOID)),
+                    Many(Seq(AMP, UNRESTRICTED_SELECTED_TYPE_OR_VOID)),
                     Seq(RIGHT_PAREN, Unary(self.0)),
                 ),
             ),
@@ -243,11 +243,8 @@ impl Grammar for CastTerm {
         Ok((
             Operand::Cast(Box::new(Cast {
                 open,
-                ty: ty.into(),
-                bounds: bounds
-                    .into_iter()
-                    .map(|(amp, bound)| (amp, bound.into()))
-                    .collect(),
+                ty,
+                bounds,
                 close,
                 operand,
             })),
@@ -451,7 +448,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_a_cast_or_parentheses_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 21] = [
+        let cases: [Case; 38] = [
             ("(int) -a", Ok("(Cast (PrimitiveType) (Unary (Name)))")),
             ("(A & B) x", Ok("(Cast (ClassType) (ClassType) (Name))")),
             (
@@ -485,6 +482,58 @@ mod tests {
             ("(int) ", Err((6, "reached end of file while parsing"))),
             ("(a).+b", Err((4, "<identifier> expected"))),
             ("(@A) - 1", Err((3, "illegal start of type"))),
+            ("(int.x) a", Ok("(Cast (ClassType) (Name))")),
+            (
+                "(int.x[]) a",
+                Ok("(Cast (ArrayType (ClassType) (Dimension)) (Name))"),
+            ),
+            ("(A & int.x) a", Ok("(Cast (ClassType) (ClassType) (Name))")),
+            ("(int.x.y) a", Ok("(Cast (ClassType (ClassType)) (Name))")),
+            (
+                "(int.x<T>) a",
+                Ok("(Cast (ClassType (TypeArguments (ClassType))) (Name))"),
+            ),
+            (
+                "(int.x<T>.y) a",
+                Ok("(Cast (ClassType (ClassType (TypeArguments (ClassType)))) (Name))"),
+            ),
+            (
+                "(int.x<T>[]) a",
+                Ok("(Cast (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension)) (Name))"),
+            ),
+            (
+                "(int.x[][]) a",
+                Ok("(Cast (ArrayType (ClassType) (Dimension) (Dimension)) (Name))"),
+            ),
+            (
+                "(int.x.y[]) a",
+                Ok("(Cast (ArrayType (ClassType (ClassType)) (Dimension)) (Name))"),
+            ),
+            (
+                "(A & int.x.y) a",
+                Ok("(Cast (ClassType) (ClassType (ClassType)) (Name))"),
+            ),
+            (
+                "(A & int.x<T>) a",
+                Ok("(Cast (ClassType) (ClassType (TypeArguments (ClassType))) (Name))"),
+            ),
+            (
+                "(int[].x) a",
+                Ok("(Cast (ClassType (ArrayType (PrimitiveType) (Dimension))) (Name))"),
+            ),
+            (
+                "(int[].x[]) a",
+                Ok(
+                    "(Cast (ArrayType (ClassType (ArrayType (PrimitiveType) (Dimension))) (Dimension)) (Name))",
+                ),
+            ),
+            (
+                "(A[].x) a",
+                Ok("(Cast (ClassType (ArrayType (ClassType) (Dimension))) (Name))"),
+            ),
+            ("(void.x) a", Err((5, "')' expected"))),
+            ("(void[].x) a", Err((5, "')' expected"))),
+            ("(int.x[].y) a", Err((8, "')' expected"))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect(source);
