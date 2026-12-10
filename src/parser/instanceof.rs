@@ -514,7 +514,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 125] = [
+        let cases: [Case; 127] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -771,6 +771,20 @@ mod tests {
             ),
             (
                 "a instanceof @A B<T>[]::m.this c",
+                Err((
+                    26,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this _",
+                Err((
+                    26,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this(c) (d)",
                 Err((
                     26,
                     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
