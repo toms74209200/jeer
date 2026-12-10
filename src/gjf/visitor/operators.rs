@@ -241,10 +241,20 @@ impl<'a> Visitor<'a> {
                     },
                 ),
                 TestedType::Type {
-                    referenced: Some(_),
-                    ..
+                    ty,
+                    arguments,
+                    rest,
+                    referenced: Some(referenced),
                 } => self.typed_type_test(left, keyword, node, |visitor, _, target| {
-                    visitor.typed_type_or_void(DeclaredType::tested(&tested.ty), target)
+                    visitor.typed_type_or_void(
+                        DeclaredType::Referenced {
+                            ty: ty.as_ref(),
+                            arguments: arguments.as_deref(),
+                            rest,
+                            referenced,
+                        },
+                        target,
+                    )
                 }),
                 TestedType::Type { .. } => self.scan(node),
             },
