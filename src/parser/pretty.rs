@@ -1,8 +1,12 @@
-use crate::lexer::token::{Punct, TokenKind};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
-use crate::parser::creators::{Inner, Instance};
+use crate::parser::creators::{
+    ArrayInitializer, Created, Creator, Elements as ArrayElements, Inner, Instance,
+};
+use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
+use crate::parser::lambdas::{Body, Enclosed, Implicit, Lambda, Parameters};
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
@@ -518,9 +522,41 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                 suffix,
                 decoded,
             ),
+            Head::Created(creator) => creation(creator, decoded),
+            Head::Switch(switch) => assigned(&switch.selector.expression, NO_PREC, decoded)
+                .map(|selector| format!("switch ({selector}) {{\n")),
             _ => Err(Unprinted),
         }
         .and_then(|printed| selected(printed, rest, decoded)),
+        Operand::Lambda(lambda, rest) => {
+            let Lambda {
+                parameters, body, ..
+            } = lambda.as_ref();
+            let named = |name: &Lexeme| match name.token.kind {
+                TokenKind::Keyword(Keyword::Underscore) => String::new(),
+                _ => decoded.decoded(name.token.start, name.token.end),
+            };
+            let parameters = match parameters {
+                Parameters::Single(name) => Ok(named(name)),
+                Parameters::Implicit(Enclosed {
+                    listed: (first, others),
+                    ..
+                }) => std::iter::once(first)
+                    .chain(others.iter().map(|(_, parameter)| parameter))
+                    .map(|Implicit { name }| name.as_ref().map(named).ok_or(Unprinted))
+                    .collect::<Result<Vec<String>, Unprinted>>()
+                    .map(|names| names.join(",")),
+                Parameters::Explicit(enclosed) => match enclosed.listed {
+                    None => Ok(String::new()),
+                    Some(_) => Err(Unprinted),
+                },
+            }?;
+            let body = match body {
+                Body::Block(_) => Ok("{\n".to_owned()),
+                Body::Expression(expression) => assigned(expression, NO_PREC, decoded),
+            }?;
+            selected(format!("({parameters})->{body}"), rest, decoded)
+        }
         _ => Err(Unprinted),
     }
 }
@@ -805,6 +841,135 @@ fn created(printed: String, inner: &Inner, decoded: &Translated) -> Result<Strin
     })
 }
 
+fn creation(creator: &Creator, decoded: &Translated) -> Result<String, Unprinted> {
+    let Creator {
+        arguments, created, ..
+    } = creator;
+    match created {
+        Created::Class(Instance {
+            annotations,
+            class,
+            call,
+            body,
+        }) => applied(
+            format!(
+                "new {}{}{}",
+                explicit(arguments.as_ref(), decoded)?,
+                annotated(annotations, decoded)?,
+                class_created(class, decoded)?
+            ),
+            call,
+            decoded,
+        )
+        .map(|created| match body {
+            None => created,
+            Some(_) => format!("{created}{{\n"),
+        }),
+        Created::Initialized {
+            base,
+            first,
+            more,
+            initializer,
+        } => Ok(format!(
+            "new {}{}{}{}",
+            based(base, decoded)?,
+            bracketed(std::slice::from_ref(first), decoded)?,
+            bracketed(more, decoded)?,
+            initialized(initializer, decoded)?
+        )),
+        Created::Sized {
+            base,
+            first,
+            more,
+            empty,
+        } => std::iter::once(first)
+            .chain(more)
+            .map(|sized| {
+                Ok(format!(
+                    "{}[{}]",
+                    match sized.annotations.as_slice() {
+                        [] => String::new(),
+                        annotations => format!(" {}", annotated(annotations, decoded)?),
+                    },
+                    assigned(&sized.size, NO_PREC, decoded)?
+                ))
+            })
+            .collect::<Result<Vec<String>, Unprinted>>()
+            .and_then(|sizes| {
+                Ok(format!(
+                    "new {}{}{}",
+                    based(base, decoded)?,
+                    sizes.concat(),
+                    bracketed(empty, decoded)?
+                ))
+            }),
+    }
+}
+
+fn based(base: &Base<CreatorArguments>, decoded: &Translated) -> Result<String, Unprinted> {
+    let Base { annotations, kind } = base;
+    Ok(format!(
+        "{}{}",
+        annotated(annotations, decoded)?,
+        match kind {
+            BaseKind::Primitive(keyword) => decoded.decoded(keyword.token.start, keyword.token.end),
+            BaseKind::Class(class) => class_created(class, decoded)?,
+        }
+    ))
+}
+
+fn initialized(initializer: &ArrayInitializer, decoded: &Translated) -> Result<String, Unprinted> {
+    match &initializer.elements {
+        ArrayElements::Empty | ArrayElements::Comma(_) => Ok("{}".to_owned()),
+        ArrayElements::Listed { first, rest, .. } => std::iter::once(first.as_ref())
+            .chain(rest.iter().map(|(_, element)| element))
+            .map(|element| match element {
+                Initializer::Array(nested) => initialized(nested, decoded),
+                Initializer::Expression(expression) => assigned(expression, NO_PREC, decoded),
+            })
+            .collect::<Result<Vec<String>, Unprinted>>()
+            .map(|elements| format!("{{{}}}", elements.join(", "))),
+    }
+}
+
+fn class_created(
+    class: &ClassType<CreatorArguments>,
+    decoded: &Translated,
+) -> Result<String, Unprinted> {
+    let ClassType {
+        name,
+        arguments,
+        members,
+    } = class;
+    let diamond = |printed: String, arguments: Option<&CreatorArguments>| match arguments {
+        None => Ok(printed),
+        Some(CreatorArguments::Diamond { .. }) => Ok(printed + "<>"),
+        Some(CreatorArguments::Arguments(listed)) => argued(printed, Some(listed), decoded),
+    };
+    members.iter().try_fold(
+        diamond(
+            decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+            arguments.as_ref(),
+        )?,
+        |printed,
+         Member {
+             annotations,
+             name,
+             arguments,
+             ..
+         }| {
+            diamond(
+                format!(
+                    "{printed}.{}{}",
+                    annotated(annotations, decoded)?,
+                    decoded.decoded(name.token.start, name.token.end)
+                ),
+                arguments.as_ref(),
+            )
+        },
+    )
+}
+
 fn applied(callee: String, call: &Call, decoded: &Translated) -> Result<String, Unprinted> {
     match &call.listed {
         None => Ok(format!("{callee}()")),
@@ -847,7 +1012,7 @@ mod tests {
 
     #[test]
     fn when_try_from_printing_with_each_annotation_then_returns_gjf_s_text_or_unprinted() {
-        let cases: [(&str, Result<&str, Unprinted>); 67] = [
+        let cases: [(&str, Result<&str, Unprinted>); 69] = [
             (
                 r#"@A({(int @B []) x, (int @B [] @C []) x, (int[] @B []) x, (String @B @C []) x, (@B int @C []) x})"#,
                 Ok(
@@ -1118,10 +1283,35 @@ mod tests {
             ),
             (r#"@A()"#, Ok(r#"@A"#)),
             (r#"@x.B"#, Ok(r#"@x.B"#)),
-            (r#"@A(() -> x)"#, Err(Unprinted)),
-            (r#"@A(switch (x) { default -> 1; })"#, Err(Unprinted)),
-            (r#"@A(new int[0])"#, Err(Unprinted)),
-            (r#"@A(new X())"#, Err(Unprinted)),
+            (
+                r#"@A({() -> x, x -> x, (x, y) -> x, _ -> 1, (_) -> 1, (x, _) -> x, x -> y -> x + 1, (x -> x).y, () -> {}})"#,
+                Ok(
+                    "@A({()->x, (x)->x, (x,y)->x, ()->1, ()->1, (x,)->x, (x)->(y)->x + 1, ((x)->x).y, ()->{\n})",
+                ),
+            ),
+            (r#"@A((int x) -> x)"#, Err(Unprinted)),
+            (
+                r#"@A({switch (x) { default -> 1; }, switch ((x)) {}, switch (x = 1) { case 1 -> 2; }.y})"#,
+                Ok("@A({switch (x) {\n, switch ((x)) {\n, switch (x = 1) {\n.y})"),
+            ),
+            (
+                r#"@A({new X(), new <T, U>X<V>(1, y), new @B a.X(), new a.@B X<?>.Y<>(), new X<>().y, new X() { void g() {} }})"#,
+                Ok(
+                    "@A({new X(), new <T, U>X<V>(1, y), new @B a.X(), new a.@B X<?>.Y<>(), new X<>().y, new X(){\n})",
+                ),
+            ),
+            (
+                r#"@A({new int[0], new int[x = 1][y()][], new @B int @C [0] @D [] @E [], new a.X<T>[0].length, new X<T>.Y[1 + 2]})"#,
+                Ok(
+                    r#"@A({new int[0], new int[x = 1][y()][], new @B int @C [0] @D [] @E [], new a.X<T>[0].length, new X<T>.Y[1 + 2]})"#,
+                ),
+            ),
+            (
+                r#"@A({new int[] {1, 2}, new int[][] {{1}, {}, {,}, x = 1}, new int @B [] @C [] {}, new X[] {,}, new int[] {1}[0]})"#,
+                Ok(
+                    r#"@A({new int[]{1, 2}, new int[][]{{1}, {}, {}, x = 1}, new int @B [] @C []{}, new X[]{}, new int[]{1}[0]})"#,
+                ),
+            ),
             (r#"@A(this())"#, Err(Unprinted)),
             (r#"@A(<T>this())"#, Err(Unprinted)),
             (r#"@A(x().super())"#, Err(Unprinted)),

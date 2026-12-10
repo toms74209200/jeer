@@ -3671,7 +3671,7 @@ mod tests {
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
         let cases = [
             "/// `a \u{2028}b`\nclass A {}\n",
-            "class A {\n  void f() {\n    a.@A(() -> x) b();\n  }\n}\n",
+            "class A {\n  void f() {\n    a.@A((int x) -> x) b();\n  }\n}\n",
         ];
         for input in cases {
             let unit = parser::parse(input).ok();
