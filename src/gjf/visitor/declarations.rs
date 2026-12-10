@@ -2089,9 +2089,9 @@ impl<'a> Visitor<'a> {
             if !annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
-            let varargs = match formal.named {
-                Named::Name { varargs, .. } => varargs,
-                Named::Receiver(..) => None,
+            let (varargs, name) = match formal.named {
+                Named::Name { varargs, name, .. } => (varargs, name),
+                Named::Receiver(_, this) => (None, this),
             };
             let varargs = match (ty, formal.named) {
                 (
@@ -2133,7 +2133,7 @@ impl<'a> Visitor<'a> {
                             ..
                         },
                     ),
-                    Named::Name { name, .. },
+                    _,
                 ) if &self.source[name.token.start..name.token.end] != "var" => {
                     self.token(&var.token, ZERO, None)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
@@ -2211,6 +2211,9 @@ impl<'a> Visitor<'a> {
                     self.typed_dimensions(dimensions, node)?;
                 }
                 Named::Receiver(qualifier, this) => {
+                    self.builder.add(Op::Sync(
+                        qualifier.map_or(this, |(name, _)| name).token.start,
+                    ))?;
                     if let Some((name, dot)) = qualifier {
                         self.token(&name.token, ZERO, None)?;
                         self.token(&dot.token, ZERO, None)?;
