@@ -49,12 +49,14 @@ impl<'a> Visitor<'a> {
                 Parameters::Explicit(enclosed) => {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.token(&enclosed.open.token, ZERO, None)?;
-                    let declared = enclosed.listed.iter().flat_map(|(first, rest)| {
-                        std::iter::once((None, first)).chain(
-                            rest.iter()
-                                .map(|(comma, parameter)| (Some(comma), parameter)),
-                        )
-                    });
+                    let declared = Option::<(_, _)>::from(enclosed.as_ref())
+                        .into_iter()
+                        .flat_map(|(_, (first, rest))| {
+                            std::iter::once((None, first)).chain(
+                                rest.iter()
+                                    .map(|(comma, parameter)| (Some(comma), parameter)),
+                            )
+                        });
                     for ((comma, parameter), parameter_node) in
                         declared.zip(parameters.children.iter().filter_map(NODE))
                     {
