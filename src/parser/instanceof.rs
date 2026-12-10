@@ -9,8 +9,9 @@ use super::modifiers::{
 use super::names::BracketsTail;
 use super::operators::POSTFIX;
 use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
-use super::pretty::{Tree, Unprinted};
-use super::selectors::{Dotted, REST, Rest, Select};
+use super::pretty::{Tailed, Tree, Unprinted};
+use super::recovered::{Recovering, Tail};
+use super::selectors::{REST, Rest};
 use super::types::{
     ANNOTATIONS, Annotated, BaseKind, DIMENSIONS, Dimension, Ending, Restriction, TYPE_ARGUMENTS,
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, Unrestricted,
@@ -44,25 +45,10 @@ pub(crate) struct Referenced {
     pub(crate) postfixes: Vec<Lexeme>,
 }
 
-impl Referenced {
-    fn innermost(&self) -> Referenced {
-        match self.postfixes.is_empty() {
-            true => Referenced {
-                rest: self.rest[..self.rest.len()
-                    - self
-                        .rest
-                        .iter()
-                        .rev()
-                        .take_while(|selector| {
-                            matches!(selector, Rest::Dotted(_, Dotted::Select(Select::Field(_))))
-                        })
-                        .count()]
-                    .to_vec(),
-                postfixes: Vec::new(),
-            },
-            false => self.clone(),
-        }
-    }
+enum Tailing {
+    None,
+    Parsed(Referenced),
+    Recovered(Tail),
 }
 
 #[derive(Clone)]
@@ -221,22 +207,77 @@ impl Grammar for TypeTestTarget {
             .map(|lexeme| lexeme.token.kind)
         {
             Some(TokenKind::Punct(Punct::ColonColon)) => {
-                let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
-                Ok((
-                    (
-                        Dimension {
-                            annotations: Vec::new(),
-                            ..first
-                        },
-                        Some(Referenced {
-                            rest: selectors,
-                            postfixes,
-                        }),
-                    ),
-                    rest,
-                ))
+                let referenced = Dimension {
+                    annotations: Vec::new(),
+                    ..first
+                };
+                match (Seq(REST, Many(POSTFIX)).run(rest), &modified) {
+                    (Ok(((selectors, postfixes), rest)), _) => Ok((
+                        (
+                            referenced,
+                            Tailing::Parsed(Referenced {
+                                rest: selectors,
+                                postfixes,
+                            }),
+                        ),
+                        rest,
+                    )),
+                    (Err(failure), PatternModifiers::Annotated(_, Finality::NotFinal)) => {
+                        match Recovering.run(rest) {
+                            Ok((tail, rest))
+                                if !matches!(
+                                    rest.current().map(|lexeme| lexeme.token.kind),
+                                    Some(
+                                        TokenKind::Identifier
+                                            | TokenKind::Keyword(Keyword::Underscore)
+                                            | TokenKind::Punct(Punct::LParen)
+                                    )
+                                ) =>
+                            {
+                                Ok(((referenced, Tailing::Recovered(tail)), rest))
+                            }
+                            Ok(_) | Err(_) => Err(failure),
+                        }
+                    }
+                    (Err(failure), _) => Err(failure),
+                }
             }
-            _ => Ok(((first, None), rest)),
+            _ => Ok(((first, Tailing::None), rest)),
+        };
+        let failed = |message: Message, rule: Rule, (at, split): (usize, Option<Token>)| Failure {
+            reason: Reason::Failed(Proposition {
+                message,
+                rule,
+                at,
+                split,
+            }),
+            committed: true,
+        };
+        let crash = |ty: &TestedType, tail: &Tail, rest: Input<'a>| match String::try_from(Tree(
+            ty,
+            rest.scan.text,
+        ))
+        .and_then(|printed| String::try_from(Tailed(printed, tail, rest.scan.text)))
+        {
+            Ok(printed) => Failure {
+                reason: Reason::Reported(ParseError {
+                    offset: rest
+                        .current()
+                        .map_or(rest.scan.source.len(), |lexeme| lexeme.token.start),
+                    message: format!(
+                        "Unexpected type tree: {} (...)",
+                        printed
+                            .split_once('\n')
+                            .map_or(printed.as_str(), |(line, _)| line)
+                    ),
+                }),
+                committed: true,
+            },
+            Err(Unprinted) => failed(
+                Message::IllegalStartOfExpression,
+                Rule::Earlier(modifiers_at.0),
+                (at, split),
+            ),
         };
         let (ty, rest) = match ty.ending() {
             Ending::Void(void) => (TestedType::Void(void), rest),
@@ -245,22 +286,26 @@ impl Grammar for TypeTestTarget {
                 first,
                 dimensions,
             } => {
-                let ((first, referenced), rest) = reference(first, rest)?;
-                (
-                    TestedType::Type {
-                        ty: Unrestricted(Type {
-                            base,
-                            dimensions: std::iter::once(first).chain(dimensions).collect(),
-                        }),
-                        arguments: None,
-                        rest: TypeRest {
-                            selected: Vec::new(),
-                            bracketed: None,
-                        },
-                        referenced,
+                let ((first, tailing), rest) = reference(first, rest)?;
+                let tested = |referenced| TestedType::Type {
+                    ty: Unrestricted(Type {
+                        base,
+                        dimensions: std::iter::once(first).chain(dimensions).collect(),
+                    }),
+                    arguments: None,
+                    rest: TypeRest {
+                        selected: Vec::new(),
+                        bracketed: None,
                     },
-                    rest,
-                )
+                    referenced,
+                };
+                match tailing {
+                    Tailing::None => (tested(None), rest),
+                    Tailing::Parsed(referenced) => (tested(Some(referenced)), rest),
+                    Tailing::Recovered(tail) => {
+                        return Err(crash(&tested(None), &tail.innermost(), rest));
+                    }
+                }
             }
             Ending::Open(ty) => {
                 let (arguments, rest) = match (&ty.0.base.kind, ty.0.dimensions.is_empty()) {
@@ -278,37 +323,32 @@ impl Grammar for TypeTestTarget {
                 ) = TypeRestGrammar(PushBack::Refused)
                     .run(rest)
                     .map_err(commit)?;
-                let ((bracketed, referenced), rest) = match bracketed {
+                let ((bracketed, tailing), rest) = match bracketed {
                     Some(Bracketed { first, dimensions }) => {
-                        let ((first, referenced), rest) = reference(first, rest)?;
-                        ((Some(Bracketed { first, dimensions }), referenced), rest)
+                        let ((first, tailing), rest) = reference(first, rest)?;
+                        ((Some(Bracketed { first, dimensions }), tailing), rest)
                     }
-                    None => ((None, None), rest),
+                    None => ((None, Tailing::None), rest),
                 };
-                (
-                    TestedType::Type {
-                        ty,
-                        arguments,
-                        rest: TypeRest {
-                            selected,
-                            bracketed,
-                        },
-                        referenced,
+                let tested = |referenced| TestedType::Type {
+                    ty,
+                    arguments,
+                    rest: TypeRest {
+                        selected,
+                        bracketed,
                     },
-                    rest,
-                )
+                    referenced,
+                };
+                match tailing {
+                    Tailing::None => (tested(None), rest),
+                    Tailing::Parsed(referenced) => (tested(Some(referenced)), rest),
+                    Tailing::Recovered(tail) => {
+                        return Err(crash(&tested(None), &tail.innermost(), rest));
+                    }
+                }
             }
         };
         let tested = Box::new(Tested { modifiers, ty });
-        let failed = |message: Message, rule: Rule, (at, split): (usize, Option<Token>)| Failure {
-            reason: Reason::Failed(Proposition {
-                message,
-                rule,
-                at,
-                split,
-            }),
-            committed: true,
-        };
         match rest.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore)) => {
                 let (name, rest) = BINDING.run(rest).map_err(commit)?;
@@ -392,37 +432,16 @@ impl Grammar for TypeTestTarget {
                                 rest: type_rest,
                                 referenced: Some(referenced),
                             },
-                        ) => {
-                            let innermost = TestedType::Type {
+                        ) => Err(crash(
+                            &TestedType::Type {
                                 ty: ty.clone(),
                                 arguments: arguments.clone(),
                                 rest: type_rest.clone(),
-                                referenced: Some(referenced.innermost()),
-                            };
-                            match String::try_from(Tree(&innermost, rest.scan.text)) {
-                                Ok(printed) => Err(Failure {
-                                    reason: Reason::Reported(ParseError {
-                                        offset: rest
-                                            .current()
-                                            .map_or(rest.scan.source.len(), |lexeme| {
-                                                lexeme.token.start
-                                            }),
-                                        message: format!(
-                                            "Unexpected type tree: {} (...)",
-                                            printed
-                                                .split_once('\n')
-                                                .map_or(printed.as_str(), |(line, _)| line)
-                                        ),
-                                    }),
-                                    committed: true,
-                                }),
-                                Err(Unprinted) => Err(failed(
-                                    Message::IllegalStartOfExpression,
-                                    Rule::Earlier(modifiers_at.0),
-                                    (at, split),
-                                )),
-                            }
-                        }
+                                referenced: None,
+                            },
+                            &Tail::from(referenced).innermost(),
+                            rest,
+                        )),
                         (_, _) => Ok((Target::Type(tested), rest)),
                     }
                 }
@@ -433,7 +452,7 @@ impl Grammar for TypeTestTarget {
 
 #[cfg(test)]
 mod tests {
-    use super::{Grammar, Input, Target, TestedType, TypeTestTarget};
+    use super::{Grammar, Input, Tail, Target, TestedType, TypeTestTarget};
     use crate::parser::operators::Expression;
     use crate::parser::pretty;
     use crate::parser::projection::Tree;
@@ -475,10 +494,17 @@ mod tests {
                     ty,
                     arguments,
                     rest,
-                    referenced: Some(referenced.innermost()),
+                    referenced: None,
                 },
                 &scanned.text,
-            ));
+            ))
+            .and_then(|printed| {
+                String::try_from(pretty::Tailed(
+                    printed,
+                    &Tail::from(&referenced).innermost(),
+                    &scanned.text,
+                ))
+            });
 
             assert_eq!(printed.ok().as_deref(), Some(expected), "{source}");
         }
@@ -488,7 +514,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 98] = [
+        let cases: [Case; 125] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -636,6 +662,126 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m.x++",
                 Err((29, "Unexpected type tree: B<T>[]::m.x++ (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this",
+                Err((30, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.class",
+                Err((31, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.<T>x",
+                Err((30, "Unexpected type tree: B<T>[]::m.<T>x() (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.super.x",
+                Err((33, "Unexpected type tree: B<T>[]::m.super() (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x[]::n",
+                Err((32, "Unexpected type tree: B<T>[]::m.x[(ERROR)]::n (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this()",
+                Err((32, "Unexpected type tree: B<T>[]::m.<error>() (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.<T>this",
+                Err((33, "Unexpected type tree: B<T>[]::m.<T><error>() (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.<T>super",
+                Err((34, "Unexpected type tree: B<T>[]::m.<T>super() (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m._",
+                Err((27, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.enum(c)",
+                Err((33, "Unexpected type tree: B<T>[]::m.<error>(c) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.",
+                Err((26, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.;",
+                Err((26, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.@X.y",
+                Err((26, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.(b)",
+                Err((29, "Unexpected type tree: B<T>[]::m.<error>(b) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m[].y",
+                Err((29, "Unexpected type tree: B<T>[]::m[(ERROR)] (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this++",
+                Err((32, "Unexpected type tree: B<T>[]::m.<error>++ (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.<T>x(c)",
+                Err((38, "Unexpected type tree: B<T>[]::m.<error>.<T>x(c) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.<T>super(c)",
+                Err((
+                    42,
+                    "Unexpected type tree: B<T>[]::m.<error>.<T>super(c) (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.new C()",
+                Err((38, "Unexpected type tree: B<T>[]::m.<error>.new C() (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.<T>x[]",
+                Err((32, "Unexpected type tree: B<T>[]::m.<T>x()[(ERROR)] (...)")),
+            ),
+            (
+                "a instanceof @A B[].x[]::m.this",
+                Err((31, "Unexpected type tree: B[].x[]::m (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this[0]",
+                Err((33, "Unexpected type tree: B<T>[]::m.<error>[0] (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this::n",
+                Err((33, "Unexpected type tree: B<T>[]::m.<error>::n (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.super(c)",
+                Err((13, "illegal start of expression")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.<T>new C()",
+                Err((
+                    26,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this c",
+                Err((
+                    26,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "a instanceof B<T>[]::m.this",
+                Err((
+                    23,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
             ),
             (
                 "a instanceof @A B<T>[]::m.n(b instanceof @X C c)",
