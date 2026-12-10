@@ -104,26 +104,28 @@ impl<'a> Ended<'a> {
             indices: Vec::new(),
             end: name.token.end,
         };
-        let (head, links) = match self {
+        match self {
             Ended::Class(Class::Names(first, fields)) => {
-                return Class::Names(first, fields.into_iter().chain([(dot, name)]).collect());
+                Class::Names(first, fields.into_iter().chain([(dot, name)]).collect())
             }
-            Ended::Class(Class::Type(innermost)) => {
-                (Box::new(expressions::Head::Declared(innermost)), Vec::new())
-            }
-            Ended::Parameterized(parameterized) => (
-                Box::new(expressions::Head::Parameterized(parameterized)),
-                Vec::new(),
-            ),
+            Ended::Class(Class::Type(innermost)) => Class::Selected(Selected {
+                head: Box::new(expressions::Head::Declared(innermost)),
+                links: Vec::new(),
+                last: link,
+            }),
+            Ended::Parameterized(parameterized) => Class::Selected(Selected {
+                head: Box::new(expressions::Head::Parameterized(parameterized)),
+                links: Vec::new(),
+                last: link,
+            }),
             Ended::Class(Class::Selected(Selected { head, links, last })) => {
-                (head, links.into_iter().chain([last]).collect())
+                Class::Selected(Selected {
+                    head,
+                    links: links.into_iter().chain([last]).collect(),
+                    last: link,
+                })
             }
-        };
-        Class::Selected(Selected {
-            head,
-            links,
-            last: link,
-        })
+        }
     }
 
     fn member(
