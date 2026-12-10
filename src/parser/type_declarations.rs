@@ -5,11 +5,12 @@ use super::grammar::{
     AT, Accept, Alt, Any, COMMA, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme, Many, Map,
     Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq,
 };
+use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Flag, Modifiers, ModifiersGrammar};
-use super::projection::{Construct, Piece, Tree, project};
+use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::selectors::{Call, CallGrammar};
 use super::syntax::NodeKind;
-use super::types::{ANNOTATIONS, NameKind, SimpleName, TYPE_OR_VOID, TypeOrVoid};
+use super::types::{ANNOTATIONS, ArgumentType, NameKind, SimpleName, TYPE_OR_VOID, TypeOrVoid};
 use super::units::{QUALIFIED_NAME, QualifiedName};
 use super::{Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -125,6 +126,7 @@ pub(crate) struct RecordHeader {
 pub(crate) struct Component {
     pub(crate) modifiers: Modifiers,
     pub(crate) ty: TypeOrVoid,
+    pub(crate) rest: Box<TypeRest>,
     pub(crate) annotations: Vec<Annotation>,
     pub(crate) ellipsis: Option<Lexeme>,
     pub(crate) name: Lexeme,
@@ -798,7 +800,17 @@ impl Grammar for ComponentGrammar {
             }
             false => after,
         };
-        let ((ty, annotations, ellipsis), after) = ParameterTypeGrammar.run(after)?;
+        let (
+            (
+                ArgumentType {
+                    ty,
+                    rest: type_rest,
+                },
+                annotations,
+                ellipsis,
+            ),
+            after,
+        ) = ParameterTypeGrammar.run(after)?;
         let (name, rest) = match after
             .current()
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
@@ -817,6 +829,7 @@ impl Grammar for ComponentGrammar {
             Component {
                 modifiers,
                 ty,
+                rest: Box::new(type_rest),
                 annotations,
                 ellipsis,
                 name,
@@ -1069,7 +1082,11 @@ impl From<RecordHeader> for Piece {
                 kind: NodeKind::RecordComponent,
                 children: [
                     Piece::Tree(Tree::from(component.modifiers)),
-                    Piece::Tree(project(Construct::TypeOrVoid(component.ty))),
+                    Piece::Tree(
+                        component
+                            .rest
+                            .on(project(Construct::TypeOrVoid(component.ty))),
+                    ),
                 ]
                 .into_iter()
                 .chain(component.annotations.into_iter().map(Piece::from))
@@ -1099,7 +1116,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 48] = [
+        let cases: [Case; 58] = [
             (
                 "class A {}",
                 Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
@@ -1212,6 +1229,61 @@ mod tests {
             ("record R(int @A x) {}", Err((13, "illegal start of type"))),
             ("record R(int x {}", Err((14, "',', ')', or '[' expected"))),
             ("record R(int) {}", Err((12, "<identifier> expected"))),
+            (
+                "record R(int.x a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int.x[] a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ArrayType (ClassType) (Dimension)))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int.x.y a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType (ClassType)))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int.x<T> a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType (TypeArguments (ClassType))))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int[].x a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType (ArrayType (PrimitiveType) (Dimension))))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(A[].x a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int.x... a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(@B int.x a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers (Annotation (QualifiedName))) (ClassType))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int.@B x a) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (ClassType (Annotation (QualifiedName))))) (ClassBody)))",
+                ),
+            ),
+            ("record R(void.x a) {}", Err((13, "<identifier> expected"))),
             ("enum E { , A }", Err((10, "'}' or ';' expected"))),
             ("enum E { A B }", Err((10, "',', '}', or ';' expected"))),
             (

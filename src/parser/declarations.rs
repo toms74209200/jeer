@@ -6,19 +6,20 @@ use super::grammar::{
     Accept, Alt, Any, COMMA, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, OneOf,
     Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
+use super::instanceof::TypeRest;
 use super::modifiers::{
     Annotation, ElementValue, ElementValueGrammar, Flag, Modifier, Modifiers, ModifiersGrammar,
 };
 use super::operators::{Assigned, Expression};
-use super::projection::{Construct, Piece, Tree, project};
+use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::syntax::NodeKind;
 use super::type_declarations::{
     TypeDeclaration, TypeDeclarationGrammar, TypeParameters, TypeParametersGrammar,
 };
 use super::types::{
-    ANNOTATIONS, DIMENSIONS, DeclaratorShape, Dimension, Dimensions, NameKind, THROWN_TYPE, Type,
-    TypeName, TypeOrVoid, UNRESTRICTED_TYPE, UNRESTRICTED_UNCHECKED_TYPE_OR_VOID, Unrestricted,
-    shape,
+    ANNOTATIONS, ArgumentType, DIMENSIONS, DeclaratorShape, Dimension, Dimensions, NameKind,
+    THROWN_TYPE, Type, TypeName, TypeOrVoid, UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID,
+    UNRESTRICTED_TYPE, Unrestricted, shape,
 };
 use super::{ParseError, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -171,6 +172,7 @@ pub(crate) enum Parameter {
     Formal {
         modifiers: Modifiers,
         ty: TypeOrVoid,
+        rest: TypeRest,
         annotations: Vec<Annotation>,
         ellipsis: Option<Lexeme>,
         name: Lexeme,
@@ -179,6 +181,7 @@ pub(crate) enum Parameter {
     Receiver {
         modifiers: Modifiers,
         ty: TypeOrVoid,
+        rest: TypeRest,
         qualifier: Option<(Lexeme, Lexeme)>,
         this: Lexeme,
     },
@@ -645,7 +648,17 @@ impl Grammar for ParameterGrammar {
             }
             None => after,
         };
-        let ((ty, annotations, ellipsis), after) = ParameterTypeGrammar.run(after)?;
+        let (
+            (
+                ArgumentType {
+                    ty,
+                    rest: type_rest,
+                },
+                annotations,
+                ellipsis,
+            ),
+            after,
+        ) = ParameterTypeGrammar.run(after)?;
         match (
             kind_at(after, 0),
             kind_at(after, 1),
@@ -672,6 +685,7 @@ impl Grammar for ParameterGrammar {
                         Parameter::Receiver {
                             modifiers,
                             ty,
+                            rest: type_rest,
                             qualifier: None,
                             this,
                         },
@@ -692,6 +706,7 @@ impl Grammar for ParameterGrammar {
                         Parameter::Receiver {
                             modifiers,
                             ty,
+                            rest: type_rest,
                             qualifier: Some((name, dot)),
                             this,
                         },
@@ -720,6 +735,7 @@ impl Grammar for ParameterGrammar {
                         Parameter::Formal {
                             modifiers,
                             ty,
+                            rest: type_rest,
                             annotations,
                             ellipsis,
                             name,
@@ -738,11 +754,14 @@ impl Grammar for ParameterGrammar {
 pub(super) struct ParameterTypeGrammar;
 
 impl Grammar for ParameterTypeGrammar {
-    type Output = (TypeOrVoid, Vec<Annotation>, Option<Lexeme>);
+    type Output = (ArgumentType, Vec<Annotation>, Option<Lexeme>);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (TypeOrVoid, Vec<Annotation>, Option<Lexeme>)> {
+    fn run<'a>(
+        &self,
+        input: Input<'a>,
+    ) -> Ran<'a, (ArgumentType, Vec<Annotation>, Option<Lexeme>)> {
         let ((Unrestricted(ty), in_type), after) =
-            Pushing(UNRESTRICTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
+            Pushing(UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
         let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(after)?;
         let nested = in_annotations.or(in_type);
         match (
@@ -1091,6 +1110,7 @@ impl From<FormalParameters> for Piece {
             Parameter::Formal {
                 modifiers,
                 ty,
+                rest,
                 annotations,
                 ellipsis,
                 name,
@@ -1099,7 +1119,7 @@ impl From<FormalParameters> for Piece {
                 kind: NodeKind::FormalParameter,
                 children: [
                     Piece::Tree(Tree::from(modifiers)),
-                    Piece::Tree(project(Construct::TypeOrVoid(ty))),
+                    Piece::Tree(rest.on(project(Construct::TypeOrVoid(ty)))),
                 ]
                 .into_iter()
                 .chain(annotations.into_iter().map(Piece::from))
@@ -1115,13 +1135,14 @@ impl From<FormalParameters> for Piece {
             Parameter::Receiver {
                 modifiers,
                 ty,
+                rest,
                 qualifier,
                 this,
             } => Piece::Tree(Tree {
                 kind: NodeKind::ReceiverParameter,
                 children: [
                     Piece::Tree(Tree::from(modifiers)),
-                    Piece::Tree(project(Construct::TypeOrVoid(ty))),
+                    Piece::Tree(rest.on(project(Construct::TypeOrVoid(ty)))),
                 ]
                 .into_iter()
                 .chain(
@@ -1210,7 +1231,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 81] = [
+        let cases: [Case; 91] = [
             (
                 "interface I { {} }",
                 Err((14, "initializers not allowed in interfaces")),
@@ -1254,6 +1275,64 @@ mod tests {
             (
                 "class A { void f(int x,) {} }",
                 Err((23, "illegal start of type")),
+            ),
+            (
+                "class A { void m(var a) {} }",
+                Err((17, "'var' is not allowed here")),
+            ),
+            (
+                "class A { void m(int.x a) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(int.x[] a) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ArrayType (ClassType) (Dimension)))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(int.x.y a) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType (ClassType)))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(int.x<T> a) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType (TypeArguments (ClassType))))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(int[].x a) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType (ArrayType (PrimitiveType) (Dimension))))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(A[].x a) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(int.x... a) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(int.x a[]) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType) (Dimension))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void m(int.x this) {} }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (ReceiverParameter (Modifiers) (ClassType))) (Block)))))",
+                ),
             ),
             ("class A { <T> int x; }", Err((19, "'(' expected"))),
             (

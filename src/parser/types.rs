@@ -1018,11 +1018,6 @@ pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
     TypeOrVoid,
 > = Check(TYPE_OR_VOID, UNRESTRICTED);
 
-pub(super) const UNRESTRICTED_UNCHECKED_TYPE_OR_VOID: UnrestrictedGrammar<
-    TypeOrVoidGrammar<UncheckedGrammar>,
-    TypeOrVoid,
-> = Check(UNCHECKED_TYPE_OR_VOID, UNRESTRICTED);
-
 impl From<Unrestricted<Type>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<Type>) -> Self {
         Construct::Type(ty)
@@ -1032,16 +1027,25 @@ impl From<Unrestricted<Type>> for Construct {
 pub(super) const SELECTED_TYPE_OR_VOID: Selects<TypeOrVoidGrammar<TypeGrammar>> =
     Selects(TYPE_OR_VOID);
 
+const UNRESTRICTED_SELECTION: fn(Selection) -> Result<Unrestricted<ArgumentType>, Failure> =
+    |selection| match selection {
+        Selection::Plain(ty) => {
+            UNRESTRICTED(ty).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
+        }
+        Selection::Selects(..) => Ok(Unrestricted(selection.into())),
+    };
+
 pub(super) const UNRESTRICTED_SELECTED_TYPE_OR_VOID: UnrestrictedGrammar<
     Selects<TypeOrVoidGrammar<TypeGrammar>>,
     Selection,
     ArgumentType,
-> = Check(SELECTED_TYPE_OR_VOID, |selection| match selection {
-    Selection::Plain(ty) => {
-        UNRESTRICTED(ty).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
-    }
-    Selection::Selects(..) => Ok(Unrestricted(selection.into())),
-});
+> = Check(SELECTED_TYPE_OR_VOID, UNRESTRICTED_SELECTION);
+
+pub(super) const UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID: UnrestrictedGrammar<
+    Selects<TypeOrVoidGrammar<UncheckedGrammar>>,
+    Selection,
+    ArgumentType,
+> = Check(Selects(UNCHECKED_TYPE_OR_VOID), UNRESTRICTED_SELECTION);
 
 impl From<Unrestricted<TypeOrVoid>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
