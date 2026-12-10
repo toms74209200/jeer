@@ -3122,6 +3122,18 @@ mod tests {
                     "../tests/fixtures/gjf/reject-parameter-var-array-select/expected.error"
                 ),
             ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-receiver-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-receiver-var-select/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-receiver-var-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-receiver-var-select/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -3379,6 +3391,38 @@ mod tests {
             };
 
             assert_eq!(message, expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_var_led_receiver_type_then_returns_its_sync_rejection() {
+        let cases = [
+            (
+                "class A {\n  void m(var<T> this) {}\n}\n",
+                (2, "did not generate token \"<\""),
+            ),
+            (
+                "class A {\n  void m(@B var.x this) {}\n}\n",
+                (2, "did not generate token \".\""),
+            ),
+            (
+                "class A {\n  void m(final var.x this, int a) {}\n}\n",
+                (2, "did not generate token \".\""),
+            ),
+            (
+                "class A {\n  void m(var.var this) {}\n}\n",
+                (2, "did not generate token \".\""),
+            ),
+            (
+                "class A {\n  void m(var.x\n      this) {}\n}\n",
+                (3, "did not generate token \".\""),
+            ),
+        ];
+        for (input, (line, message)) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .map_err(|rejection| (rejection.line, rejection.message));
+
+            assert_eq!(rejection.err(), Some((line, message.to_owned())), "{input}");
         }
     }
 
@@ -4855,6 +4899,20 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/reject-parameter-var-array-select/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-parameter-var-array-select/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-receiver-var-select/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-receiver-var-select/expected.error"),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-receiver-var-select/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-qualified-receiver-var-select/expected.error"
                 ),
             ),
         ];
