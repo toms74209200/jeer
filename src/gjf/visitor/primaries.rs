@@ -80,7 +80,8 @@ pub(super) enum Innermost<'a> {
 
 pub(super) enum Class<'a> {
     Names(&'a Token, &'a [(Lexeme, Lexeme)]),
-    Ended(Box<Ended<'a>>),
+    Selected(Selected<'a>),
+    Type(Innermost<'a>),
 }
 
 pub(super) struct Selected<'a> {
@@ -132,27 +133,35 @@ impl<'a> Ended<'a> {
             indices: Vec::new(),
             end: name.end,
         };
-        let selected = match annotations {
-            TypeAnnotations::Own([]) => Ended::Selected(self.select(link)),
-            TypeAnnotations::Paired(pairs) if pairs.is_empty() => {
-                Ended::Selected(self.select(link))
-            }
-            annotations => Ended::Type(Innermost::Member(
-                Box::new(self),
-                dot,
-                annotations,
-                name,
-                node,
-            )),
+        let arguments = match arguments {
+            None => None,
+            Some(arguments) => Some((arguments, arguments_node().ok_or(Unformatted::Deferred)?)),
         };
-        match arguments {
-            None => Ok(selected),
-            Some(arguments) => Ok(Ended::Parameterized(Parameterized {
-                class: Class::Ended(Box::new(selected)),
+        let parameterized = |class, (arguments, arguments_node)| {
+            Ended::Parameterized(Parameterized {
+                class,
                 arguments,
-                arguments_node: arguments_node().ok_or(Unformatted::Deferred)?,
-            })),
-        }
+                arguments_node,
+            })
+        };
+        let selected = |ended: Ended<'a>| {
+            let selected = ended.select(link);
+            match arguments {
+                None => Ended::Selected(selected),
+                Some(arguments) => parameterized(Class::Selected(selected), arguments),
+            }
+        };
+        Ok(match annotations {
+            TypeAnnotations::Own([]) => selected(self),
+            TypeAnnotations::Paired(pairs) if pairs.is_empty() => selected(self),
+            annotations => {
+                let innermost = Innermost::Member(Box::new(self), dot, annotations, name, node);
+                match arguments {
+                    None => Ended::Type(innermost),
+                    Some(arguments) => parameterized(Class::Type(innermost), arguments),
+                }
+            }
+        })
     }
 }
 
@@ -497,7 +506,12 @@ impl<'a> Visitor<'a> {
                     Class::Names(name, fields) => {
                         self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))?
                     }
-                    Class::Ended(ended) => self.parameterized_type(*ended, start)?,
+                    Class::Selected(selected) => {
+                        self.parameterized_type(Ended::Selected(selected), start)?
+                    }
+                    Class::Type(innermost) => {
+                        self.parameterized_type(Ended::Type(innermost), start)?
+                    }
                 }
                 self.typed_type_arguments(parameterized.arguments, parameterized.arguments_node)
             }
@@ -523,13 +537,13 @@ impl<'a> Visitor<'a> {
         let (base, members) = levels.split_last().ok_or(Unformatted::Deferred)?;
         let first = match arguments {
             Some(arguments) => Ended::Parameterized(Parameterized {
-                class: Class::Ended(Box::new(Ended::Type(Innermost::Type(
+                class: Class::Type(Innermost::Type(
                     ty,
                     base.children
                         .iter()
                         .find_map(NODE)
                         .ok_or(Unformatted::Deferred)?,
-                )))),
+                )),
                 arguments,
                 arguments_node: base
                     .children
@@ -566,15 +580,11 @@ impl<'a> Visitor<'a> {
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         let mut nodes = node.children.iter().filter_map(NODE);
-        let innermost = Ended::Type(Innermost::Annotated(
-            annotations,
-            &class.name.lexeme.token,
-            node,
-        ));
+        let innermost = Innermost::Annotated(annotations, &class.name.lexeme.token, node);
         let first = match &class.arguments {
-            None => innermost,
+            None => Ended::Type(innermost),
             Some(arguments) => Ended::Parameterized(Parameterized {
-                class: Class::Ended(Box::new(innermost)),
+                class: Class::Type(innermost),
                 arguments,
                 arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
             }),
@@ -704,7 +714,7 @@ impl<'a> Visitor<'a> {
                         match member_arguments {
                             None => Ok(Ended::Selected(selected)),
                             Some(member_arguments) => Ok(Ended::Parameterized(Parameterized {
-                                class: Class::Ended(Box::new(Ended::Selected(selected))),
+                                class: Class::Selected(selected),
                                 arguments: member_arguments,
                                 arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
                             })),
