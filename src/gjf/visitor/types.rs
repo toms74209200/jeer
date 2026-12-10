@@ -276,6 +276,28 @@ impl<'a> Visitor<'a> {
                 self.type_annotations(annotations, node)?;
                 self.token(&keyword.token, ZERO, None)
             }
+            DeclaredType::Tested {
+                ty,
+                arguments,
+                rest,
+            } => match &rest.bracketed {
+                None => self.typed_selected_type(ty, arguments, &rest.selected, node),
+                Some(bracketed) => {
+                    self.sync(node)?;
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    let base = node
+                        .children
+                        .iter()
+                        .find_map(NODE)
+                        .ok_or(Unformatted::Deferred)?;
+                    self.typed_selected_type(ty, arguments, &rest.selected, base)?;
+                    self.typed_dimensions(
+                        std::iter::once(&bracketed.first).chain(&bracketed.dimensions),
+                        node,
+                    )?;
+                    self.builder.add(CLOSE)
+                }
+            },
         }
     }
 }

@@ -5,11 +5,11 @@ use super::{
     CLOSE, Direction, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO,
 };
 use crate::parser::grammar::Lexeme;
-use crate::parser::instanceof::TestedType;
+use crate::parser::instanceof::{TestedType, TypeRest};
 use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{
-    Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
+    Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeArguments, TypeName, TypeOrVoid,
 };
 
 #[derive(Clone, Copy)]
@@ -19,6 +19,11 @@ pub(super) enum DeclaredType<'a> {
         keyword: &'a Lexeme,
     },
     Type(&'a Type),
+    Tested {
+        ty: &'a Type,
+        arguments: Option<&'a TypeArguments>,
+        rest: &'a TypeRest,
+    },
 }
 
 impl<'a> From<&'a TypeOrVoid> for DeclaredType<'a> {
@@ -48,7 +53,20 @@ impl<'a> DeclaredType<'a> {
             } if rest.selected.is_empty() && rest.bracketed.is_none() => {
                 Some(DeclaredType::Type(ty.as_ref()))
             }
-            TestedType::Type { .. } => None,
+            TestedType::Type {
+                ty,
+                arguments,
+                rest,
+                referenced: None,
+            } => Some(DeclaredType::Tested {
+                ty: ty.as_ref(),
+                arguments: arguments.as_deref(),
+                rest,
+            }),
+            TestedType::Type {
+                referenced: Some(_),
+                ..
+            } => None,
         }
     }
 }
@@ -136,6 +154,29 @@ impl<'a> Visitor<'a> {
                         self.builder.add(CLOSE)?;
                     }
                 },
+                DeclaredType::Tested {
+                    ty: tested,
+                    arguments,
+                    rest,
+                } => {
+                    let base = match &rest.bracketed {
+                        Some(_) => ty
+                            .children
+                            .iter()
+                            .find_map(NODE)
+                            .ok_or(Unformatted::Deferred)?,
+                        None => ty,
+                    };
+                    self.typed_selected_type(tested, arguments, &rest.selected, base)?;
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    self.typed_dimensions(
+                        rest.bracketed.iter().flat_map(|bracketed| {
+                            std::iter::once(&bracketed.first).chain(&bracketed.dimensions)
+                        }),
+                        ty,
+                    )?;
+                    self.builder.add(CLOSE)?;
+                }
                 DeclaredType::Void { .. } => {
                     self.scan(ty)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
