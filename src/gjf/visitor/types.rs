@@ -21,10 +21,15 @@ pub(super) const TYPE_ARGUMENTS: for<'n> fn(&'n Element) -> Option<&'n Node> = |
     Element::Node(_) | Element::Token(_) => None,
 };
 
-#[derive(Clone, Copy)]
+pub(super) const ANNOTATION: for<'m> fn(&'m Modifier) -> Option<&'m Annotation> =
+    |modifier| match modifier {
+        Modifier::Annotation(annotation) => Some(annotation),
+        Modifier::Keyword(_) => None,
+    };
+
 pub(super) enum TypeAnnotations<'a> {
     Own(&'a [Annotation]),
-    Moved(&'a [Modifier], &'a Node),
+    Moved(Vec<(&'a Annotation, &'a Node)>),
 }
 
 pub(super) trait TypedArgument<'a> {
@@ -109,7 +114,7 @@ impl<'a> Visitor<'a> {
             true => self.typed_base_annotated_by(annotations, &ty.base.kind, node),
             false => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for base in node.children.iter().filter_map(NODE).take(1) {
+                if let Some(base) = node.children.iter().find_map(NODE) {
                     self.typed_base_annotated_by(annotations, &ty.base.kind, base)?;
                 }
                 self.typed_dimensions(&ty.dimensions, node)?;
@@ -147,29 +152,20 @@ impl<'a> Visitor<'a> {
         annotations: TypeAnnotations<'a>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let (annotations, holder): (Vec<Result<&'a Annotation, Unformatted>>, &'a Node) =
-            match annotations {
-                TypeAnnotations::Own(annotations) => (annotations.iter().map(Ok).collect(), node),
-                TypeAnnotations::Moved(modifiers, holder) => (
-                    modifiers
+        let annotations: Vec<(&'a Annotation, &'a Node)> = match annotations {
+            TypeAnnotations::Own(annotations) => annotations
+                .iter()
+                .zip(
+                    node.children
                         .iter()
-                        .map(|modifier| {
-                            let Modifier::Annotation(annotation) = modifier else {
-                                return Err(Unformatted::Deferred);
-                            };
-                            Ok(annotation.as_ref())
-                        })
-                        .collect(),
-                    holder,
-                ),
-            };
-        let annotation_nodes = holder
-            .children
-            .iter()
-            .filter_map(NODE)
-            .filter(|child| child.kind == NodeKind::Annotation);
-        for (annotation, annotation_node) in annotations.into_iter().zip(annotation_nodes) {
-            self.typed_annotation(annotation?, annotation_node)?;
+                        .filter_map(NODE)
+                        .filter(|child| child.kind == NodeKind::Annotation),
+                )
+                .collect(),
+            TypeAnnotations::Moved(annotations) => annotations,
+        };
+        for (annotation, annotation_node) in annotations {
+            self.typed_annotation(annotation, annotation_node)?;
             self.builder.add(FILL_SPACE)?;
         }
         Ok(())
@@ -338,6 +334,39 @@ impl<'a> Visitor<'a> {
                     self.builder.add(CLOSE)
                 }
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ANNOTATION;
+    use crate::parser::compilation_unit::Item;
+
+    #[test]
+    fn when_annotation_with_keywords_among_annotations_then_returns_only_the_annotations() {
+        let cases: [(&str, &[usize]); 3] = [
+            ("final @B public @C(1) class A {}", &[6, 16]),
+            ("@B class A {}", &[0]),
+            ("public final class A {}", &[]),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+
+            let starts: Vec<usize> = unit
+                .unit
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Declaration(declaration) => Some(&declaration.modifiers.modifiers),
+                    _ => None,
+                })
+                .flatten()
+                .filter_map(ANNOTATION)
+                .map(|annotation| annotation.at.token.start)
+                .collect();
+
+            assert_eq!(starts, expected, "{source}");
         }
     }
 }
