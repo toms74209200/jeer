@@ -208,14 +208,17 @@ impl Grammar for TypeTestTarget {
         };
         let (ty, rest) = match ty.ending() {
             Ending::Void(void) => (TestedType::Void(void), rest),
-            Ending::Closed(Unrestricted(ty)) => {
-                let mut after = ty.dimensions;
-                let ((first, referenced), rest) = reference(after.remove(0), rest)?;
+            Ending::Closed {
+                base: Unrestricted(base),
+                first,
+                dimensions,
+            } => {
+                let ((first, referenced), rest) = reference(first, rest)?;
                 (
                     TestedType::Type {
                         ty: Unrestricted(Type {
-                            dimensions: std::iter::once(first).chain(after).collect(),
-                            ..ty
+                            base,
+                            dimensions: std::iter::once(first).chain(dimensions).collect(),
                         }),
                         arguments: None,
                         rest: TypeRest {

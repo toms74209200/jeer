@@ -141,10 +141,18 @@ impl<T> AsRef<T> for Unrestricted<T> {
     }
 }
 
-pub(crate) enum Ending<V = Unrestricted<TypeOrVoid>, T = Unrestricted<Type>> {
+pub(crate) enum Ending<
+    V = Unrestricted<TypeOrVoid>,
+    T = Unrestricted<Type>,
+    B = Unrestricted<Base<TypeArguments>>,
+> {
     Void(V),
     Open(T),
-    Closed(T),
+    Closed {
+        base: B,
+        first: Dimension,
+        dimensions: Vec<Dimension>,
+    },
 }
 
 impl Unrestricted<TypeOrVoid> {
@@ -152,17 +160,25 @@ impl Unrestricted<TypeOrVoid> {
         match self.0.ending() {
             Ending::Void(void) => Ending::Void(Unrestricted(void)),
             Ending::Open(ty) => Ending::Open(Unrestricted(ty)),
-            Ending::Closed(ty) => Ending::Closed(Unrestricted(ty)),
+            Ending::Closed {
+                base,
+                first,
+                dimensions,
+            } => Ending::Closed {
+                base: Unrestricted(base),
+                first,
+                dimensions,
+            },
         }
     }
 }
 
 impl TypeOrVoid {
-    fn ending(self) -> Ending<TypeOrVoid, Type> {
+    fn ending(self) -> Ending<TypeOrVoid, Type, Base<TypeArguments>> {
         match self {
             void @ TypeOrVoid::Void { .. } => Ending::Void(void),
-            TypeOrVoid::Type(ty) => {
-                let generic = match &ty.base.kind {
+            TypeOrVoid::Type(Type { base, dimensions }) => {
+                let generic = match &base.kind {
                     BaseKind::Class(class) => {
                         class.arguments.is_some()
                             || class
@@ -172,9 +188,17 @@ impl TypeOrVoid {
                     }
                     BaseKind::Primitive(_) => false,
                 };
-                match (generic, ty.dimensions.is_empty()) {
-                    (true, false) => Ending::Closed(ty),
-                    (_, _) => Ending::Open(ty),
+                let mut dimensions = dimensions.into_iter();
+                match (generic, dimensions.next()) {
+                    (true, Some(first)) => Ending::Closed {
+                        base,
+                        first,
+                        dimensions: dimensions.collect(),
+                    },
+                    (_, first) => Ending::Open(Type {
+                        base,
+                        dimensions: first.into_iter().chain(dimensions).collect(),
+                    }),
                 }
             }
         }
@@ -583,6 +607,18 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                 bracketed: None,
             },
         };
+        let whole = |ending| match ending {
+            Ending::Void(void) => void,
+            Ending::Open(ty) => TypeOrVoid::Type(ty),
+            Ending::Closed {
+                base,
+                first,
+                dimensions,
+            } => TypeOrVoid::Type(Type {
+                base,
+                dimensions: std::iter::once(first).chain(dimensions).collect(),
+            }),
+        };
         match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
             (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
                 let (selected, after) = TypeRestGrammar.run(rest)?;
@@ -595,17 +631,11 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                 ))
             }
             (
-                ending @ (Ending::Void(_) | Ending::Closed(_)),
+                ending @ (Ending::Void(_) | Ending::Closed { .. }),
                 Some(TokenKind::Punct(Punct::Dot)),
-            ) => {
-                let ty = match ending {
-                    Ending::Void(void) => void,
-                    Ending::Open(ty) | Ending::Closed(ty) => TypeOrVoid::Type(ty),
-                };
-                Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
-                    .run(rest)
-                    .and(Ok((unselected(ty), rest)))
-            }
+            ) => Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
+                .run(rest)
+                .and(Ok((unselected(whole(ending)), rest))),
             (_, Some(TokenKind::Punct(Punct::LBracket))) => Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::Expected(Accept::RightBracket),
@@ -615,10 +645,7 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                 }),
                 committed: true,
             }),
-            (Ending::Void(void), Some(_) | None) => Ok((unselected(void), rest)),
-            (Ending::Open(ty) | Ending::Closed(ty), Some(_) | None) => {
-                Ok((unselected(TypeOrVoid::Type(ty)), rest))
-            }
+            (ending, Some(_) | None) => Ok((unselected(whole(ending)), rest)),
         }
     }
 }
