@@ -2248,7 +2248,6 @@ impl<'a> Visitor<'a> {
         if field.declarators.rest.is_empty() {
             self.markdown_javadoc(node)?;
         }
-        self.sync(node)?;
         for (modifiers, ty) in nodes
             .iter()
             .copied()
@@ -2276,7 +2275,30 @@ impl<'a> Visitor<'a> {
                     if !annotations.is_empty() {
                         self.builder.add(FILL_SPACE)?;
                     }
-                    self.field_type(&field.ty, ty)?;
+                    match &field.ty {
+                        Type {
+                            base:
+                                Base {
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    lexeme,
+                                                    kind: NameKind::Var,
+                                                },
+                                            ..
+                                        }),
+                                    ..
+                                },
+                            ..
+                        } if &self.source
+                            [declarator.name.token.start..declarator.name.token.end]
+                            != "var" =>
+                        {
+                            self.token(&lexeme.token, ZERO, None)?;
+                        }
+                        field_ty => self.field_type(field_ty, ty)?,
+                    }
                     self.builder.add(CLOSE)?;
                     self.builder.add(Op::Break {
                         mode: BreakMode::Fill,
@@ -3345,7 +3367,30 @@ impl<'a> Visitor<'a> {
             if !annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
-            self.local_type(&variable.ty, ty)?;
+            match &variable.ty {
+                TypeOrVoid::Type(Type {
+                    base:
+                        Base {
+                            kind:
+                                BaseKind::Class(ClassType {
+                                    name:
+                                        TypeName {
+                                            lexeme,
+                                            kind: NameKind::Var,
+                                        },
+                                    ..
+                                }),
+                            ..
+                        },
+                    ..
+                }) if &self.source
+                    [fragment.declarator.name.token.start..fragment.declarator.name.token.end]
+                    != "var" =>
+                {
+                    self.token(&lexeme.token, ZERO, None)?;
+                }
+                local => self.local_type(local, ty)?,
+            }
             self.builder.add(CLOSE)?;
             self.builder.add(Op::Break {
                 mode: BreakMode::Fill,
