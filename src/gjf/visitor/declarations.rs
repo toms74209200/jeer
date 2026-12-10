@@ -2429,12 +2429,63 @@ impl<'a> Visitor<'a> {
             .iter()
             .filter_map(NODE)
             .filter(|child| child.kind == NodeKind::Dimension);
-        for (dimension, dimension_node) in dimensions.into_iter().zip(dimension_nodes) {
-            self.bracket_annotations(&dimension.annotations, dimension_node)?;
-            self.token(&dimension.open.token, ZERO, None)?;
-            self.token(&dimension.close.token, ZERO, None)?;
+        self.dimension_tokens(
+            FILL,
+            dimensions
+                .into_iter()
+                .zip(dimension_nodes)
+                .filter(|(dimension, _)| !dimension.annotations.is_empty()),
+        )
+    }
+
+    fn dimension_tokens(
+        &mut self,
+        bracket_break: Op<'static>,
+        mut annotated: impl Iterator<Item = (&'a Dimension, &'a Node)>,
+    ) -> Result<(), Unformatted> {
+        let input = self.builder.input;
+        match input
+            .tokens
+            .get(self.builder.next)
+            .map(|next| next.tok.text.as_str())
+        {
+            Some("@") => match annotated.next() {
+                Some((dimension, dimension_node)) => {
+                    self.builder.add(FILL_SPACE)?;
+                    for (index, (annotation, annotation_node)) in dimension
+                        .annotations
+                        .iter()
+                        .zip(
+                            dimension_node
+                                .children
+                                .iter()
+                                .filter_map(NODE)
+                                .filter(|child| child.kind == NodeKind::Annotation),
+                        )
+                        .enumerate()
+                    {
+                        if index > 0 {
+                            self.builder.add(FILL_SPACE)?;
+                        }
+                        self.typed_annotation(annotation, annotation_node)?;
+                    }
+                    self.dimension_tokens(FILL_SPACE, annotated)
+                }
+                None => Ok(()),
+            },
+            Some("[") => {
+                self.builder.add(bracket_break)?;
+                for bracket in ["[", "]"] {
+                    self.builder.add(Op::Token {
+                        text: bracket,
+                        comments_indent: ZERO,
+                        trailing: None,
+                    })?;
+                }
+                self.dimension_tokens(FILL, annotated)
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     pub(super) fn bracket_annotations(
