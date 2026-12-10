@@ -6,7 +6,9 @@ use crate::parser::creators::{
 use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
-use crate::parser::lambdas::{Body, Enclosed, Implicit, Lambda, Parameters};
+use crate::parser::lambdas::{
+    Body, Declarations, Enclosed, Explicit, Implicit, Kind, Lambda, Parameters,
+};
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
@@ -546,9 +548,28 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                     .map(|Implicit { name }| name.as_ref().map(named).ok_or(Unprinted))
                     .collect::<Result<Vec<String>, Unprinted>>()
                     .map(|names| names.join(",")),
-                Parameters::Explicit(enclosed) => match enclosed.listed {
-                    None => Ok(String::new()),
-                    Some(_) => Err(Unprinted),
+                Parameters::Explicit(declarations) => match declarations.as_ref() {
+                    Declarations { listed: None, .. } => Ok(String::new()),
+                    Declarations {
+                        listed: Some((first, others)),
+                        kind,
+                        ..
+                    } => {
+                        let parameters = std::iter::once(first)
+                            .chain(others.iter().map(|(_, parameter)| parameter));
+                        match kind {
+                            Some(Kind::Var) => parameters
+                                .map(|Explicit { name, .. }| {
+                                    name.as_ref().map(named).ok_or(Unprinted)
+                                })
+                                .collect::<Result<Vec<String>, Unprinted>>()
+                                .map(|names| names.join(",")),
+                            Some(Kind::Explicit | Kind::Implicit) | None => parameters
+                                .map(|parameter| declaration(parameter, decoded))
+                                .collect::<Result<Vec<String>, Unprinted>>()
+                                .map(|parameters| parameters.join(", ")),
+                        }
+                    }
                 },
             }?;
             let body = match body {
@@ -558,6 +579,88 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
             selected(format!("({parameters})->{body}"), rest, decoded)
         }
         _ => Err(Unprinted),
+    }
+}
+
+fn declaration(parameter: &Explicit, decoded: &Translated) -> Result<String, Unprinted> {
+    let Explicit {
+        modifiers,
+        declared,
+        rest,
+        varargs,
+        name,
+        dimensions: trailing,
+    } = parameter;
+    let (base, own) = match (declared, rest.selected.as_slice()) {
+        (TypeOrVoid::Type(Type { base, dimensions }), []) => (
+            typed(
+                &Type {
+                    base: base.clone(),
+                    dimensions: Vec::new(),
+                },
+                decoded,
+            )?,
+            dimensions.iter().collect::<Vec<&Dimension>>(),
+        ),
+        (ty, selected) => (
+            type_rest(
+                cast_type(ty, decoded)?,
+                &TypeRest {
+                    selected: selected.to_vec(),
+                    bracketed: None,
+                },
+                decoded,
+            )?,
+            rest.bracketed
+                .iter()
+                .flat_map(|Bracketed { first, dimensions }| {
+                    std::iter::once(first).chain(dimensions)
+                })
+                .collect(),
+        ),
+    };
+    let levels = trailing
+        .iter()
+        .chain(own)
+        .map(|dimension| dimension.annotations.as_slice())
+        .collect::<Vec<&[Annotation]>>();
+    let brackets = |levels: &[&[Annotation]]| {
+        levels
+            .iter()
+            .map(|annotations| match annotations {
+                [] => Ok("[]".to_owned()),
+                annotations => {
+                    annotated(annotations, decoded).map(|annotations| format!(" {annotations}[]"))
+                }
+            })
+            .collect::<Result<String, Unprinted>>()
+    };
+    let name = name.as_ref().ok_or(Unprinted)?;
+    let modifiers = modified(modifiers, "\n", decoded)?;
+    match varargs {
+        Some((annotations, _)) => {
+            let (outer, inner) = match levels.split_first() {
+                Some((outer, inner)) => (*outer, [inner, &[annotations.as_slice()]].concat()),
+                None => (annotations.as_slice(), Vec::new()),
+            };
+            Ok(format!(
+                "{modifiers}{base}{}{}... {}",
+                brackets(&inner)?,
+                match outer {
+                    [] => String::new(),
+                    outer => format!(" {}", annotated(outer, decoded)?),
+                },
+                match name.token.kind {
+                    TokenKind::Keyword(Keyword::Underscore) => String::new(),
+                    _ => decoded.decoded(name.token.start, name.token.end),
+                }
+            ))
+        }
+        None => Ok(format!(
+            "{modifiers}{base}{} {}",
+            brackets(&levels)?,
+            decoded.decoded(name.token.start, name.token.end)
+        )),
     }
 }
 
@@ -1289,7 +1392,12 @@ mod tests {
                     "@A({()->x, (x)->x, (x,y)->x, ()->1, ()->1, (x,)->x, (x)->(y)->x + 1, ((x)->x).y, ()->{\n})",
                 ),
             ),
-            (r#"@A((int x) -> x)"#, Err(Unprinted)),
+            (
+                r#"@A({(int x) -> x, (var x) -> x, (final int x, String... y) -> x, (int x[], int @B [] y) -> x, (String @B @C ... y) -> 1, (int _) -> 1, (var _, var y) -> 1, (final var x, var y) -> x, (@B var x) -> x, (List<T> x, a.B<?>[] y) -> x, (int[]... x) -> 1, (int @B [] @C ... x) -> 1, (int @B [] x @C []) -> 1, (int... _) -> 1, (a.@B C<T> x) -> 1, (void x) -> 1, (int[].x y) -> 1, (int[].x[] y) -> 1, (int[].x @B [] y @C []) -> 1, (int[].x @B [][]... y) -> 1, (int x) -> {}})"#,
+                Ok(
+                    "@A({(int x)->x, (x)->x, (final int x, String... y)->x, (int[] x, int @B [] y)->x, (String @B @C ... y)->1, (int _)->1, (,y)->1, (x,y)->x, (x)->x, (List<T> x, a.B<?>[] y)->x, (int[]... x)->1, (int @C [] @B ... x)->1, (int @C [] @B [] x)->1, (int... )->1, (a.@B C<T> x)->1, (void x)->1, (int[].x y)->1, (int[].x[] y)->1, (int[].x @C [] @B [] y)->1, (int[].x[][] @B ... y)->1, (int x)->{\n})",
+                ),
+            ),
             (
                 r#"@A({switch (x) { default -> 1; }, switch ((x)) {}, switch (x = 1) { case 1 -> 2; }.y})"#,
                 Ok("@A({switch (x) {\n, switch ((x)) {\n, switch (x = 1) {\n.y})"),
