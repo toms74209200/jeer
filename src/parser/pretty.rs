@@ -162,10 +162,12 @@ fn operation(operation: &Operation, decoded: &Translated) -> Result<String, Unpr
                 Target::Type(test) => match &test.ty {
                     TestedType::Type {
                         ty,
-                        arguments: None,
+                        arguments,
                         rest,
                         referenced: None,
-                    } if !test.modifiers.modifiers.is_empty() && !rest.selected.is_empty() => {
+                    } if !test.modifiers.modifiers.is_empty()
+                        && (arguments.is_some() || !rest.selected.is_empty()) =>
+                    {
                         let annotations = modified(&test.modifiers, " ", decoded)?;
                         let Type { base, dimensions } = ty.as_ref();
                         let annotated = match dimensions.as_slice() {
@@ -182,7 +184,11 @@ fn operation(operation: &Operation, decoded: &Translated) -> Result<String, Unpr
                             ),
                             _ => format!("{annotations}{}", typed(ty.as_ref(), decoded)?),
                         };
-                        type_rest(annotated, rest, decoded)?
+                        type_rest(
+                            argued(annotated, arguments.as_deref(), decoded)?,
+                            rest,
+                            decoded,
+                        )?
                     }
                     ty => format!(
                         "{}{}",
@@ -1105,7 +1111,7 @@ mod tests {
 
     #[test]
     fn when_try_from_printing_with_each_annotation_then_returns_gjf_s_text_or_unprinted() {
-        let cases: [(&str, Result<&str, Unprinted>); 69] = [
+        let cases: [(&str, Result<&str, Unprinted>); 71] = [
             (
                 r#"@A({(int @B []) x, (int @B [] @C []) x, (int[] @B []) x, (String @B @C []) x, (@B int @C []) x})"#,
                 Ok(
@@ -1135,6 +1141,14 @@ mod tests {
                 Ok(
                     r#"@A({x instanceof B @B [].x, x instanceof int @C(1) @D [][].x<T>[], x instanceof @B B @C [].x, x instanceof B @B [] @C [].x, x instanceof @B int.x})"#,
                 ),
+            ),
+            (
+                r#"@A(x instanceof @B B[]<T>)"#,
+                Ok(r#"@A(x instanceof B @B []<T>)"#),
+            ),
+            (
+                r#"@A(x instanceof @B B[]<T>.x)"#,
+                Ok(r#"@A(x instanceof B @B []<T>.x)"#),
             ),
             (
                 r#"@A({(List<@B T>) x, (List<@B ?>) x, (List<? extends @B T>) x, (List<x.@B Y>) x})"#,
