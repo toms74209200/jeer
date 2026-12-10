@@ -2099,7 +2099,6 @@ impl<'a> Visitor<'a> {
                         DeclaredHead::Type(Type {
                             base:
                                 Base {
-                                    annotations,
                                     kind:
                                         BaseKind::Class(ClassType {
                                             name:
@@ -2109,6 +2108,7 @@ impl<'a> Visitor<'a> {
                                                 },
                                             ..
                                         }),
+                                    ..
                                 },
                             ..
                         })
@@ -2117,7 +2117,6 @@ impl<'a> Visitor<'a> {
                                 Type {
                                     base:
                                         Base {
-                                            annotations,
                                             kind:
                                                 BaseKind::Class(ClassType {
                                                     name:
@@ -2127,6 +2126,7 @@ impl<'a> Visitor<'a> {
                                                         },
                                                     ..
                                                 }),
+                                            ..
                                         },
                                     ..
                                 },
@@ -2134,9 +2134,7 @@ impl<'a> Visitor<'a> {
                         },
                     ),
                     Named::Name { name, .. },
-                ) if annotations.is_empty()
-                    && &self.source[name.token.start..name.token.end] != "var" =>
-                {
+                ) if &self.source[name.token.start..name.token.end] != "var" => {
                     self.token(&var.token, ZERO, None)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     None
