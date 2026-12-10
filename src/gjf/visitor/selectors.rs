@@ -3,6 +3,7 @@ use super::declarations::NODE;
 use super::expressions::{self, Argued, Head, Indexed, Link, TypeArgued};
 use super::pretty;
 use super::primaries::{AnnotatedType, Primary, TypeHead};
+use super::types::TypeAnnotations;
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::creators::Inner;
@@ -809,7 +810,7 @@ impl<'a> Visitor<'a> {
                 self.sync_start(underlying)
             }
             _ => {
-                self.type_annotations(annotations, annotated)?;
+                self.type_annotations(TypeAnnotations::Own(annotations), annotated)?;
                 self.typed_qualifier(qualifying, qualifier)
             }
         }

@@ -4,6 +4,7 @@ use super::expressions::{self, Argued, Link};
 use super::selectors::{Base, Leader, Named, Qualifying, Referenced};
 use super::types::ClassArguments;
 use super::types::TYPE_ARGUMENTS;
+use super::types::TypeAnnotations;
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -409,7 +410,11 @@ impl<'a> Visitor<'a> {
                 self.do_not_hug(&argued)?;
             }
             self.sync(created)?;
-            self.typed_class_type(&instance.annotations, &instance.class, created)?;
+            self.typed_class_type(
+                TypeAnnotations::Own(&instance.annotations),
+                &instance.class,
+                created,
+            )?;
             self.arguments(&argued, PLUS_FOUR, ZERO)?;
         }
         self.builder.add(CLOSE)?;
