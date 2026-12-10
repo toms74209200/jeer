@@ -87,7 +87,7 @@ const TERM3: OneOf = OneOf(&[
 ]);
 
 #[derive(Clone, Copy)]
-pub(super) struct TermGrammar;
+struct TermGrammar;
 
 impl Grammar for TermGrammar {
     type Output = Term;
