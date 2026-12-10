@@ -184,40 +184,37 @@ impl Grammar for TypeTestTarget {
         )
         .run(input)?;
         let (modified, modifiers) = modifiers;
-        let reference = |rest: Input<'a>| match rest.current().map(|lexeme| lexeme.token.kind) {
+        let reference = |first: Dimension, rest: Input<'a>| match rest
+            .current()
+            .map(|lexeme| lexeme.token.kind)
+        {
             Some(TokenKind::Punct(Punct::ColonColon)) => {
                 let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
                 Ok((
-                    Some(Referenced {
-                        rest: selectors,
-                        postfixes,
-                    }),
+                    (
+                        Dimension {
+                            annotations: Vec::new(),
+                            ..first
+                        },
+                        Some(Referenced {
+                            rest: selectors,
+                            postfixes,
+                        }),
+                    ),
                     rest,
                 ))
             }
-            _ => Ok((None, rest)),
-        };
-        let dropping = |referenced: &Option<Referenced>, bracket: Dimension| match referenced {
-            Some(_) => Dimension {
-                annotations: Vec::new(),
-                ..bracket
-            },
-            None => bracket,
+            _ => Ok(((first, None), rest)),
         };
         let (ty, rest) = match ty.ending() {
             Ending::Void(void) => (TestedType::Void(void), rest),
             Ending::Closed(Unrestricted(ty)) => {
-                let (referenced, rest) = reference(rest)?;
-                let mut first = ty.dimensions;
-                let after = first.split_off(1);
+                let mut after = ty.dimensions;
+                let ((first, referenced), rest) = reference(after.remove(0), rest)?;
                 (
                     TestedType::Type {
                         ty: Unrestricted(Type {
-                            dimensions: first
-                                .into_iter()
-                                .map(|bracket| dropping(&referenced, bracket))
-                                .chain(after)
-                                .collect(),
+                            dimensions: std::iter::once(first).chain(after).collect(),
                             ..ty
                         }),
                         arguments: None,
@@ -246,17 +243,8 @@ impl Grammar for TypeTestTarget {
                 ) = TypeRestGrammar.run(rest).map_err(commit)?;
                 let ((bracketed, referenced), rest) = match bracketed {
                     Some(Bracketed { first, dimensions }) => {
-                        let (referenced, rest) = reference(rest)?;
-                        (
-                            (
-                                Some(Bracketed {
-                                    first: dropping(&referenced, first),
-                                    dimensions,
-                                }),
-                                referenced,
-                            ),
-                            rest,
-                        )
+                        let ((first, referenced), rest) = reference(first, rest)?;
+                        ((Some(Bracketed { first, dimensions }), referenced), rest)
                     }
                     None => ((None, None), rest),
                 };
