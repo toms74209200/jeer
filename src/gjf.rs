@@ -284,6 +284,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/pattern-var-type-named-var/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/type-test-var-array-select/input.java"),
+                include_str!("../tests/fixtures/gjf/type-test-var-array-select/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/parameter-primitive-selects/input.java"),
                 include_str!("../tests/fixtures/gjf/parameter-primitive-selects/expected.java"),
             ),
