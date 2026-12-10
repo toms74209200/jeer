@@ -519,6 +519,8 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                 suffix,
                 decoded,
             ),
+            Head::Switch(switch) => assigned(&switch.selector.expression, NO_PREC, decoded)
+                .map(|selector| format!("switch ({selector}) {{\n")),
             _ => Err(Unprinted),
         }
         .and_then(|printed| selected(printed, rest, decoded)),
@@ -1155,7 +1157,10 @@ mod tests {
                 ),
             ),
             (r#"@A((int x) -> x)"#, Err(Unprinted)),
-            (r#"@A(switch (x) { default -> 1; })"#, Err(Unprinted)),
+            (
+                r#"@A({switch (x) { default -> 1; }, switch ((x)) {}, switch (x = 1) { case 1 -> 2; }.y})"#,
+                Ok("@A({switch (x) {\n, switch ((x)) {\n, switch (x = 1) {\n.y})"),
+            ),
             (r#"@A(new int[0])"#, Err(Unprinted)),
             (r#"@A(new X())"#, Err(Unprinted)),
             (r#"@A(this())"#, Err(Unprinted)),
