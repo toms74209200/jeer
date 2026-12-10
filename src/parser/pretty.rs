@@ -14,6 +14,7 @@ use crate::parser::modifiers::{
 use crate::parser::names::{self, Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
 use crate::parser::patterns::{Components, Pattern};
+use crate::parser::recovered::{Applied, Named, Recovered, Selector, Tail};
 use crate::parser::selectors::{
     Call, Dotted, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest, Segment,
     Select, SuperSuffix,
@@ -49,6 +50,52 @@ impl TryFrom<Tree<'_>> for String {
 
     fn try_from(Tree(ty, decoded): Tree<'_>) -> Result<Self, Unprinted> {
         tested_type(ty, decoded)
+    }
+}
+
+pub(super) struct Tailed<'a>(
+    pub(super) String,
+    pub(super) &'a Tail,
+    pub(super) &'a Translated,
+);
+
+impl TryFrom<Tailed<'_>> for String {
+    type Error = Unprinted;
+
+    fn try_from(Tailed(printed, tail, decoded): Tailed<'_>) -> Result<Self, Unprinted> {
+        tail.selectors
+            .iter()
+            .try_fold(printed, |printed, selector| match selector {
+                Selector::Parsed(rest) => selected(printed, std::slice::from_ref(rest), decoded),
+                Selector::Recovered(Recovered::Select(named, called)) => {
+                    let name = match named {
+                        Named::Erroneous => "<error>".to_owned(),
+                        Named::Spelled(name) => decoded.decoded(name.token.start, name.token.end),
+                    };
+                    match called {
+                        Applied::Field => Ok(format!("{printed}.{name}")),
+                        Applied::Called(arguments, call) => applied(
+                            format!("{printed}.{}{name}", explicit(arguments.as_ref(), decoded)?),
+                            call,
+                            decoded,
+                        ),
+                        Applied::Uncalled(arguments) => Ok(format!(
+                            "{printed}.{}{name}()",
+                            explicit(Some(arguments), decoded)?
+                        )),
+                    }
+                }
+                Selector::Recovered(Recovered::Super(arguments)) => Ok(format!(
+                    "{printed}.{}super()",
+                    explicit(arguments.as_ref(), decoded)?
+                )),
+                Selector::Recovered(Recovered::Index) => Ok(format!("{printed}[(ERROR)]")),
+            })
+            .map(|printed| {
+                tail.postfixes.iter().fold(printed, |printed, operator| {
+                    printed + &decoded.decoded(operator.token.start, operator.token.end)
+                })
+            })
     }
 }
 
