@@ -623,11 +623,6 @@ fn declaration(parameter: &Explicit, decoded: &Translated) -> Result<String, Unp
         .iter()
         .chain(own)
         .map(|dimension| dimension.annotations.as_slice())
-        .chain(
-            varargs
-                .iter()
-                .map(|(annotations, _)| annotations.as_slice()),
-        )
         .collect::<Vec<&[Annotation]>>();
     let brackets = |levels: &[&[Annotation]]| {
         levels
@@ -642,20 +637,26 @@ fn declaration(parameter: &Explicit, decoded: &Translated) -> Result<String, Unp
     };
     let name = name.as_ref().ok_or(Unprinted)?;
     let modifiers = modified(modifiers, "\n", decoded)?;
-    match (varargs, levels.split_first()) {
-        (Some(_), Some((outer, inner))) => Ok(format!(
-            "{modifiers}{base}{}{}... {}",
-            brackets(inner)?,
-            match outer {
-                [] => String::new(),
-                outer => format!(" {}", annotated(outer, decoded)?),
-            },
-            match name.token.kind {
-                TokenKind::Keyword(Keyword::Underscore) => String::new(),
-                _ => decoded.decoded(name.token.start, name.token.end),
-            }
-        )),
-        (_, _) => Ok(format!(
+    match varargs {
+        Some((annotations, _)) => {
+            let (outer, inner) = match levels.split_first() {
+                Some((outer, inner)) => (*outer, [inner, &[annotations.as_slice()]].concat()),
+                None => (annotations.as_slice(), Vec::new()),
+            };
+            Ok(format!(
+                "{modifiers}{base}{}{}... {}",
+                brackets(&inner)?,
+                match outer {
+                    [] => String::new(),
+                    outer => format!(" {}", annotated(outer, decoded)?),
+                },
+                match name.token.kind {
+                    TokenKind::Keyword(Keyword::Underscore) => String::new(),
+                    _ => decoded.decoded(name.token.start, name.token.end),
+                }
+            ))
+        }
+        None => Ok(format!(
             "{modifiers}{base}{} {}",
             brackets(&levels)?,
             decoded.decoded(name.token.start, name.token.end)
