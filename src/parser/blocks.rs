@@ -4,7 +4,7 @@ use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, en
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Failure, Grammar, Here, IDENTIFIER, Input, Is,
     LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
-    Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+    Proposition, PushBack, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
@@ -257,7 +257,7 @@ impl Grammar for Classify {
                             Seq(
                                 Opt(Arguments),
                                 Seq(
-                                    TypeRestGrammar,
+                                    TypeRestGrammar(PushBack::Refused),
                                     Alt(
                                         Map(Peek(COLON_COLON), |()| Decision::Expression),
                                         Map(Here, |_| Decision::Type),
