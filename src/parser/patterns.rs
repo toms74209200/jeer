@@ -5,7 +5,7 @@ use super::grammar::{
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
-use super::types::{Annotated, Restriction, TYPE_OR_VOID, TypeOrVoid};
+use super::types::{Annotated, ArgumentType, Restriction, SELECTED_TYPE_OR_VOID, TypeOrVoid};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone, Copy)]
@@ -103,7 +103,8 @@ pub(super) fn patterned<'a>(
             Map(Any, |underscore| Pattern::Any { underscore }).run(input)
         }
         _ => {
-            let (ty, after) = TYPE_OR_VOID.run(input)?;
+            let (selection, after) = SELECTED_TYPE_OR_VOID.run(input)?;
+            let ArgumentType { ty, rest: selected } = selection.into();
             match (ty.restriction(), position) {
                 (Restriction::Unrestricted, _)
                 | (Restriction::Var(..), PatternPosition::Component) => {}
@@ -132,7 +133,7 @@ pub(super) fn patterned<'a>(
                             Pattern::Record {
                                 modifiers: read,
                                 ty,
-                                rest: TypeRest::default(),
+                                rest: selected,
                                 components: Box::new(components),
                             },
                             rest,
@@ -145,7 +146,7 @@ pub(super) fn patterned<'a>(
                         Pattern::Binding {
                             modifiers: read,
                             ty,
-                            rest: TypeRest::default(),
+                            rest: selected,
                             name,
                         },
                         rest,
