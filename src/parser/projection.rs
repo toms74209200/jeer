@@ -8,7 +8,9 @@ use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Closing, Lexeme};
 use super::instanceof::{Referenced, Target, Tested, TestedType, TypeRest};
-use super::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters};
+use super::lambdas::{
+    Body, Declarations, Enclosed, Explicit, Implicit, Lambda, Listed, Parameters,
+};
 use super::modifiers::Annotation;
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
 use super::operators::{Assigned, Conditioned, Operand, Operation};
@@ -1685,16 +1687,18 @@ impl From<Lambda> for Tree {
         let parameters = match lambda.parameters {
             Parameters::Single(name) => vec![Piece::Token(name)],
             Parameters::Implicit(enclosed) => enclosed.into(),
-            Parameters::Explicit(enclosed) => match *enclosed {
-                Enclosed {
+            Parameters::Explicit(declarations) => match *declarations {
+                Declarations {
                     open,
                     listed: None,
                     close,
+                    ..
                 } => vec![Piece::Token(open), Piece::Token(close)],
-                Enclosed {
+                Declarations {
                     open,
                     listed: Some(listed),
                     close,
+                    ..
                 } => Enclosed {
                     open,
                     listed,

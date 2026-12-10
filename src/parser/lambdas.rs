@@ -36,7 +36,15 @@ pub(super) type Listed<P> = (P, Vec<(Lexeme, P)>);
 pub(crate) enum Parameters {
     Single(Lexeme),
     Implicit(Enclosed<Listed<Implicit>>),
-    Explicit(Box<Enclosed<Option<Listed<Explicit>>>>),
+    Explicit(Box<Declarations>),
+}
+
+#[derive(Clone)]
+pub(crate) struct Declarations {
+    pub(crate) open: Lexeme,
+    pub(crate) listed: Option<Listed<Explicit>>,
+    pub(crate) kind: Option<Kind>,
+    pub(crate) close: Lexeme,
 }
 
 #[derive(Clone)]
@@ -71,7 +79,7 @@ enum Start {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Var,
     Explicit,
     Implicit,
@@ -430,10 +438,20 @@ impl Grammar for ExplicitParameters {
             }
         };
         match classified {
-            Classified::Empty | Classified::Uniform(_) => Ok((
-                Parameters::Explicit(Box::new(Enclosed {
+            Classified::Empty => Ok((
+                Parameters::Explicit(Box::new(Declarations {
                     open,
                     listed,
+                    kind: None,
+                    close,
+                })),
+                rest,
+            )),
+            Classified::Uniform(kind) => Ok((
+                Parameters::Explicit(Box::new(Declarations {
+                    open,
+                    listed,
+                    kind: Some(kind),
                     close,
                 })),
                 rest,

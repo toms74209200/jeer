@@ -6,7 +6,9 @@ use crate::parser::creators::{
 use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
-use crate::parser::lambdas::{Body, Enclosed, Explicit, Implicit, Lambda, Parameters};
+use crate::parser::lambdas::{
+    Body, Declarations, Enclosed, Explicit, Implicit, Kind, Lambda, Parameters,
+};
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
@@ -546,50 +548,23 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                     .map(|Implicit { name }| name.as_ref().map(named).ok_or(Unprinted))
                     .collect::<Result<Vec<String>, Unprinted>>()
                     .map(|names| names.join(",")),
-                Parameters::Explicit(enclosed) => match &enclosed.listed {
-                    None => Ok(String::new()),
-                    Some((first, others)) => {
+                Parameters::Explicit(declarations) => match declarations.as_ref() {
+                    Declarations { listed: None, .. } => Ok(String::new()),
+                    Declarations {
+                        listed: Some((first, others)),
+                        kind,
+                        ..
+                    } => {
                         let parameters = std::iter::once(first)
                             .chain(others.iter().map(|(_, parameter)| parameter));
-                        match first {
-                            Explicit {
-                                declared:
-                                    TypeOrVoid::Type(Type {
-                                        base:
-                                            Base {
-                                                annotations,
-                                                kind:
-                                                    BaseKind::Class(ClassType {
-                                                        name:
-                                                            TypeName {
-                                                                kind: NameKind::Var,
-                                                                ..
-                                                            },
-                                                        arguments: None,
-                                                        members,
-                                                    }),
-                                            },
-                                        dimensions,
-                                    }),
-                                rest: TypeRest { selected, .. },
-                                varargs: None,
-                                name: Some(_),
-                                dimensions: trailing,
-                                ..
-                            } if annotations.is_empty()
-                                && members.is_empty()
-                                && dimensions.is_empty()
-                                && selected.is_empty()
-                                && trailing.is_empty() =>
-                            {
-                                parameters
-                                    .map(|Explicit { name, .. }| {
-                                        name.as_ref().map(named).ok_or(Unprinted)
-                                    })
-                                    .collect::<Result<Vec<String>, Unprinted>>()
-                                    .map(|names| names.join(","))
-                            }
-                            _ => parameters
+                        match kind {
+                            Some(Kind::Var) => parameters
+                                .map(|Explicit { name, .. }| {
+                                    name.as_ref().map(named).ok_or(Unprinted)
+                                })
+                                .collect::<Result<Vec<String>, Unprinted>>()
+                                .map(|names| names.join(",")),
+                            Some(Kind::Explicit | Kind::Implicit) | None => parameters
                                 .map(|parameter| declaration(parameter, decoded))
                                 .collect::<Result<Vec<String>, Unprinted>>()
                                 .map(|parameters| parameters.join(", ")),
