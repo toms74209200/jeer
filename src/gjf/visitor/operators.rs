@@ -4,11 +4,10 @@ use super::declarations::NODE;
 use super::declared::DeclaredType;
 use super::expressions::Items;
 use super::types::{ANNOTATION, TypeAnnotations};
-use super::{CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
+use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Target, TestedType};
-use crate::parser::modifiers::Modifier;
 use crate::parser::operators::{Assigned, Conditioned, Operation};
 use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::BaseKind;
@@ -183,9 +182,22 @@ impl<'a> Visitor<'a> {
                 TestedType::Void(void) => self.typed_type_test(
                     left,
                     keyword,
-                    &tested.modifiers.modifiers,
                     node,
-                    |visitor, _, target| visitor.typed_type_or_void(void.as_ref(), target),
+                    |visitor, annotation_nodes, target| {
+                        visitor.type_annotations(
+                            TypeAnnotations::Moved(
+                                tested
+                                    .modifiers
+                                    .modifiers
+                                    .iter()
+                                    .filter_map(ANNOTATION)
+                                    .zip(annotation_nodes)
+                                    .collect(),
+                            ),
+                            target,
+                        )?;
+                        visitor.typed_type_or_void(void.as_ref(), target)
+                    },
                 ),
                 TestedType::Type {
                     ty,
@@ -193,7 +205,7 @@ impl<'a> Visitor<'a> {
                     rest,
                     referenced: None,
                 } if tested.modifiers.modifiers.is_empty() => {
-                    self.typed_type_test(left, keyword, &[], node, |visitor, _, target| {
+                    self.typed_type_test(left, keyword, node, |visitor, _, target| {
                         visitor.typed_type_or_void(
                             DeclaredType::Tested {
                                 ty: ty.as_ref(),
@@ -219,7 +231,6 @@ impl<'a> Visitor<'a> {
                     self.typed_type_test(
                         left,
                         keyword,
-                        &[],
                         node,
                         |visitor, annotation_nodes, target| {
                             visitor.typed_type_annotated_by(
@@ -242,27 +253,21 @@ impl<'a> Visitor<'a> {
             },
             Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => {
                 match DeclaredType::tested(&tested.ty) {
-                    Some(ty) => {
-                        self.typed_type_test(left, keyword, &[], node, |visitor, _, pattern| {
-                            visitor.typed_binding(&tested.modifiers, ty, name, pattern)
-                        })
-                    }
+                    Some(ty) => self.typed_type_test(left, keyword, node, |visitor, _, pattern| {
+                        visitor.typed_binding(&tested.modifiers, ty, name, pattern)
+                    }),
                     None => self.scan(node),
                 }
             }
             Operation::TypeTest(left, keyword, Target::Record(tested, components)) => {
                 match DeclaredType::tested(&tested.ty) {
-                    Some(ty) => {
-                        self.typed_type_test(left, keyword, &[], node, |visitor, _, pattern| {
-                            visitor.typed_record_pattern(
-                                components,
-                                pattern,
-                                |visitor, deconstructor| {
-                                    visitor.typed_type_or_void(ty, deconstructor)
-                                },
-                            )
-                        })
-                    }
+                    Some(ty) => self.typed_type_test(left, keyword, node, |visitor, _, pattern| {
+                        visitor.typed_record_pattern(
+                            components,
+                            pattern,
+                            |visitor, deconstructor| visitor.typed_type_or_void(ty, deconstructor),
+                        )
+                    }),
                     None => self.scan(node),
                 }
             }
@@ -273,7 +278,6 @@ impl<'a> Visitor<'a> {
         &mut self,
         left: &'a Operation,
         keyword: &'a Lexeme,
-        annotations: &'a [Modifier],
         node: &'a Node,
         visit: impl FnOnce(&mut Self, Vec<&'a Node>, &'a Node) -> Result<(), Unformatted>,
     ) -> Result<(), Unformatted> {
@@ -292,14 +296,6 @@ impl<'a> Visitor<'a> {
             .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
             .filter(|child| child.kind == NodeKind::Annotation)
             .collect();
-        for (modifier, annotation_node) in annotations.iter().zip(annotation_nodes.iter().copied())
-        {
-            let Modifier::Annotation(annotation) = modifier else {
-                return Err(Unformatted::Deferred);
-            };
-            self.typed_annotation(annotation, annotation_node)?;
-            self.builder.add(FILL_SPACE)?;
-        }
         visit(self, annotation_nodes, target)?;
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)
