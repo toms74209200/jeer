@@ -1,6 +1,9 @@
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
-use crate::parser::creators::{Created, Creator, Inner, Instance};
+use crate::parser::creators::{
+    ArrayInitializer, Created, Creator, Elements as ArrayElements, Inner, Instance,
+};
+use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
 use crate::parser::lambdas::{Body, Enclosed, Implicit, Lambda, Parameters};
@@ -862,7 +865,70 @@ fn creation(creator: &Creator, decoded: &Translated) -> Result<String, Unprinted
             None => created,
             Some(_) => format!("{created}{{\n"),
         }),
-        _ => Err(Unprinted),
+        Created::Initialized {
+            base,
+            first,
+            more,
+            initializer,
+        } => Ok(format!(
+            "new {}{}{}{}",
+            based(base, decoded)?,
+            bracketed(std::slice::from_ref(first), decoded)?,
+            bracketed(more, decoded)?,
+            initialized(initializer, decoded)?
+        )),
+        Created::Sized {
+            base,
+            first,
+            more,
+            empty,
+        } => std::iter::once(first)
+            .chain(more)
+            .map(|sized| {
+                Ok(format!(
+                    "{}[{}]",
+                    match sized.annotations.as_slice() {
+                        [] => String::new(),
+                        annotations => format!(" {}", annotated(annotations, decoded)?),
+                    },
+                    assigned(&sized.size, NO_PREC, decoded)?
+                ))
+            })
+            .collect::<Result<Vec<String>, Unprinted>>()
+            .and_then(|sizes| {
+                Ok(format!(
+                    "new {}{}{}",
+                    based(base, decoded)?,
+                    sizes.concat(),
+                    bracketed(empty, decoded)?
+                ))
+            }),
+    }
+}
+
+fn based(base: &Base<CreatorArguments>, decoded: &Translated) -> Result<String, Unprinted> {
+    let Base { annotations, kind } = base;
+    Ok(format!(
+        "{}{}",
+        annotated(annotations, decoded)?,
+        match kind {
+            BaseKind::Primitive(keyword) => decoded.decoded(keyword.token.start, keyword.token.end),
+            BaseKind::Class(class) => class_created(class, decoded)?,
+        }
+    ))
+}
+
+fn initialized(initializer: &ArrayInitializer, decoded: &Translated) -> Result<String, Unprinted> {
+    match &initializer.elements {
+        ArrayElements::Empty | ArrayElements::Comma(_) => Ok("{}".to_owned()),
+        ArrayElements::Listed { first, rest, .. } => std::iter::once(first.as_ref())
+            .chain(rest.iter().map(|(_, element)| element))
+            .map(|element| match element {
+                Initializer::Array(nested) => initialized(nested, decoded),
+                Initializer::Expression(expression) => assigned(expression, NO_PREC, decoded),
+            })
+            .collect::<Result<Vec<String>, Unprinted>>()
+            .map(|elements| format!("{{{}}}", elements.join(", "))),
     }
 }
 
@@ -946,7 +1012,7 @@ mod tests {
 
     #[test]
     fn when_try_from_printing_with_each_annotation_then_returns_gjf_s_text_or_unprinted() {
-        let cases: [(&str, Result<&str, Unprinted>); 68] = [
+        let cases: [(&str, Result<&str, Unprinted>); 69] = [
             (
                 r#"@A({(int @B []) x, (int @B [] @C []) x, (int[] @B []) x, (String @B @C []) x, (@B int @C []) x})"#,
                 Ok(
@@ -1234,7 +1300,18 @@ mod tests {
                     "@A({new X(), new <T, U>X<V>(1, y), new @B a.X(), new a.@B X<?>.Y<>(), new X<>().y, new X(){\n})",
                 ),
             ),
-            (r#"@A(new int[0])"#, Err(Unprinted)),
+            (
+                r#"@A({new int[0], new int[x = 1][y()][], new @B int @C [0] @D [] @E [], new a.X<T>[0].length, new X<T>.Y[1 + 2]})"#,
+                Ok(
+                    r#"@A({new int[0], new int[x = 1][y()][], new @B int @C [0] @D [] @E [], new a.X<T>[0].length, new X<T>.Y[1 + 2]})"#,
+                ),
+            ),
+            (
+                r#"@A({new int[] {1, 2}, new int[][] {{1}, {}, {,}, x = 1}, new int @B [] @C [] {}, new X[] {,}, new int[] {1}[0]})"#,
+                Ok(
+                    r#"@A({new int[]{1, 2}, new int[][]{{1}, {}, {}, x = 1}, new int @B [] @C []{}, new X[]{}, new int[]{1}[0]})"#,
+                ),
+            ),
             (r#"@A(this())"#, Err(Unprinted)),
             (r#"@A(<T>this())"#, Err(Unprinted)),
             (r#"@A(x().super())"#, Err(Unprinted)),
