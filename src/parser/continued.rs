@@ -3,8 +3,8 @@ use super::grammar::{
 };
 use super::instanceof::{Target, TypeTestTarget};
 use super::operators::{
-    ASSIGN, Assigned, Assignment, COLON, Conditional, Conditioned, INSTANCEOF, Operand, Operator,
-    QUESTION, Step as Stepping, Stepped, UNARY,
+    ASSIGN, Assigned, Assignment, Branches as Forks, COLON, Conditional, Conditioned, INSTANCEOF,
+    Operand, Operator, QUESTION, Step as Stepping, Stepped, UNARY,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -53,7 +53,7 @@ pub(super) struct Continued {
 #[derive(Clone)]
 pub(super) struct Operated {
     pub(super) steps: Vec<Stepped>,
-    pub(super) branches: Option<super::operators::Branches>,
+    pub(super) branches: Option<Forks>,
     pub(super) value: Option<(Lexeme, Box<Assigned>)>,
 }
 
@@ -228,13 +228,11 @@ impl Grammar for OperatedGrammar {
             ),
             |(steps, (branches, value)): (Vec<Stepped>, (Option<Branched>, Valued))| Operated {
                 steps,
-                branches: branches.map(|(question, (then, (colon, otherwise)))| {
-                    super::operators::Branches {
-                        question,
-                        then: Box::new(then),
-                        colon,
-                        otherwise: Box::new(otherwise),
-                    }
+                branches: branches.map(|(question, (then, (colon, otherwise)))| Forks {
+                    question,
+                    then: Box::new(then),
+                    colon,
+                    otherwise: Box::new(otherwise),
                 }),
                 value: value.map(|(operator, value)| (operator, Box::new(value))),
             },
