@@ -1,4 +1,4 @@
-rule = "No file of the dev corpus that matched the oracle at the merge-base stops matching (docs/development.md §3: diff against pinned Spotless, regression corpus, idempotency)."
+rule = "No file of the dev corpus that matched the oracle at the merge-base stops matching."
 check = "corpus"
 transitions = ["task"]
 paths = ["scripts/brief.sh", "**.rs", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "corpus/**", "oracle/**", "scripts/corpus-diff.sh", "scripts/oracle.sh", "scripts/fetch-corpus.sh"]

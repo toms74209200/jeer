@@ -1,4 +1,4 @@
-rule = "The tokens a task spends are observed: scripts/token-usage.sh sums the branch's usage from the session transcripts into out/token-usage/<branch>.json and prints the <!-- token-usage {...} --> line the PR body carries; CI records it in the open issue labelled token-usage-records (docs/development.md §8.7 and §8.1)."
+rule = "The tokens a task spends are observed: scripts/token-usage.sh sums the branch's usage from the session transcripts into out/token-usage/<branch>.json and prints the <!-- token-usage {...} --> line the PR body carries; CI records it in the open issue labelled token-usage-records."
 check = "token-usage"
 transitions = ["task"]
 judge = { exit = { other = "workflow-failure" } }

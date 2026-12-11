@@ -1,4 +1,4 @@
-rule = "The code passes rustfmt and clippy with the lints in Cargo.toml, warnings denied (docs/development.md §8.1)."
+rule = "The code passes rustfmt and clippy with the lints in Cargo.toml, warnings denied."
 check = "lint"
 transitions = ["edit", "task", "pr"]
 paths = ["scripts/brief.sh", "**.rs", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/lint.sh", "scripts/check-compiles.sh"]

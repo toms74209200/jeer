@@ -1,4 +1,4 @@
-rule = "Every fixture in tests/fixtures/<profile>/<name>/ without a skip marker passes: jeer gives expected.java and is idempotent on it, or rejects the input as expected.error says (docs/development.md §8.4)."
+rule = "Every fixture in tests/fixtures/<profile>/<name>/ without a skip marker passes: jeer gives expected.java and is idempotent on it, or rejects the input as expected.error says."
 check = "fixtures"
 transitions = ["task", "pr"]
 paths = ["scripts/brief.sh", "**.rs", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tests/fixtures/**", "scripts/test-fixtures.sh"]
