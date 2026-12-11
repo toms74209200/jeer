@@ -2,16 +2,18 @@ use super::grammar::{
     Alt, Failure, Grammar, Input, Lexeme, Many, Map, Miss, OneOf, Opt, Peek, Ran, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
+use super::literals::Negative;
 use super::operators::{
     ASSIGN, Assigned, Assignment, Branches as Forks, COLON, Conditional, Conditioned, INSTANCEOF,
-    INSTANCEOF_PRECEDENCE, Operand, Operation, Operator, QUESTION, Step as Stepping, Stepped,
-    UNARY, resolve,
+    INSTANCEOF_PRECEDENCE, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
+    Stepped, UNARY, resolve,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
 pub(super) enum Term {
     Read(Operand),
+    Prefixed(Lexeme, Box<Term>),
     Erroneous,
 }
 
@@ -152,9 +154,16 @@ impl Grammar for TermGrammar {
     type Output = Term;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Term> {
-        match Peek(TERM3).run(input) {
-            Ok(_) => Map(UNARY, Term::Read).run(input),
-            Err(_) => Ok((Term::Erroneous, input)),
+        match (Peek(Negative).run(input), Peek(TERM3).run(input)) {
+            (Ok(_), _) => Map(UNARY, Term::Read).run(input),
+            (Err(_), Ok(_)) => Alt(
+                Map(Seq(PREFIX, TermGrammar), |(operator, term)| {
+                    Term::Prefixed(operator, Box::new(term))
+                }),
+                Map(UNARY, Term::Read),
+            )
+            .run(input),
+            (Err(_), Err(_)) => Ok((Term::Erroneous, input)),
         }
     }
 }

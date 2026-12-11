@@ -138,7 +138,7 @@ impl Grammar for Operator {
     }
 }
 
-const PREFIX: OneOf = OneOf(&[
+pub(super) const PREFIX: OneOf = OneOf(&[
     TokenKind::Punct(Punct::Plus),
     TokenKind::Punct(Punct::Minus),
     TokenKind::Punct(Punct::PlusPlus),

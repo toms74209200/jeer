@@ -125,6 +125,12 @@ impl TryFrom<Continuing<'_>> for String {
 fn term(term: &Term, decoded: &Translated) -> Result<String, Unprinted> {
     match term {
         Term::Read(read) => operand(read, decoded),
+        Term::Prefixed(operator, read) => self::term(read, decoded).map(|read| {
+            format!(
+                "{}{read}",
+                decoded.decoded(operator.token.start, operator.token.end)
+            )
+        }),
         Term::Erroneous => Ok("(ERROR)".to_owned()),
     }
 }

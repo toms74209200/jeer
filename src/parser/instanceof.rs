@@ -599,7 +599,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 158] = [
+        let cases: [Case; 167] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -755,6 +755,42 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m +",
                 Err((27, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -",
+                Err((29, "Unexpected type tree: B<T>[]::m + -(ERROR) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + !",
+                Err((29, "Unexpected type tree: B<T>[]::m + !(ERROR) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m = ++",
+                Err((30, "Unexpected type tree: B<T>[]::m = ++(ERROR) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m ? c : ~",
+                Err((33, "Unexpected type tree: B<T>[]::m ? c : ~(ERROR) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m[-]",
+                Err((28, "Unexpected type tree: B<T>[]::m[-(ERROR)] (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + - -",
+                Err((31, "Unexpected type tree: B<T>[]::m + --(ERROR) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + - c",
+                Err((31, "Unexpected type tree: B<T>[]::m + -c (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -1",
+                Err((30, "Unexpected type tree: B<T>[]::m + -1 (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -2147483648",
+                Err((39, "Unexpected type tree: B<T>[]::m + -2147483648 (...)")),
             ),
             (
                 "a instanceof @A B<T>[]::m += c = d",
