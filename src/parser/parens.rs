@@ -349,6 +349,32 @@ impl Grammar for Grouping {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Casting(pub(super) Mode);
+
+impl Grammar for Casting {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        match Analyzed(self.0).run(input)? {
+            (Parens::Cast, _) => Ok(Map(
+                Seq(
+                    LEFT_PAREN,
+                    Seq(
+                        UNRESTRICTED_SELECTED_TYPE_OR_VOID,
+                        Many(Seq(AMP, UNRESTRICTED_SELECTED_TYPE_OR_VOID)),
+                    ),
+                ),
+                |_| (),
+            )
+            .run(input)?),
+            (Parens::Parenthesized | Parens::ExplicitLambda(_) | Parens::ImplicitLambda(_), _) => {
+                Err(Miss::Declined)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
