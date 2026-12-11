@@ -4,7 +4,7 @@ use super::blocks::{
     Modifiers, Resource, Statement, StatementExpressions,
 };
 use super::case_labels::{CaseLabel, CaseLabels};
-use super::continued::{Conditioning, Operated};
+use super::continued::{Conditioning, Enclosing, Operated};
 use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Closing, Lexeme};
@@ -14,7 +14,7 @@ use super::lambdas::{
 };
 use super::modifiers::Annotation;
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
-use super::operators::{Assigned, Branches, Conditioned, Operand, Operating, Operation, resolve};
+use super::operators::{Assigned, Branches, Conditioned, Operand, Operating, Operation};
 use super::parens::{Cast, Parenthesized};
 use super::patterns::{Components, Pattern};
 use super::selectors::{
@@ -1905,13 +1905,26 @@ impl Tested {
                             None => referenced,
                             Some(Operated::Conditioned(conditioning, value)) => Tree::from((
                                 match conditioning {
-                                    Conditioning::Stepped(first, steps, forks) => Tree::from((
-                                        resolve(
-                                            referenced,
-                                            std::iter::once(first).chain(steps).collect(),
-                                        ),
-                                        forks,
-                                    )),
+                                    Conditioning::Stepped(innermost, enclosings, forks) => {
+                                        Tree::from((
+                                            std::iter::once(innermost).chain(enclosings).fold(
+                                                referenced,
+                                                |tree, enclosing| match enclosing {
+                                                    Enclosing::Binary(operator, right) => {
+                                                        Tree::binary(
+                                                            tree,
+                                                            operator,
+                                                            Tree::from(*right),
+                                                        )
+                                                    }
+                                                    Enclosing::TypeTest(keyword, target) => {
+                                                        Tree::tested(tree, keyword, target)
+                                                    }
+                                                },
+                                            ),
+                                            forks,
+                                        ))
+                                    }
                                     Conditioning::Branched(forks) => {
                                         Tree::from((referenced, Some(forks)))
                                     }

@@ -110,7 +110,7 @@ const PRECEDENCE: [(Punct, u8); 19] = [
     (Punct::Percent, 10),
 ];
 
-const INSTANCEOF_PRECEDENCE: u8 = 7;
+pub(super) const INSTANCEOF_PRECEDENCE: u8 = 7;
 
 #[derive(Clone, Copy)]
 pub(super) struct Operator;

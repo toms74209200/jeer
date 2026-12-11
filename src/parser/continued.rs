@@ -4,7 +4,8 @@ use super::grammar::{
 use super::instanceof::{Target, TypeTestTarget};
 use super::operators::{
     ASSIGN, Assigned, Assignment, Branches as Forks, COLON, Conditional, Conditioned, INSTANCEOF,
-    Operand, Operator, QUESTION, Step as Stepping, Stepped, UNARY,
+    INSTANCEOF_PRECEDENCE, Operand, Operation, Operator, QUESTION, Step as Stepping, Stepped,
+    UNARY, resolve,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -51,8 +52,14 @@ pub(super) struct Continued {
 }
 
 #[derive(Clone)]
+pub(super) enum Enclosing {
+    Binary(Lexeme, Box<Operation>),
+    TypeTest(Lexeme, Target),
+}
+
+#[derive(Clone)]
 pub(super) enum Conditioning {
-    Stepped(Stepped, Vec<Stepped>, Option<Forks>),
+    Stepped(Enclosing, Vec<Enclosing>, Option<Forks>),
     Branched(Forks),
 }
 
@@ -65,6 +72,41 @@ pub(super) enum Operated {
 type Read = (Lexeme, (Expression, (Option<Lexeme>, Ternary)));
 
 type Branched = (Lexeme, (Assigned, (Lexeme, Conditioned)));
+
+fn enclosed(step: Stepped, steps: Vec<Stepped>) -> (Enclosing, Vec<Enclosing>) {
+    let (innermost, outer) = match step {
+        Stepped::TypeTest(keyword, target) => (Enclosing::TypeTest(keyword, target), steps),
+        Stepped::Binary((operator, level), operand) => {
+            let bound = steps
+                .iter()
+                .position(|step| match step {
+                    Stepped::Binary((_, binding), _) => *binding <= level,
+                    Stepped::TypeTest(..) => INSTANCEOF_PRECEDENCE <= level,
+                })
+                .unwrap_or(steps.len());
+            let mut right = steps;
+            let outer = right.split_off(bound);
+            (
+                Enclosing::Binary(
+                    operator,
+                    Box::new(resolve(Operation::Operand(operand), right)),
+                ),
+                outer,
+            )
+        }
+    };
+    let mut outer = outer.into_iter();
+    (
+        innermost,
+        match outer.next() {
+            None => Vec::new(),
+            Some(next) => {
+                let (enclosing, enclosings) = enclosed(next, outer.collect());
+                std::iter::once(enclosing).chain(enclosings).collect()
+            }
+        },
+    )
+}
 
 const TERM3: OneOf = OneOf(&[
     TokenKind::Punct(Punct::PlusPlus),
@@ -240,7 +282,10 @@ impl Grammar for OperatedGrammar {
                     Alt(
                         Map(
                             Seq(Stepping(UNARY), Seq(Many(Stepping(UNARY)), Opt(forks))),
-                            |(first, (steps, forks))| Conditioning::Stepped(first, steps, forks),
+                            |(first, (steps, forks))| {
+                                let (innermost, enclosings) = enclosed(first, steps);
+                                Conditioning::Stepped(innermost, enclosings, forks)
+                            },
                         ),
                         Map(forks, Conditioning::Branched),
                     ),
