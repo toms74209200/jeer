@@ -1,0 +1,2 @@
+command = "scripts/brief.sh scripts/check-no-edits-on-default-branch.sh"
+size = "small"
