@@ -1,25 +1,25 @@
 use std::marker::PhantomData;
 
 use super::Parser;
+use super::blocks::{BlockStatementGrammar, Unclosed};
 use super::grammar::{
     AT, Accept, Ahead, Alt, Any, COMMA, Close, Cut, DOT, Fail, Failure, Grammar, Input, Is,
     LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition,
-    RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::instanceof::TypeTestTarget;
-use super::lambdas::LambdaHead;
+use super::lambdas::{LambdaHead, RecoveredExplicitParameters};
 use super::operators::{
-    ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Mode, Operator, POSTFIX,
-    PREFIX, QUESTION, UNARY,
+    ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, INSTANCEOF_PRECEDENCE, Mode,
+    Operator, POSTFIX, PREFIX, QUESTION, UNARY,
 };
 use super::parens::{Analyzed, Parens, RIGHT_PAREN};
 use super::projection::{Piece, Tree};
 use super::selectors::{COLON_COLON, RestSelector};
 use super::syntax::NodeKind;
 use super::types::{
-    ARGUMENT, ArgumentType, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, PRIMITIVE, Selection,
-    Selects, TYPE_OR_VOID, TypeGrammar, TypeOrVoidGrammar, UNRESTRICTED_SELECTED_TYPE_OR_VOID,
-    UnrestrictedGrammar,
+    ARGUMENT, ArgumentType, PRIMITIVE, Selection, Selects, TYPE_OR_VOID, TypeGrammar,
+    TypeOrVoidGrammar, UNRESTRICTED_SELECTED_TYPE_OR_VOID, UnrestrictedGrammar,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -273,18 +273,21 @@ const RECOVERED_QUALIDENT: RecoveredQualident = Seq(
     Many(Seq(DOT, Seq(RecoveredAnnotations, Opt(LAX_IDENTIFIER)))),
 );
 
-type RecoveredReference =
-    Seq<OneOf, Seq<Opt<ExpressionArgumentsGrammar>, Opt<Alt<OneOf, Alt<OneOf, OneOf>>>>>;
+type RecoveredReference = Seq<
+    OneOf,
+    Seq<
+        Opt<RecoveredTypeArguments<TypeOrVoidGrammar<TypeGrammar>>>,
+        Opt<Alt<OneOf, Alt<OneOf, OneOf>>>,
+    >,
+>;
 
 const RECOVERED_REFERENCE: RecoveredReference = Seq(
     COLON_COLON,
-    Seq(Opt(EXPRESSION_ARGUMENTS), Opt(Alt(NEW, RECOVERED_NAME))),
+    Seq(
+        Opt(RecoveredTypeArguments(TYPE_OR_VOID)),
+        Opt(Alt(NEW, RECOVERED_NAME)),
+    ),
 );
-
-const STRICT_AFTER_DOT: OneOf = OneOf(&[
-    TokenKind::Punct(Punct::Lt),
-    TokenKind::Keyword(Keyword::Super),
-]);
 
 const CLASS_OR_THIS: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Class),
@@ -321,9 +324,29 @@ const SWITCH: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Switch)]);
 
 const LESS: OneOf = OneOf(&[TokenKind::Punct(Punct::Lt)]);
 
+const INCREMENT: OneOf = OneOf(&[
+    TokenKind::Punct(Punct::PlusPlus),
+    TokenKind::Punct(Punct::MinusMinus),
+]);
+
 const ARROW: Is = Is(Accept::Arrow);
 
 const AMP: OneOf = OneOf(&[TokenKind::Punct(Punct::Amp)]);
+
+const ELLIPSIS: OneOf = OneOf(&[TokenKind::Punct(Punct::Ellipsis)]);
+
+#[derive(Clone, Copy)]
+enum Expressed {
+    Statement,
+    Other(Lexeme),
+    Undecided,
+}
+
+#[derive(Clone, Copy)]
+enum Infix {
+    Binary(Lexeme, u8),
+    TypeTest(Lexeme),
+}
 
 pub(super) enum Annotations {
     Unannotated,
@@ -436,7 +459,7 @@ impl Grammar for RecoveredValue {
                 .run(input)?;
                 Ok(((), after))
             }
-            _ => RecoveredTerm1.run(input),
+            _ => Map(RecoveredTerm1, |_| ()).run(input),
         }
     }
 }
@@ -445,11 +468,12 @@ impl Grammar for RecoveredValue {
 struct RecoveredTerm;
 
 impl Grammar for RecoveredTerm {
-    type Output = ();
+    type Output = Expressed;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        let (_, after) = Seq(RecoveredTerm1, Opt(Seq(ASSIGNMENT, RecoveredTerm))).run(input)?;
-        Ok(((), after))
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Expressed> {
+        let ((expressed, assigned), after) =
+            Seq(RecoveredTerm1, Opt(Seq(ASSIGNMENT, RecoveredTerm))).run(input)?;
+        Ok((assigned.map_or(expressed, |_| Expressed::Statement), after))
     }
 }
 
@@ -457,10 +481,10 @@ impl Grammar for RecoveredTerm {
 struct RecoveredTerm1;
 
 impl Grammar for RecoveredTerm1 {
-    type Output = ();
+    type Output = Expressed;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        let (_, after) = Seq(
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Expressed> {
+        let ((expressed, conditional), after) = Seq(
             RecoveredTerm2,
             Opt(Seq(
                 QUESTION,
@@ -468,7 +492,10 @@ impl Grammar for RecoveredTerm1 {
             )),
         )
         .run(input)?;
-        Ok(((), after))
+        Ok((
+            conditional.map_or(expressed, |(question, _)| Expressed::Other(question)),
+            after,
+        ))
     }
 }
 
@@ -476,10 +503,10 @@ impl Grammar for RecoveredTerm1 {
 struct RecoveredTerm2;
 
 impl Grammar for RecoveredTerm2 {
-    type Output = ();
+    type Output = Expressed;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        let (_, after) = Seq(
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Expressed> {
+        let ((expressed, infixes), after) = Seq(
             RecoveredTerm3,
             Many(Alt(
                 Map(
@@ -487,13 +514,45 @@ impl Grammar for RecoveredTerm2 {
                         INSTANCEOF,
                         Recovering(TypeTestTarget, Seq(RECOVERED_QUALIDENT, RecoveredBrackets)),
                     ),
-                    |_| (),
+                    |(instanceof, ())| Infix::TypeTest(instanceof),
                 ),
-                Map(Seq(Operator, RecoveredTerm3), |_| ()),
+                Map(Seq(Operator, RecoveredTerm3), |((operator, level), _)| {
+                    Infix::Binary(operator, level)
+                }),
             )),
         )
         .run(input)?;
-        Ok(((), after))
+        let level = |infix: &Infix| match infix {
+            Infix::Binary(_, level) => *level,
+            Infix::TypeTest(_) => INSTANCEOF_PRECEDENCE,
+        };
+        let (root, _) = infixes
+            .iter()
+            .zip(infixes.iter().skip(1).map(level).chain([0]))
+            .fold(
+                (expressed, Vec::new()),
+                |(root, mut operators), (infix, next)| {
+                    let root = match (infix, operators.is_empty()) {
+                        (Infix::TypeTest(instanceof), true) => Expressed::Other(*instanceof),
+                        (Infix::TypeTest(_), false) => root,
+                        (Infix::Binary(operator, level), _) => {
+                            operators.push((*operator, *level));
+                            root
+                        }
+                    };
+                    let kept = operators
+                        .iter()
+                        .rposition(|(_, level)| *level < next)
+                        .map_or(0, |at| at + 1);
+                    let reduced = operators.split_off(kept);
+                    let root = match (kept, reduced.first()) {
+                        (0, Some((operator, _))) => Expressed::Other(*operator),
+                        (_, _) => root,
+                    };
+                    (root, operators)
+                },
+            );
+        Ok((root, after))
     }
 }
 
@@ -515,101 +574,114 @@ impl<S: Grammar, R: Grammar<Failure = Failure>> Grammar for Recovering<S, R> {
 struct RecoveredTerm3;
 
 impl Grammar for RecoveredTerm3 {
-    type Output = ();
+    type Output = Expressed;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        let (_, after) = Opt(Alt(
-            Map(Seq(PREFIX, RecoveredTerm3), |_| ()),
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Expressed> {
+        let (expressed, after) = Opt(Alt(
+            Map(Seq(INCREMENT, RecoveredTerm3), |_| Expressed::Statement),
             Alt(
+                Map(Seq(PREFIX, RecoveredTerm3), |(operator, _)| {
+                    Expressed::Other(operator)
+                }),
                 Map(
-                    Seq(
-                        PRIMITIVE,
-                        Seq(RecoveredBrackets, Seq(BRACKETS_SUFFIX, RecoveredRest)),
-                    ),
-                    |_| (),
-                ),
-                Alt(
-                    RecoveredParens,
                     Alt(
                         Map(
-                            Seq(Peek(AT), Seq(RecoveredAnnotations, RecoveredTerm3)),
+                            Seq(
+                                PRIMITIVE,
+                                Seq(RecoveredBrackets, Seq(BRACKETS_SUFFIX, RecoveredRest)),
+                            ),
                             |_| (),
                         ),
                         Alt(
-                            Map(
-                                Seq(
-                                    Peek(Ahead(LAX_IDENTIFIER, ARROW)),
-                                    RecoveredLambda(Seq(Any, ARROW)),
-                                ),
-                                |_| (),
-                            ),
+                            RecoveredParens,
                             Alt(
                                 Map(
-                                    Seq(
-                                        Peek(LAX_IDENTIFIER),
-                                        Recovering(UNARY, Seq(Any, RecoveredSelectors)),
-                                    ),
+                                    Seq(Peek(AT), Seq(RecoveredAnnotations, RecoveredTerm3)),
                                     |_| (),
                                 ),
                                 Alt(
                                     Map(
-                                        Seq(Peek(NEW), Recovering(UNARY, RecoveredCreator)),
+                                        Seq(
+                                            Peek(Ahead(LAX_IDENTIFIER, ARROW)),
+                                            RecoveredLambda(Seq(Any, ARROW)),
+                                        ),
                                         |_| (),
                                     ),
                                     Alt(
                                         Map(
                                             Seq(
-                                                Peek(LITERAL),
-                                                Recovering(UNARY, Seq(Any, RecoveredRest)),
+                                                Peek(LAX_IDENTIFIER),
+                                                Recovering(UNARY, Seq(Any, RecoveredSelectors)),
                                             ),
                                             |_| (),
                                         ),
                                         Alt(
                                             Map(
-                                                Seq(
-                                                    Peek(THIS),
-                                                    Recovering(
-                                                        UNARY,
-                                                        Seq(
-                                                            Any,
-                                                            Seq(
-                                                                Opt(RecoveredArguments),
-                                                                RecoveredRest,
-                                                            ),
-                                                        ),
-                                                    ),
-                                                ),
+                                                Seq(Peek(NEW), Recovering(UNARY, RecoveredCreator)),
                                                 |_| (),
                                             ),
                                             Alt(
                                                 Map(
                                                     Seq(
-                                                        Peek(SUPER),
-                                                        Recovering(
-                                                            UNARY,
-                                                            Seq(
-                                                                Any,
-                                                                Seq(
-                                                                    RecoveredSuperSuffix,
-                                                                    RecoveredRest,
-                                                                ),
-                                                            ),
-                                                        ),
+                                                        Peek(LITERAL),
+                                                        Recovering(UNARY, Seq(Any, RecoveredRest)),
                                                     ),
                                                     |_| (),
                                                 ),
                                                 Alt(
                                                     Map(
                                                         Seq(
-                                                            VOID,
-                                                            Opt(Seq(
-                                                                Peek(DOT),
-                                                                Seq(BRACKETS_SUFFIX, RecoveredRest),
-                                                            )),
+                                                            Peek(THIS),
+                                                            Recovering(
+                                                                UNARY,
+                                                                Seq(
+                                                                    Any,
+                                                                    Seq(
+                                                                        Opt(RecoveredArguments),
+                                                                        RecoveredRest,
+                                                                    ),
+                                                                ),
+                                                            ),
                                                         ),
                                                         |_| (),
                                                     ),
-                                                    Map(Seq(Peek(SWITCH), Cut(UNARY)), |_| ()),
+                                                    Alt(
+                                                        Map(
+                                                            Seq(
+                                                                Peek(SUPER),
+                                                                Recovering(
+                                                                    UNARY,
+                                                                    Seq(
+                                                                        Any,
+                                                                        Seq(
+                                                                            RecoveredSuperSuffix,
+                                                                            RecoveredRest,
+                                                                        ),
+                                                                    ),
+                                                                ),
+                                                            ),
+                                                            |_| (),
+                                                        ),
+                                                        Alt(
+                                                            Map(
+                                                                Seq(
+                                                                    VOID,
+                                                                    Opt(Seq(
+                                                                        Peek(DOT),
+                                                                        Seq(
+                                                                            BRACKETS_SUFFIX,
+                                                                            RecoveredRest,
+                                                                        ),
+                                                                    )),
+                                                                ),
+                                                                |_| (),
+                                                            ),
+                                                            Map(
+                                                                Seq(Peek(SWITCH), Cut(UNARY)),
+                                                                |_| (),
+                                                            ),
+                                                        ),
+                                                    ),
                                                 ),
                                             ),
                                         ),
@@ -618,11 +690,12 @@ impl Grammar for RecoveredTerm3 {
                             ),
                         ),
                     ),
+                    |_| Expressed::Undecided,
                 ),
             ),
         ))
         .run(input)?;
-        Ok(((), after))
+        Ok((expressed.unwrap_or(Expressed::Statement), after))
     }
 }
 
@@ -664,9 +737,11 @@ impl Grammar for RecoveredParens {
                 |_| (),
             )
             .run(input),
-            Parens::ExplicitLambda(explicitly) => {
-                RecoveredLambda(LambdaHead(explicitly.into())).run(input)
-            }
+            Parens::ExplicitLambda(_) => RecoveredLambda(Seq(
+                RecoveredExplicitParameters(RecoveredFormalParameter),
+                Opt(ARROW),
+            ))
+            .run(input),
             Parens::ImplicitLambda(implicitly) => {
                 RecoveredLambda(LambdaHead(implicitly.into())).run(input)
             }
@@ -681,7 +756,84 @@ impl<H: Grammar<Failure = Failure> + Copy> Grammar for RecoveredLambda<H> {
     type Output = ();
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        Recovering(UNARY, Seq(self.0, RecoveredTerm)).run(input)
+        Recovering(
+            UNARY,
+            Seq(
+                self.0,
+                Alt(
+                    Map(Seq(Peek(LEFT_BRACE), RecoveredBlock), |_| ()),
+                    Map(RecoveredTerm, |_| ()),
+                ),
+            ),
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredFormalParameter;
+
+impl Grammar for RecoveredFormalParameter {
+    type Output = Option<Lexeme>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
+        let ((_, (_, (name, ()))), after) = Seq(
+            ModifiersGrammar,
+            Seq(
+                Seq(RECOVERED_CAST_TYPE, Opt(ELLIPSIS)),
+                Seq(Opt(LAX_IDENTIFIER), RecoveredBrackets),
+            ),
+        )
+        .run(input)?;
+        Ok((name, after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredBlock;
+
+impl Grammar for RecoveredBlock {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Seq(
+            LEFT_BRACE,
+            Seq(
+                Many(Seq(Unclosed, Cut(RecoveredBlockStatement))),
+                Opt(Is(Accept::RightBrace)),
+            ),
+        )
+        .run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredBlockStatement;
+
+impl Grammar for RecoveredBlockStatement {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        match BlockStatementGrammar.run(input) {
+            Ok((_, rest)) => Ok(((), rest)),
+            Err(strict) => {
+                let (expressed, after) = RecoveredTerm.run(input)?;
+                match expressed {
+                    Expressed::Statement => Map(SEMICOLON, |_| ()).run(after),
+                    Expressed::Other(term) => Err(Failure {
+                        reason: Reason::Logged(Proposition {
+                            message: Message::NotAStatement,
+                            rule: Rule::Current,
+                            at: term.at,
+                            split: None,
+                        }),
+                        committed: true,
+                    }),
+                    Expressed::Undecided => Err(strict),
+                }
+            }
+        }
     }
 }
 
@@ -747,7 +899,7 @@ impl Grammar for RecoveredSuperSuffix {
                     Seq(
                         Opt(DOT),
                         Seq(
-                            Opt(EXPRESSION_ARGUMENTS),
+                            Opt(RecoveredTypeArguments(TYPE_OR_VOID)),
                             Seq(Opt(RECOVERED_NAME), Opt(RecoveredArguments)),
                         ),
                     ),
@@ -862,28 +1014,43 @@ impl Grammar for RecoveredSelectors {
                         Alt(
                             Map(
                                 Seq(
-                                    Peek(Ahead(DOT, STRICT_AFTER_DOT)),
-                                    Seq(Cut(RestSelector(Mode::Lambdas)), RecoveredRest),
+                                    Peek(Ahead(DOT, CLASS_OR_THIS)),
+                                    Seq(Seq(Any, Any), RecoveredRest),
                                 ),
                                 |_| (),
                             ),
                             Alt(
-                                Map(
-                                    Seq(
-                                        Peek(Ahead(DOT, CLASS_OR_THIS)),
-                                        Seq(Seq(Any, Any), RecoveredRest),
-                                    ),
-                                    |_| (),
-                                ),
+                                Map(Seq(Peek(Ahead(DOT, AT)), Any), |_| ()),
                                 Alt(
-                                    Map(Seq(Peek(Ahead(DOT, AT)), Any), |_| ()),
-                                    Alt(
-                                        Map(
-                                            Seq(DOT, Seq(Opt(LAX_IDENTIFIER), RecoveredSelectors)),
-                                            |_| (),
+                                    Map(
+                                        Seq(
+                                            DOT,
+                                            Seq(
+                                                Opt(RecoveredTypeArguments(TYPE_OR_VOID)),
+                                                Alt(
+                                                    Map(
+                                                        Seq(
+                                                            SUPER,
+                                                            Seq(
+                                                                RecoveredSuperSuffix,
+                                                                RecoveredRest,
+                                                            ),
+                                                        ),
+                                                        |_| (),
+                                                    ),
+                                                    Map(
+                                                        Seq(
+                                                            Opt(LAX_IDENTIFIER),
+                                                            RecoveredSelectors,
+                                                        ),
+                                                        |_| (),
+                                                    ),
+                                                ),
+                                            ),
                                         ),
-                                        RecoveredRest,
+                                        |_| (),
                                     ),
+                                    RecoveredRest,
                                 ),
                             ),
                         ),
@@ -1009,7 +1176,7 @@ impl Grammar for RecoveredInitializer {
         let right_brace = TokenKind::Punct(Punct::RBrace);
         let element = Alt(
             Map(Seq(Peek(LEFT_BRACE), RecoveredInitializer), |_| ()),
-            RecoveredTerm,
+            Map(RecoveredTerm, |_| ()),
         );
         let (_, after) = Seq(
             LEFT_BRACE,

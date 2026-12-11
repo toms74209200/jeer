@@ -229,6 +229,7 @@ pub(super) struct Proposition {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Reason {
     Failed(Proposition),
+    Logged(Proposition),
     Reported(ParseError),
 }
 
@@ -283,7 +284,7 @@ impl Input<'_> {
 impl Scan<'_> {
     pub(super) fn error(&self, failure: Failure) -> ParseError {
         match failure.reason {
-            Reason::Failed(proposition) => self.diagnose(proposition),
+            Reason::Failed(proposition) | Reason::Logged(proposition) => self.diagnose(proposition),
             Reason::Reported(error) => error,
         }
     }

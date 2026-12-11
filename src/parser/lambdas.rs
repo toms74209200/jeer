@@ -484,6 +484,73 @@ impl Grammar for ExplicitParameters {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RecoveredParameter<R>(R);
+
+impl<R: Grammar<Output = Option<Lexeme>, Failure = Failure>> Grammar for RecoveredParameter<R> {
+    type Output = Parameter;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Parameter> {
+        match ExplicitParameter.run(input) {
+            Ok(((_, parameter), rest)) => Ok((parameter, rest)),
+            Err(_) => {
+                let (name, rest) = self.0.run(input)?;
+                Ok((
+                    Parameter::Kind(match name {
+                        Some(_) => Kind::Explicit,
+                        None => Kind::Implicit,
+                    }),
+                    rest,
+                ))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RecoveredExplicitParameters<R>(pub(super) R);
+
+impl<R: Grammar<Output = Option<Lexeme>, Failure = Failure> + Copy> Grammar
+    for RecoveredExplicitParameters<R>
+{
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let parameter = RecoveredParameter(self.0);
+        let ((open, (listed, _)), rest) = Seq(
+            LEFT_PAREN,
+            Seq(
+                Opt(Seq(
+                    Not(TokenKind::Punct(Punct::RParen)),
+                    Seq(parameter, Many(Seq(COMMA, parameter))),
+                )),
+                Opt(RIGHT_PAREN),
+            ),
+        )
+        .run(input)?;
+        let classified = listed.map_or(Classified::Empty, |((), (first, more))| {
+            more.into_iter().fold(
+                classify(Classified::Empty, first),
+                |classified, (_, next)| classify(classified, next),
+            )
+        });
+        let logged = |message, (at, split): Position| Failure {
+            reason: Reason::Logged(Proposition {
+                message,
+                rule: Rule::Current,
+                at,
+                split,
+            }),
+            committed: true,
+        };
+        match classified {
+            Classified::Empty | Classified::Uniform(_) => Ok(((), rest)),
+            Classified::Mixed => Err(logged(Message::InvalidLambdaParameters, (open.at, None))),
+            Classified::VarArray(at) => Err(logged(Message::VarArrayElement, at)),
+        }
+    }
+}
+
 type BodyGrammar = Alt<
     Map<Seq<Peek<Is>, BlockGrammar>, fn(((), Block)) -> Body>,
     Map<Expression, fn(Assigned) -> Body>,
