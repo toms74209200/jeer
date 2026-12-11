@@ -4,7 +4,7 @@ use super::grammar::{
     Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
     Opt, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
-use super::literals::Logs;
+use super::literals::LoggingOverflow;
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
@@ -231,7 +231,7 @@ impl Grammar for TypeTestTarget {
                 };
                 match &modified {
                     PatternModifiers::Annotated(_, Finality::NotFinal) => {
-                        match Logs(Seq(REST, Many(POSTFIX))).run(rest) {
+                        match LoggingOverflow(Seq(REST, Many(POSTFIX))).run(rest) {
                             Ok((((rest_selectors, postfixes), logged), rest)) => {
                                 let parsed = Referenced {
                                     rest: rest_selectors,
@@ -282,7 +282,9 @@ impl Grammar for TypeTestTarget {
                                 }
                             }
                             Err(failure) => {
-                                match Logs(Seq(Recovering, Opt(ContinuedGrammar))).run(rest) {
+                                match LoggingOverflow(Seq(Recovering, Opt(ContinuedGrammar)))
+                                    .run(rest)
+                                {
                                     Ok((((tail, continued), _), rest)) if !follows(rest) => {
                                         let crashed = match continued {
                                             None => Crashed::Innermost(tail),

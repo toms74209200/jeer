@@ -430,9 +430,9 @@ impl Grammar for Hyphened {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Logs<G>(pub(super) G);
+pub(super) struct LoggingOverflow<G>(pub(super) G);
 
-impl<G: Grammar> Grammar for Logs<G> {
+impl<G: Grammar> Grammar for LoggingOverflow<G> {
     type Output = (G::Output, Option<Proposition>);
     type Failure = G::Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (G::Output, Option<Proposition>), G::Failure> {

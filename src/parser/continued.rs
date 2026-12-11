@@ -2,7 +2,7 @@ use super::grammar::{
     Alt, Failure, Grammar, Input, Lexeme, Many, Map, Miss, OneOf, Opt, Peek, Ran, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
-use super::literals::{Logged, Logs, Negative};
+use super::literals::{Logged, LoggingOverflow, Negative};
 use super::operators::{
     ASSIGN, Assigned, Assignment, Branches as Forks, COLON, Conditional, Conditioned, INSTANCEOF,
     INSTANCEOF_PRECEDENCE, Mode, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
@@ -263,7 +263,7 @@ impl Grammar for ContinuedGrammar {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Continued, Miss> {
         Map(
-            Logs(Map(
+            LoggingOverflow(Map(
                 Seq(
                     Peek(Alt(
                         Map(Operator, |(operator, _)| operator),
