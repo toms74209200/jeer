@@ -52,19 +52,19 @@ pub(super) struct Continued {
 }
 
 #[derive(Clone)]
-pub(super) enum Enclosing {
+pub(crate) enum Enclosing {
     Binary(Lexeme, Box<Operation>),
     TypeTest(Lexeme, Target),
 }
 
 #[derive(Clone)]
-pub(super) enum Conditioning {
+pub(crate) enum Conditioning {
     Stepped(Enclosing, Vec<Enclosing>, Option<Forks>),
     Branched(Forks),
 }
 
 #[derive(Clone)]
-pub(super) enum Operated {
+pub(crate) enum Operated {
     Conditioned(Conditioning, Option<(Lexeme, Box<Assigned>)>),
     Assigned((Lexeme, Box<Assigned>)),
 }

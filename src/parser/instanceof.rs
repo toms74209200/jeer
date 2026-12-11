@@ -44,7 +44,7 @@ pub(crate) struct TypeRest {
 pub(crate) struct Referenced {
     pub(crate) rest: Vec<Rest>,
     pub(crate) postfixes: Vec<Lexeme>,
-    pub(super) continued: Option<Box<Operated>>,
+    pub(crate) continued: Option<Box<Operated>>,
 }
 
 enum Tailing {
