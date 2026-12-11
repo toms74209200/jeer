@@ -9,6 +9,7 @@ use super::grammar::{
 };
 use super::instanceof::TypeTestTarget;
 use super::lambdas::{LambdaHead, RecoveredExplicitParameters};
+use super::names::BasicTerm;
 use super::operators::{
     ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Mode, Operating, Operator,
     POSTFIX, PREFIX, QUESTION, Stepped, UNARY, resolve,
@@ -18,8 +19,8 @@ use super::projection::{Piece, Tree};
 use super::selectors::{COLON_COLON, RestSelector};
 use super::syntax::NodeKind;
 use super::types::{
-    ARGUMENT, ArgumentType, PRIMITIVE, Selection, Selects, TYPE_OR_VOID, TypeGrammar,
-    TypeOrVoidGrammar, UNRESTRICTED_SELECTED_TYPE_OR_VOID, UnrestrictedGrammar,
+    ARGUMENT, ArgumentType, DIMENSIONS, Dimension, PRIMITIVE, Selection, Selects, TYPE_OR_VOID,
+    TypeGrammar, TypeOrVoidGrammar, UNRESTRICTED_SELECTED_TYPE_OR_VOID, UnrestrictedGrammar,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -114,10 +115,18 @@ pub(crate) struct Arguments {
 }
 
 #[derive(Clone)]
+pub(crate) struct UnclosedArguments {
+    pub(crate) open: Lexeme,
+    pub(crate) keyword: Lexeme,
+    pub(crate) dimensions: Vec<Dimension>,
+}
+
+#[derive(Clone)]
 pub(crate) struct Annotation {
     pub(crate) at: Lexeme,
     pub(crate) name: QualifiedName,
     pub(crate) arguments: Option<Arguments>,
+    pub(crate) unclosed: Option<UnclosedArguments>,
 }
 
 #[derive(Clone)]
@@ -148,14 +157,7 @@ impl Grammar for AnnotationGrammar {
     type Output = Annotation;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Annotation> {
-        let ((at, (first, rest)), after) = Seq(
-            Any,
-            Seq(
-                Name,
-                Many(Map(Seq(Peek(DOT), Seq(DOT, Name)), |((), segment)| segment)),
-            ),
-        )
-        .run(input)?;
+        let ((at, name), after) = AnnotationHead.run(input)?;
         let (arguments, rest_input) = Opt(Map(
             Seq(
                 Peek(Is(Accept::LeftParen)),
@@ -183,11 +185,74 @@ impl Grammar for AnnotationGrammar {
         Ok((
             Annotation {
                 at,
-                name: QualifiedName { first, rest },
+                name,
                 arguments,
+                unclosed: None,
             },
             rest_input,
         ))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AnnotationHead;
+
+impl Grammar for AnnotationHead {
+    type Output = (Lexeme, QualifiedName);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, QualifiedName)> {
+        let ((at, (first, rest)), after) = Seq(
+            Any,
+            Seq(
+                Name,
+                Many(Map(Seq(Peek(DOT), Seq(DOT, Name)), |((), segment)| segment)),
+            ),
+        )
+        .run(input)?;
+        Ok(((at, QualifiedName { first, rest }), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct UnclosedAnnotation;
+
+impl Grammar for UnclosedAnnotation {
+    type Output = Annotation;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Annotation, Miss> {
+        let ((at, name), after) = AnnotationHead.run(input)?;
+        let (open, after) = Is(Accept::LeftParen).run(after)?;
+        let ((keyword, dimensions), rest) = Seq(PRIMITIVE, DIMENSIONS).run(after)?;
+        Ok((
+            Annotation {
+                at,
+                name,
+                arguments: None,
+                unclosed: Some(UnclosedArguments {
+                    open,
+                    keyword,
+                    dimensions,
+                }),
+            },
+            rest,
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TopLevelAnnotations;
+
+impl Grammar for TopLevelAnnotations {
+    type Output = Vec<Annotation>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Vec<Annotation>> {
+        Many(Alt(
+            Ahead(UnclosedAnnotation, Ahead(IDENTIFIER, Is(Accept::LeftParen))),
+            Map(Seq(Peek(AT), AnnotationGrammar), |((), annotation)| {
+                annotation
+            }),
+        ))
+        .run(input)
     }
 }
 
@@ -1593,11 +1658,26 @@ impl From<Annotation> for Tree {
                         .collect(),
                 })
             });
+        let unclosed = annotation.unclosed.map(|unclosed| {
+            Piece::Tree(Tree {
+                kind: NodeKind::AnnotationArguments,
+                children: vec![
+                    Piece::Token(unclosed.open),
+                    Piece::Tree(Tree::from(BasicTerm::Primitive {
+                        keyword: unclosed.keyword,
+                        dimensions: unclosed.dimensions,
+                        suffix: None,
+                        rest: Vec::new(),
+                    })),
+                ],
+            })
+        });
         Tree {
             kind: NodeKind::Annotation,
             children: [Piece::Token(annotation.at), annotation.name.into()]
                 .into_iter()
                 .chain(arguments)
+                .chain(unclosed)
                 .collect(),
         }
     }

@@ -245,7 +245,7 @@ fn definition<'a>(
             rest
         }
         Some(Start::Member) => {
-            let (member, rest) = MemberGrammar(TypeContext::Class(None)).run(input)?;
+            let (member, rest) = MemberGrammar(TypeContext::TopLevel).run(input)?;
             read.push(Item::Member(Box::new(member)));
             rest
         }
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 177] = [
+        let cases: [Case; 180] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -593,6 +593,22 @@ mod tests {
                 Ok(
                     "(CompilationUnit (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))",
                 ),
+            ),
+            (
+                "<T> @A( int f() {}",
+                Ok(
+                    "(CompilationUnit (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName) (AnnotationArguments (PrimitiveType))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @P @A(long[] f() {}",
+                Ok(
+                    "(CompilationUnit (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (Annotation (QualifiedName) (AnnotationArguments (ArrayType (PrimitiveType) (Dimension)))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "class C { <T> @A( int f() {} }",
+                Err((22, "'.class' expected")),
             ),
             (
                 "@P <T> @Q @R B() {}",
