@@ -1,6 +1,11 @@
 #!/bin/sh
 set -u
 
+if git diff --cached --name-only -- docs | grep -q .; then
+	echo "pre-commit: the staged changes touch docs/; no commit changes docs/" >&2
+	exit 1
+fi
+
 tree=$(mktemp -d) || exit 1
 staged=$(mktemp) || exit 1
 trap 'git worktree remove --force "$tree" >/dev/null 2>&1; rm -rf "$tree" "$staged"' EXIT

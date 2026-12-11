@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 
-# Tests .githooks/pre-commit on a scratch repository: the fixture rule's refusal, which exits before the small checks run,
+# Tests .githooks/pre-commit on a scratch repository: the refusal of a staged change under docs/, the fixture rule's refusal, which exits before the small checks run,
 # the small checks and the diff-coverage check on the staged tree; scripts/check-small.sh there stands in for the small checks, without a build.
 root=$(git rev-parse --show-toplevel) || exit 2
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -87,6 +87,12 @@ small='pre-commit: checks failed on what is staged; every commit must pass them 
 coverage='pre-commit: the staged changes add production lines no small test runs; the test that runs a line is in the commit that adds it'
 covered='diff-coverage: every added line of production code runs in a small test'
 uncovered='diff-coverage: 1 added line(s) of production code no small test runs'
+docs='pre-commit: the staged changes touch docs/; no commit changes docs/'
+
+mkdir -p docs || exit 2
+echo 'text' >docs/design.md
+git add -A || exit 2
+hook refuse docs-staged "$docs" "!$small"
 
 printf 'pub fn base() {}\n// broken\n' >src/lib.rs
 git add -A || exit 2

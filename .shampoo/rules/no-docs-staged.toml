@@ -1,0 +1,4 @@
+rule = "No commit changes docs/: the index holds no change under docs/."
+check = "no-docs-staged"
+transitions = ["edit", "task"]
+judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }
