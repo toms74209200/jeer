@@ -7,6 +7,7 @@ use super::grammar::{
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Flag, Modifiers, ModifiersGrammar};
+use super::operators::Expression;
 use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::selectors::{Call, CallGrammar};
 use super::syntax::NodeKind;
@@ -693,7 +694,7 @@ impl Grammar for EnumConstantGrammar {
                 .run(after);
             }
         };
-        let (arguments, after) = Opt(CallGrammar).run(after)?;
+        let (arguments, after) = Opt(CallGrammar(Expression)).run(after)?;
         let (body, rest) = Opt(Map(
             Seq(Peek(LEFT_BRACE), ClassBodyGrammar(TypeContext::Class(None))),
             |((), body)| body,

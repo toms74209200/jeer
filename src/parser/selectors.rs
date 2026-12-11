@@ -18,12 +18,12 @@ use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) type Explicit = TypeArguments<ArgumentType>;
 
-type Listed = (Box<Assigned>, Vec<(Lexeme, Assigned)>);
+type Listed<A> = (Box<A>, Vec<(Lexeme, A)>);
 
 #[derive(Clone)]
-pub(crate) struct Call {
+pub(crate) struct Call<A = Assigned> {
     pub(crate) open: Lexeme,
-    pub(crate) listed: Option<Listed>,
+    pub(crate) listed: Option<Listed<A>>,
     pub(crate) close: Lexeme,
 }
 
@@ -165,22 +165,21 @@ const NOT_AFTER_TYPE_ARGUMENTS: OneOf = OneOf(&[
 ]);
 
 #[derive(Clone, Copy)]
-pub(super) struct CallGrammar;
+pub(super) struct CallGrammar<G = Expression>(pub(super) G);
 
-impl Grammar for CallGrammar {
-    type Output = Call;
+impl<G: Grammar<Failure = Failure> + Copy> Grammar for CallGrammar<G> {
+    type Output = Call<G::Output>;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Call> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Call<G::Output>> {
         Map(
             Seq(
                 LEFT_PAREN,
                 Seq(
                     Alt(
                         Map(Peek(Is(Accept::RightParen)), |()| None),
-                        Map(
-                            Seq(Expression, Many(Seq(COMMA, Expression))),
-                            |(first, rest)| Some((Box::new(first), rest)),
-                        ),
+                        Map(Seq(self.0, Many(Seq(COMMA, self.0))), |(first, rest)| {
+                            Some((Box::new(first), rest))
+                        }),
                     ),
                     Is(Accept::RightParen),
                 ),
@@ -198,7 +197,7 @@ impl Grammar for CallGrammar {
 pub(super) type ArgumentsGrammar = Alt<CallGrammar, Fail<Call>>;
 
 pub(super) const ARGUMENTS: ArgumentsGrammar = Alt(
-    CallGrammar,
+    CallGrammar(Expression),
     Fail(
         Message::Expected(Accept::LeftParen),
         Rule::Current,
@@ -256,15 +255,17 @@ const REFERENCE: ReferenceGrammar = Map(
 
 type FieldOrCallGrammar = Map<Seq<Name, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> Select>;
 
-const FIELD_OR_CALL: FieldOrCallGrammar =
-    Map(Seq(Name, Opt(CallGrammar)), |(name, call)| match call {
+const FIELD_OR_CALL: FieldOrCallGrammar = Map(
+    Seq(Name, Opt(CallGrammar(Expression))),
+    |(name, call)| match call {
         Some(call) => Select::Invoked(Invoked {
             arguments: None,
             name,
             call,
         }),
         None => Select::Field(name),
-    });
+    },
+);
 
 type SelectGrammar = Alt<
     Map<
@@ -297,7 +298,7 @@ type SuperSuffixGrammar = Alt<
 >;
 
 const SUPER_SUFFIX: SuperSuffixGrammar = Alt(
-    Map(CallGrammar, SuperSuffix::Call),
+    Map(CallGrammar(Expression), SuperSuffix::Call),
     Alt(
         Map(REFERENCE, SuperSuffix::Reference),
         Map(Seq(DOT, SELECT), |(dot, select)| {
@@ -421,7 +422,7 @@ const ILLEGAL_PENDING: Fail<Pending> = Fail(
 );
 
 const PENDING: PendingGrammar = Alt(
-    Map(CallGrammar, Pending::Invoked),
+    Map(CallGrammar(Expression), Pending::Invoked),
     Alt(
         Map(Peek(Ahead(DOT, Not(TokenKind::Identifier))), |()| {
             Pending::Continues
@@ -519,14 +520,17 @@ const AFTER_DOT: AfterDotGrammar = Alt(
                             }
                         },
                     ),
-                    Map(Seq(Name, Opt(CallGrammar)), |(name, call)| match call {
-                        Some(call) => After::Qualified(Qualified::Invoked(Invoked {
-                            arguments: None,
-                            name,
-                            call,
-                        })),
-                        None => After::Segment(Segment::Field(name)),
-                    }),
+                    Map(
+                        Seq(Name, Opt(CallGrammar(Expression))),
+                        |(name, call)| match call {
+                            Some(call) => After::Qualified(Qualified::Invoked(Invoked {
+                                arguments: None,
+                                name,
+                                call,
+                            })),
+                            None => After::Segment(Segment::Field(name)),
+                        },
+                    ),
                 ),
             ),
         ),
@@ -541,7 +545,7 @@ impl Grammar for Stepped {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Step> {
         Alt(
-            Map(CallGrammar, |call| Step::End(End::Call(call))),
+            Map(CallGrammar(Expression), |call| Step::End(End::Call(call))),
             Alt(
                 Map(
                     Seq(
@@ -660,9 +664,10 @@ pub(super) type HeadGrammar = Alt<
 pub(super) const HEAD: HeadGrammar = Alt(
     Map(Literal, Head::Literal),
     Alt(
-        Map(Seq(THIS, Opt(CallGrammar)), |(keyword, call)| {
-            Head::This(keyword, call)
-        }),
+        Map(
+            Seq(THIS, Opt(CallGrammar(Expression))),
+            |(keyword, call)| Head::This(keyword, call),
+        ),
         Alt(
             Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
                 Head::Super(keyword, suffix)

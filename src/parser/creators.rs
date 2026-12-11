@@ -467,7 +467,7 @@ type TailGrammar = Alt<
 const TAIL: TailGrammar = Alt(
     Map(ARRAY_REST, |rest| Tail::Array(Box::new(rest))),
     Alt(
-        Map(Seq(CallGrammar, Opt(BODY)), |(call, body)| {
+        Map(Seq(CallGrammar(Expression), Opt(BODY)), |(call, body)| {
             Tail::Instance(call, body)
         }),
         Fail(Message::ExpectedParenOrBracket, Rule::Current, PhantomData),

@@ -9,7 +9,7 @@ use super::operators::{
     Stepped, UNARY, resolve,
 };
 use super::parens::{Grouping, RIGHT_PAREN};
-use super::recovered::{Recovering, Tail};
+use super::recovered::{IdentLoop, RecoveredQualident, Recovering, Tail};
 use super::selectors::CallGrammar;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -18,6 +18,7 @@ pub(super) enum Term {
     Read(Operand),
     Prefixed(Lexeme, Box<Term>),
     Logged(Tail),
+    Qualified(IdentLoop, Tail),
     Parenthesized(Box<Expression>, Tail),
     Erroneous,
 }
@@ -165,9 +166,26 @@ impl Grammar for InvalidYield {
             (Some((name, TokenKind::Identifier)), Some(TokenKind::Punct(Punct::LParen)))
                 if &input.scan.source[name.token.start..name.token.end] == "yield" =>
             {
-                Ok(((), CallGrammar.run(called)?.1))
+                Ok(((), CallGrammar(super::operators::Expression).run(called)?.1))
             }
             _ => Err(Miss::Declined),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ReadGrammar;
+
+impl Grammar for ReadGrammar {
+    type Output = Term;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Term> {
+        match UNARY.run(input) {
+            Ok((operand, rest)) => Ok((Term::Read(operand), rest)),
+            Err(failure) => match Seq(RecoveredQualident, Recovering).run(input) {
+                Ok(((qualified, tail), rest)) => Ok((Term::Qualified(qualified, tail), rest)),
+                Err(_) => Err(failure),
+            },
         }
     }
 }
@@ -200,7 +218,7 @@ impl Grammar for TermGrammar {
                             Term::Parenthesized(Box::new(expression), tail)
                         },
                     ),
-                    Map(UNARY, Term::Read),
+                    ReadGrammar,
                 ),
             )
             .run(input),
