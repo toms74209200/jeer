@@ -4,12 +4,12 @@ use super::declared::{DeclaredHead, DeclaredType};
 use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
-use crate::parser::grammar::Closing;
+use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::TypeRest;
 use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{
-    Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Type, TypeArguments,
+    Argument, ArgumentType, Base, BaseKind, CreatorArguments, Type, TypeArguments,
 };
 
 pub(super) const TYPE_ARGUMENTS: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
@@ -49,52 +49,44 @@ impl<'a> TypedArgument<'a> for ArgumentType {
     }
 }
 
-pub(super) trait ClassArguments<'a> {
-    fn typed_parameterized<C>(
+pub(super) enum Parameters<'a> {
+    Listed(&'a dyn TypedArguments<'a>),
+    Diamond(&'a Lexeme, &'a Lexeme),
+}
+
+pub(super) trait TypedArguments<'a> {
+    fn typed_arguments(
         &'a self,
         visitor: &mut Visitor<'a>,
-        annotations: TypeAnnotations<'a>,
-        class: &'a ClassType<C>,
-        node: &'a Node,
+        arguments_node: &'a Node,
     ) -> Result<(), Unformatted>;
 }
 
-impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for TypeArguments<X> {
-    fn typed_parameterized<C>(
+impl<'a, X: TypedArgument<'a>> TypedArguments<'a> for TypeArguments<X> {
+    fn typed_arguments(
         &'a self,
         visitor: &mut Visitor<'a>,
-        annotations: TypeAnnotations<'a>,
-        class: &'a ClassType<C>,
-        node: &'a Node,
+        arguments_node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let arguments_node = node
-            .children
-            .iter()
-            .find_map(TYPE_ARGUMENTS)
-            .ok_or(Unformatted::Deferred)?;
-        visitor.builder.add(OPEN_PLUS_FOUR)?;
-        visitor.typed_class_name(annotations, class, node)?;
         visitor.typed_type_arguments(self, arguments_node)
     }
 }
 
-impl<'a, X: TypedArgument<'a>> ClassArguments<'a> for CreatorArguments<X> {
-    fn typed_parameterized<C>(
-        &'a self,
-        visitor: &mut Visitor<'a>,
-        annotations: TypeAnnotations<'a>,
-        class: &'a ClassType<C>,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+pub(super) trait ClassArguments<'a> {
+    fn parameters(&'a self) -> Parameters<'a>;
+}
+
+impl<'a, X: TypedArgument<'a> + 'a> ClassArguments<'a> for TypeArguments<X> {
+    fn parameters(&'a self) -> Parameters<'a> {
+        Parameters::Listed(self)
+    }
+}
+
+impl<'a, X: TypedArgument<'a> + 'a> ClassArguments<'a> for CreatorArguments<X> {
+    fn parameters(&'a self) -> Parameters<'a> {
         match self {
-            CreatorArguments::Diamond { open, close } => {
-                visitor.typed_class_name(annotations, class, node)?;
-                visitor.token(&open.token, ZERO, None)?;
-                visitor.token(&close.token, ZERO, None)
-            }
-            CreatorArguments::Arguments(arguments) => {
-                arguments.typed_parameterized(visitor, annotations, class, node)
-            }
+            CreatorArguments::Diamond { open, close } => Parameters::Diamond(open, close),
+            CreatorArguments::Arguments(arguments) => Parameters::Listed(arguments),
         }
     }
 }
@@ -172,37 +164,6 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    pub(super) fn typed_class_type<A: ClassArguments<'a>>(
-        &mut self,
-        annotations: TypeAnnotations<'a>,
-        class: &'a ClassType<A>,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
-        let plain = class
-            .members
-            .iter()
-            .all(|member| member.annotations.is_empty())
-            && class
-                .members
-                .iter()
-                .rev()
-                .skip(1)
-                .all(|member| member.arguments.is_none())
-            && (class.members.is_empty() || class.arguments.is_none())
-            && (class.members.is_empty() || matches!(annotations, TypeAnnotations::Own([])));
-        let last = class
-            .members
-            .last()
-            .map_or(&class.arguments, |member| &member.arguments);
-        match (plain, last) {
-            (true, None) => self.typed_class_name(annotations, class, node),
-            (true, Some(arguments)) => {
-                arguments.typed_parameterized(self, annotations, class, node)
-            }
-            (false, _) => self.scan(node),
-        }
-    }
-
     pub(super) fn typed_type_arguments<X: TypedArgument<'a>>(
         &mut self,
         arguments: &'a TypeArguments<X>,
@@ -230,24 +191,6 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)?;
         match &arguments.close {
             Closing::Whole(close) | Closing::Split(close) => self.token(&close.token, ZERO, None),
-        }
-    }
-
-    fn typed_class_name<C>(
-        &mut self,
-        annotations: TypeAnnotations<'a>,
-        class: &'a ClassType<C>,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
-        match class.members.is_empty() {
-            true => {
-                self.type_annotations(annotations, node)?;
-                self.token(&class.name.lexeme.token, ZERO, None)
-            }
-            false => {
-                let segments = self.segments(&node.children)?;
-                self.selected(&segments)
-            }
         }
     }
 
