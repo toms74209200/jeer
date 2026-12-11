@@ -501,7 +501,7 @@ type Bound = Alt<
     >,
 >;
 
-type ArgumentGrammar = Map<
+pub(super) type ArgumentGrammar = Map<
     Seq<
         AnnotationsGrammar,
         Alt<
@@ -518,7 +518,7 @@ type ArgumentGrammar = Map<
     fn((Vec<Annotation>, Argument)) -> Argument,
 >;
 
-const ARGUMENT: ArgumentGrammar = Map(
+pub(super) const ARGUMENT: ArgumentGrammar = Map(
     Seq(
         ANNOTATIONS,
         Alt(

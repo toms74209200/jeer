@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 139] = [
+        let cases: [Case; 158] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -949,6 +949,81 @@ mod tests {
                 "<T> @A(f()::new.) int f() {}",
                 Err((16, "<identifier> expected")),
             ),
+            (
+                "<T> @A(f().new a(-)) int f() {}",
+                Err((18, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(a.new b(-)) int f() {}",
+                Err((16, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(f().new <b> @B a<c>(-)) int f() {}",
+                Err((28, "illegal start of expression")),
+            ),
+            (
+                "<T> @A((int.) a) int f() {}",
+                Err((12, "<identifier> expected")),
+            ),
+            (
+                "<T> @A((a & b.) c) int f() {}",
+                Err((14, "<identifier> expected")),
+            ),
+            ("<T> @A(void.) int f() {}", Err((12, "class expected"))),
+            (
+                "<T> @A(void.class.) int f() {}",
+                Err((18, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(void) int f() {}",
+                Err((7, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(a -> -) int f() {}",
+                Err((13, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(assert -> a) int f() {}",
+                Err((
+                    7,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "<T> @A(enum -> a) int f() {}",
+                Err((
+                    7,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "<T> @A((a) -> -) int f() {}",
+                Err((15, "illegal start of expression")),
+            ),
+            (
+                "<T> @A((int a) -> -) int f() {}",
+                Err((19, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(f().<-) int f() {}",
+                Err((12, "illegal start of type")),
+            ),
+            (
+                "<T> @A(f().<a, -) int f() {}",
+                Err((15, "illegal start of type")),
+            ),
+            (
+                "<T> @A(f().<a>>g(-)) int f() {}",
+                Err((14, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(new a<b>[-]) int f() {}",
+                Err((17, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(new a<?>.b<c>[-]) int f() {}",
+                Err((22, "illegal start of expression")),
+            ),
             ("<T> @A(super) int f() {}", Err((12, "'.' expected"))),
             (
                 "<T> @A((int[) a) int f() {}",
@@ -959,6 +1034,13 @@ mod tests {
             ),
             (
                 "<T> @A((a, b) -> {) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A(switch) int f() {}",
                 Err((
                     0,
                     "class, interface, annotation type, enum, record, method or field expected",
