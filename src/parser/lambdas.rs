@@ -291,13 +291,7 @@ impl Grammar for ExplicitParameter {
                 ellipsis.map(|ellipsis| (VarargsAnnotations::Written(Vec::new()), ellipsis))
             })
             .run(rest),
-            TypeOrVoid::Type(_) => {
-                VarargsGrammar(&ty, in_type)
-                    .run(rest)
-                    .map(|((annotations, ellipsis), rest)| {
-                        (ellipsis.map(|ellipsis| (annotations, ellipsis)), rest)
-                    })
-            }
+            TypeOrVoid::Type(_) => VarargsGrammar(&ty, in_type).run(rest),
         }
         .map_err(|failure| Failure {
             committed: true,
@@ -955,7 +949,14 @@ mod tests {
             };
             let names: Vec<&str> = read
                 .iter()
-                .map(|annotation| &source[annotation.at.token.start..annotation.at.token.start + 2])
+                .map(|annotation| {
+                    let last = annotation
+                        .name
+                        .rest
+                        .last()
+                        .map_or(annotation.name.first, |(_, name)| *name);
+                    &source[annotation.at.token.start..last.token.end]
+                })
                 .collect();
             assert_eq!((placed, names), expected, "{source}");
         }

@@ -782,7 +782,11 @@ impl Grammar for ParameterTypeGrammar {
     ) -> Ran<'a, (ArgumentType, VarargsAnnotations, Option<Lexeme>)> {
         let ((Unrestricted(ty), in_type), after) =
             Pushing(UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
-        let ((annotations, ellipsis), rest) = VarargsGrammar(&ty.ty, in_type).run(after)?;
+        let (varargs, rest) = VarargsGrammar(&ty.ty, in_type).run(after)?;
+        let (annotations, ellipsis) = varargs.map_or(
+            (VarargsAnnotations::Written(Vec::new()), None),
+            |(annotations, ellipsis)| (annotations, Some(ellipsis)),
+        );
         Ok(((ty, annotations, ellipsis), rest))
     }
 }
@@ -791,9 +795,9 @@ impl Grammar for ParameterTypeGrammar {
 pub(super) struct VarargsGrammar<'t>(pub(super) &'t TypeOrVoid, pub(super) Option<usize>);
 
 impl Grammar for VarargsGrammar<'_> {
-    type Output = (VarargsAnnotations, Option<Lexeme>);
+    type Output = Option<(VarargsAnnotations, Lexeme)>;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (VarargsAnnotations, Option<Lexeme>)> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<(VarargsAnnotations, Lexeme)>> {
         let VarargsGrammar(ty, in_type) = *self;
         let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(input)?;
         let nested = in_annotations.or(in_type);
@@ -826,14 +830,14 @@ impl Grammar for VarargsGrammar<'_> {
                 })?;
                 let (ellipsis, rest) = Any.run(after)?;
                 Ok((
-                    (VarargsAnnotations::PushedBack(pushed), Some(ellipsis)),
+                    Some((VarargsAnnotations::PushedBack(pushed), ellipsis)),
                     rest,
                 ))
             }
             (TokenKind::Punct(Punct::Ellipsis), _, _) => {
                 let (ellipsis, rest) = Any.run(after)?;
                 Ok((
-                    (VarargsAnnotations::Written(annotations), Some(ellipsis)),
+                    Some((VarargsAnnotations::Written(annotations), ellipsis)),
                     rest,
                 ))
             }
@@ -846,7 +850,7 @@ impl Grammar for VarargsGrammar<'_> {
                 PhantomData,
             )
             .run(after),
-            (_, None, None) => Ok(((VarargsAnnotations::Written(annotations), None), after)),
+            (_, None, None) => Ok((None, after)),
         }
     }
 }
@@ -1186,7 +1190,14 @@ impl From<FormalParameters> for Piece {
                     Piece::Tree(rest.on(project(Construct::TypeOrVoid(ty)))),
                 ]
                 .into_iter()
-                .chain(Vec::<Piece>::from(annotations))
+                .chain(
+                    match annotations {
+                        VarargsAnnotations::Written(annotations) => annotations,
+                        VarargsAnnotations::PushedBack(_) => Vec::new(),
+                    }
+                    .into_iter()
+                    .map(Piece::from),
+                )
                 .chain(ellipsis.map(Piece::Token))
                 .chain([Piece::Token(name)])
                 .chain(
