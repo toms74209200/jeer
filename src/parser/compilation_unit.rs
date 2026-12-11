@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 81] = [
+        let cases: [Case; 82] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -713,6 +713,7 @@ mod tests {
                 Err((25, "illegal start of expression")),
             ),
             ("<T> @A(int[) int f() {}", Err((11, "']' expected"))),
+            ("<T> @A(<) int f() {}", Err((8, "illegal start of type"))),
             ("<T> @A(int.x) int f() {}", Err((11, "class expected"))),
             (
                 "<T> @A(int @B [].class.y++ + -) int f() {}",

@@ -268,8 +268,6 @@ const RECOVERED_TERM: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Void),
     TokenKind::Keyword(Keyword::Switch),
     TokenKind::Punct(Punct::LParen),
-    TokenKind::Punct(Punct::At),
-    TokenKind::Punct(Punct::Lt),
 ]);
 
 #[derive(Clone, Copy)]
