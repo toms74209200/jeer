@@ -129,15 +129,25 @@ pub(crate) struct Annotation {
     pub(crate) unclosed: Option<UnclosedArguments>,
 }
 
-pub(crate) enum Argued<'a> {
+pub(crate) enum Argued<C, U> {
     Bare,
-    Closed(&'a Arguments),
-    Unclosed(&'a UnclosedArguments),
+    Closed(C),
+    Unclosed(U),
 }
 
-impl<'a> From<&'a Annotation> for Argued<'a> {
+impl<'a> From<&'a Annotation> for Argued<&'a Arguments, &'a UnclosedArguments> {
     fn from(annotation: &'a Annotation) -> Self {
         match (&annotation.arguments, &annotation.unclosed) {
+            (Some(closed), _) => Argued::Closed(closed),
+            (None, Some(unclosed)) => Argued::Unclosed(unclosed),
+            (None, None) => Argued::Bare,
+        }
+    }
+}
+
+impl From<Annotation> for Argued<Arguments, UnclosedArguments> {
+    fn from(annotation: Annotation) -> Self {
+        match (annotation.arguments, annotation.unclosed) {
             (Some(closed), _) => Argued::Closed(closed),
             (None, Some(unclosed)) => Argued::Unclosed(unclosed),
             (None, None) => Argued::Bare,
@@ -1660,38 +1670,37 @@ impl From<Argument> for Piece {
 
 impl From<Annotation> for Tree {
     fn from(annotation: Annotation) -> Self {
-        let arguments = match Argued::from(&annotation) {
-            Argued::Bare => None,
-            Argued::Closed(arguments) => Some(Piece::Tree(Tree {
-                kind: NodeKind::AnnotationArguments,
-                children: std::iter::once(Piece::Token(arguments.open))
-                    .chain(arguments.listed.iter().flat_map(|(first, rest)| {
-                        std::iter::once(Piece::from(first.clone())).chain(rest.iter().flat_map(
-                            |(comma, argument)| [Piece::Token(*comma), argument.clone().into()],
-                        ))
-                    }))
-                    .chain([Piece::Token(arguments.close)])
-                    .collect(),
-            })),
-            Argued::Unclosed(unclosed) => Some(Piece::Tree(Tree {
-                kind: NodeKind::AnnotationArguments,
-                children: vec![
-                    Piece::Token(unclosed.open),
-                    Piece::Tree(Tree::from(BasicTerm::Primitive {
-                        keyword: unclosed.keyword,
-                        dimensions: unclosed.dimensions.clone(),
-                        suffix: None,
-                        rest: Vec::new(),
-                    })),
-                ],
-            })),
-        };
+        let head = [Piece::Token(annotation.at), annotation.name.clone().into()];
+        let arguments =
+            match Argued::from(annotation) {
+                Argued::Bare => None,
+                Argued::Closed(arguments) => Some(Piece::Tree(Tree {
+                    kind: NodeKind::AnnotationArguments,
+                    children: std::iter::once(Piece::Token(arguments.open))
+                        .chain(arguments.listed.into_iter().flat_map(|(first, rest)| {
+                            std::iter::once(Piece::from(first)).chain(rest.into_iter().flat_map(
+                                |(comma, argument)| [Piece::Token(comma), argument.into()],
+                            ))
+                        }))
+                        .chain([Piece::Token(arguments.close)])
+                        .collect(),
+                })),
+                Argued::Unclosed(unclosed) => Some(Piece::Tree(Tree {
+                    kind: NodeKind::AnnotationArguments,
+                    children: vec![
+                        Piece::Token(unclosed.open),
+                        Piece::Tree(Tree::from(BasicTerm::Primitive {
+                            keyword: unclosed.keyword,
+                            dimensions: unclosed.dimensions,
+                            suffix: None,
+                            rest: Vec::new(),
+                        })),
+                    ],
+                })),
+            };
         Tree {
             kind: NodeKind::Annotation,
-            children: [Piece::Token(annotation.at), annotation.name.into()]
-                .into_iter()
-                .chain(arguments)
-                .collect(),
+            children: head.into_iter().chain(arguments).collect(),
         }
     }
 }
@@ -1735,7 +1744,10 @@ impl From<Modifiers> for Tree {
 
 #[cfg(test)]
 mod tests {
+    use super::{Argued, TopLevelAnnotations};
     use crate::parser::blocks::BlockGrammar;
+    use crate::parser::grammar::{Grammar, Input};
+    use crate::parser::literals::Overflow;
     use crate::parser::projection::{Construct, project};
     use crate::parser::{Parser, Scanned};
 
@@ -1844,6 +1856,38 @@ mod tests {
                     .map_err(|(offset, message)| (offset, message.to_owned())),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_argued_from_with_a_top_level_annotation_then_returns_which_arguments_it_has() {
+        let cases = [
+            ("@A int f() {}", "bare"),
+            ("@A() int f() {}", "closed"),
+            ("@A( int f() {}", "unclosed"),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                split: None,
+                overflow: Overflow::Failing,
+            };
+            let Ok((annotations, _)) = TopLevelAnnotations.run(input) else {
+                panic!("the annotations read: {source}");
+            };
+
+            let argued: Vec<&str> = annotations
+                .iter()
+                .map(|annotation| match Argued::from(annotation) {
+                    Argued::Bare => "bare",
+                    Argued::Closed(_) => "closed",
+                    Argued::Unclosed(_) => "unclosed",
+                })
+                .collect();
+
+            assert_eq!(argued, [expected], "{source}");
         }
     }
 }
