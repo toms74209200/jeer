@@ -7,7 +7,7 @@ use super::grammar::{
     RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::instanceof::TypeTestTarget;
-use super::lambdas::{LambdaHead, LambdaTerm, SINGLE_LAMBDA};
+use super::lambdas::LambdaHead;
 use super::operators::{
     ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Mode, Operator, POSTFIX,
     PREFIX, QUESTION, UNARY,
@@ -539,7 +539,7 @@ impl Grammar for RecoveredTerm3 {
                             Map(
                                 Seq(
                                     Peek(Ahead(LAX_IDENTIFIER, ARROW)),
-                                    RecoveredLambda(SINGLE_LAMBDA),
+                                    RecoveredLambda(Seq(Any, ARROW)),
                                 ),
                                 |_| (),
                             ),
@@ -664,20 +664,24 @@ impl Grammar for RecoveredParens {
                 |_| (),
             )
             .run(input),
-            Parens::ExplicitLambda(explicitly) => RecoveredLambda(explicitly.into()).run(input),
-            Parens::ImplicitLambda(implicitly) => RecoveredLambda(implicitly.into()).run(input),
+            Parens::ExplicitLambda(explicitly) => {
+                RecoveredLambda(LambdaHead(explicitly.into())).run(input)
+            }
+            Parens::ImplicitLambda(implicitly) => {
+                RecoveredLambda(LambdaHead(implicitly.into())).run(input)
+            }
         }?)
     }
 }
 
 #[derive(Clone, Copy)]
-struct RecoveredLambda(LambdaTerm);
+struct RecoveredLambda<H>(H);
 
-impl Grammar for RecoveredLambda {
+impl<H: Grammar<Failure = Failure> + Copy> Grammar for RecoveredLambda<H> {
     type Output = ();
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        Recovering(UNARY, Seq(LambdaHead(self.0), RecoveredTerm)).run(input)
+        Recovering(UNARY, Seq(self.0, RecoveredTerm)).run(input)
     }
 }
 

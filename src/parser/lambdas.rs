@@ -514,8 +514,6 @@ impl From<Implicitly> for LambdaTerm {
     }
 }
 
-pub(super) const SINGLE_LAMBDA: LambdaTerm = LambdaTerm(Start::Single);
-
 #[derive(Clone, Copy)]
 pub(super) struct SingleLambda;
 

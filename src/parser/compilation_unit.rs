@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 156] = [
+        let cases: [Case; 158] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -981,6 +981,20 @@ mod tests {
             (
                 "<T> @A(a -> -) int f() {}",
                 Err((13, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(assert -> a) int f() {}",
+                Err((
+                    7,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "<T> @A(enum -> a) int f() {}",
+                Err((
+                    7,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
             ),
             (
                 "<T> @A((a) -> -) int f() {}",
