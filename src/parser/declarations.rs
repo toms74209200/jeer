@@ -791,26 +791,19 @@ impl Grammar for ParameterTypeGrammar {
         ) {
             (TokenKind::Punct(Punct::Ellipsis), None, Some(at))
                 if !matches!(
-                    (&ty.ty, &ty.rest),
-                    (
-                        TypeOrVoid::Type(Type {
-                            base: Base {
-                                kind: BaseKind::Class(ClassType {
-                                    arguments: None,
-                                    members,
-                                    ..
-                                }),
+                    &ty.ty,
+                    TypeOrVoid::Type(Type {
+                        base: Base {
+                            kind: BaseKind::Class(ClassType {
+                                arguments: None,
+                                members,
                                 ..
-                            },
-                            dimensions,
-                        }),
-                        TypeRest {
-                            selected,
-                            bracketed: None,
+                            }),
+                            ..
                         },
-                    ) if dimensions.is_empty()
+                        dimensions,
+                    }) if dimensions.is_empty()
                         && members.iter().all(|member| member.arguments.is_none())
-                        && selected.iter().all(|select| select.arguments.is_none())
                 ) =>
             {
                 let ((pushed, _), _) = Pushing(ANNOTATIONS).run(Input {
