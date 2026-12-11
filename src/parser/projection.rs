@@ -14,7 +14,7 @@ use super::lambdas::{
 };
 use super::modifiers::Annotation;
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
-use super::operators::{Assigned, Branches, Conditioned, Operand, Operating, Operation};
+use super::operators::{Assigned, Branches, Conditioned, Operand, Operation};
 use super::parens::{Cast, Parenthesized};
 use super::patterns::{Components, Pattern};
 use super::selectors::{
@@ -1541,18 +1541,7 @@ impl From<Qualifier> for Tree {
     }
 }
 
-impl Operating for Tree {
-    type Operand = Operand;
-    type Target = Target;
-    fn operand(operand: Operand) -> Self {
-        Tree::from(operand)
-    }
-    fn binary(left: Self, operator: Lexeme, right: Self) -> Self {
-        Tree {
-            kind: NodeKind::Binary,
-            children: vec![left.into(), Piece::Token(operator), right.into()],
-        }
-    }
+impl Tree {
     fn tested(left: Self, keyword: Lexeme, target: Target) -> Self {
         let target = match target {
             Target::Type(tested) => {
@@ -1590,10 +1579,15 @@ impl Operating for Tree {
 impl From<Operation> for Tree {
     fn from(operation: Operation) -> Self {
         match operation {
-            Operation::Operand(operand) => Tree::operand(operand),
-            Operation::Binary(left, operator, right) => {
-                Tree::binary(Tree::from(*left), operator, Tree::from(*right))
-            }
+            Operation::Operand(operand) => Tree::from(operand),
+            Operation::Binary(left, operator, right) => Tree {
+                kind: NodeKind::Binary,
+                children: vec![
+                    Tree::from(*left).into(),
+                    Piece::Token(operator),
+                    Tree::from(*right).into(),
+                ],
+            },
             Operation::TypeTest(operand, keyword, target) => {
                 Tree::tested(Tree::from(*operand), keyword, target)
             }
@@ -1912,13 +1906,14 @@ impl Tested {
                                             std::iter::once(innermost).chain(enclosings).fold(
                                                 referenced,
                                                 |tree, enclosing| match enclosing {
-                                                    Enclosing::Binary(operator, right) => {
-                                                        Tree::binary(
-                                                            tree,
-                                                            operator,
-                                                            Tree::from(*right),
-                                                        )
-                                                    }
+                                                    Enclosing::Binary(operator, right) => Tree {
+                                                        kind: NodeKind::Binary,
+                                                        children: vec![
+                                                            tree.into(),
+                                                            Piece::Token(operator),
+                                                            Tree::from(*right).into(),
+                                                        ],
+                                                    },
                                                     Enclosing::TypeTest(keyword, target) => {
                                                         Tree::tested(tree, keyword, target)
                                                     }

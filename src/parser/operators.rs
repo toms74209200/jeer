@@ -68,7 +68,7 @@ pub(super) trait Operating {
     type Operand;
     type Target;
     fn operand(operand: Self::Operand) -> Self;
-    fn binary(left: Self, operator: Lexeme, right: Self) -> Self;
+    fn binary(left: Self, operator: (Lexeme, u8), right: Self) -> Self;
     fn tested(left: Self, keyword: Lexeme, target: Self::Target) -> Self;
 }
 
@@ -78,7 +78,7 @@ impl Operating for Operation {
     fn operand(operand: Operand) -> Self {
         Operation::Operand(operand)
     }
-    fn binary(left: Self, operator: Lexeme, right: Self) -> Self {
+    fn binary(left: Self, (operator, _): (Lexeme, u8), right: Self) -> Self {
         Operation::Binary(Box::new(left), operator, Box::new(right))
     }
     fn tested(left: Self, keyword: Lexeme, target: Target) -> Self {
@@ -318,7 +318,11 @@ fn reduce<T: Operating>(
     floor: u8,
 ) -> (T, Vec<Pending<T>>) {
     match pending.pop_if(|top| top.precedence >= floor) {
-        Some(top) => reduce(T::binary(top.left, top.operator, current), pending, floor),
+        Some(top) => reduce(
+            T::binary(top.left, (top.operator, top.precedence), current),
+            pending,
+            floor,
+        ),
         None => (current, pending),
     }
 }
