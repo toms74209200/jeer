@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 210] = [
+        let cases: [Case; 213] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -1028,6 +1028,27 @@ mod tests {
                 Err((
                     68,
                     "Unexpected type tree: ((B<T>[]::m * c instanceof D) << d instanceof E) - e * f (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + f(c instanceof D + d)",
+                Err((
+                    49,
+                    "Unexpected type tree: B<T>[]::m + f((c instanceof D) + d) (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + f(c == d instanceof D + d, e instanceof E * g instanceof G - h)",
+                Err((
+                    91,
+                    "Unexpected type tree: B<T>[]::m + f(c == (d instanceof D) + d, ((e instanceof E) * g instanceof G) - h) (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + f(c instanceof D ? d instanceof E + e : g)",
+                Err((
+                    70,
+                    "Unexpected type tree: B<T>[]::m + f(c instanceof D ? (d instanceof E) + e : g) (...)",
                 )),
             ),
             (
