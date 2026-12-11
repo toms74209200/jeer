@@ -6,7 +6,7 @@ use super::grammar::{
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
 use super::lambdas::SingleLambda;
-use super::literals::Negative;
+use super::literals::{Constant, Negative, Signed};
 use super::modifiers::Annotation;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
@@ -255,8 +255,11 @@ impl Grammar for Unary {
         Alt(
             Map(
                 Seq(Negative, Seq(Many(RestSelector(self.0)), Many(POSTFIX))),
-                |((minus, literal), (rest, postfixes))| {
-                    let negative = Head::Negative(minus, literal);
+                |(signed, (rest, postfixes))| {
+                    let negative = match signed {
+                        Signed::Negated(minus, literal) => Head::Negative(minus, literal),
+                        Signed::Logged(literal) => Head::Literal(Constant::Logged(literal)),
+                    };
                     FIX((Operand::Headed(Box::new(negative), rest), postfixes))
                 },
             ),

@@ -509,6 +509,7 @@ impl Grammar for TypeTestTarget {
 #[cfg(test)]
 mod tests {
     use super::{Grammar, Input, Tail, Target, TestedType, TypeTestTarget};
+    use crate::parser::literals::Overflow;
     use crate::parser::operators::Expression;
     use crate::parser::pretty;
     use crate::parser::projection::Tree;
@@ -531,6 +532,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                overflow: Overflow::Failing,
             };
             let Ok((Target::Type(tested), _)) = TypeTestTarget.run(input) else {
                 panic!("the type test target reads: {source}");
@@ -584,6 +586,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                overflow: Overflow::Failing,
             };
             let Ok((Target::Binding(tested, _), _)) = TypeTestTarget.run(input) else {
                 panic!("the type test target is a binding: {source}");
@@ -599,7 +602,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 186] = [
+        let cases: [Case; 192] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -873,6 +876,33 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m + (c = 2147483648)",
                 Err((44, "Unexpected type tree: B<T>[]::m + (c = (ERROR)) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + m(2147483648)",
+                Err((41, "Unexpected type tree: B<T>[]::m + m((ERROR)) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (int) 2147483648",
+                Err((44, "Unexpected type tree: B<T>[]::m + (int)(ERROR) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + new int[2147483648]",
+                Err((
+                    47,
+                    "Unexpected type tree: B<T>[]::m + new int[(ERROR)] (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (int) -2147483649",
+                Err((45, "Unexpected type tree: B<T>[]::m + (int)(ERROR) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + m(2147483648 c)",
+                Err((30, "integer number too large")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + m(1e999) + m(2147483648 c)",
+                Err((30, "floating-point number too large")),
             ),
             (
                 "a instanceof @A B<T>[]::m += c = d",

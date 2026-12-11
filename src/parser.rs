@@ -30,6 +30,7 @@ use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node};
 use grammar::{Failure, Grammar, Input, Lexeme};
+use literals::Overflow;
 use projection::{Piece, Tree};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -195,6 +196,7 @@ impl Parser<'_> {
             scan: self.scan,
             pos: self.pos,
             split: self.split,
+            overflow: Overflow::Failing,
         };
         match grammar.run(input) {
             Ok((output, rest)) => {
