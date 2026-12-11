@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 131] = [
+        let cases: [Case; 137] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -923,6 +923,33 @@ mod tests {
                     "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName) (AnnotationArguments (Lambda (LambdaParameters) (Name))))) (FormalParameters) (Block)))",
                 ),
             ),
+            (
+                "<T> @A(f().new a()) int f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName) (AnnotationArguments (NewClass (MethodCall (Name) (Arguments)) (ClassType) (Arguments))))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @A(f()::new) int f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName) (AnnotationArguments (MethodReference (MethodCall (Name) (Arguments)))))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @A(f()::<a>g) int f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName) (AnnotationArguments (MethodReference (MethodCall (Name) (Arguments)) (TypeArguments (ClassType)))))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @A(f()::<a>.) int f() {}",
+                Err((15, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(f()::new.) int f() {}",
+                Err((16, "<identifier> expected")),
+            ),
+            ("<T> @A(super) int f() {}", Err((12, "'.' expected"))),
             (
                 "<T> @A(;) int f() {}",
                 Err((
