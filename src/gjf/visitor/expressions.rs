@@ -267,7 +267,7 @@ fn joined<'n>(left: Concatenation<'n>, right: Concatenation<'n>) -> Concatenatio
 
 fn typed_concatenation(operation: &Operation) -> Concatenation<'_> {
     match operation {
-        Operation::Binary(left, operator, right)
+        Operation::Binary(left, operator, .., right)
             if operator.token.kind == TokenKind::Punct(Punct::Plus) =>
         {
             joined(typed_concatenation(left), typed_concatenation(right))
@@ -415,7 +415,7 @@ fn parallel_kind(source: &str, assigned: &Assigned) -> ExpressionKind {
         Assigned {
             target:
                 Conditioned {
-                    condition: Operation::Binary(_, operator, _),
+                    condition: Operation::Binary(_, operator, ..),
                     branches: None,
                 },
             value: None,

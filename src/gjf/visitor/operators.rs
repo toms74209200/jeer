@@ -59,7 +59,7 @@ impl<'a> From<Side<'a>> for Shape<'a> {
     fn from(side: Side<'a>) -> Self {
         match side {
             Side::Operation(Operation::Operand(operand)) => Shape::Operand(operand),
-            Side::Operation(Operation::Binary(left, operator, right)) => {
+            Side::Operation(Operation::Binary(left, operator, .., right)) => {
                 Shape::Binary(Side::Operation(left), operator, Side::Operation(right))
             }
             Side::Operation(Operation::TypeTest(left, keyword, target)) => {
