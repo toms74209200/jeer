@@ -13,7 +13,7 @@ use super::lambdas::{
 };
 use super::modifiers::Annotation;
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
-use super::operators::{Assigned, Conditioned, Operand, Operation};
+use super::operators::{Assigned, Conditioned, Operand, Operating, Operation};
 use super::parens::{Cast, Parenthesized};
 use super::patterns::{Components, Pattern};
 use super::selectors::{
@@ -1540,49 +1540,59 @@ impl From<Qualifier> for Tree {
     }
 }
 
+impl Operating for Tree {
+    fn operand(operand: Operand) -> Self {
+        Tree::from(operand)
+    }
+    fn binary(left: Self, operator: Lexeme, right: Self) -> Self {
+        Tree {
+            kind: NodeKind::Binary,
+            children: vec![left.into(), Piece::Token(operator), right.into()],
+        }
+    }
+    fn tested(left: Self, keyword: Lexeme, target: Target) -> Self {
+        let target = match target {
+            Target::Type(tested) => {
+                let (modifiers, ty) = tested.pieces();
+                vec![modifiers, ty]
+            }
+            Target::Binding(tested, name) => {
+                let (modifiers, ty) = tested.pieces();
+                vec![Piece::Tree(Tree {
+                    kind: NodeKind::TypePattern,
+                    children: vec![modifiers, ty, Piece::Token(name)],
+                })]
+            }
+            Target::Record(tested, components) => {
+                let (modifiers, ty) = tested.pieces();
+                vec![Piece::Tree(Tree {
+                    kind: NodeKind::RecordPattern,
+                    children: [modifiers, ty]
+                        .into_iter()
+                        .chain(Vec::from(*components))
+                        .collect(),
+                })]
+            }
+        };
+        Tree {
+            kind: NodeKind::InstanceOf,
+            children: [left.into(), Piece::Token(keyword)]
+                .into_iter()
+                .chain(target)
+                .collect(),
+        }
+    }
+}
+
 impl From<Operation> for Tree {
     fn from(operation: Operation) -> Self {
         match operation {
-            Operation::Operand(operand) => Tree::from(operand),
-            Operation::Binary(left, operator, right) => Tree {
-                kind: NodeKind::Binary,
-                children: vec![
-                    Tree::from(*left).into(),
-                    Piece::Token(operator),
-                    Tree::from(*right).into(),
-                ],
-            },
+            Operation::Operand(operand) => Tree::operand(operand),
+            Operation::Binary(left, operator, right) => {
+                Tree::binary(Tree::from(*left), operator, Tree::from(*right))
+            }
             Operation::TypeTest(operand, keyword, target) => {
-                let target = match target {
-                    Target::Type(tested) => {
-                        let (modifiers, ty) = tested.pieces();
-                        vec![modifiers, ty]
-                    }
-                    Target::Binding(tested, name) => {
-                        let (modifiers, ty) = tested.pieces();
-                        vec![Piece::Tree(Tree {
-                            kind: NodeKind::TypePattern,
-                            children: vec![modifiers, ty, Piece::Token(name)],
-                        })]
-                    }
-                    Target::Record(tested, components) => {
-                        let (modifiers, ty) = tested.pieces();
-                        vec![Piece::Tree(Tree {
-                            kind: NodeKind::RecordPattern,
-                            children: [modifiers, ty]
-                                .into_iter()
-                                .chain(Vec::from(*components))
-                                .collect(),
-                        })]
-                    }
-                };
-                Tree {
-                    kind: NodeKind::InstanceOf,
-                    children: [Tree::from(*operand).into(), Piece::Token(keyword)]
-                        .into_iter()
-                        .chain(target)
-                        .collect(),
-                }
+                Tree::tested(Tree::from(*operand), keyword, target)
             }
         }
     }
