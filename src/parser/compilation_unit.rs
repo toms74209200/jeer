@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 71] = [
+        let cases: [Case; 82] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -682,6 +682,44 @@ mod tests {
                 Err((
                     0,
                     "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A(-) int f() {}",
+                Err((8, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(*x) int f() {}",
+                Err((7, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(a ? : b) int f() {}",
+                Err((11, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(assert=1) int f() {}",
+                Err((
+                    7,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            ("<T> @A(int) int f() {}", Err((10, "'.class' expected"))),
+            (
+                "<T> @A(a ? b = - : d) int f() {}",
+                Err((17, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(a instanceof B + -) int f() {}",
+                Err((25, "illegal start of expression")),
+            ),
+            ("<T> @A(int[) int f() {}", Err((11, "']' expected"))),
+            ("<T> @A(<) int f() {}", Err((8, "illegal start of type"))),
+            ("<T> @A(int.x) int f() {}", Err((11, "class expected"))),
+            (
+                "<T> @A(int @B [].class.y++ + -) int f() {}",
+                Err((
+                    22,
+                    "no annotations are allowed in the type of a class literal",
                 )),
             ),
             (
