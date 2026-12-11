@@ -88,11 +88,18 @@ coverage='pre-commit: the staged changes add production lines no small test runs
 covered='diff-coverage: every added line of production code runs in a small test'
 uncovered='diff-coverage: 1 added line(s) of production code no small test runs'
 docs='pre-commit: the staged changes touch docs/; no commit changes docs/'
+docserror='pre-commit: the docs check failed to read the staged paths'
+nodocs='no-docs-staged: the index holds no change under docs/'
 
 mkdir -p docs || exit 2
 echo 'text' >docs/design.md
 git add -A || exit 2
-hook refuse docs-staged "$docs" 'FAIL docs/design.md: a staged change under docs/' "!$small"
+hook refuse docs-staged "$docs" 'FAIL docs/design.md: a staged change under docs/' "!$docserror" "!$small"
+
+printf '#!/bin/bash\necho "fatal: unreadable index" >&2\nexit 2\n' >scripts/check-no-docs-staged.sh
+printf 'pub fn base() {}\npub fn covered() {}\n' >src/lib.rs
+git add src/lib.rs || exit 2
+hook refuse docs-check-error "$docserror" 'fatal: unreadable index' "!$docs" "!$small"
 
 printf 'pub fn base() {}\n// broken\n' >src/lib.rs
 git add -A || exit 2
@@ -106,7 +113,7 @@ hook pass clean-staged-beside-broken-unstaged "$covered"
 
 printf 'pub fn base() {}\npub fn covered() {}\n' >src/lib.rs
 git add -A || exit 2
-hook pass covered-line "$covered"
+hook pass covered-line "$covered" "!$nodocs"
 
 printf 'pub fn base() {}\npub fn uncovered() {}\n' >src/lib.rs
 git add -A || exit 2

@@ -1,11 +1,20 @@
 #!/bin/sh
 set -u
 
-scripts/check-no-docs-staged.sh || {
-	status=$?
+docs=$(scripts/check-no-docs-staged.sh 2>&1)
+case $? in
+0) ;;
+1)
+	printf '%s\n' "$docs" >&2
 	echo "pre-commit: the staged changes touch docs/; no commit changes docs/" >&2
-	exit $status
-}
+	exit 1
+	;;
+*)
+	printf '%s\n' "$docs" >&2
+	echo "pre-commit: the docs check failed to read the staged paths" >&2
+	exit 2
+	;;
+esac
 
 tree=$(mktemp -d) || exit 1
 staged=$(mktemp) || exit 1
