@@ -722,6 +722,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
             .and_then(|printed| selected(printed, rest, decoded))
         }
         Operand::Headed(head, rest) => match head.as_ref() {
+            Head::Literal(Constant::Logged(_)) => Ok("(ERROR)".to_owned()),
             Head::Literal(Constant::Floating(_, value)) => Ok(floating::printed(*value)),
             Head::Literal(Constant::Integral(_, value)) | Head::Negative(_, Negated(_, value)) => {
                 Ok(match value {
@@ -1319,6 +1320,7 @@ fn quoted(literal: &Lexeme, decoded: &Translated) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::grammar::{Grammar, Input};
+    use super::super::literals::Overflow;
     use super::super::modifiers::AnnotationGrammar;
     use super::super::{Parser, Scanned};
     use super::*;
@@ -1651,6 +1653,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                overflow: Overflow::Failing,
             };
             let Ok((annotation, _)) = AnnotationGrammar.run(input) else {
                 panic!("the annotation reads: {source}");

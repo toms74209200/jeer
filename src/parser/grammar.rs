@@ -1,3 +1,4 @@
+use super::literals::Overflow;
 use super::{ParseError, Scan};
 use std::marker::PhantomData;
 
@@ -8,6 +9,7 @@ pub(super) struct Input<'a> {
     pub(super) scan: Scan<'a>,
     pub(super) pos: usize,
     pub(super) split: Option<Token>,
+    pub(super) overflow: Overflow<'a>,
 }
 
 #[derive(Clone, Copy)]
@@ -291,6 +293,7 @@ impl Scan<'_> {
             scan: *self,
             pos: proposition.at,
             split: proposition.split,
+            overflow: Overflow::Failing,
         }
         .current();
         let offset = match (
@@ -1654,6 +1657,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                overflow: Overflow::Failing,
             };
 
             let result = run(input).map_err(|miss| match miss {
