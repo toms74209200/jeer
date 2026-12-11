@@ -3038,6 +3038,14 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-unclosed-annotation/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-unclosed-annotation/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-top-level-method-type-parameters-then-annotation-int/input.java"
                 ),
                 include_str!(
