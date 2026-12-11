@@ -1089,14 +1089,7 @@ impl From<RecordHeader> for Piece {
                     ),
                 ]
                 .into_iter()
-                .chain(
-                    match component.annotations {
-                        VarargsAnnotations::Written(annotations) => annotations,
-                        VarargsAnnotations::PushedBack(_) => Vec::new(),
-                    }
-                    .into_iter()
-                    .map(Piece::from),
-                )
+                .chain(Vec::<Piece>::from(component.annotations))
                 .chain(component.ellipsis.map(Piece::Token))
                 .chain([Piece::Token(component.name)])
                 .collect(),
