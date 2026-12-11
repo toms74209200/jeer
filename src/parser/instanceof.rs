@@ -44,7 +44,7 @@ pub(crate) struct TypeRest {
 pub(crate) struct Referenced {
     pub(crate) rest: Vec<Rest>,
     pub(crate) postfixes: Vec<Lexeme>,
-    pub(super) continued: Option<Box<Operated>>,
+    pub(crate) continued: Option<Box<Operated>>,
 }
 
 enum Tailing {
@@ -599,7 +599,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 156] = [
+        let cases: [Case; 158] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -788,6 +788,18 @@ mod tests {
                 "a instanceof @A B<T>[]::m + c d && e",
                 Ok(
                     "(Binary (InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name)))) (Name))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m * c + e d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name)) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m == c instanceof D e f",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (InstanceOf (Name) (TypePattern (Modifiers) (ClassType))))))",
                 ),
             ),
             (

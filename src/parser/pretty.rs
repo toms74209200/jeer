@@ -1,7 +1,7 @@
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::continued::{
-    self, Conditioning, Continued, Infix, Operated, Step, Term, Ternary,
+    self, Conditioning, Continued, Enclosing, Infix, Operated, Step, Term, Ternary,
 };
 use crate::parser::creators::{
     ArrayInitializer, Created, Creator, Elements as ArrayElements, Inner, Instance,
@@ -15,7 +15,7 @@ use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
 };
 use crate::parser::names::{self, Arrayed, BasicTerm, Generic, Read, Typed};
-use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation, Stepped};
+use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
 use crate::parser::patterns::{Components, Pattern};
 use crate::parser::recovered::{Applied, Named, Recovered, Selector, Tail};
 use crate::parser::selectors::{
@@ -382,31 +382,35 @@ fn tested_type(ty: &TestedType, decoded: &Translated) -> Result<String, Unprinte
                     match continued.as_deref() {
                         None => Ok(printed),
                         Some(operated) => {
-                            let (steps, branches, value): (Vec<&Stepped>, _, _) = match operated {
-                                Operated::Conditioned(
-                                    Conditioning::Stepped(first, steps, forks),
-                                    value,
-                                ) => (
-                                    std::iter::once(first).chain(steps).collect(),
-                                    forks.as_ref(),
-                                    value.as_ref(),
-                                ),
-                                Operated::Conditioned(Conditioning::Branched(forks), value) => {
-                                    (Vec::new(), Some(forks), value.as_ref())
-                                }
-                                Operated::Assigned(value) => (Vec::new(), None, Some(value)),
-                            };
+                            let (enclosings, branches, value): (Vec<&Enclosing>, _, _) =
+                                match operated {
+                                    Operated::Conditioned(
+                                        Conditioning::Stepped(innermost, enclosings, forks),
+                                        value,
+                                    ) => (
+                                        std::iter::once(innermost).chain(enclosings).collect(),
+                                        forks.as_ref(),
+                                        value.as_ref(),
+                                    ),
+                                    Operated::Conditioned(Conditioning::Branched(forks), value) => {
+                                        (Vec::new(), Some(forks), value.as_ref())
+                                    }
+                                    Operated::Assigned(value) => (Vec::new(), None, Some(value)),
+                                };
                             let printed =
-                                steps.iter().try_fold(printed, |printed, step| match step {
-                                    Stepped::Binary((operator, _), read) => Ok(format!(
-                                        "{printed} {} {}",
-                                        decoded.decoded(operator.token.start, operator.token.end),
-                                        operand(read, decoded)?
-                                    )),
-                                    Stepped::TypeTest(_, tested) => Ok(format!(
-                                        "{printed} instanceof {}",
-                                        target(tested, decoded)?
-                                    )),
+                                enclosings.iter().try_fold(printed, |printed, enclosing| {
+                                    match enclosing {
+                                        Enclosing::Binary(operator, right) => Ok(format!(
+                                            "{printed} {} {}",
+                                            decoded
+                                                .decoded(operator.token.start, operator.token.end),
+                                            operation(right, decoded)?
+                                        )),
+                                        Enclosing::TypeTest(_, tested) => Ok(format!(
+                                            "{printed} instanceof {}",
+                                            target(tested, decoded)?
+                                        )),
+                                    }
                                 })?;
                             let printed = match branches {
                                 None => printed,
