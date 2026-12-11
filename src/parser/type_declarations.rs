@@ -1,4 +1,4 @@
-use super::declarations::{Member, MemberGrammar, ParameterTypeGrammar};
+use super::declarations::{Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations};
 use std::marker::PhantomData;
 
 use super::grammar::{
@@ -127,7 +127,7 @@ pub(crate) struct Component {
     pub(crate) modifiers: Modifiers,
     pub(crate) ty: TypeOrVoid,
     pub(crate) rest: Box<TypeRest>,
-    pub(crate) annotations: Vec<Annotation>,
+    pub(crate) annotations: VarargsAnnotations,
     pub(crate) ellipsis: Option<Lexeme>,
     pub(crate) name: Lexeme,
 }
@@ -1089,7 +1089,14 @@ impl From<RecordHeader> for Piece {
                     ),
                 ]
                 .into_iter()
-                .chain(component.annotations.into_iter().map(Piece::from))
+                .chain(
+                    match component.annotations {
+                        VarargsAnnotations::Written(annotations) => annotations,
+                        VarargsAnnotations::PushedBack(_) => Vec::new(),
+                    }
+                    .into_iter()
+                    .map(Piece::from),
+                )
                 .chain(component.ellipsis.map(Piece::Token))
                 .chain([Piece::Token(component.name)])
                 .collect(),
@@ -1112,6 +1119,12 @@ impl From<RecordHeader> for Piece {
 
 #[cfg(test)]
 mod tests {
+    use super::ComponentGrammar;
+    use crate::parser::declarations::VarargsAnnotations;
+    use crate::parser::grammar::{Grammar, Input};
+    use crate::parser::literals::Overflow;
+    use crate::parser::{Parser, Scanned};
+
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
     #[test]
@@ -1353,6 +1366,43 @@ mod tests {
                     .map_err(|(offset, message)| (offset, message.to_owned())),
                 "{source:?}"
             );
+        }
+    }
+
+    #[test]
+    fn when_component_with_pushed_back_annotations_then_returns_javac_s_varargs_annotations() {
+        let cases = [
+            (
+                "String @A(x = new int[] @B {}) ... y",
+                ("written", vec!["@A"]),
+            ),
+            (
+                "List<@A(new int[] @B {}) String> ... y",
+                ("pushed back", vec!["@B"]),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                split: None,
+                overflow: Overflow::Failing,
+            };
+
+            let Ok((component, _)) = ComponentGrammar.run(input) else {
+                panic!("the component reads: {source}");
+            };
+
+            let (placed, read) = match &component.annotations {
+                VarargsAnnotations::Written(read) => ("written", read),
+                VarargsAnnotations::PushedBack(read) => ("pushed back", read),
+            };
+            let names: Vec<&str> = read
+                .iter()
+                .map(|annotation| &source[annotation.at.token.start..annotation.at.token.start + 2])
+                .collect();
+            assert_eq!((placed, names), expected, "{source}");
         }
     }
 }
