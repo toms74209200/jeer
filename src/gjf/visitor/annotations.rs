@@ -4,7 +4,7 @@ use super::expressions::Braced;
 use super::{BREAK, CLOSE, FORCED, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::creators::Created;
 use crate::parser::grammar::Lexeme;
-use crate::parser::modifiers::{Annotation, Argument, Arguments, ElementValue, Elements};
+use crate::parser::modifiers::{Annotation, Argued, Argument, Arguments, ElementValue, Elements};
 use crate::parser::operators::{Conditioned, Operand, Operation};
 use crate::parser::selectors::Head;
 use crate::parser::syntax::Node;
@@ -49,14 +49,14 @@ impl<'a> Visitor<'a> {
             .flat_map(|arguments| arguments.children.iter().filter_map(NODE))
             .collect();
         let name = annotation.name.rest.iter().map(|(dot, field)| (dot, field));
-        match &annotation.arguments {
-            None => {
+        match Argued::from(annotation) {
+            Argued::Bare | Argued::Unclosed(_) => {
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&annotation.at.token, ZERO, None)?;
                 self.typed_names(&annotation.name.first.token, name)?;
                 self.builder.add(CLOSE)
             }
-            Some(Arguments {
+            Argued::Closed(Arguments {
                 open,
                 listed: None,
                 close,
@@ -68,7 +68,7 @@ impl<'a> Visitor<'a> {
                 self.token(&close.token, ZERO, None)?;
                 self.builder.add(CLOSE)
             }
-            Some(Arguments {
+            Argued::Closed(Arguments {
                 open,
                 listed: Some((Argument::Value(value), rest)),
                 close,
@@ -90,7 +90,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)?;
                 self.token(&close.token, ZERO, None)
             }
-            Some(Arguments {
+            Argued::Closed(Arguments {
                 open,
                 listed: Some((first, rest)),
                 close,
