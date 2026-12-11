@@ -7,7 +7,7 @@ use super::grammar::{
     RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::instanceof::TypeTestTarget;
-use super::lambdas::{LambdaHead, LambdaTerm};
+use super::lambdas::{LambdaHead, LambdaTerm, SINGLE_LAMBDA};
 use super::operators::{
     ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Mode, Operator, POSTFIX,
     PREFIX, QUESTION, UNARY,
@@ -17,8 +17,9 @@ use super::projection::{Piece, Tree};
 use super::selectors::{COLON_COLON, RestSelector};
 use super::syntax::NodeKind;
 use super::types::{
-    ARGUMENT, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, PRIMITIVE, TYPE_OR_VOID,
-    UNRESTRICTED_SELECTED_TYPE_OR_VOID,
+    ARGUMENT, ArgumentType, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, PRIMITIVE, Selection,
+    Selects, TYPE_OR_VOID, TypeGrammar, TypeOrVoidGrammar, UNRESTRICTED_SELECTED_TYPE_OR_VOID,
+    UnrestrictedGrammar,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -538,7 +539,7 @@ impl Grammar for RecoveredTerm3 {
                             Map(
                                 Seq(
                                     Peek(Ahead(LAX_IDENTIFIER, ARROW)),
-                                    Recovering(UNARY, Seq(Any, Seq(ARROW, RecoveredTerm))),
+                                    RecoveredLambda(SINGLE_LAMBDA),
                                 ),
                                 |_| (),
                             ),
@@ -625,6 +626,16 @@ impl Grammar for RecoveredTerm3 {
     }
 }
 
+type RecoveredCastType = Recovering<
+    UnrestrictedGrammar<Selects<TypeOrVoidGrammar<TypeGrammar>>, Selection, ArgumentType>,
+    Seq<RecoveredQualident, RecoveredBrackets>,
+>;
+
+const RECOVERED_CAST_TYPE: RecoveredCastType = Recovering(
+    UNRESTRICTED_SELECTED_TYPE_OR_VOID,
+    Seq(RECOVERED_QUALIDENT, RecoveredBrackets),
+);
+
 #[derive(Clone, Copy)]
 struct RecoveredParens;
 
@@ -633,12 +644,6 @@ impl Grammar for RecoveredParens {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
         let (parens, _) = Analyzed(Mode::Lambdas).run(input)?;
-        let ty = || {
-            Recovering(
-                UNRESTRICTED_SELECTED_TYPE_OR_VOID,
-                Seq(RECOVERED_QUALIDENT, RecoveredBrackets),
-            )
-        };
         Ok(match parens {
             Parens::Parenthesized => Map(
                 Seq(
@@ -652,7 +657,7 @@ impl Grammar for RecoveredParens {
                 Seq(
                     Is(Accept::LeftParen),
                     Seq(
-                        Seq(ty(), Many(Seq(AMP, ty()))),
+                        Seq(RECOVERED_CAST_TYPE, Many(Seq(AMP, RECOVERED_CAST_TYPE))),
                         Seq(Opt(RIGHT_PAREN), RecoveredTerm3),
                     ),
                 ),
