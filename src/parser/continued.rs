@@ -51,17 +51,20 @@ pub(super) struct Continued {
 }
 
 #[derive(Clone)]
-pub(super) struct Operated {
-    pub(super) steps: Vec<Stepped>,
-    pub(super) branches: Option<Forks>,
-    pub(super) value: Option<(Lexeme, Box<Assigned>)>,
+pub(super) enum Conditioning {
+    Stepped(Stepped, Vec<Stepped>, Option<Forks>),
+    Branched(Forks),
+}
+
+#[derive(Clone)]
+pub(super) enum Operated {
+    Conditioned(Conditioning, Option<(Lexeme, Box<Assigned>)>),
+    Assigned((Lexeme, Box<Assigned>)),
 }
 
 type Read = (Lexeme, (Expression, (Option<Lexeme>, Ternary)));
 
 type Branched = (Lexeme, (Assigned, (Lexeme, Conditioned)));
-
-type Valued = Option<(Lexeme, Assigned)>;
 
 const TERM3: OneOf = OneOf(&[
     TokenKind::Punct(Punct::PlusPlus),
@@ -210,32 +213,42 @@ pub(super) struct OperatedGrammar;
 
 impl Grammar for OperatedGrammar {
     type Output = Operated;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operated> {
-        Map(
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operated, Miss> {
+        let forks = Map(
             Seq(
-                Many(Stepping(UNARY)),
+                QUESTION,
                 Seq(
-                    Opt(Seq(
-                        QUESTION,
-                        Seq(
-                            Assignment(UNARY, UNARY),
-                            Seq(COLON, Conditional(UNARY, UNARY)),
-                        ),
-                    )),
-                    Opt(Seq(ASSIGN, Assignment(UNARY, UNARY))),
+                    Assignment(UNARY, UNARY),
+                    Seq(COLON, Conditional(UNARY, UNARY)),
                 ),
             ),
-            |(steps, (branches, value)): (Vec<Stepped>, (Option<Branched>, Valued))| Operated {
-                steps,
-                branches: branches.map(|(question, (then, (colon, otherwise)))| Forks {
-                    question,
-                    then: Box::new(then),
-                    colon,
-                    otherwise: Box::new(otherwise),
-                }),
-                value: value.map(|(operator, value)| (operator, Box::new(value))),
+            |(question, (then, (colon, otherwise))): Branched| Forks {
+                question,
+                then: Box::new(then),
+                colon,
+                otherwise: Box::new(otherwise),
             },
+        );
+        let value = Map(
+            Seq(ASSIGN, Assignment(UNARY, UNARY)),
+            |(operator, value): (Lexeme, Assigned)| (operator, Box::new(value)),
+        );
+        Alt(
+            Map(
+                Seq(
+                    Alt(
+                        Map(
+                            Seq(Stepping(UNARY), Seq(Many(Stepping(UNARY)), Opt(forks))),
+                            |(first, (steps, forks))| Conditioning::Stepped(first, steps, forks),
+                        ),
+                        Map(forks, Conditioning::Branched),
+                    ),
+                    Opt(value),
+                ),
+                |(conditioning, value)| Operated::Conditioned(conditioning, value),
+            ),
+            Map(value, Operated::Assigned),
         )
         .run(input)
     }

@@ -4,7 +4,7 @@ use super::blocks::{
     Modifiers, Resource, Statement, StatementExpressions,
 };
 use super::case_labels::{CaseLabel, CaseLabels};
-use super::continued::Operated;
+use super::continued::{Conditioning, Operated};
 use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Closing, Lexeme};
@@ -1903,14 +1903,24 @@ impl Tested {
                                 });
                         Piece::from(match continued.map(|continued| *continued) {
                             None => referenced,
-                            Some(Operated {
-                                steps,
-                                branches,
-                                value,
-                            }) => Tree::from((
-                                Tree::from((resolve(referenced, steps), branches)),
+                            Some(Operated::Conditioned(conditioning, value)) => Tree::from((
+                                match conditioning {
+                                    Conditioning::Stepped(first, steps, forks) => Tree::from((
+                                        resolve(
+                                            referenced,
+                                            std::iter::once(first).chain(steps).collect(),
+                                        ),
+                                        forks,
+                                    )),
+                                    Conditioning::Branched(forks) => {
+                                        Tree::from((referenced, Some(forks)))
+                                    }
+                                },
                                 value,
                             )),
+                            Some(Operated::Assigned(value)) => {
+                                Tree::from((referenced, Some(value)))
+                            }
                         })
                     }
                     None => Piece::Tree(bracketed),

@@ -1,6 +1,8 @@
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
-use crate::parser::continued::{self, Continued, Infix, Operated, Step, Term, Ternary};
+use crate::parser::continued::{
+    self, Conditioning, Continued, Infix, Operated, Step, Term, Ternary,
+};
 use crate::parser::creators::{
     ArrayInitializer, Created, Creator, Elements as ArrayElements, Inner, Instance,
 };
@@ -379,11 +381,21 @@ fn tested_type(ty: &TestedType, decoded: &Translated) -> Result<String, Unprinte
                     })?;
                     match continued.as_deref() {
                         None => Ok(printed),
-                        Some(Operated {
-                            steps,
-                            branches,
-                            value,
-                        }) => {
+                        Some(operated) => {
+                            let (steps, branches, value): (Vec<&Stepped>, _, _) = match operated {
+                                Operated::Conditioned(
+                                    Conditioning::Stepped(first, steps, forks),
+                                    value,
+                                ) => (
+                                    std::iter::once(first).chain(steps).collect(),
+                                    forks.as_ref(),
+                                    value.as_ref(),
+                                ),
+                                Operated::Conditioned(Conditioning::Branched(forks), value) => {
+                                    (Vec::new(), Some(forks), value.as_ref())
+                                }
+                                Operated::Assigned(value) => (Vec::new(), None, Some(value)),
+                            };
                             let printed =
                                 steps.iter().try_fold(printed, |printed, step| match step {
                                     Stepped::Binary((operator, _), read) => Ok(format!(

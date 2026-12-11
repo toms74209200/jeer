@@ -249,20 +249,20 @@ impl Grammar for TypeTestTarget {
                                 ),
                                 after,
                             )),
-                            (Some(_), _) => {
-                                let (operated, rest) = OperatedGrammar.run(rest).map_err(commit)?;
+                            (_, _) => {
+                                let (operated, rest) =
+                                    Opt(OperatedGrammar).run(rest).map_err(commit)?;
                                 Ok((
                                     (
                                         referenced,
                                         Tailing::Parsed(Referenced {
-                                            continued: Some(Box::new(operated)),
+                                            continued: operated.map(Box::new),
                                             ..parsed
                                         }),
                                     ),
                                     rest,
                                 ))
                             }
-                            (None, _) => Ok(((referenced, Tailing::Parsed(parsed)), rest)),
                         }
                     }
                     (Ok(((selectors, postfixes), rest)), _) => Ok((
@@ -575,6 +575,7 @@ mod tests {
                 "B<T>[]::m + c instanceof F ? e : f = g",
             ),
             ("@A B<T>[]::m += c = d h", "B<T>[]::m += (c = d)"),
+            ("@A B<T>[]::m ? e : f = g h", "B<T>[]::m ? e : f = g"),
             ("@A B<T>[]::m = c += d h", "B<T>[]::m = c += d"),
         ];
         for (source, expected) in cases {
@@ -598,7 +599,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 154] = [
+        let cases: [Case; 156] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -809,6 +810,18 @@ mod tests {
             ),
             (
                 "a instanceof @A B<T>[]::m += c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Assignment (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m ? c : d e",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Conditional (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m = c d",
                 Ok(
                     "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Assignment (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
                 ),
