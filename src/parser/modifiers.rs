@@ -10,8 +10,8 @@ use super::grammar::{
 use super::instanceof::TypeTestTarget;
 use super::lambdas::{LambdaHead, RecoveredExplicitParameters};
 use super::operators::{
-    ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, INSTANCEOF_PRECEDENCE, Mode,
-    Operator, POSTFIX, PREFIX, QUESTION, UNARY,
+    ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Mode, Operating, Operator,
+    POSTFIX, PREFIX, QUESTION, Stepped, UNARY, resolve,
 };
 use super::parens::{Analyzed, Parens, RIGHT_PAREN};
 use super::projection::{Piece, Tree};
@@ -338,14 +338,23 @@ const ELLIPSIS: OneOf = OneOf(&[TokenKind::Punct(Punct::Ellipsis)]);
 #[derive(Clone, Copy)]
 enum Expressed {
     Statement,
+    Erroneous,
     Other(Lexeme),
     Undecided,
 }
 
-#[derive(Clone, Copy)]
-enum Infix {
-    Binary(Lexeme, u8),
-    TypeTest(Lexeme),
+impl Operating for Expressed {
+    type Operand = Expressed;
+    type Target = ();
+    fn operand(operand: Expressed) -> Self {
+        operand
+    }
+    fn binary(_: Self, operator: Lexeme, _: Self) -> Self {
+        Expressed::Other(operator)
+    }
+    fn tested(_: Self, keyword: Lexeme, (): ()) -> Self {
+        Expressed::Other(keyword)
+    }
 }
 
 pub(super) enum Annotations {
@@ -506,7 +515,7 @@ impl Grammar for RecoveredTerm2 {
     type Output = Expressed;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Expressed> {
-        let ((expressed, infixes), after) = Seq(
+        let ((expressed, steps), after) = Seq(
             RecoveredTerm3,
             Many(Alt(
                 Map(
@@ -514,45 +523,15 @@ impl Grammar for RecoveredTerm2 {
                         INSTANCEOF,
                         Recovering(TypeTestTarget, Seq(RECOVERED_QUALIDENT, RecoveredBrackets)),
                     ),
-                    |(instanceof, ())| Infix::TypeTest(instanceof),
+                    |(instanceof, ())| Stepped::TypeTest(instanceof, ()),
                 ),
-                Map(Seq(Operator, RecoveredTerm3), |((operator, level), _)| {
-                    Infix::Binary(operator, level)
+                Map(Seq(Operator, RecoveredTerm3), |(operator, operand)| {
+                    Stepped::Binary(operator, operand)
                 }),
             )),
         )
         .run(input)?;
-        let level = |infix: &Infix| match infix {
-            Infix::Binary(_, level) => *level,
-            Infix::TypeTest(_) => INSTANCEOF_PRECEDENCE,
-        };
-        let (root, _) = infixes
-            .iter()
-            .zip(infixes.iter().skip(1).map(level).chain([0]))
-            .fold(
-                (expressed, Vec::new()),
-                |(root, mut operators), (infix, next)| {
-                    let root = match (infix, operators.is_empty()) {
-                        (Infix::TypeTest(instanceof), true) => Expressed::Other(*instanceof),
-                        (Infix::TypeTest(_), false) => root,
-                        (Infix::Binary(operator, level), _) => {
-                            operators.push((*operator, *level));
-                            root
-                        }
-                    };
-                    let kept = operators
-                        .iter()
-                        .rposition(|(_, level)| *level < next)
-                        .map_or(0, |at| at + 1);
-                    let reduced = operators.split_off(kept);
-                    let root = match (kept, reduced.first()) {
-                        (0, Some((operator, _))) => Expressed::Other(*operator),
-                        (_, _) => root,
-                    };
-                    (root, operators)
-                },
-            );
-        Ok((root, after))
+        Ok((resolve(expressed, steps), after))
     }
 }
 
@@ -695,7 +674,7 @@ impl Grammar for RecoveredTerm3 {
             ),
         ))
         .run(input)?;
-        Ok((expressed.unwrap_or(Expressed::Statement), after))
+        Ok((expressed.unwrap_or(Expressed::Erroneous), after))
     }
 }
 
@@ -820,7 +799,9 @@ impl Grammar for RecoveredBlockStatement {
             Err(strict) => {
                 let (expressed, after) = RecoveredTerm.run(input)?;
                 match expressed {
-                    Expressed::Statement => Map(SEMICOLON, |_| ()).run(after),
+                    Expressed::Statement | Expressed::Erroneous => {
+                        Map(SEMICOLON, |_| ()).run(after)
+                    }
                     Expressed::Other(term) => Err(Failure {
                         reason: Reason::Logged(Proposition {
                             message: Message::NotAStatement,
