@@ -65,7 +65,6 @@ pub(super) enum TypeHead<'a> {
 pub(super) struct Parameterized<'a> {
     class: Class<'a>,
     arguments: Parameters<'a>,
-    arguments_node: &'a Node,
 }
 
 pub(super) enum Innermost<'a> {
@@ -141,10 +140,7 @@ impl<'a> Ended<'a> {
     ) -> Result<Ended<'a>, Unformatted> {
         let arguments = match arguments {
             None => None,
-            Some(arguments) => Some((
-                arguments.parameters(),
-                arguments_node().ok_or(Unformatted::Deferred)?,
-            )),
+            Some(arguments) => Some(arguments.parameters(arguments_node)?),
         };
         let class = match annotations {
             TypeAnnotations::Own([]) => self.select(dot, name),
@@ -159,11 +155,7 @@ impl<'a> Ended<'a> {
         };
         Ok(match arguments {
             None => Ended::Class(class),
-            Some((arguments, arguments_node)) => Ended::Parameterized(Parameterized {
-                class,
-                arguments,
-                arguments_node,
-            }),
+            Some(arguments) => Ended::Parameterized(Parameterized { class, arguments }),
         })
     }
 }
@@ -529,8 +521,7 @@ impl<'a> Visitor<'a> {
             ),
             Ended::Parameterized(Parameterized {
                 class,
-                arguments: Parameters::Listed(arguments),
-                arguments_node,
+                arguments: Parameters::Listed(arguments, arguments_node),
             }) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.parameterized_type(Ended::Class(class), start)?;
@@ -539,7 +530,6 @@ impl<'a> Visitor<'a> {
             Ended::Parameterized(Parameterized {
                 class,
                 arguments: Parameters::Diamond(open, close),
-                ..
             }) => {
                 self.parameterized_type(Ended::Class(class), start)?;
                 self.token(&open.token, ZERO, None)?;
@@ -575,12 +565,8 @@ impl<'a> Visitor<'a> {
                         .find_map(NODE)
                         .ok_or(Unformatted::Deferred)?,
                 )),
-                arguments: arguments.parameters(),
-                arguments_node: base
-                    .children
-                    .iter()
-                    .find_map(TYPE_ARGUMENTS)
-                    .ok_or(Unformatted::Deferred)?,
+                arguments: arguments
+                    .parameters(|| base.children.iter().find_map(TYPE_ARGUMENTS))?,
             }),
             None => Ended::Class(Class::Type(Innermost::Type(annotations, ty, base))),
         };
@@ -625,8 +611,7 @@ impl<'a> Visitor<'a> {
             None => Ended::Class(head),
             Some(arguments) => Ended::Parameterized(Parameterized {
                 class: head,
-                arguments: arguments.parameters(),
-                arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
+                arguments: arguments.parameters(|| nodes.next())?,
             }),
         };
         let ended = class.members.iter().try_fold(first, |ended, member| {
@@ -749,8 +734,7 @@ impl<'a> Visitor<'a> {
                         name,
                         fields.iter().map(|(dot, field)| (dot, field)).collect(),
                     ),
-                    arguments: arguments.parameters(),
-                    arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
+                    arguments: arguments.parameters(|| nodes.next())?,
                 };
                 let ended = members.iter().try_fold(
                     Ended::Parameterized(first),
@@ -760,8 +744,7 @@ impl<'a> Visitor<'a> {
                             None => Ok(Ended::Class(selected)),
                             Some(member_arguments) => Ok(Ended::Parameterized(Parameterized {
                                 class: selected,
-                                arguments: member_arguments.parameters(),
-                                arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
+                                arguments: member_arguments.parameters(|| nodes.next())?,
                             })),
                         }
                     },

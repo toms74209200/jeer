@@ -50,7 +50,7 @@ impl<'a> TypedArgument<'a> for ArgumentType {
 }
 
 pub(super) enum Parameters<'a> {
-    Listed(&'a dyn TypedArguments<'a>),
+    Listed(&'a dyn TypedArguments<'a>, &'a Node),
     Diamond(&'a Lexeme, &'a Lexeme),
 }
 
@@ -73,20 +73,32 @@ impl<'a, X: TypedArgument<'a>> TypedArguments<'a> for TypeArguments<X> {
 }
 
 pub(super) trait ClassArguments<'a> {
-    fn parameters(&'a self) -> Parameters<'a>;
+    fn parameters(
+        &'a self,
+        arguments_node: impl FnOnce() -> Option<&'a Node>,
+    ) -> Result<Parameters<'a>, Unformatted>;
 }
 
 impl<'a, X: TypedArgument<'a> + 'a> ClassArguments<'a> for TypeArguments<X> {
-    fn parameters(&'a self) -> Parameters<'a> {
-        Parameters::Listed(self)
+    fn parameters(
+        &'a self,
+        arguments_node: impl FnOnce() -> Option<&'a Node>,
+    ) -> Result<Parameters<'a>, Unformatted> {
+        Ok(Parameters::Listed(
+            self,
+            arguments_node().ok_or(Unformatted::Deferred)?,
+        ))
     }
 }
 
 impl<'a, X: TypedArgument<'a> + 'a> ClassArguments<'a> for CreatorArguments<X> {
-    fn parameters(&'a self) -> Parameters<'a> {
+    fn parameters(
+        &'a self,
+        arguments_node: impl FnOnce() -> Option<&'a Node>,
+    ) -> Result<Parameters<'a>, Unformatted> {
         match self {
-            CreatorArguments::Diamond { open, close } => Parameters::Diamond(open, close),
-            CreatorArguments::Arguments(arguments) => Parameters::Listed(arguments),
+            CreatorArguments::Diamond { open, close } => Ok(Parameters::Diamond(open, close)),
+            CreatorArguments::Arguments(arguments) => arguments.parameters(arguments_node),
         }
     }
 }
