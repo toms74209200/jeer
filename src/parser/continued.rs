@@ -1,9 +1,8 @@
-use super::Scan;
 use super::grammar::{
-    Alt, Failure, Grammar, Input, Lexeme, Many, Map, Miss, OneOf, Opt, Peek, Ran, Reason, Seq,
+    Alt, Failure, Grammar, Input, Lexeme, Many, Map, Miss, OneOf, Opt, Peek, Ran, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
-use super::literals::{Logged, Negative, Overflow};
+use super::literals::{Logged, LoggingOverflow, Negative};
 use super::operators::{
     ASSIGN, Assigned, Assignment, Branches as Forks, COLON, Conditional, Conditioned, INSTANCEOF,
     INSTANCEOF_PRECEDENCE, Mode, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
@@ -12,7 +11,6 @@ use super::operators::{
 use super::parens::{Grouping, RIGHT_PAREN};
 use super::recovered::{Recovering, Tail};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
-use std::cell::Cell;
 
 #[derive(Clone)]
 pub(super) enum Term {
@@ -264,45 +262,23 @@ impl Grammar for ContinuedGrammar {
     type Output = Continued;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Continued, Miss> {
-        let continued = Map(
-            Seq(
-                Peek(Alt(
-                    Map(Operator, |(operator, _)| operator),
-                    Alt(INSTANCEOF, Alt(QUESTION, ASSIGN)),
-                )),
-                Seq(InfixGrammar, Opt(Seq(ASSIGN, ExpressionGrammar))),
-            ),
-            |(_, (infix, value)): ((), (Infix, Option<(Lexeme, Expression)>))| Continued {
-                infix,
-                value: value.map(|(operator, value)| (operator, Box::new(value))),
-            },
-        );
-        let log = Cell::new(None);
-        match continued.run(Input {
-            overflow: Overflow::Logging(&log),
-            ..input
-        }) {
-            Ok((continued, rest)) => Ok((
-                continued,
-                Input {
-                    scan: Scan {
-                        pushback: rest.scan.pushback,
-                        pushed: rest.scan.pushed,
-                        ..input.scan
-                    },
-                    pos: rest.pos,
-                    split: rest.split,
-                    overflow: input.overflow,
+        Map(
+            LoggingOverflow(Map(
+                Seq(
+                    Peek(Alt(
+                        Map(Operator, |(operator, _)| operator),
+                        Alt(INSTANCEOF, Alt(QUESTION, ASSIGN)),
+                    )),
+                    Seq(InfixGrammar, Opt(Seq(ASSIGN, ExpressionGrammar))),
+                ),
+                |(_, (infix, value)): ((), (Infix, Option<(Lexeme, Expression)>))| Continued {
+                    infix,
+                    value: value.map(|(operator, value)| (operator, Box::new(value))),
                 },
             )),
-            Err(miss) => Err(match log.get() {
-                Some(logged) => Miss::Failed(Failure {
-                    reason: Reason::Failed(logged),
-                    committed: true,
-                }),
-                None => miss,
-            }),
-        }
+            |(continued, _)| continued,
+        )
+        .run(input)
     }
 }
 
