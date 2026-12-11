@@ -4,8 +4,8 @@ use std::marker::PhantomData;
 
 use super::TypeContext;
 use super::grammar::{
-    Ahead, Any, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek, Ran, Rule,
-    Word,
+    Ahead, Any, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek, Ran, Reason,
+    Rule, Word,
 };
 use super::modifiers::{Modifiers, ModifiersGrammar, RecoveredAnnotations};
 use super::projection::{Construct, Piece, Tree, project};
@@ -238,7 +238,7 @@ fn definition<'a>(
     input: Input<'a>,
     declared: Input<'a>,
 ) -> Ran<'a, Vec<Item>> {
-    let rest = match start(carried, input, declared) {
+    let rest = match start(carried, input, declared)? {
         Some(Start::Declaration) => {
             let (declaration, rest) = TypeDeclarationGrammar.run(input)?;
             read.push(Item::Declaration(Box::new(declaration)));
@@ -278,7 +278,11 @@ fn definition<'a>(
     items(read, packaged, Turn::Later, Carried::Nothing, rest)
 }
 
-fn start(carried: Carried, input: Input<'_>, declared: Input<'_>) -> Option<Start> {
+fn start(
+    carried: Carried,
+    input: Input<'_>,
+    declared: Input<'_>,
+) -> Result<Option<Start>, Failure> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .lexemes
@@ -286,32 +290,34 @@ fn start(carried: Carried, input: Input<'_>, declared: Input<'_>) -> Option<Star
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(declared);
-    match (kind(declared, 0), record, kind(declared, 1), carried) {
-        (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _, _)
-        | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface), _)
-        | (_, Ok(_), _, _) => Some(Start::Declaration),
-        (TokenKind::Punct(Punct::Semicolon), _, _, Carried::Nothing)
-            if input.pos == declared.pos =>
-        {
-            Some(Start::Empty)
-        }
-        (_, _, _, _) => speculated(declared).or(match kind(declared, 0) {
-            TokenKind::Keyword(
-                Keyword::If
-                | Keyword::While
-                | Keyword::Do
-                | Keyword::Switch
-                | Keyword::Return
-                | Keyword::Try
-                | Keyword::For
-                | Keyword::Assert
-                | Keyword::Break
-                | Keyword::Continue
-                | Keyword::Throw,
-            ) => Some(Start::Statement),
-            _ => None,
-        }),
-    }
+    Ok(
+        match (kind(declared, 0), record, kind(declared, 1), carried) {
+            (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _, _)
+            | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface), _)
+            | (_, Ok(_), _, _) => Some(Start::Declaration),
+            (TokenKind::Punct(Punct::Semicolon), _, _, Carried::Nothing)
+                if input.pos == declared.pos =>
+            {
+                Some(Start::Empty)
+            }
+            (_, _, _, _) => speculated(declared)?.or(match kind(declared, 0) {
+                TokenKind::Keyword(
+                    Keyword::If
+                    | Keyword::While
+                    | Keyword::Do
+                    | Keyword::Switch
+                    | Keyword::Return
+                    | Keyword::Try
+                    | Keyword::For
+                    | Keyword::Assert
+                    | Keyword::Break
+                    | Keyword::Continue
+                    | Keyword::Throw,
+                ) => Some(Start::Statement),
+                _ => None,
+            }),
+        },
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -320,7 +326,7 @@ enum Parameters {
     Untyped,
 }
 
-fn speculated(input: Input<'_>) -> Option<Start> {
+fn speculated(input: Input<'_>) -> Result<Option<Start>, Failure> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .lexemes
@@ -335,15 +341,23 @@ fn speculated(input: Input<'_>) -> Option<Start> {
             }),
         _ => (Parameters::Untyped, input),
     };
-    let (_, after) = RecoveredAnnotations.run(after).ok()?;
-    match (kind(after, 0), kind(after, 1)) {
+    let after = match RecoveredAnnotations.run(after) {
+        Ok((_, after)) => after,
+        Err(
+            logged @ Failure {
+                reason: Reason::Logged(_),
+                ..
+            },
+        ) => return Err(logged),
+        Err(_) => return Ok(None),
+    };
+    Ok(match (kind(after, 0), kind(after, 1)) {
         (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
         (TokenKind::Keyword(Keyword::Void), _) => match (kind(after, 1), kind(after, 2)) {
             (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
             (_, _) => None,
         },
-        (_, _) => {
-            let (_, named) = TYPE.run(after).ok()?;
+        (_, _) => TYPE.run(after).ok().and_then(|(_, named)| {
             match (kind(named, 0), kind(named, 1), parameters) {
                 (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), _)
                 | (
@@ -353,8 +367,8 @@ fn speculated(input: Input<'_>) -> Option<Start> {
                 ) => Some(Start::Member),
                 (_, _, _) => None,
             }
-        }
-    }
+        }),
+    })
 }
 
 impl From<CompilationUnit> for Tree {
@@ -400,7 +414,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 158] = [
+        let cases: [Case; 177] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -1023,6 +1037,85 @@ mod tests {
             (
                 "<T> @A(new a<?>.b<c>[-]) int f() {}",
                 Err((22, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(a.<-) int f() {}",
+                Err((10, "illegal start of type")),
+            ),
+            (
+                "<T> @A(a.<b>c.d) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A(a.super.<-) int f() {}",
+                Err((16, "illegal start of type")),
+            ),
+            (
+                "<T> @A(super.<-) int f() {}",
+                Err((14, "illegal start of type")),
+            ),
+            (
+                "<T> @A(f()::<-) int f() {}",
+                Err((13, "illegal start of type")),
+            ),
+            (
+                "<T> @A((int a, -) -> a) int f() {}",
+                Err((7, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "<T> @A((var[] a) -> a) int f() {}",
+                Err((14, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "<T> @A((int... a, int b) -> a) int f() {}",
+                Err((15, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "<T> @A((final a) -> a) int f() {}",
+                Err((15, "<identifier> expected")),
+            ),
+            ("<T> @A(a -> {-}) int f() {}", Err((13, "not a statement"))),
+            (
+                "<T> @A(a -> {++-;}) int f() {}",
+                Err((16, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(a -> {b + c * -}) int f() {}",
+                Err((15, "not a statement")),
+            ),
+            (
+                "<T> @A(a -> {b * c + -}) int f() {}",
+                Err((19, "not a statement")),
+            ),
+            (
+                "<T> @A(a -> {b instanceof c + -}) int f() {}",
+                Err((28, "not a statement")),
+            ),
+            (
+                "<T> @A(a -> {b == c instanceof d}) int f() {}",
+                Err((15, "not a statement")),
+            ),
+            (
+                "<T> @A(a -> {b ? c : -}) int f() {}",
+                Err((15, "not a statement")),
+            ),
+            (
+                "<T> @A(a -> {b = -; -}) int f() {}",
+                Err((20, "not a statement")),
+            ),
+            (
+                "<T> @A(a -> {b(); -}) int f() {}",
+                Err((18, "not a statement")),
+            ),
+            (
+                "<T> @A(a -> {b(-) ) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
             ),
             ("<T> @A(super) int f() {}", Err((12, "'.' expected"))),
             (

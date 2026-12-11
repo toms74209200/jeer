@@ -1542,6 +1542,8 @@ impl From<Qualifier> for Tree {
 }
 
 impl Operating for Tree {
+    type Operand = Operand;
+    type Target = Target;
     fn operand(operand: Operand) -> Self {
         Tree::from(operand)
     }

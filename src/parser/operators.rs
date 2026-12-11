@@ -57,20 +57,24 @@ pub(crate) struct Assigned {
 }
 
 #[derive(Clone)]
-pub(super) enum Stepped {
-    Binary((Lexeme, u8), Operand),
-    TypeTest(Lexeme, Target),
+pub(super) enum Stepped<O = Operand, T = Target> {
+    Binary((Lexeme, u8), O),
+    TypeTest(Lexeme, T),
 }
 
 type Read = (Lexeme, (Assigned, (Lexeme, Conditioned)));
 
 pub(super) trait Operating {
-    fn operand(operand: Operand) -> Self;
+    type Operand;
+    type Target;
+    fn operand(operand: Self::Operand) -> Self;
     fn binary(left: Self, operator: Lexeme, right: Self) -> Self;
-    fn tested(left: Self, keyword: Lexeme, target: Target) -> Self;
+    fn tested(left: Self, keyword: Lexeme, target: Self::Target) -> Self;
 }
 
 impl Operating for Operation {
+    type Operand = Operand;
+    type Target = Target;
     fn operand(operand: Operand) -> Self {
         Operation::Operand(operand)
     }
@@ -319,7 +323,7 @@ fn reduce<T: Operating>(
     }
 }
 
-pub(super) fn resolve<T: Operating>(first: T, steps: Vec<Stepped>) -> T {
+pub(super) fn resolve<T: Operating>(first: T, steps: Vec<Stepped<T::Operand, T::Target>>) -> T {
     let (current, pending) =
         steps
             .into_iter()
