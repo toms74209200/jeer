@@ -55,6 +55,7 @@ enum Tailing {
 }
 
 enum Crashed {
+    Whole,
     Innermost(Tail),
     Continued(Tail, Continued),
 }
@@ -301,13 +302,14 @@ impl Grammar for TypeTestTarget {
                     | PatternModifiers::Final
                     | PatternModifiers::Annotated(_, Finality::Final) => {
                         let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
+                        let (operated, rest) = Opt(OperatedGrammar).run(rest).map_err(commit)?;
                         Ok((
                             (
                                 referenced,
                                 Tailing::Parsed(Referenced {
                                     rest: selectors,
                                     postfixes,
-                                    continued: None,
+                                    continued: operated.map(Box::new),
                                 }),
                             ),
                             rest,
@@ -330,6 +332,7 @@ impl Grammar for TypeTestTarget {
             Tree(ty, rest.scan.text),
         )
         .and_then(|printed| match crashed {
+            Crashed::Whole => Ok(printed),
             Crashed::Innermost(tail) => {
                 String::try_from(Tailed(printed, &tail.innermost(), rest.scan.text))
             }
@@ -498,6 +501,16 @@ impl Grammar for TypeTestTarget {
                 (
                     PatternModifiers::Annotated(..),
                     TestedType::Type {
+                        referenced:
+                            Some(Referenced {
+                                continued: Some(_), ..
+                            }),
+                        ..
+                    },
+                ) => Err(crash(&tested.ty, &Crashed::Whole, rest)),
+                (
+                    PatternModifiers::Annotated(..),
+                    TestedType::Type {
                         ty,
                         arguments,
                         rest: type_rest,
@@ -625,7 +638,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 216] = [
+        let cases: [Case; 227] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -1136,6 +1149,64 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m + * c d",
                 Err((28, "illegal start of expression")),
+            ),
+            (
+                "a instanceof B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof B<T>[]::m + c _",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof B<T>[]::m + 1 (D d)",
+                Ok(
+                    "(InstanceOf (Name) (RecordPattern (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Literal)) (TypePattern (Modifiers) (ClassType))))",
+                ),
+            ),
+            (
+                "a instanceof final B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof final @A B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A final B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof B<T>[]::m + c",
+                Ok(
+                    "(InstanceOf (Name) (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name)))",
+                ),
+            ),
+            ("a instanceof B<T>[]::m ? c d e", Err((26, ": expected"))),
+            (
+                "a instanceof B<T>[]::m + * c d",
+                Err((25, "illegal start of expression")),
+            ),
+            (
+                "a instanceof @A final B<T>[]::m.x + c",
+                Err((37, "Unexpected type tree: B<T>[]::m.x + c (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof final E<T>[]::n - f g",
+                Err((
+                    62,
+                    "Unexpected type tree: B<T>[]::m + c instanceof final E<T>[]::n - f g (...)",
+                )),
             ),
             (
                 "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n - f g",
