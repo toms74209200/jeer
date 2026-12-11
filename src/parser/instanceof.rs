@@ -599,7 +599,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 177] = [
+        let cases: [Case; 186] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -831,6 +831,48 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m + 2147483648[0]",
                 Err((41, "Unexpected type tree: B<T>[]::m + (ERROR)[0] (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (2147483648)",
+                Err((40, "Unexpected type tree: B<T>[]::m + ((ERROR)) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (c)",
+                Err((31, "Unexpected type tree: B<T>[]::m + (c) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (c).d++",
+                Err((35, "Unexpected type tree: B<T>[]::m + (c).d++ (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (2147483648).a[0]--",
+                Err((
+                    47,
+                    "Unexpected type tree: B<T>[]::m + ((ERROR)).a[0]-- (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -(2147483648)",
+                Err((41, "Unexpected type tree: B<T>[]::m + -((ERROR)) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + ((c + 2147483648) * d)",
+                Err((
+                    50,
+                    "Unexpected type tree: B<T>[]::m + ((c + (ERROR)) * d) (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (int) c",
+                Err((35, "Unexpected type tree: B<T>[]::m + (int)c (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (c) -> d",
+                Err((36, "Unexpected type tree: B<T>[]::m + (c)->d (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (c = 2147483648)",
+                Err((44, "Unexpected type tree: B<T>[]::m + (c = (ERROR)) (...)")),
             ),
             (
                 "a instanceof @A B<T>[]::m += c = d",

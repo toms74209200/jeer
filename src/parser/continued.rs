@@ -5,9 +5,10 @@ use super::instanceof::{Target, TypeTestTarget};
 use super::literals::{Logged, Negative};
 use super::operators::{
     ASSIGN, Assigned, Assignment, Branches as Forks, COLON, Conditional, Conditioned, INSTANCEOF,
-    INSTANCEOF_PRECEDENCE, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
+    INSTANCEOF_PRECEDENCE, Mode, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
     Stepped, UNARY, resolve,
 };
+use super::parens::{Grouping, RIGHT_PAREN};
 use super::recovered::{Recovering, Tail};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -16,6 +17,7 @@ pub(super) enum Term {
     Read(Operand),
     Prefixed(Lexeme, Box<Term>),
     Logged(Tail),
+    Parenthesized(Box<Expression>, Tail),
     Erroneous,
 }
 
@@ -167,7 +169,18 @@ impl Grammar for TermGrammar {
                 Map(Seq(PREFIX, TermGrammar), |(operator, term)| {
                     Term::Prefixed(operator, Box::new(term))
                 }),
-                Map(UNARY, Term::Read),
+                Alt(
+                    Map(
+                        Seq(
+                            Grouping(Mode::Lambdas),
+                            Seq(ExpressionGrammar, Seq(RIGHT_PAREN, Recovering)),
+                        ),
+                        |(_, (expression, (_, tail)))| {
+                            Term::Parenthesized(Box::new(expression), tail)
+                        },
+                    ),
+                    Map(UNARY, Term::Read),
+                ),
             )
             .run(input),
             (Err(_), Err(_), Err(_)) => Ok((Term::Erroneous, input)),

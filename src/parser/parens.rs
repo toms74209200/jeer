@@ -218,7 +218,7 @@ fn analyze(
 
 const LEFT_PAREN: Is = Is(Accept::LeftParen);
 
-const RIGHT_PAREN: Is = Is(Accept::RightParen);
+pub(super) const RIGHT_PAREN: Is = Is(Accept::RightParen);
 
 const AMP: OneOf = OneOf(&[TokenKind::Punct(Punct::Amp)]);
 
@@ -314,6 +314,33 @@ impl Grammar for Parenthesis {
                         ..failure
                     })
                 })
+            }
+            _ => Err(Miss::Declined),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Grouping(pub(super) Mode);
+
+impl Grammar for Grouping {
+    type Output = Lexeme;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
+        let parser = Parser {
+            scan: input.scan,
+            pos: input.pos,
+            raw: 0,
+            split: input.split,
+        };
+        match (parser.kind(0), input.split) {
+            (TokenKind::Punct(Punct::LParen), None) => {
+                match analyze(&parser, 0, 0, false, Parens::Parenthesized, self.0) {
+                    Parens::Parenthesized => Ok(LEFT_PAREN.run(input)?),
+                    Parens::Cast | Parens::ExplicitLambda(_) | Parens::ImplicitLambda(_) => {
+                        Err(Miss::Declined)
+                    }
+                }
             }
             _ => Err(Miss::Declined),
         }
