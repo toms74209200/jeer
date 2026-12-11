@@ -56,6 +56,7 @@ pub(crate) struct Assigned {
     pub(crate) value: Option<(Lexeme, Box<Assigned>)>,
 }
 
+#[derive(Clone)]
 pub(super) enum Stepped {
     Binary((Lexeme, u8), Operand),
     TypeTest(Lexeme, Target),
@@ -286,7 +287,7 @@ pub(super) const STATEMENT_OPERAND: StatementOperandGrammar = Alt(
 );
 
 #[derive(Clone, Copy)]
-struct Step<M>(M);
+pub(super) struct Step<M>(pub(super) M);
 
 impl<M: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Step<M> {
     type Output = Stepped;
@@ -315,7 +316,7 @@ fn reduce<T: Operating>(
     }
 }
 
-fn resolve<T: Operating>(first: T, steps: Vec<Stepped>) -> T {
+pub(super) fn resolve<T: Operating>(first: T, steps: Vec<Stepped>) -> T {
     let (current, pending) =
         steps
             .into_iter()

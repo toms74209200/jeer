@@ -4,6 +4,7 @@ use super::blocks::{
     Modifiers, Resource, Statement, StatementExpressions,
 };
 use super::case_labels::{CaseLabel, CaseLabels};
+use super::continued::Operated;
 use super::control::{Catch, Condition, Handled, Resources, Simple, Thrown};
 use super::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized};
 use super::grammar::{Closing, Lexeme};
@@ -13,7 +14,7 @@ use super::lambdas::{
 };
 use super::modifiers::Annotation;
 use super::names::{Arrayed, BasicTerm, Generic, Named, Read, Typed};
-use super::operators::{Assigned, Conditioned, Operand, Operating, Operation};
+use super::operators::{Assigned, Branches, Conditioned, Operand, Operating, Operation, resolve};
 use super::parens::{Cast, Parenthesized};
 use super::patterns::{Components, Pattern};
 use super::selectors::{
@@ -1600,8 +1601,13 @@ impl From<Operation> for Tree {
 
 impl From<Conditioned> for Tree {
     fn from(conditioned: Conditioned) -> Self {
-        let condition = Tree::from(conditioned.condition);
-        match conditioned.branches {
+        Tree::from((Tree::from(conditioned.condition), conditioned.branches))
+    }
+}
+
+impl From<(Tree, Option<Branches>)> for Tree {
+    fn from((condition, branches): (Tree, Option<Branches>)) -> Self {
+        match branches {
             Some(branches) => Tree {
                 kind: NodeKind::Conditional,
                 children: vec![
@@ -1625,8 +1631,13 @@ impl From<Box<Assigned>> for Piece {
 
 impl From<Assigned> for Tree {
     fn from(assigned: Assigned) -> Self {
-        let target = Tree::from(assigned.target);
-        match assigned.value {
+        Tree::from((Tree::from(assigned.target), assigned.value))
+    }
+}
+
+impl From<(Tree, Option<(Lexeme, Box<Assigned>)>)> for Tree {
+    fn from((target, value): (Tree, Option<(Lexeme, Box<Assigned>)>)) -> Self {
+        match value {
             Some((operator, value)) => Tree {
                 kind: NodeKind::Assignment,
                 children: vec![
@@ -1878,14 +1889,30 @@ impl Tested {
                 };
                 let bracketed = rest.on(base);
                 match referenced {
-                    Some(Referenced { rest, postfixes }) => Piece::from(
-                        postfixes
-                            .into_iter()
-                            .fold(rest.on(bracketed), |selected, operator| Tree {
-                                kind: NodeKind::Postfix,
-                                children: vec![selected.into(), Piece::Token(operator)],
-                            }),
-                    ),
+                    Some(Referenced {
+                        rest,
+                        postfixes,
+                        continued,
+                    }) => {
+                        let referenced =
+                            postfixes
+                                .into_iter()
+                                .fold(rest.on(bracketed), |selected, operator| Tree {
+                                    kind: NodeKind::Postfix,
+                                    children: vec![selected.into(), Piece::Token(operator)],
+                                });
+                        Piece::from(match continued.map(|continued| *continued) {
+                            None => referenced,
+                            Some(Operated {
+                                steps,
+                                branches,
+                                value,
+                            }) => Tree::from((
+                                Tree::from((resolve(referenced, steps), branches)),
+                                value,
+                            )),
+                        })
+                    }
                     None => Piece::Tree(bracketed),
                 }
             }

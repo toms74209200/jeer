@@ -1,6 +1,6 @@
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
-use crate::parser::continued::{self, Continued, Infix, Step, Term, Ternary};
+use crate::parser::continued::{self, Continued, Infix, Operated, Step, Term, Ternary};
 use crate::parser::creators::{
     ArrayInitializer, Created, Creator, Elements as ArrayElements, Inner, Instance,
 };
@@ -13,7 +13,7 @@ use crate::parser::modifiers::{
     Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
 };
 use crate::parser::names::{self, Arrayed, BasicTerm, Generic, Read, Typed};
-use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
+use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation, Stepped};
 use crate::parser::patterns::{Components, Pattern};
 use crate::parser::recovered::{Applied, Named, Recovered, Selector, Tail};
 use crate::parser::selectors::{
@@ -367,12 +367,62 @@ fn tested_type(ty: &TestedType, decoded: &Translated) -> Result<String, Unprinte
             )?;
             match referenced {
                 None => Ok(printed),
-                Some(Referenced { rest, postfixes }) => {
-                    selected(printed, rest, decoded).map(|printed| {
+                Some(Referenced {
+                    rest,
+                    postfixes,
+                    continued,
+                }) => {
+                    let printed = selected(printed, rest, decoded).map(|printed| {
                         postfixes.iter().fold(printed, |printed, operator| {
                             printed + &decoded.decoded(operator.token.start, operator.token.end)
                         })
-                    })
+                    })?;
+                    match continued.as_deref() {
+                        None => Ok(printed),
+                        Some(Operated {
+                            steps,
+                            branches,
+                            value,
+                        }) => {
+                            let printed =
+                                steps.iter().try_fold(printed, |printed, step| match step {
+                                    Stepped::Binary((operator, _), read) => Ok(format!(
+                                        "{printed} {} {}",
+                                        decoded.decoded(operator.token.start, operator.token.end),
+                                        operand(read, decoded)?
+                                    )),
+                                    Stepped::TypeTest(_, tested) => Ok(format!(
+                                        "{printed} instanceof {}",
+                                        target(tested, decoded)?
+                                    )),
+                                })?;
+                            let printed = match branches {
+                                None => printed,
+                                Some(Branches {
+                                    then, otherwise, ..
+                                }) => format!(
+                                    "{printed} ? {} : {}",
+                                    assigned(then, NO_PREC, decoded)?,
+                                    expression(otherwise, decoded)?
+                                ),
+                            };
+                            match value {
+                                None => Ok(printed),
+                                Some((operator, value)) => Ok(format!(
+                                    "{printed} {} {}",
+                                    decoded.decoded(operator.token.start, operator.token.end),
+                                    assigned(
+                                        value,
+                                        match operator.token.kind {
+                                            TokenKind::Punct(Punct::Assign) => ASSIGN_PREC,
+                                            _ => ASSIGNOP_PREC,
+                                        },
+                                        decoded
+                                    )?
+                                )),
+                            }
+                        }
+                    }
                 }
             }
         }

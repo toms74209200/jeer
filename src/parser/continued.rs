@@ -2,7 +2,10 @@ use super::grammar::{
     Alt, Failure, Grammar, Input, Lexeme, Many, Map, Miss, OneOf, Opt, Peek, Ran, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
-use super::operators::{ASSIGN, COLON, INSTANCEOF, Operand, Operator, QUESTION, UNARY};
+use super::operators::{
+    ASSIGN, Assigned, Assignment, COLON, Conditional, Conditioned, INSTANCEOF, Operand, Operator,
+    QUESTION, Step as Stepping, Stepped, UNARY,
+};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
@@ -47,7 +50,18 @@ pub(super) struct Continued {
     pub(super) value: Option<(Lexeme, Box<Expression>)>,
 }
 
+#[derive(Clone)]
+pub(super) struct Operated {
+    pub(super) steps: Vec<Stepped>,
+    pub(super) branches: Option<super::operators::Branches>,
+    pub(super) value: Option<(Lexeme, Box<Assigned>)>,
+}
+
 type Read = (Lexeme, (Expression, (Option<Lexeme>, Ternary)));
+
+type Branched = (Lexeme, (Assigned, (Lexeme, Conditioned)));
+
+type Valued = Option<(Lexeme, Assigned)>;
 
 const TERM3: OneOf = OneOf(&[
     TokenKind::Punct(Punct::PlusPlus),
@@ -184,6 +198,44 @@ impl Grammar for ContinuedGrammar {
             ),
             |(_, (infix, value)): ((), (Infix, Option<(Lexeme, Expression)>))| Continued {
                 infix,
+                value: value.map(|(operator, value)| (operator, Box::new(value))),
+            },
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct OperatedGrammar;
+
+impl Grammar for OperatedGrammar {
+    type Output = Operated;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operated> {
+        Map(
+            Seq(
+                Many(Stepping(UNARY)),
+                Seq(
+                    Opt(Seq(
+                        QUESTION,
+                        Seq(
+                            Assignment(UNARY, UNARY),
+                            Seq(COLON, Conditional(UNARY, UNARY)),
+                        ),
+                    )),
+                    Opt(Seq(ASSIGN, Assignment(UNARY, UNARY))),
+                ),
+            ),
+            |(steps, (branches, value)): (Vec<Stepped>, (Option<Branched>, Valued))| Operated {
+                steps,
+                branches: branches.map(|(question, (then, (colon, otherwise)))| {
+                    super::operators::Branches {
+                        question,
+                        then: Box::new(then),
+                        colon,
+                        otherwise: Box::new(otherwise),
+                    }
+                }),
                 value: value.map(|(operator, value)| (operator, Box::new(value))),
             },
         )
