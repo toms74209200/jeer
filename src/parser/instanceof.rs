@@ -55,7 +55,6 @@ enum Tailing {
 }
 
 enum Crashed {
-    Whole,
     Innermost(Tail),
     Continued(Tail, Continued),
 }
@@ -328,40 +327,41 @@ impl Grammar for TypeTestTarget {
             }),
             committed: true,
         };
-        let crash = |ty: &TestedType, crashed: &Crashed, rest: Input<'a>| match String::try_from(
-            Tree(ty, rest.scan.text),
-        )
-        .and_then(|printed| match crashed {
-            Crashed::Whole => Ok(printed),
-            Crashed::Innermost(tail) => {
-                String::try_from(Tailed(printed, &tail.innermost(), rest.scan.text))
-            }
-            Crashed::Continued(tail, continued) => {
-                String::try_from(Tailed(printed, tail, rest.scan.text)).and_then(|printed| {
-                    String::try_from(Continuing(printed, continued, rest.scan.text))
-                })
-            }
-        }) {
-            Ok(printed) => Failure {
-                reason: Reason::Reported(ParseError {
-                    offset: rest
-                        .current()
-                        .map_or(rest.scan.source.len(), |lexeme| lexeme.token.start),
-                    message: format!(
-                        "Unexpected type tree: {} (...)",
-                        printed
-                            .split_once('\n')
-                            .map_or(printed.as_str(), |(line, _)| line)
-                    ),
-                }),
-                committed: true,
-            },
-            Err(Unprinted) => failed(
-                Message::IllegalStartOfExpression,
-                Rule::Earlier(modifiers_at.0),
-                (at, split),
-            ),
-        };
+        let crash =
+            |ty: &TestedType, crashed: Option<&Crashed>, rest: Input<'a>| match String::try_from(
+                Tree(ty, rest.scan.text),
+            )
+            .and_then(|printed| match crashed {
+                None => Ok(printed),
+                Some(Crashed::Innermost(tail)) => {
+                    String::try_from(Tailed(printed, &tail.innermost(), rest.scan.text))
+                }
+                Some(Crashed::Continued(tail, continued)) => {
+                    String::try_from(Tailed(printed, tail, rest.scan.text)).and_then(|printed| {
+                        String::try_from(Continuing(printed, continued, rest.scan.text))
+                    })
+                }
+            }) {
+                Ok(printed) => Failure {
+                    reason: Reason::Reported(ParseError {
+                        offset: rest
+                            .current()
+                            .map_or(rest.scan.source.len(), |lexeme| lexeme.token.start),
+                        message: format!(
+                            "Unexpected type tree: {} (...)",
+                            printed
+                                .split_once('\n')
+                                .map_or(printed.as_str(), |(line, _)| line)
+                        ),
+                    }),
+                    committed: true,
+                },
+                Err(Unprinted) => failed(
+                    Message::IllegalStartOfExpression,
+                    Rule::Earlier(modifiers_at.0),
+                    (at, split),
+                ),
+            };
         let (ty, rest) = match ty.ending() {
             Ending::Void(void) => (TestedType::Void(void), rest),
             Ending::Closed {
@@ -386,7 +386,7 @@ impl Grammar for TypeTestTarget {
                     Tailing::None => (tested(None), rest),
                     Tailing::Parsed(referenced) => (tested(Some(referenced)), rest),
                     Tailing::Recovered(crashed) => {
-                        return Err(crash(&tested(None), &crashed, rest));
+                        return Err(crash(&tested(None), Some(&crashed), rest));
                     }
                 }
             }
@@ -426,7 +426,7 @@ impl Grammar for TypeTestTarget {
                     Tailing::None => (tested(None), rest),
                     Tailing::Parsed(referenced) => (tested(Some(referenced)), rest),
                     Tailing::Recovered(crashed) => {
-                        return Err(crash(&tested(None), &crashed, rest));
+                        return Err(crash(&tested(None), Some(&crashed), rest));
                     }
                 }
             }
@@ -507,7 +507,7 @@ impl Grammar for TypeTestTarget {
                             }),
                         ..
                     },
-                ) => Err(crash(&tested.ty, &Crashed::Whole, rest)),
+                ) => Err(crash(&tested.ty, None, rest)),
                 (
                     PatternModifiers::Annotated(..),
                     TestedType::Type {
@@ -523,7 +523,7 @@ impl Grammar for TypeTestTarget {
                         rest: type_rest.clone(),
                         referenced: None,
                     },
-                    &Crashed::Innermost(Tail::from(referenced)),
+                    Some(&Crashed::Innermost(Tail::from(referenced))),
                     rest,
                 )),
                 (PatternModifiers::Final | PatternModifiers::Annotated(_, Finality::Final), _) => {
