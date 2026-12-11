@@ -1,4 +1,4 @@
-rule = "Every commit message follows docs/development.md §8.2."
+rule = "Every commit message passes scripts/check-commit.sh."
 check = "commit-message"
 transitions = ["pr"]
 judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }

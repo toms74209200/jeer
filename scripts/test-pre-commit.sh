@@ -34,15 +34,15 @@ git add -A && git commit -q -m base || exit 2
 git config core.hooksPath "$work/hooks" || exit 2
 base=$(git rev-parse HEAD) || exit 2
 failures=0
-refusal='pre-commit: the staged changes break the fixture commit rule (docs/development.md §8.4)'
-# refused runs git commit with the given arguments and expects the hook to refuse it with the §8.4 message
+refusal='pre-commit: the staged changes break the fixture commit rule'
+# refused runs git commit with the given arguments and expects the hook to refuse it with the fixture commit message
 refused() {
 	case=$1
 	shift
 	git commit -q -m "$case" "$@" >"$work/out" 2>&1
 	actual=$?
 	[ "$actual" -ne 0 ] || { echo "FAIL pre-commit ($case): git commit succeeded"; failures=$((failures + 1)); }
-	grep -qF -- "$refusal" "$work/out" || { echo "FAIL pre-commit ($case) does not give the §8.4 message"; cat "$work/out"; failures=$((failures + 1)); }
+	grep -qF -- "$refusal" "$work/out" || { echo "FAIL pre-commit ($case) does not give the fixture commit message"; cat "$work/out"; failures=$((failures + 1)); }
 	grep -qF -- '- tests/fixtures/gjf/old/input.java:' "$work/out" || { echo "FAIL pre-commit ($case) does not name the fixture"; cat "$work/out"; failures=$((failures + 1)); }
 	[ "$(git rev-parse HEAD)" = "$base" ] || { echo "FAIL pre-commit ($case) moved HEAD"; failures=$((failures + 1)); }
 	[ "$(git worktree list | wc -l)" -eq 1 ] || { echo "FAIL pre-commit ($case) left a worktree"; git worktree list; failures=$((failures + 1)); }
@@ -83,8 +83,8 @@ hook() {
 	[ "$(git worktree list | wc -l)" -eq 1 ] || { echo "FAIL pre-commit ($case) left a worktree"; git worktree list; failures=$((failures + 1)); }
 	git reset -q --hard "$base" || exit 2
 }
-small='pre-commit: checks failed on what is staged; every commit must pass them on its own (docs/development.md §8.2)'
-coverage='pre-commit: the staged changes add production lines no small test runs; the test that runs a line is in the commit that adds it (docs/development.md §8.7)'
+small='pre-commit: checks failed on what is staged; every commit must pass them on its own'
+coverage='pre-commit: the staged changes add production lines no small test runs; the test that runs a line is in the commit that adds it'
 covered='diff-coverage: every added line of production code runs in a small test'
 uncovered='diff-coverage: 1 added line(s) of production code no small test runs'
 

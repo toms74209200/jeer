@@ -1,4 +1,4 @@
-rule = "A task's production code stays in one bounded context: the diff against the merge-base changes code outside `#[cfg(test)]` in at most one `src/<context>` root, src/main.rs excepted (docs/design.md §7.1, docs/development.md §8.7 and §8.1)."
+rule = "A task's production code stays in one bounded context: the diff against the merge-base changes code outside `#[cfg(test)]` in at most one `src/<context>` root, src/main.rs excepted."
 check = "one-context"
 transitions = ["task", "pr"]
 paths = ["scripts/brief.sh", "**.rs", "scripts/check-one-context.sh"]

@@ -13,7 +13,7 @@ git -C "$tree" apply --index --allow-empty "$staged" || {
 }
 (cd "$tree" && scripts/check-fixture-commit.sh --staged) || {
 	status=$?
-	echo "pre-commit: the staged changes break the fixture commit rule (docs/development.md §8.4)" >&2
+	echo "pre-commit: the staged changes break the fixture commit rule" >&2
 	exit $status
 }
 root=$(git rev-parse --show-toplevel)
@@ -26,6 +26,6 @@ if [ $small -eq 0 ] || [ -f "$tree/out/small.lcov" ]; then
 	coverage=$?
 fi
 [ $small -eq 0 ] && [ $coverage -eq 0 ] && exit 0
-[ $coverage -eq 1 ] && echo "pre-commit: the staged changes add production lines no small test runs; the test that runs a line is in the commit that adds it (docs/development.md §8.7)" >&2
-echo "pre-commit: checks failed on what is staged; every commit must pass them on its own (docs/development.md §8.2)" >&2
+[ $coverage -eq 1 ] && echo "pre-commit: the staged changes add production lines no small test runs; the test that runs a line is in the commit that adds it" >&2
+echo "pre-commit: checks failed on what is staged; every commit must pass them on its own" >&2
 exit 1

@@ -20,6 +20,6 @@ short=$(git rev-parse --short "$base") || exit 2
 [ -n "$merges" ] || { echo "merge-commits: no merge commit after $short"; exit 0; }
 for commit in $merges; do
 	line=$(git log -1 --format='%h %s' "$commit") || exit 2
-	echo "FAIL $line: a merge commit; a task branch is ordinary commits on master (docs/development.md §8.5)"
+	echo "FAIL $line: a merge commit; a task branch is ordinary commits on master"
 done
 exit 1

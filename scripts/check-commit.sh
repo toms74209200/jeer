@@ -60,43 +60,43 @@ emoji=$(printf '%s' "$subject" | sed -n 's/^\(:[a-z0-9_]*:\) .*/\1/p')
 verb=$(printf '%s' "$subject" | sed -n 's/^:[a-z0-9_]*: \([^ ]*\) .*/\1/p')
 
 if [ -z "$emoji" ] || [ -z "$verb" ]; then
-	violate "subject must be \":<gitmoji>: <Verb> <what>\", got: \"$subject\" (§8.2)"
+	violate "subject must be \":<gitmoji>: <Verb> <what>\", got: \"$subject\""
 else
 	if ! printf '%s\n' "$EMOJIS" | grep -q "^$emoji "; then
-		violate "emoji $emoji is not allowed (§8.3); use one of:
+		violate "emoji $emoji is not allowed; use one of:
 $(printf '%s' "$EMOJIS" | sed '/^$/d; s/^/    /')"
 	fi
 	case " $VERBS " in
 	*" $verb "*) ;;
-	*) violate "verb \"$verb\" is not allowed (§8.3); start with an imperative verb from: $VERBS" ;;
+	*) violate "verb \"$verb\" is not allowed; start with an imperative verb from: $VERBS" ;;
 	esac
 fi
 
 if [ "${#subject}" -gt 72 ]; then
-	violate "subject is ${#subject} characters; keep it at most 72 (§8.2)"
+	violate "subject is ${#subject} characters; keep it at most 72"
 fi
 case "$subject" in
-*.) violate "subject must not end with a period (§8.2)" ;;
+*.) violate "subject must not end with a period" ;;
 esac
 
 prose=$(printf '%s' "$subject" | sed 's/`[^`]*`//g')
 if printf '%s' "$prose" | grep -qiE '(^|[^[:alnum:]_-])and([^[:alnum:]_-]|$)|[,&]'; then
-	violate "subject joins changes with \"and\", \",\" or \"&\"; split the commit, or rephrase if it is one change (§8.2)"
+	violate "subject joins changes with \"and\", \",\" or \"&\"; split the commit, or rephrase if it is one change"
 fi
 
 if printf '%s\n' "$msg" | grep -qiE '\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: *true'; then
-	violate "message must not skip CI; remove \"[skip ci]\" or \"skip-checks: true\" (§8.2)"
+	violate "message must not skip CI; remove \"[skip ci]\" or \"skip-checks: true\""
 fi
 
 if printf '%s\n' "$changed" | grep -qE '^\.shampoo/(policies|rules)/' && ! printf '%s\n' "$msg" | grep -q '^Walk'; then
-	violate "a commit that changes a policy or rule records the walk of its steps in a paragraph starting with \"Walk\" (§8.2)"
+	violate "a commit that changes a policy or rule records the walk of its steps in a paragraph starting with \"Walk\""
 fi
 
 if [ -n "$second" ]; then
-	violate "separate the subject from the body with a blank line (§8.2)"
+	violate "separate the subject from the body with a blank line"
 fi
 
 if [ -n "$violations" ]; then
-	echo "commit rule violations (sections refer to docs/development.md):$violations" >&2
+	echo "commit rule violations:$violations" >&2
 	exit 1
 fi
