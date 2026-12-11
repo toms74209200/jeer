@@ -2,12 +2,19 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    AT, Accept, Ahead, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many,
-    Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
+    AT, Accept, Ahead, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, Input, Is, LEFT_BRACKET,
+    Lexeme, Many, Map, Message, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
+    Reason, Rule, Seq,
 };
-use super::operators::{Conditional, Conditioned, Operator, UNARY};
+use super::instanceof::TypeTestTarget;
+use super::operators::{
+    ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Operator, POSTFIX, PREFIX,
+    QUESTION, UNARY,
+};
 use super::projection::{Piece, Tree};
+use super::selectors::REST;
 use super::syntax::NodeKind;
+use super::types::PRIMITIVE;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(crate) enum Modified {
@@ -258,23 +265,11 @@ const RECOVERED_TERM: OneOf = OneOf(&[
     TokenKind::TextBlock,
     TokenKind::Keyword(Keyword::Super),
     TokenKind::Keyword(Keyword::New),
-    TokenKind::Keyword(Keyword::Byte),
-    TokenKind::Keyword(Keyword::Short),
-    TokenKind::Keyword(Keyword::Char),
-    TokenKind::Keyword(Keyword::Int),
-    TokenKind::Keyword(Keyword::Long),
-    TokenKind::Keyword(Keyword::Float),
-    TokenKind::Keyword(Keyword::Double),
-    TokenKind::Keyword(Keyword::Boolean),
     TokenKind::Keyword(Keyword::Void),
     TokenKind::Keyword(Keyword::Switch),
-    TokenKind::Keyword(Keyword::Instanceof),
-    TokenKind::Punct(Punct::Question),
-    TokenKind::Punct(Punct::PlusPlus),
-    TokenKind::Punct(Punct::MinusMinus),
-    TokenKind::Punct(Punct::Bang),
-    TokenKind::Punct(Punct::Tilde),
     TokenKind::Punct(Punct::LParen),
+    TokenKind::Punct(Punct::At),
+    TokenKind::Punct(Punct::Lt),
 ]);
 
 #[derive(Clone, Copy)]
@@ -328,7 +323,7 @@ impl Grammar for RecoveredArgument {
             Map(
                 Seq(
                     Peek(Ahead(LAX_IDENTIFIER, ASSIGN)),
-                    Seq(Name, Seq(Any, RecoveredValue)),
+                    Seq(Any, Seq(Any, RecoveredValue)),
                 ),
                 |_| (),
             ),
@@ -377,18 +372,111 @@ impl Grammar for RecoveredValue {
                 .run(input)?;
                 Ok(((), after))
             }
-            _ if Alt(
-                Peek(RECOVERED_NAME),
-                Alt(Peek(Operator), Peek(RECOVERED_TERM)),
-            )
-            .run(input)
-            .is_ok() =>
-            {
-                let (_, after) = Cut(ElementValueGrammar).run(input)?;
-                Ok(((), after))
-            }
-            _ => Ok(((), input)),
+            _ => RecoveredTerm1.run(input),
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredTerm;
+
+impl Grammar for RecoveredTerm {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Seq(RecoveredTerm1, Opt(Seq(ASSIGNMENT, RecoveredTerm))).run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredTerm1;
+
+impl Grammar for RecoveredTerm1 {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Seq(
+            RecoveredTerm2,
+            Opt(Seq(
+                QUESTION,
+                Seq(RecoveredTerm, Seq(Opt(COLON), RecoveredTerm1)),
+            )),
+        )
+        .run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredTerm2;
+
+impl Grammar for RecoveredTerm2 {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Seq(
+            RecoveredTerm3,
+            Many(Alt(
+                Map(Seq(INSTANCEOF, Cut(TypeTestTarget)), |_| ()),
+                Map(Seq(Operator, RecoveredTerm3), |_| ()),
+            )),
+        )
+        .run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredTerm3;
+
+impl Grammar for RecoveredTerm3 {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Opt(Alt(
+            Map(Seq(PREFIX, RecoveredTerm3), |_| ()),
+            Alt(
+                Map(
+                    Seq(
+                        PRIMITIVE,
+                        Seq(
+                            RecoveredBrackets,
+                            Seq(
+                                Opt(Seq(DOT, Opt(Alt(Is(Accept::Class), LAX_IDENTIFIER)))),
+                                Seq(REST, Many(POSTFIX)),
+                            ),
+                        ),
+                    ),
+                    |_| (),
+                ),
+                Map(
+                    Seq(Peek(Alt(RECOVERED_NAME, RECOVERED_TERM)), Cut(UNARY)),
+                    |_| (),
+                ),
+            ),
+        ))
+        .run(input)?;
+        Ok(((), after))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredBrackets;
+
+impl Grammar for RecoveredBrackets {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let (_, after) = Seq(
+            RecoveredAnnotations,
+            Opt(Seq(
+                LEFT_BRACKET,
+                Seq(Opt(RIGHT_BRACKET), RecoveredBrackets),
+            )),
+        )
+        .run(input)?;
+        Ok(((), after))
     }
 }
 
