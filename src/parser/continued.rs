@@ -2,7 +2,7 @@ use super::grammar::{
     Alt, Failure, Grammar, Input, Lexeme, Many, Map, Miss, OneOf, Opt, Peek, Ran, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
-use super::literals::Negative;
+use super::literals::{Logged, Negative};
 use super::operators::{
     ASSIGN, Assigned, Assignment, Branches as Forks, COLON, Conditional, Conditioned, INSTANCEOF,
     INSTANCEOF_PRECEDENCE, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
@@ -154,16 +154,21 @@ impl Grammar for TermGrammar {
     type Output = Term;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Term> {
-        match (Peek(Negative).run(input), Peek(TERM3).run(input)) {
-            (Ok(_), _) => Map(UNARY, Term::Read).run(input),
-            (Err(_), Ok(_)) => Alt(
+        match (
+            Logged.run(input),
+            Peek(Negative).run(input),
+            Peek(TERM3).run(input),
+        ) {
+            (Ok(((), rest)), _, _) => Ok((Term::Erroneous, rest)),
+            (Err(_), Ok(_), _) => Map(UNARY, Term::Read).run(input),
+            (Err(_), Err(_), Ok(_)) => Alt(
                 Map(Seq(PREFIX, TermGrammar), |(operator, term)| {
                     Term::Prefixed(operator, Box::new(term))
                 }),
                 Map(UNARY, Term::Read),
             )
             .run(input),
-            (Err(_), Err(_)) => Ok((Term::Erroneous, input)),
+            (Err(_), Err(_), Err(_)) => Ok((Term::Erroneous, input)),
         }
     }
 }

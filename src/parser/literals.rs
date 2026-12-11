@@ -87,6 +87,15 @@ enum Fit<T> {
     Too(Message),
 }
 
+impl<T> Fit<T> {
+    fn overflow(self) -> Option<Message> {
+        match self {
+            Fit::Fits(_) => None,
+            Fit::Too(message) => Some(message),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Constant {
     Integral(Lexeme, Integral),
@@ -342,9 +351,21 @@ impl Grammar for Literal {
     type Output = Constant;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Constant, Miss> {
+        let ((literal, fit), rest) = Fitted.run(input)?;
+        checked(rest, literal, fit)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Fitted;
+
+impl Grammar for Fitted {
+    type Output = (Lexeme, Fit<Constant>);
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Fit<Constant>), Miss> {
         let (literal, rest) = LITERAL.run(input)?;
         let numeral = numeral(literal.token.kind, &spelled(input, literal));
-        checked(rest, literal, fit(literal, numeral))
+        Ok(((literal, fit(literal, numeral)), rest))
     }
 }
 
@@ -355,21 +376,57 @@ impl Grammar for Negative {
     type Output = (Lexeme, Negated);
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Negated), Miss> {
+        let ((literal, fit), rest) = Hyphened.run(input)?;
+        checked(rest, literal, fit)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Hyphened;
+
+impl Grammar for Hyphened {
+    type Output = (Lexeme, Fit<(Lexeme, Negated)>);
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Fit<(Lexeme, Negated)>), Miss> {
         let (minus, after) = MINUS.run(input)?;
         let (literal, rest) = INTEGER.run(after)?;
         match numeral(literal.token.kind, &spelled(input, literal)) {
-            Numeral::Integral(width, Radix::Decimal, digits) => checked(
+            Numeral::Integral(width, Radix::Decimal, digits) => Ok((
+                (
+                    literal,
+                    decimal(width, &digits, Hyphen::Present, |value| {
+                        (minus, Negated(literal, value))
+                    }),
+                ),
                 rest,
-                literal,
-                decimal(width, &digits, Hyphen::Present, |value| {
-                    (minus, Negated(literal, value))
-                }),
-            ),
+            )),
             Numeral::Integral(..)
             | Numeral::Decimal(..)
             | Numeral::Hexadecimal(..)
             | Numeral::Other => Err(Miss::Declined),
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Logged;
+
+impl Grammar for Logged {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        Hyphened
+            .run(input)
+            .map(|((_, fit), rest)| (fit.overflow(), rest))
+            .or_else(|_| {
+                Fitted
+                    .run(input)
+                    .map(|((_, fit), rest)| (fit.overflow(), rest))
+            })
+            .and_then(|(overflow, rest)| match overflow {
+                Some(_) => Ok(((), rest)),
+                None => Err(Miss::Declined),
+            })
     }
 }
 
