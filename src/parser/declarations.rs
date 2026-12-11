@@ -9,6 +9,7 @@ use super::grammar::{
 use super::instanceof::TypeRest;
 use super::modifiers::{
     Annotation, ElementValue, ElementValueGrammar, Flag, Modifier, Modifiers, ModifiersGrammar,
+    TopLevelAnnotations,
 };
 use super::operators::{Assigned, Expression};
 use super::projection::{Construct, Piece, Selecting, Tree, project};
@@ -323,7 +324,7 @@ fn initializer(context: TypeContext, static_: Option<Lexeme>, input: Input<'_>) 
             PhantomData,
         )
         .run(input),
-        (TypeContext::Record(_), Some(_)) | (TypeContext::Class(_), _) => {
+        (TypeContext::Record(_), Some(_)) | (TypeContext::Class(_) | TypeContext::TopLevel, _) => {
             let (block, rest) = BlockGrammar.run(input)?;
             Ok((Member::Initializer { static_, block }, rest))
         }
@@ -336,7 +337,12 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         Some(_) => Parameterized::Generic,
         None => Parameterized::Plain,
     };
-    let (annotations, typed) = ANNOTATIONS.run(after)?;
+    let (annotations, typed) = match context {
+        TypeContext::TopLevel => TopLevelAnnotations.run(after)?,
+        TypeContext::Record(_) | TypeContext::Interface | TypeContext::Class(_) => {
+            ANNOTATIONS.run(after)?
+        }
+    };
     let head = match (
         kind_at(typed, 0),
         kind_at(typed, 1),
@@ -347,7 +353,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         (
             TokenKind::Identifier,
             TokenKind::Punct(Punct::LParen),
-            TypeContext::Record(_) | TypeContext::Class(_),
+            TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
             _,
         ) => Head::Constructor(Shape::Formals),
         (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), _) => {
@@ -491,7 +497,7 @@ fn field(
 ) -> Ran<'_, Member> {
     let scope = match context {
         TypeContext::Interface => Scope::Constant,
-        TypeContext::Record(_) | TypeContext::Class(_) => Scope::Member,
+        TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel => Scope::Member,
     };
     let (declarators, after) = declarators(VariableType::Explicit, scope, input)?;
     let (semicolon, rest) = SEMICOLON.run(after)?;
@@ -503,17 +509,16 @@ fn field(
             PhantomData,
         )
         .run(rest),
-        (TypeContext::Record(_), true) | (TypeContext::Class(_) | TypeContext::Interface, _) => {
-            Ok((
-                Member::Field(Box::new(Field {
-                    modifiers,
-                    ty,
-                    declarators,
-                    semicolon,
-                })),
-                rest,
-            ))
-        }
+        (TypeContext::Record(_), true)
+        | (TypeContext::Class(_) | TypeContext::Interface | TypeContext::TopLevel, _) => Ok((
+            Member::Field(Box::new(Field {
+                modifiers,
+                ty,
+                declarators,
+                semicolon,
+            })),
+            rest,
+        )),
     }
 }
 

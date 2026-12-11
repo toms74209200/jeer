@@ -265,6 +265,7 @@ enum TypeContext {
     Record(grammar::Lexeme),
     Interface,
     Class(Option<grammar::Lexeme>),
+    TopLevel,
 }
 
 #[cfg(test)]
