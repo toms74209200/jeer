@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 99] = [
+        let cases: [Case; 139] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -786,6 +786,183 @@ mod tests {
             (
                 "<T> @A(a instanceof B.) int f() {}",
                 Err((22, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(f().) int f() {}",
+                Err((11, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(a[1].) int f() {}",
+                Err((12, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(new a[1].) int f() {}",
+                Err((16, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(new a()[) int f() {}",
+                Err((15, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(new int[]) int f() {}",
+                Err((16, "array dimension missing")),
+            ),
+            (
+                "<T> @A(this.) int f() {}",
+                Err((12, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(super.) int f() {}",
+                Err((13, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(\"s\".) int f() {}",
+                Err((11, "<identifier> expected")),
+            ),
+            (
+                "<T> @A((int) -) int f() {}",
+                Err((14, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(1 + ]) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A(f()::) int f() {}",
+                Err((12, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(f().<T>g(-)) int f() {}",
+                Err((17, "illegal start of expression")),
+            ),
+            ("<T> @A(f().super) int f() {}", Err((16, "'(' expected"))),
+            (
+                "<T> @A(f().class.) int f() {}",
+                Err((11, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(f().@B) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A(f() @B) int f() {}",
+                Err((11, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(f() @B.) int f() {}",
+                Err((14, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(f()++ -) int f() {}",
+                Err((14, "illegal start of expression")),
+            ),
+            (
+                "<T> @A((a).) int f() {}",
+                Err((11, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(int[].class.) int f() {}",
+                Err((19, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(new int[] {{1,}, ,}) int f() {}",
+                Err((24, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(new int[] {,}.) int f() {}",
+                Err((21, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(new int[1][-]) int f() {}",
+                Err((19, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(new int[1][].) int f() {}",
+                Err((20, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(new int[1] {}) int f() {}",
+                Err((
+                    18,
+                    "array creation with both dimension expression and initialization is illegal",
+                )),
+            ),
+            (
+                "<T> @A(new a @B [-]) int f() {}",
+                Err((18, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(this(-)) int f() {}",
+                Err((13, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(super(-)) int f() {}",
+                Err((14, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(super::) int f() {}",
+                Err((14, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(super.<T>f(-)) int f() {}",
+                Err((19, "illegal start of expression")),
+            ),
+            (
+                "<T> @A((a & b) -) int f() {}",
+                Err((16, "illegal start of expression")),
+            ),
+            (
+                "<T> @A((a, b) -> a) int f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName) (AnnotationArguments (Lambda (LambdaParameters) (Name))))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @A(f().new a()) int f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName) (AnnotationArguments (NewClass (MethodCall (Name) (Arguments)) (ClassType) (Arguments))))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @A(f()::new) int f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName) (AnnotationArguments (MethodReference (MethodCall (Name) (Arguments)))))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @A(f()::<a>g) int f() {}",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (PrimitiveType (Annotation (QualifiedName) (AnnotationArguments (MethodReference (MethodCall (Name) (Arguments)) (TypeArguments (ClassType)))))) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> @A(f()::<a>.) int f() {}",
+                Err((15, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(f()::new.) int f() {}",
+                Err((16, "<identifier> expected")),
+            ),
+            ("<T> @A(super) int f() {}", Err((12, "'.' expected"))),
+            (
+                "<T> @A((int[) a) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A((a, b) -> {) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
             ),
             (
                 "<T> @A(;) int f() {}",

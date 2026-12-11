@@ -16,7 +16,7 @@ pub(super) struct Explicitly(());
 pub(super) struct Implicitly(());
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Parens {
+pub(super) enum Parens {
     Cast,
     ExplicitLambda(Explicitly),
     ImplicitLambda(Implicitly),
@@ -311,7 +311,7 @@ impl Grammar for Parenthesis {
 }
 
 #[derive(Clone, Copy)]
-struct Analyzed(Mode);
+pub(super) struct Analyzed(pub(super) Mode);
 
 impl Grammar for Analyzed {
     type Output = Parens;
