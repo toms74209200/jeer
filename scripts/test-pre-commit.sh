@@ -15,7 +15,7 @@ cd "$work" || exit 2
 git init -q -b master repo || exit 2
 cd repo || exit 2
 mkdir -p scripts src tests/fixtures/gjf/old || exit 2
-cp "$root/scripts/check-fixture-commit.sh" "$root/scripts/check-diff-coverage.sh" "$root/scripts/side-effect-modules.txt" scripts/ || exit 2
+cp "$root/scripts/check-no-docs-staged.sh" "$root/scripts/check-fixture-commit.sh" "$root/scripts/check-diff-coverage.sh" "$root/scripts/side-effect-modules.txt" scripts/ || exit 2
 cat >scripts/check-small.sh <<'SMALL' || exit 2
 #!/bin/bash
 # judges src/lib.rs of the tree it runs in: fails at once when it holds "broken"; otherwise writes its coverage, where a line
@@ -92,7 +92,7 @@ docs='pre-commit: the staged changes touch docs/; no commit changes docs/'
 mkdir -p docs || exit 2
 echo 'text' >docs/design.md
 git add -A || exit 2
-hook refuse docs-staged "$docs" "!$small"
+hook refuse docs-staged "$docs" 'FAIL docs/design.md: a staged change under docs/' "!$small"
 
 printf 'pub fn base() {}\n// broken\n' >src/lib.rs
 git add -A || exit 2

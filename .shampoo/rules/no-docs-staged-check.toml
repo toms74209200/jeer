@@ -1,0 +1,5 @@
+rule = "The no-docs-staged check passes an index without changes under docs/ and fails one holding them, naming each path (scripts/test-check-no-docs-staged.sh)."
+check = "no-docs-staged-check"
+transitions = ["edit", "task", "pr"]
+paths = ["scripts/brief.sh", "scripts/check-no-docs-staged.sh", "scripts/test-check-no-docs-staged.sh"]
+judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }
