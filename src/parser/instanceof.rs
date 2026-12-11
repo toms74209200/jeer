@@ -1,5 +1,5 @@
 use super::ParseError;
-use super::continued::{Continued, ContinuedGrammar};
+use super::continued::{Continued, ContinuedGrammar, Operated, OperatedGrammar};
 use super::grammar::{
     Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
     Opt, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
@@ -44,6 +44,7 @@ pub(crate) struct TypeRest {
 pub(crate) struct Referenced {
     pub(crate) rest: Vec<Rest>,
     pub(crate) postfixes: Vec<Lexeme>,
+    pub(super) continued: Option<Box<Operated>>,
 }
 
 enum Tailing {
@@ -235,6 +236,7 @@ impl Grammar for TypeTestTarget {
                         let parsed = Referenced {
                             rest: rest_selectors,
                             postfixes,
+                            continued: None,
                         };
                         match Opt(ContinuedGrammar).run(rest)? {
                             (Some(continued), after) if !follows(after) => Ok((
@@ -247,7 +249,20 @@ impl Grammar for TypeTestTarget {
                                 ),
                                 after,
                             )),
-                            (_, _) => Ok(((referenced, Tailing::Parsed(parsed)), rest)),
+                            (_, _) => {
+                                let (operated, rest) =
+                                    Opt(OperatedGrammar).run(rest).map_err(commit)?;
+                                Ok((
+                                    (
+                                        referenced,
+                                        Tailing::Parsed(Referenced {
+                                            continued: operated.map(Box::new),
+                                            ..parsed
+                                        }),
+                                    ),
+                                    rest,
+                                ))
+                            }
                         }
                     }
                     (Ok(((selectors, postfixes), rest)), _) => Ok((
@@ -256,6 +271,7 @@ impl Grammar for TypeTestTarget {
                             Tailing::Parsed(Referenced {
                                 rest: selectors,
                                 postfixes,
+                                continued: None,
                             }),
                         ),
                         rest,
@@ -550,11 +566,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn when_tree_with_each_type_continued_by_operators_then_returns_it_as_javac_s_pretty_prints_it()
+    {
+        let cases = [
+            (
+                "@A B<T>[]::m + c instanceof F ? e : f = g h",
+                "B<T>[]::m + c instanceof F ? e : f = g",
+            ),
+            ("@A B<T>[]::m += c = d h", "B<T>[]::m += (c = d)"),
+            ("@A B<T>[]::m ? e : f = g h", "B<T>[]::m ? e : f = g"),
+            ("@A B<T>[]::m = c += d h", "B<T>[]::m = c += d"),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                split: None,
+            };
+            let Ok((Target::Binding(tested, _), _)) = TypeTestTarget.run(input) else {
+                panic!("the type test target is a binding: {source}");
+            };
+
+            let printed = String::try_from(pretty::Tree(&tested.ty, &scanned.text));
+
+            assert_eq!(printed.ok().as_deref(), Some(expected), "{source}");
+        }
+    }
+
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 140] = [
+        let cases: [Case; 156] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -726,6 +771,100 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m ? c d",
                 Err((31, "Unexpected type tree: B<T>[]::m ? c : d (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c _",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c d && e",
+                Ok(
+                    "(Binary (InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name)))) (Name))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c * e d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Binary (Name) (Name)))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m instanceof F f g",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (InstanceOf (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (TypePattern (Modifiers) (ClassType)))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c ? e : f d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Conditional (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name)) (Name) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m += c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Assignment (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m ? c : d e",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Conditional (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A B<T>[]::m = c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Assignment (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            ("a instanceof @A B<T>[]::m ? c d e", Err((29, ": expected"))),
+            (
+                "a instanceof @A B<T>[]::m + * c d",
+                Err((28, "illegal start of expression")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n - f g",
+                Err((
+                    59,
+                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n instanceof F f g",
+                Err((
+                    70,
+                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n ? f : h g",
+                Err((
+                    63,
+                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n = f g",
+                Err((
+                    59,
+                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n += f g",
+                Err((
+                    60,
+                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+                )),
             ),
             (
                 "a instanceof @A B<T>[]::m[)",

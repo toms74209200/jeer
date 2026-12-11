@@ -56,6 +56,7 @@ pub(crate) struct Assigned {
     pub(crate) value: Option<(Lexeme, Box<Assigned>)>,
 }
 
+#[derive(Clone)]
 pub(super) enum Stepped {
     Binary((Lexeme, u8), Operand),
     TypeTest(Lexeme, Target),
@@ -63,8 +64,26 @@ pub(super) enum Stepped {
 
 type Read = (Lexeme, (Assigned, (Lexeme, Conditioned)));
 
-struct Pending {
-    left: Operation,
+pub(super) trait Operating {
+    fn operand(operand: Operand) -> Self;
+    fn binary(left: Self, operator: Lexeme, right: Self) -> Self;
+    fn tested(left: Self, keyword: Lexeme, target: Target) -> Self;
+}
+
+impl Operating for Operation {
+    fn operand(operand: Operand) -> Self {
+        Operation::Operand(operand)
+    }
+    fn binary(left: Self, operator: Lexeme, right: Self) -> Self {
+        Operation::Binary(Box::new(left), operator, Box::new(right))
+    }
+    fn tested(left: Self, keyword: Lexeme, target: Target) -> Self {
+        Operation::TypeTest(Box::new(left), keyword, target)
+    }
+}
+
+struct Pending<T> {
+    left: T,
     operator: Lexeme,
     precedence: u8,
 }
@@ -268,7 +287,7 @@ pub(super) const STATEMENT_OPERAND: StatementOperandGrammar = Alt(
 );
 
 #[derive(Clone, Copy)]
-struct Step<M>(M);
+pub(super) struct Step<M>(pub(super) M);
 
 impl<M: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Step<M> {
     type Output = Stepped;
@@ -286,42 +305,39 @@ impl<M: Grammar<Output = Operand, Failure = Failure> + Clone> Grammar for Step<M
     }
 }
 
-fn reduce(current: Operation, mut pending: Vec<Pending>, floor: u8) -> (Operation, Vec<Pending>) {
+fn reduce<T: Operating>(
+    current: T,
+    mut pending: Vec<Pending<T>>,
+    floor: u8,
+) -> (T, Vec<Pending<T>>) {
     match pending.pop_if(|top| top.precedence >= floor) {
-        Some(top) => reduce(
-            Operation::Binary(Box::new(top.left), top.operator, Box::new(current)),
-            pending,
-            floor,
-        ),
+        Some(top) => reduce(T::binary(top.left, top.operator, current), pending, floor),
         None => (current, pending),
     }
 }
 
-fn resolve((first, steps): (Operand, Vec<Stepped>)) -> Operation {
-    let (current, pending) = steps.into_iter().fold(
-        (Operation::Operand(first), Vec::new()),
-        |(current, pending), step| match step {
-            Stepped::TypeTest(keyword, target) => {
-                let (current, pending) = reduce(current, pending, INSTANCEOF_PRECEDENCE);
-                (
-                    Operation::TypeTest(Box::new(current), keyword, target),
-                    pending,
-                )
-            }
-            Stepped::Binary((operator, level), operand) => {
-                let (left, pending) = reduce(current, pending, level);
-                let pending = pending
-                    .into_iter()
-                    .chain([Pending {
-                        left,
-                        operator,
-                        precedence: level,
-                    }])
-                    .collect();
-                (Operation::Operand(operand), pending)
-            }
-        },
-    );
+pub(super) fn resolve<T: Operating>(first: T, steps: Vec<Stepped>) -> T {
+    let (current, pending) =
+        steps
+            .into_iter()
+            .fold((first, Vec::new()), |(current, pending), step| match step {
+                Stepped::TypeTest(keyword, target) => {
+                    let (current, pending) = reduce(current, pending, INSTANCEOF_PRECEDENCE);
+                    (T::tested(current, keyword, target), pending)
+                }
+                Stepped::Binary((operator, level), operand) => {
+                    let (left, pending) = reduce(current, pending, level);
+                    let pending = pending
+                        .into_iter()
+                        .chain([Pending {
+                            left,
+                            operator,
+                            precedence: level,
+                        }])
+                        .collect();
+                    (T::operand(operand), pending)
+                }
+            });
     reduce(current, pending, 0).0
 }
 
@@ -336,7 +352,11 @@ where
     type Output = Operation;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operation> {
-        Map(Seq(self.0.clone(), Many(Step(self.1.clone()))), resolve).run(input)
+        Map(
+            Seq(self.0.clone(), Many(Step(self.1.clone()))),
+            |(first, steps): (Operand, Vec<Stepped>)| resolve(Operation::Operand(first), steps),
+        )
+        .run(input)
     }
 }
 
