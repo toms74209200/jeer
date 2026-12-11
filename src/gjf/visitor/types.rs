@@ -116,19 +116,19 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    pub(super) fn typed_base(
+    pub(super) fn typed_base<A: ClassArguments<'a>>(
         &mut self,
-        base: &'a Base<TypeArguments>,
+        base: &'a Base<A>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         self.sync(node)?;
         self.typed_base_annotated_by(TypeAnnotations::Own(&base.annotations), &base.kind, node)
     }
 
-    fn typed_base_annotated_by(
+    fn typed_base_annotated_by<A: ClassArguments<'a>>(
         &mut self,
         annotations: TypeAnnotations<'a>,
-        kind: &'a BaseKind<TypeArguments>,
+        kind: &'a BaseKind<A>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         match kind {

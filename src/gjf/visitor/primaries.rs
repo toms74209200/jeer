@@ -681,14 +681,22 @@ impl<'a> Visitor<'a> {
                     )
                 }
                 Created::Initialized {
+                    base,
                     first,
                     more,
                     initializer,
-                    ..
-                } => self.typed_initialized_array(&creator.new, (first, more), initializer, node),
+                } => self.typed_initialized_array(
+                    (&creator.new, base),
+                    (first, more),
+                    initializer,
+                    node,
+                ),
                 Created::Sized {
-                    first, more, empty, ..
-                } => self.typed_sized_array(&creator.new, (first, more), empty, node),
+                    base,
+                    first,
+                    more,
+                    empty,
+                } => self.typed_sized_array((&creator.new, base), (first, more), empty, node),
             },
             Primary::SuperReference(keyword, reference) => {
                 self.typed_reference(reference, node, &|visitor, base| {
