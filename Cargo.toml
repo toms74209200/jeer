@@ -17,3 +17,6 @@ unsafe_code = "forbid"
 all = { level = "deny", priority = -1 }
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+dbg_macro = "deny"
