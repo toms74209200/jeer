@@ -93,28 +93,21 @@ impl Tail {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Identified;
-
-impl Grammar for Identified {
-    type Output = Named;
-    type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Named, Miss> {
-        let next = Input {
-            pos: input.pos + 1,
-            split: None,
-            ..input
-        };
-        match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
-            Some((
-                lexeme,
-                TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Class),
-            )) => Ok((Named::Spelled(lexeme), next)),
-            Some((_, TokenKind::Keyword(Keyword::This | Keyword::Assert | Keyword::Enum))) => {
-                Ok((Named::Erroneous, next))
-            }
-            Some(_) | None => Ok((Named::Erroneous, input)),
+fn identified(input: Input<'_>) -> (Named, Input<'_>) {
+    let next = Input {
+        pos: input.pos + 1,
+        split: None,
+        ..input
+    };
+    match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
+        Some((
+            lexeme,
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Class),
+        )) => (Named::Spelled(lexeme), next),
+        Some((_, TokenKind::Keyword(Keyword::This | Keyword::Assert | Keyword::Enum))) => {
+            (Named::Erroneous, next)
         }
+        Some(_) | None => (Named::Erroneous, input),
     }
 }
 
@@ -157,7 +150,7 @@ impl RecoveredQualident {
                             split: None,
                             ..named
                         })?;
-                        let (suffix, rest) = Identified.run(dotted)?;
+                        let (suffix, rest) = identified(dotted);
                         Ok((
                             IdentLoop {
                                 name,
@@ -168,7 +161,7 @@ impl RecoveredQualident {
                         ))
                     }
                     _ => {
-                        let (segment, rest) = Identified.run(named)?;
+                        let (segment, rest) = identified(named);
                         segments.push(segment);
                         self.gather(name, segments, rest)
                     }
@@ -252,7 +245,7 @@ impl Grammar for RecoveredSelector {
                         named,
                     )),
                     (Some(_) | None, arguments) => {
-                        let (name, rest) = Identified.run(named)?;
+                        let (name, rest) = identified(named);
                         applied(name, arguments, rest)
                     }
                 }
