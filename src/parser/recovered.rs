@@ -18,7 +18,7 @@ pub(super) enum Named {
 #[derive(Clone)]
 pub(super) enum Applied {
     Field,
-    Called(Option<Explicit>, Call),
+    Called(Option<Explicit>, Call<Expression>),
     Uncalled(Explicit),
 }
 
@@ -33,6 +33,19 @@ pub(super) enum Recovered {
 pub(super) enum Selector {
     Parsed(Rest),
     Recovered(Recovered),
+}
+
+#[derive(Clone)]
+pub(super) enum Looped {
+    Open,
+    Super(Named),
+}
+
+#[derive(Clone)]
+pub(super) struct IdentLoop {
+    pub(super) name: Lexeme,
+    pub(super) segments: Vec<Named>,
+    pub(super) looped: Looped,
 }
 
 #[derive(Clone)]
@@ -80,6 +93,92 @@ impl Tail {
     }
 }
 
+fn identified(input: Input<'_>) -> (Named, Input<'_>) {
+    let next = Input {
+        pos: input.pos + 1,
+        split: None,
+        ..input
+    };
+    match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
+        Some((
+            lexeme,
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Class),
+        )) => (Named::Spelled(lexeme), next),
+        Some((_, TokenKind::Keyword(Keyword::This | Keyword::Assert | Keyword::Enum))) => {
+            (Named::Erroneous, next)
+        }
+        Some(_) | None => (Named::Erroneous, input),
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RecoveredQualident;
+
+impl Grammar for RecoveredQualident {
+    type Output = IdentLoop;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, IdentLoop, Miss> {
+        match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
+            Some((name, TokenKind::Identifier)) => self.gather(
+                name,
+                Vec::new(),
+                Input {
+                    pos: input.pos + 1,
+                    split: None,
+                    ..input
+                },
+            ),
+            _ => Err(Miss::Declined),
+        }
+    }
+}
+
+impl RecoveredQualident {
+    fn gather<'a>(
+        &self,
+        name: Lexeme,
+        mut segments: Vec<Named>,
+        input: Input<'a>,
+    ) -> Ran<'a, IdentLoop, Miss> {
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::Dot)) => {
+                let ((_, _), named) = Seq(DOT, Opt(EXPRESSION_ARGUMENTS)).run(input)?;
+                match named.current().map(|lexeme| lexeme.token.kind) {
+                    Some(TokenKind::Keyword(Keyword::Super)) => {
+                        let (_, dotted) = Opt(DOT).run(Input {
+                            pos: named.pos + 1,
+                            split: None,
+                            ..named
+                        })?;
+                        let (suffix, rest) = identified(dotted);
+                        Ok((
+                            IdentLoop {
+                                name,
+                                segments,
+                                looped: Looped::Super(suffix),
+                            },
+                            rest,
+                        ))
+                    }
+                    _ => {
+                        let (segment, rest) = identified(named);
+                        segments.push(segment);
+                        self.gather(name, segments, rest)
+                    }
+                }
+            }
+            _ => Ok((
+                IdentLoop {
+                    name,
+                    segments,
+                    looped: Looped::Open,
+                },
+                input,
+            )),
+        }
+    }
+}
+
 enum Loop {
     Continues,
     Breaks,
@@ -100,7 +199,7 @@ impl Grammar for RecoveredSelector {
         };
         let applied = |named: Named, arguments: Option<Explicit>, at: Input<'a>| match kind(at) {
             Some(TokenKind::Punct(Punct::LParen)) => {
-                let (call, rest) = CallGrammar.run(at)?;
+                let (call, rest) = CallGrammar(ExpressionGrammar).run(at)?;
                 Ok((
                     (
                         Recovered::Select(named, Applied::Called(arguments, call)),
@@ -137,25 +236,7 @@ impl Grammar for RecoveredSelector {
                             _ => Ok(((Recovered::Super(arguments), Loop::Continues), next(named))),
                         }
                     }
-                    (Some((_, TokenKind::Keyword(Keyword::New))), _)
-                    | (Some((_, TokenKind::Identifier)), None) => Err(Miss::Declined),
-                    (Some((lexeme, TokenKind::Identifier)), Some(arguments)) => {
-                        match kind(next(named)) {
-                            Some(TokenKind::Punct(Punct::LParen)) => Err(Miss::Declined),
-                            _ => applied(Named::Spelled(lexeme), Some(arguments), next(named)),
-                        }
-                    }
-                    (
-                        Some((lexeme, TokenKind::Keyword(Keyword::Underscore | Keyword::Class))),
-                        arguments,
-                    ) => applied(Named::Spelled(lexeme), arguments, next(named)),
-                    (
-                        Some((
-                            _,
-                            TokenKind::Keyword(Keyword::This | Keyword::Assert | Keyword::Enum),
-                        )),
-                        arguments,
-                    ) => applied(Named::Erroneous, arguments, next(named)),
+                    (Some((_, TokenKind::Keyword(Keyword::New))), _) => Err(Miss::Declined),
                     (Some((_, TokenKind::Punct(Punct::At))), _) => Ok((
                         (
                             Recovered::Select(Named::Erroneous, Applied::Field),
@@ -163,7 +244,10 @@ impl Grammar for RecoveredSelector {
                         ),
                         named,
                     )),
-                    (Some(_) | None, arguments) => applied(Named::Erroneous, arguments, named),
+                    (Some(_) | None, arguments) => {
+                        let (name, rest) = identified(named);
+                        applied(name, arguments, rest)
+                    }
                 }
             }
             Some(TokenKind::Punct(Punct::LBracket)) => {

@@ -20,7 +20,7 @@ use crate::parser::operators::{
     resolve,
 };
 use crate::parser::patterns::{Components, Pattern};
-use crate::parser::recovered::{Applied, Named, Recovered, Selector, Tail};
+use crate::parser::recovered::{Applied, Looped, Named, Recovered, Selector, Tail};
 use crate::parser::selectors::{
     Call, Dotted, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest, Segment,
     Select, SuperSuffix,
@@ -74,15 +74,13 @@ impl TryFrom<Tailed<'_>> for String {
             .try_fold(printed, |printed, selector| match selector {
                 Selector::Parsed(rest) => selected(printed, std::slice::from_ref(rest), decoded),
                 Selector::Recovered(Recovered::Select(named, called)) => {
-                    let name = match named {
-                        Named::Erroneous => "<error>".to_owned(),
-                        Named::Spelled(name) => decoded.decoded(name.token.start, name.token.end),
-                    };
+                    let name = self::named(named, decoded);
                     match called {
                         Applied::Field => Ok(format!("{printed}.{name}")),
                         Applied::Called(arguments, call) => applied(
                             format!("{printed}.{}{name}", explicit(arguments.as_ref(), decoded)?),
                             call,
+                            recovered,
                             decoded,
                         ),
                         Applied::Uncalled(arguments) => Ok(format!(
@@ -135,9 +133,27 @@ fn term(term: &Term, decoded: &Translated) -> Result<String, Unprinted> {
             )
         }),
         Term::Logged(tail) => String::try_from(Tailed("(ERROR)".to_owned(), tail, decoded)),
+        Term::Qualified(qualified, tail) => {
+            let printed = qualified.segments.iter().fold(
+                decoded.decoded(qualified.name.token.start, qualified.name.token.end),
+                |printed, segment| format!("{printed}.{}", named(segment, decoded)),
+            );
+            let printed = match &qualified.looped {
+                Looped::Open => printed,
+                Looped::Super(suffix) => format!("{printed}.super.{}", named(suffix, decoded)),
+            };
+            String::try_from(Tailed(printed, tail, decoded))
+        }
         Term::Parenthesized(expression, tail) => recovered(expression, NO_PREC, decoded)
             .and_then(|printed| String::try_from(Tailed(format!("({printed})"), tail, decoded))),
         Term::Erroneous => Ok("(ERROR)".to_owned()),
+    }
+}
+
+fn named(named: &Named, decoded: &Translated) -> String {
+    match named {
+        Named::Erroneous => "<error>".to_owned(),
+        Named::Spelled(name) => decoded.decoded(name.token.start, name.token.end),
     }
 }
 
@@ -683,7 +699,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                     )
                     .and_then(|selected| match end {
                         None => Ok(selected),
-                        Some(End::Call(call)) => applied(selected, call, decoded),
+                        Some(End::Call(call)) => applied(selected, call, assigned, decoded),
                         Some(End::Dotted(_, qualified)) => match qualified.as_ref() {
                             Qualified::Invoked(Invoked {
                                 arguments,
@@ -696,6 +712,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                                     decoded.decoded(name.token.start, name.token.end)
                                 ),
                                 call,
+                                assigned,
                                 decoded,
                             ),
                             Qualified::This(this) | Qualified::Class(this) => Ok(format!(
@@ -790,6 +807,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
             Head::This(this, Some(call)) => applied(
                 decoded.decoded(this.token.start, this.token.end),
                 call,
+                assigned,
                 decoded,
             ),
             Head::Super(keyword, suffix) => supered(
@@ -1106,6 +1124,7 @@ fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<Stri
                 decoded.decoded(keyword.token.start, keyword.token.end)
             ),
             call,
+            assigned,
             decoded,
         )
         .and_then(|printed| selected(printed, rest, decoded)),
@@ -1131,6 +1150,7 @@ fn chosen(printed: String, select: &Select, decoded: &Translated) -> Result<Stri
                 decoded.decoded(name.token.start, name.token.end)
             ),
             call,
+            assigned,
             decoded,
         ),
     }
@@ -1144,7 +1164,7 @@ fn supered(
     match suffix {
         SuperSuffix::Reference(reference) => referenced(printed, reference, decoded),
         SuperSuffix::Select(_, select) => chosen(printed, select, decoded),
-        SuperSuffix::Call(call) => applied(printed, call, decoded),
+        SuperSuffix::Call(call) => applied(printed, call, assigned, decoded),
     }
 }
 
@@ -1209,6 +1229,7 @@ fn created(printed: String, inner: &Inner, decoded: &Translated) -> Result<Strin
             }
         ),
         call,
+        assigned,
         decoded,
     )
     .map(|created| match body {
@@ -1235,6 +1256,7 @@ fn creation(creator: &Creator, decoded: &Translated) -> Result<String, Unprinted
                 class_created(class, decoded)?
             ),
             call,
+            assigned,
             decoded,
         )
         .map(|created| match body {
@@ -1346,12 +1368,17 @@ fn class_created(
     )
 }
 
-fn applied(callee: String, call: &Call, decoded: &Translated) -> Result<String, Unprinted> {
+fn applied<A>(
+    callee: String,
+    call: &Call<A>,
+    argument: fn(&A, u8, &Translated) -> Result<String, Unprinted>,
+    decoded: &Translated,
+) -> Result<String, Unprinted> {
     match &call.listed {
         None => Ok(format!("{callee}()")),
         Some((first, rest)) => std::iter::once(first.as_ref())
             .chain(rest.iter().map(|(_, argument)| argument))
-            .map(|argument| assigned(argument, NO_PREC, decoded))
+            .map(|listed| argument(listed, NO_PREC, decoded))
             .collect::<Result<Vec<String>, Unprinted>>()
             .map(|arguments| format!("{callee}({})", arguments.join(", "))),
     }
