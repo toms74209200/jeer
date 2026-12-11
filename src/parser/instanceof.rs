@@ -301,13 +301,14 @@ impl Grammar for TypeTestTarget {
                     | PatternModifiers::Final
                     | PatternModifiers::Annotated(_, Finality::Final) => {
                         let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
+                        let (operated, rest) = Opt(OperatedGrammar).run(rest).map_err(commit)?;
                         Ok((
                             (
                                 referenced,
                                 Tailing::Parsed(Referenced {
                                     rest: selectors,
                                     postfixes,
-                                    continued: None,
+                                    continued: operated.map(Box::new),
                                 }),
                             ),
                             rest,
@@ -326,39 +327,41 @@ impl Grammar for TypeTestTarget {
             }),
             committed: true,
         };
-        let crash = |ty: &TestedType, crashed: &Crashed, rest: Input<'a>| match String::try_from(
-            Tree(ty, rest.scan.text),
-        )
-        .and_then(|printed| match crashed {
-            Crashed::Innermost(tail) => {
-                String::try_from(Tailed(printed, &tail.innermost(), rest.scan.text))
-            }
-            Crashed::Continued(tail, continued) => {
-                String::try_from(Tailed(printed, tail, rest.scan.text)).and_then(|printed| {
-                    String::try_from(Continuing(printed, continued, rest.scan.text))
-                })
-            }
-        }) {
-            Ok(printed) => Failure {
-                reason: Reason::Reported(ParseError {
-                    offset: rest
-                        .current()
-                        .map_or(rest.scan.source.len(), |lexeme| lexeme.token.start),
-                    message: format!(
-                        "Unexpected type tree: {} (...)",
-                        printed
-                            .split_once('\n')
-                            .map_or(printed.as_str(), |(line, _)| line)
-                    ),
-                }),
-                committed: true,
-            },
-            Err(Unprinted) => failed(
-                Message::IllegalStartOfExpression,
-                Rule::Earlier(modifiers_at.0),
-                (at, split),
-            ),
-        };
+        let crash =
+            |ty: &TestedType, crashed: Option<&Crashed>, rest: Input<'a>| match String::try_from(
+                Tree(ty, rest.scan.text),
+            )
+            .and_then(|printed| match crashed {
+                None => Ok(printed),
+                Some(Crashed::Innermost(tail)) => {
+                    String::try_from(Tailed(printed, &tail.innermost(), rest.scan.text))
+                }
+                Some(Crashed::Continued(tail, continued)) => {
+                    String::try_from(Tailed(printed, tail, rest.scan.text)).and_then(|printed| {
+                        String::try_from(Continuing(printed, continued, rest.scan.text))
+                    })
+                }
+            }) {
+                Ok(printed) => Failure {
+                    reason: Reason::Reported(ParseError {
+                        offset: rest
+                            .current()
+                            .map_or(rest.scan.source.len(), |lexeme| lexeme.token.start),
+                        message: format!(
+                            "Unexpected type tree: {} (...)",
+                            printed
+                                .split_once('\n')
+                                .map_or(printed.as_str(), |(line, _)| line)
+                        ),
+                    }),
+                    committed: true,
+                },
+                Err(Unprinted) => failed(
+                    Message::IllegalStartOfExpression,
+                    Rule::Earlier(modifiers_at.0),
+                    (at, split),
+                ),
+            };
         let (ty, rest) = match ty.ending() {
             Ending::Void(void) => (TestedType::Void(void), rest),
             Ending::Closed {
@@ -383,7 +386,7 @@ impl Grammar for TypeTestTarget {
                     Tailing::None => (tested(None), rest),
                     Tailing::Parsed(referenced) => (tested(Some(referenced)), rest),
                     Tailing::Recovered(crashed) => {
-                        return Err(crash(&tested(None), &crashed, rest));
+                        return Err(crash(&tested(None), Some(&crashed), rest));
                     }
                 }
             }
@@ -423,7 +426,7 @@ impl Grammar for TypeTestTarget {
                     Tailing::None => (tested(None), rest),
                     Tailing::Parsed(referenced) => (tested(Some(referenced)), rest),
                     Tailing::Recovered(crashed) => {
-                        return Err(crash(&tested(None), &crashed, rest));
+                        return Err(crash(&tested(None), Some(&crashed), rest));
                     }
                 }
             }
@@ -498,6 +501,16 @@ impl Grammar for TypeTestTarget {
                 (
                     PatternModifiers::Annotated(..),
                     TestedType::Type {
+                        referenced:
+                            Some(Referenced {
+                                continued: Some(_), ..
+                            }),
+                        ..
+                    },
+                ) => Err(crash(&tested.ty, None, rest)),
+                (
+                    PatternModifiers::Annotated(..),
+                    TestedType::Type {
                         ty,
                         arguments,
                         rest: type_rest,
@@ -510,7 +523,7 @@ impl Grammar for TypeTestTarget {
                         rest: type_rest.clone(),
                         referenced: None,
                     },
-                    &Crashed::Innermost(Tail::from(referenced)),
+                    Some(&Crashed::Innermost(Tail::from(referenced))),
                     rest,
                 )),
                 (PatternModifiers::Final | PatternModifiers::Annotated(_, Finality::Final), _) => {
@@ -625,7 +638,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 216] = [
+        let cases: [Case; 227] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -1136,6 +1149,64 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m + * c d",
                 Err((28, "illegal start of expression")),
+            ),
+            (
+                "a instanceof B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof B<T>[]::m + c _",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof B<T>[]::m + 1 (D d)",
+                Ok(
+                    "(InstanceOf (Name) (RecordPattern (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Literal)) (TypePattern (Modifiers) (ClassType))))",
+                ),
+            ),
+            (
+                "a instanceof final B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof final @A B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof @A final B<T>[]::m + c d",
+                Ok(
+                    "(InstanceOf (Name) (TypePattern (Modifiers (Annotation (QualifiedName))) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name))))",
+                ),
+            ),
+            (
+                "a instanceof B<T>[]::m + c",
+                Ok(
+                    "(InstanceOf (Name) (Modifiers) (Binary (MethodReference (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension))) (Name)))",
+                ),
+            ),
+            ("a instanceof B<T>[]::m ? c d e", Err((26, ": expected"))),
+            (
+                "a instanceof B<T>[]::m + * c d",
+                Err((25, "illegal start of expression")),
+            ),
+            (
+                "a instanceof @A final B<T>[]::m.x + c",
+                Err((37, "Unexpected type tree: B<T>[]::m.x + c (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof final E<T>[]::n - f g",
+                Err((
+                    62,
+                    "Unexpected type tree: B<T>[]::m + c instanceof final E<T>[]::n - f g (...)",
+                )),
             ),
             (
                 "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n - f g",

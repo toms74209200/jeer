@@ -751,6 +751,14 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/instanceof-method-reference-operator-patterns/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/instanceof-method-reference-operator-patterns/expected.java"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/instanceof-generic-array-method-reference-selectors/input.java"
                 ),
                 include_str!(
