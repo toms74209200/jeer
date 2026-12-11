@@ -638,7 +638,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 227] = [
+        let cases: [Case; 228] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -1371,7 +1371,11 @@ mod tests {
             ),
             (
                 "a instanceof @A B<T>[]::m.super(c)",
-                Err((13, "illegal start of expression")),
+                Err((34, "Unexpected type tree: B<T>[]::m.super(c) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.super(c)",
+                Err((39, "Unexpected type tree: B<T>[]::m.<error>.super(c) (...)")),
             ),
             (
                 "a instanceof @A B<T>[]::m.this.<T>new C()",

@@ -1100,9 +1100,17 @@ fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> Result<Stri
         [Rest::Dotted(_, Dotted::Created(inner)), rest @ ..] => {
             created(printed, inner, decoded).and_then(|printed| selected(printed, rest, decoded))
         }
+        [Rest::Dotted(_, Dotted::Super(keyword, call)), rest @ ..] => applied(
+            format!(
+                "{printed}.{}",
+                decoded.decoded(keyword.token.start, keyword.token.end)
+            ),
+            call,
+            decoded,
+        )
+        .and_then(|printed| selected(printed, rest, decoded)),
         [Rest::Reference(reference), rest @ ..] => referenced(printed, reference, decoded)
             .and_then(|printed| selected(printed, rest, decoded)),
-        _ => Err(Unprinted),
     }
 }
 
@@ -1696,7 +1704,7 @@ mod tests {
             ),
             (r#"@A(this())"#, Ok("@A(this())")),
             (r#"@A(<T>this())"#, Err(Unprinted)),
-            (r#"@A(x().super())"#, Err(Unprinted)),
+            (r#"@A(x().super())"#, Ok(r#"@A(x().super())"#)),
             (r#"@A(x + @B B::m)"#, Err(Unprinted)),
             (r#"@A(x.<T>y.<U>z())"#, Err(Unprinted)),
             (r#"@A(x.<T>y.class)"#, Err(Unprinted)),
