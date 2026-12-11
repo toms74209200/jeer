@@ -10,6 +10,7 @@ use super::operators::{
 };
 use super::parens::{Grouping, RIGHT_PAREN};
 use super::recovered::{Recovering, Tail};
+use super::selectors::CallGrammar;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
@@ -152,6 +153,32 @@ const TERM3: OneOf = OneOf(&[
 ]);
 
 #[derive(Clone, Copy)]
+struct InvalidYield;
+
+impl Grammar for InvalidYield {
+    type Output = ();
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
+        let called = Input {
+            pos: input.pos + 1,
+            split: None,
+            ..input
+        };
+        match (
+            input.current().map(|lexeme| (lexeme, lexeme.token.kind)),
+            called.current().map(|lexeme| lexeme.token.kind),
+        ) {
+            (Some((name, TokenKind::Identifier)), Some(TokenKind::Punct(Punct::LParen)))
+                if &input.scan.source[name.token.start..name.token.end] == "yield" =>
+            {
+                Ok(((), CallGrammar.run(called)?.1))
+            }
+            _ => Err(Miss::Declined),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct TermGrammar;
 
 impl Grammar for TermGrammar {
@@ -159,7 +186,7 @@ impl Grammar for TermGrammar {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Term> {
         match (
-            Logged.run(input),
+            Alt(Logged, InvalidYield).run(input),
             Peek(Negative).run(input),
             Peek(TERM3).run(input),
         ) {
