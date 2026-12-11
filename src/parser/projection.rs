@@ -1664,7 +1664,7 @@ impl From<Explicit> for Vec<Piece> {
         let (annotations, ellipsis) = parameter
             .varargs
             .map_or((Vec::new(), None), |(annotations, ellipsis)| {
-                (annotations, Some(ellipsis))
+                (Vec::<Piece>::from(annotations), Some(ellipsis))
             });
         let children = [
             Piece::from(parameter.modifiers),
@@ -1675,7 +1675,7 @@ impl From<Explicit> for Vec<Piece> {
             ),
         ]
         .into_iter()
-        .chain(annotations.into_iter().map(Piece::from))
+        .chain(annotations)
         .chain(ellipsis.map(Piece::Token))
         .chain(parameter.name.map(Piece::Token))
         .chain(
