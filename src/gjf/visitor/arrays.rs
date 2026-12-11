@@ -6,7 +6,7 @@ use crate::parser::creators::{ArrayInitializer, Elements, Sized};
 use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
 use crate::parser::syntax::{Node, NodeKind};
-use crate::parser::types::Dimension;
+use crate::parser::types::{Base, CreatorArguments, Dimension};
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_array_initializer(
@@ -63,7 +63,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_initialized_array(
         &mut self,
-        new: &'a Lexeme,
+        (new, base): (&'a Lexeme, &'a Base<CreatorArguments>),
         dimensions: (&'a Dimension, &'a [Dimension]),
         initializer: &'a ArrayInitializer,
         node: &'a Node,
@@ -79,8 +79,8 @@ impl<'a> Visitor<'a> {
             .zip(node.children.iter().filter_map(NODE).skip(1))
             .take(1)
         {
-            for base in ty.children.iter().filter_map(NODE).take(1) {
-                self.scan(base)?;
+            for base_node in ty.children.iter().filter_map(NODE).take(1) {
+                self.typed_base(base, base_node)?;
             }
             self.builder.add(OPEN_ZERO)?;
             self.typed_dimensions(std::iter::once(dimensions.0).chain(dimensions.1), ty)?;
@@ -94,7 +94,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_sized_array(
         &mut self,
-        new: &'a Lexeme,
+        (new, base): (&'a Lexeme, &'a Base<CreatorArguments>),
         sized: (&'a Sized, &'a [Sized]),
         empty: &'a [Dimension],
         node: &'a Node,
@@ -104,8 +104,8 @@ impl<'a> Visitor<'a> {
         self.token(&new.token, ZERO, None)?;
         self.builder.add(SPACE)?;
         let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        for base in parts.iter().take(1) {
-            self.scan(base)?;
+        for base_node in parts.iter().take(1) {
+            self.typed_base(base, base_node)?;
         }
         self.builder.add(OPEN_ZERO)?;
         for (dimension, dimension_node) in std::iter::once(sized.0)

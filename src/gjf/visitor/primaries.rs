@@ -3,9 +3,9 @@ use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredType};
 use super::expressions::{self, Argued, Link};
 use super::selectors::{Base, Leader, Named, Qualifying, Referenced};
-use super::types::ClassArguments;
 use super::types::TYPE_ARGUMENTS;
 use super::types::TypeAnnotations;
+use super::types::{ClassArguments, Parameters};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -64,8 +64,7 @@ pub(super) enum TypeHead<'a> {
 
 pub(super) struct Parameterized<'a> {
     class: Class<'a>,
-    arguments: &'a TypeArguments,
-    arguments_node: &'a Node,
+    arguments: Parameters<'a>,
 }
 
 pub(super) enum Innermost<'a> {
@@ -136,12 +135,12 @@ impl<'a> Ended<'a> {
         annotations: TypeAnnotations<'a>,
         name: &'a Lexeme,
         node: &'a Node,
-        arguments: Option<&'a TypeArguments>,
+        arguments: Option<&'a impl ClassArguments<'a>>,
         arguments_node: impl FnOnce() -> Option<&'a Node>,
     ) -> Result<Ended<'a>, Unformatted> {
         let arguments = match arguments {
             None => None,
-            Some(arguments) => Some((arguments, arguments_node().ok_or(Unformatted::Deferred)?)),
+            Some(arguments) => Some(arguments.parameters(arguments_node)?),
         };
         let class = match annotations {
             TypeAnnotations::Own([]) => self.select(dot, name),
@@ -156,11 +155,7 @@ impl<'a> Ended<'a> {
         };
         Ok(match arguments {
             None => Ended::Class(class),
-            Some((arguments, arguments_node)) => Ended::Parameterized(Parameterized {
-                class,
-                arguments,
-                arguments_node,
-            }),
+            Some(arguments) => Ended::Parameterized(Parameterized { class, arguments }),
         })
     }
 }
@@ -469,7 +464,7 @@ impl<'a> Visitor<'a> {
                 self.do_not_hug(&argued)?;
             }
             self.sync(created)?;
-            self.typed_class_type(
+            self.typed_class(
                 TypeAnnotations::Own(&instance.annotations),
                 &instance.class,
                 created,
@@ -524,10 +519,21 @@ impl<'a> Visitor<'a> {
                 selected.links.into_iter().chain([selected.last]).collect(),
                 start,
             ),
-            Ended::Parameterized(parameterized) => {
+            Ended::Parameterized(Parameterized {
+                class,
+                arguments: Parameters::Listed(arguments, arguments_node),
+            }) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                self.parameterized_type(Ended::Class(parameterized.class), start)?;
-                self.typed_type_arguments(parameterized.arguments, parameterized.arguments_node)
+                self.parameterized_type(Ended::Class(class), start)?;
+                arguments.typed_arguments(self, arguments_node)
+            }
+            Ended::Parameterized(Parameterized {
+                class,
+                arguments: Parameters::Diamond(open, close),
+            }) => {
+                self.parameterized_type(Ended::Class(class), start)?;
+                self.token(&open.token, ZERO, None)?;
+                self.token(&close.token, ZERO, None)
             }
         }
     }
@@ -559,12 +565,8 @@ impl<'a> Visitor<'a> {
                         .find_map(NODE)
                         .ok_or(Unformatted::Deferred)?,
                 )),
-                arguments,
-                arguments_node: base
-                    .children
-                    .iter()
-                    .find_map(TYPE_ARGUMENTS)
-                    .ok_or(Unformatted::Deferred)?,
+                arguments: arguments
+                    .parameters(|| base.children.iter().find_map(TYPE_ARGUMENTS))?,
             }),
             None => Ended::Class(Class::Type(Innermost::Type(annotations, ty, base))),
         };
@@ -585,10 +587,10 @@ impl<'a> Visitor<'a> {
         self.parameterized_type(ended, start)
     }
 
-    pub(super) fn typed_class(
+    pub(super) fn typed_class<A: ClassArguments<'a>>(
         &mut self,
         annotations: TypeAnnotations<'a>,
-        class: &'a ClassType<TypeArguments>,
+        class: &'a ClassType<A>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
         let mut nodes = node.children.iter().filter_map(NODE);
@@ -609,8 +611,7 @@ impl<'a> Visitor<'a> {
             None => Ended::Class(head),
             Some(arguments) => Ended::Parameterized(Parameterized {
                 class: head,
-                arguments,
-                arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
+                arguments: arguments.parameters(|| nodes.next())?,
             }),
         };
         let ended = class.members.iter().try_fold(first, |ended, member| {
@@ -665,14 +666,22 @@ impl<'a> Visitor<'a> {
                     )
                 }
                 Created::Initialized {
+                    base,
                     first,
                     more,
                     initializer,
-                    ..
-                } => self.typed_initialized_array(&creator.new, (first, more), initializer, node),
+                } => self.typed_initialized_array(
+                    (&creator.new, base),
+                    (first, more),
+                    initializer,
+                    node,
+                ),
                 Created::Sized {
-                    first, more, empty, ..
-                } => self.typed_sized_array(&creator.new, (first, more), empty, node),
+                    base,
+                    first,
+                    more,
+                    empty,
+                } => self.typed_sized_array((&creator.new, base), (first, more), empty, node),
             },
             Primary::SuperReference(keyword, reference) => {
                 self.typed_reference(reference, node, &|visitor, base| {
@@ -725,8 +734,7 @@ impl<'a> Visitor<'a> {
                         name,
                         fields.iter().map(|(dot, field)| (dot, field)).collect(),
                     ),
-                    arguments,
-                    arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
+                    arguments: arguments.parameters(|| nodes.next())?,
                 };
                 let ended = members.iter().try_fold(
                     Ended::Parameterized(first),
@@ -736,8 +744,7 @@ impl<'a> Visitor<'a> {
                             None => Ok(Ended::Class(selected)),
                             Some(member_arguments) => Ok(Ended::Parameterized(Parameterized {
                                 class: selected,
-                                arguments: member_arguments,
-                                arguments_node: nodes.next().ok_or(Unformatted::Deferred)?,
+                                arguments: member_arguments.parameters(|| nodes.next())?,
                             })),
                         }
                     },
