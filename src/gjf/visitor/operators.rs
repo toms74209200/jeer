@@ -3,12 +3,15 @@ use super::super::doc::BreakMode;
 use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredTree, DeclaredType};
 use super::expressions::Items;
+use super::primaries::Primary;
+use super::selectors;
 use super::types::{ANNOTATION, TypeAnnotations};
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::lexer::token::{Punct, TokenKind};
+use crate::parser::continued::{self, Conditioning, Enclosing};
 use crate::parser::grammar::Lexeme;
-use crate::parser::instanceof::{Target, TestedType};
-use crate::parser::operators::{Assigned, Conditioned, Operation};
+use crate::parser::instanceof::{Referenced, Target, TestedType};
+use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
 use crate::parser::syntax::{Node, NodeKind};
 
 const PRECEDENCE: [(Punct, u8); 19] = [
@@ -33,29 +36,148 @@ const PRECEDENCE: [(Punct, u8); 19] = [
     (Punct::Percent, 13),
 ];
 
-type Operated<'a> = (&'a Operation, &'a Node);
+#[derive(Clone, Copy)]
+enum Side<'a> {
+    Operation(&'a Operation),
+    Referenced(DeclaredHead<'a>, &'a Referenced),
+    Enclosed(
+        DeclaredHead<'a>,
+        &'a Referenced,
+        &'a Enclosing,
+        &'a [Enclosing],
+    ),
+}
+
+enum Shape<'a> {
+    Operand(&'a Operand),
+    Referenced(DeclaredHead<'a>, &'a Referenced),
+    Binary(Side<'a>, &'a Lexeme, Side<'a>),
+    TypeTest(Side<'a>, &'a Lexeme, &'a Target),
+}
+
+impl<'a> From<Side<'a>> for Shape<'a> {
+    fn from(side: Side<'a>) -> Self {
+        match side {
+            Side::Operation(Operation::Operand(operand)) => Shape::Operand(operand),
+            Side::Operation(Operation::Binary(left, operator, right)) => {
+                Shape::Binary(Side::Operation(left), operator, Side::Operation(right))
+            }
+            Side::Operation(Operation::TypeTest(left, keyword, target)) => {
+                Shape::TypeTest(Side::Operation(left), keyword, target)
+            }
+            Side::Referenced(head, referenced) => Shape::Referenced(head, referenced),
+            Side::Enclosed(head, referenced, innermost, outer) => {
+                let (left, enclosing) = match outer.split_last() {
+                    None => (Side::Referenced(head, referenced), innermost),
+                    Some((outermost, inner)) => (
+                        Side::Enclosed(head, referenced, innermost, inner),
+                        outermost,
+                    ),
+                };
+                match enclosing {
+                    Enclosing::Binary(operator, right) => {
+                        Shape::Binary(left, operator, Side::Operation(right))
+                    }
+                    Enclosing::TypeTest(keyword, target) => Shape::TypeTest(left, keyword, target),
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Conditional<'a> {
+    condition: Side<'a>,
+    branches: Option<&'a Branches>,
+}
+
+impl<'a> From<&'a Conditioned> for Conditional<'a> {
+    fn from(conditioned: &'a Conditioned) -> Self {
+        Conditional {
+            condition: Side::Operation(&conditioned.condition),
+            branches: conditioned.branches.as_ref(),
+        }
+    }
+}
+
+impl<'a> From<&'a Box<Conditioned>> for Conditional<'a> {
+    fn from(conditioned: &'a Box<Conditioned>) -> Self {
+        Conditional::from(&**conditioned)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Assignment<'a> {
+    target: Conditional<'a>,
+    value: Option<&'a (Lexeme, Box<Assigned>)>,
+}
+
+impl<'a> From<&'a Assigned> for Assignment<'a> {
+    fn from(assigned: &'a Assigned) -> Self {
+        Assignment {
+            target: Conditional::from(&assigned.target),
+            value: assigned.value.as_ref(),
+        }
+    }
+}
+
+impl<'a> From<&'a Box<Assigned>> for Assignment<'a> {
+    fn from(assigned: &'a Box<Assigned>) -> Self {
+        Assignment::from(&**assigned)
+    }
+}
+
+impl<'a> From<(DeclaredHead<'a>, &'a Referenced)> for Assignment<'a> {
+    fn from((head, referenced): (DeclaredHead<'a>, &'a Referenced)) -> Self {
+        let reference = Side::Referenced(head, referenced);
+        let (condition, branches, value) = match referenced.continued.as_deref() {
+            None => (reference, None, None),
+            Some(continued::Operated::Assigned(value)) => (reference, None, Some(value)),
+            Some(continued::Operated::Conditioned(Conditioning::Branched(branches), value)) => {
+                (reference, Some(branches), value.as_ref())
+            }
+            Some(continued::Operated::Conditioned(
+                Conditioning::Stepped(innermost, outer, branches),
+                value,
+            )) => (
+                Side::Enclosed(head, referenced, innermost, outer),
+                branches.as_ref(),
+                value.as_ref(),
+            ),
+        };
+        Assignment {
+            target: Conditional {
+                condition,
+                branches,
+            },
+            value,
+        }
+    }
+}
+
+type Operated<'a> = (Side<'a>, &'a Node);
 
 type Infix<'a> = (Operated<'a>, Vec<(&'a Lexeme, Operated<'a>)>);
 
-fn infix<'a>(operation: &'a Operation, node: &'a Node, root: Option<u8>) -> Infix<'a> {
-    match operation {
-        Operation::Binary(left, operator, right)
+fn infix<'a>(side: Side<'a>, node: &'a Node, root: Option<u8>) -> Infix<'a> {
+    match Shape::from(side) {
+        Shape::Binary(left, operator, right)
             if PRECEDENCE.iter().any(|(punct, level)| {
                 operator.token.kind == TokenKind::Punct(*punct) && Some(*level) == root
             }) =>
         {
             split(left, operator, right, node, root)
         }
-        Operation::Operand(_) | Operation::Binary(..) | Operation::TypeTest(..) => {
-            ((operation, node), Vec::new())
+        Shape::Operand(_) | Shape::Referenced(..) | Shape::Binary(..) | Shape::TypeTest(..) => {
+            ((side, node), Vec::new())
         }
     }
 }
 
 fn split<'a>(
-    left: &'a Operation,
+    left: Side<'a>,
     operator: &'a Lexeme,
-    right: &'a Operation,
+    right: Side<'a>,
     node: &'a Node,
     root: Option<u8>,
 ) -> Infix<'a> {
@@ -82,10 +204,11 @@ fn split<'a>(
 impl<'a> Visitor<'a> {
     pub(super) fn typed_expression(
         &mut self,
-        assigned: &'a Assigned,
+        assigned: impl Into<Assignment<'a>>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        match &assigned.value {
+        let Assignment { target, value } = assigned.into();
+        match value {
             Some((operator, value)) => {
                 self.sync(node)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
@@ -96,7 +219,7 @@ impl<'a> Visitor<'a> {
                     .zip(node.children.iter().filter_map(NODE).skip(1))
                     .take(1)
                 {
-                    self.typed_conditioned(&assigned.target, variable)?;
+                    self.typed_conditioned(target, variable)?;
                     self.builder.add(SPACE)?;
                     self.token(&operator.token, ZERO, None)?;
                     self.builder.add(SPACE_BREAK)?;
@@ -104,20 +227,24 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(CLOSE)
             }
-            None => self.typed_conditioned(&assigned.target, node),
+            None => self.typed_conditioned(target, node),
         }
     }
 
     pub(super) fn typed_conditioned(
         &mut self,
-        conditioned: &'a Conditioned,
+        conditioned: impl Into<Conditional<'a>>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        match &conditioned.branches {
+        let Conditional {
+            condition,
+            branches,
+        } = conditioned.into();
+        match branches {
             Some(branches) => {
                 self.sync(node)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for ((condition, then), otherwise) in node
+                for ((condition_node, then), otherwise) in node
                     .children
                     .iter()
                     .filter_map(NODE)
@@ -125,7 +252,7 @@ impl<'a> Visitor<'a> {
                     .zip(node.children.iter().filter_map(NODE).skip(2))
                     .take(1)
                 {
-                    self.typed_operation(&conditioned.condition, condition)?;
+                    self.typed_operation(condition, condition_node)?;
                     self.builder.add(SPACE_BREAK)?;
                     self.token(&branches.question.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
@@ -137,18 +264,33 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(CLOSE)
             }
-            None => self.typed_operation(&conditioned.condition, node),
+            None => self.typed_operation(condition, node),
         }
     }
 
-    fn typed_operation(
-        &mut self,
-        operation: &'a Operation,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
-        match operation {
-            Operation::Operand(operand) => self.typed_operand(operand, node),
-            Operation::Binary(left, operator, right) => {
+    fn typed_operation(&mut self, side: Side<'a>, node: &'a Node) -> Result<(), Unformatted> {
+        match Shape::from(side) {
+            Shape::Operand(operand) => self.typed_operand(operand, node),
+            Shape::Referenced(head, referenced) => {
+                let operand = referenced.postfixes.iter().try_fold(node, |outer, _| {
+                    self.sync(outer)?;
+                    outer
+                        .children
+                        .iter()
+                        .find_map(NODE)
+                        .ok_or(Unformatted::Deferred)
+                })?;
+                self.typed_selectors(
+                    &referenced.rest,
+                    operand,
+                    &selectors::Base::Primary(Primary::Declared(head)),
+                )?;
+                referenced
+                    .postfixes
+                    .iter()
+                    .try_for_each(|operator| self.token(&operator.token, ZERO, None))
+            }
+            Shape::Binary(left, operator, right) => {
                 let root = PRECEDENCE
                     .iter()
                     .find(|(punct, _)| operator.token.kind == TokenKind::Punct(*punct))
@@ -177,7 +319,7 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(CLOSE)
             }
-            Operation::TypeTest(left, keyword, Target::Type(tested)) => match &tested.ty {
+            Shape::TypeTest(left, keyword, Target::Type(tested)) => match &tested.ty {
                 TestedType::Void(void) => self.typed_type_test(
                     left,
                     keyword,
@@ -263,16 +405,17 @@ impl<'a> Visitor<'a> {
                     },
                 ),
             },
-            Operation::TypeTest(left, keyword, Target::Binding(tested, name)) => self
-                .typed_type_test(left, keyword, node, |visitor, _, pattern| {
+            Shape::TypeTest(left, keyword, Target::Binding(tested, name)) => {
+                self.typed_type_test(left, keyword, node, |visitor, _, pattern| {
                     visitor.typed_binding(
                         &tested.modifiers,
                         DeclaredTree::Kept(DeclaredType::tested(&tested.ty)),
                         name,
                         pattern,
                     )
-                }),
-            Operation::TypeTest(left, keyword, Target::Record(tested, components)) => self
+                })
+            }
+            Shape::TypeTest(left, keyword, Target::Record(tested, components)) => self
                 .typed_type_test(left, keyword, node, |visitor, _, pattern| {
                     visitor.typed_record_pattern(components, pattern, |visitor, deconstructor| {
                         visitor.typed_type_or_void(DeclaredType::tested(&tested.ty), deconstructor)
@@ -283,7 +426,7 @@ impl<'a> Visitor<'a> {
 
     fn typed_type_test(
         &mut self,
-        left: &'a Operation,
+        left: Side<'a>,
         keyword: &'a Lexeme,
         node: &'a Node,
         visit: impl FnOnce(&mut Self, Vec<&'a Node>, &'a Node) -> Result<(), Unformatted>,
