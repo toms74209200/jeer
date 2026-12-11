@@ -268,6 +268,17 @@ const RECOVERED_QUALIDENT: RecoveredQualident = Seq(
     Many(Seq(DOT, Seq(RecoveredAnnotations, Opt(LAX_IDENTIFIER)))),
 );
 
+const STRICT_AFTER_DOT: OneOf = OneOf(&[
+    TokenKind::Punct(Punct::Lt),
+    TokenKind::Keyword(Keyword::Super),
+    TokenKind::Keyword(Keyword::New),
+]);
+
+const CLASS_OR_THIS: OneOf = OneOf(&[
+    TokenKind::Keyword(Keyword::Class),
+    TokenKind::Keyword(Keyword::This),
+]);
+
 const RECOVERED_TERM: OneOf = OneOf(&[
     TokenKind::True,
     TokenKind::False,
@@ -284,15 +295,26 @@ const RECOVERED_TERM: OneOf = OneOf(&[
     TokenKind::Punct(Punct::LParen),
 ]);
 
+pub(super) enum Annotations {
+    Unannotated,
+    Annotated,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct RecoveredAnnotations;
 
 impl Grammar for RecoveredAnnotations {
-    type Output = ();
+    type Output = Annotations;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        let (_, after) = Many(Seq(Peek(AT), RecoveredAnnotation)).run(input)?;
-        Ok(((), after))
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Annotations> {
+        let (annotations, after) = Many(Seq(Peek(AT), RecoveredAnnotation)).run(input)?;
+        Ok((
+            match annotations.is_empty() {
+                true => Annotations::Unannotated,
+                false => Annotations::Annotated,
+            },
+            after,
+        ))
     }
 }
 
@@ -519,60 +541,58 @@ impl Grammar for RecoveredSelectors {
     type Output = ();
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        let kind = |at: Input<'a>| at.current().map(|lexeme| lexeme.token.kind);
         let rest = Map(Seq(REST, Many(POSTFIX)), |_| ());
-        let ((), annotated) = RecoveredAnnotations.run(input)?;
-        match (annotated.pos > input.pos, kind(annotated)) {
-            (_, Some(TokenKind::Punct(Punct::LBracket))) => {
-                let (_, after) = Seq(
-                    LEFT_BRACKET,
+        let indexed = Map(
+            Seq(
+                LEFT_BRACKET,
+                Alt(
+                    Map(
+                        Seq(
+                            RIGHT_BRACKET,
+                            Seq(RecoveredBrackets, Seq(BRACKETS_SUFFIX, rest)),
+                        ),
+                        |_| (),
+                    ),
+                    Map(Seq(RecoveredTerm, Seq(Opt(RIGHT_BRACKET), rest)), |_| ()),
+                ),
+            ),
+            |_| (),
+        );
+        let (annotations, annotated) = RecoveredAnnotations.run(input)?;
+        match annotations {
+            Annotations::Annotated => Map(Opt(indexed), |_| ()).run(annotated),
+            Annotations::Unannotated => Alt(
+                indexed,
+                Alt(
+                    Map(Seq(RecoveredArguments, rest), |_| ()),
                     Alt(
                         Map(
                             Seq(
-                                RIGHT_BRACKET,
-                                Seq(RecoveredBrackets, Seq(BRACKETS_SUFFIX, rest)),
+                                Peek(Ahead(DOT, STRICT_AFTER_DOT)),
+                                Seq(Cut(RestSelector(Mode::Lambdas)), rest),
                             ),
                             |_| (),
                         ),
-                        Map(Seq(RecoveredTerm, Seq(Opt(RIGHT_BRACKET), rest)), |_| ()),
+                        Alt(
+                            Map(
+                                Seq(Peek(Ahead(DOT, CLASS_OR_THIS)), Seq(Seq(Any, Any), rest)),
+                                |_| (),
+                            ),
+                            Alt(
+                                Map(Seq(Peek(Ahead(DOT, AT)), Any), |_| ()),
+                                Alt(
+                                    Map(
+                                        Seq(DOT, Seq(Opt(LAX_IDENTIFIER), RecoveredSelectors)),
+                                        |_| (),
+                                    ),
+                                    rest,
+                                ),
+                            ),
+                        ),
                     ),
-                )
-                .run(annotated)?;
-                Ok(((), after))
-            }
-            (false, _) => match (
-                kind(annotated),
-                annotated
-                    .scan
-                    .lexemes
-                    .get(annotated.pos + 1)
-                    .map(|lexeme| lexeme.token.kind),
-            ) {
-                (Some(TokenKind::Punct(Punct::LParen)), _) => {
-                    Map(Seq(RecoveredArguments, rest), |_| ()).run(annotated)
-                }
-                (
-                    Some(TokenKind::Punct(Punct::Dot)),
-                    Some(
-                        TokenKind::Punct(Punct::Lt)
-                        | TokenKind::Keyword(Keyword::Super | Keyword::New),
-                    ),
-                ) => Map(Seq(Cut(RestSelector(Mode::Lambdas)), rest), |_| ()).run(annotated),
-                (
-                    Some(TokenKind::Punct(Punct::Dot)),
-                    Some(TokenKind::Keyword(Keyword::Class | Keyword::This)),
-                ) => Map(Seq(Seq(Any, Any), rest), |_| ()).run(annotated),
-                (Some(TokenKind::Punct(Punct::Dot)), Some(TokenKind::Punct(Punct::At))) => {
-                    Map(Any, |_| ()).run(annotated)
-                }
-                (Some(TokenKind::Punct(Punct::Dot)), _) => Map(
-                    Seq(Any, Seq(Opt(LAX_IDENTIFIER), RecoveredSelectors)),
-                    |_| (),
-                )
-                .run(annotated),
-                (_, _) => rest.run(annotated),
-            },
-            (true, _) => Ok(((), annotated)),
+                ),
+            )
+            .run(annotated),
         }
     }
 }

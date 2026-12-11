@@ -335,7 +335,7 @@ fn speculated(input: Input<'_>) -> Option<Start> {
             }),
         _ => (Parameters::Untyped, input),
     };
-    let ((), after) = RecoveredAnnotations.run(after).ok()?;
+    let (_, after) = RecoveredAnnotations.run(after).ok()?;
     match (kind(after, 0), kind(after, 1)) {
         (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
         (TokenKind::Keyword(Keyword::Void), _) => match (kind(after, 1), kind(after, 2)) {
