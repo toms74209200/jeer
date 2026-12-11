@@ -494,37 +494,36 @@ impl Grammar for TypeTestTarget {
                     }
                 }
             }
-            _ => match modified {
-                PatternModifiers::Final | PatternModifiers::Annotated(_, Finality::Final) => {
+            _ => match (modified, &tested.ty) {
+                (
+                    PatternModifiers::Annotated(..),
+                    TestedType::Type {
+                        ty,
+                        arguments,
+                        rest: type_rest,
+                        referenced: Some(referenced),
+                    },
+                ) => Err(crash(
+                    &TestedType::Type {
+                        ty: ty.clone(),
+                        arguments: arguments.clone(),
+                        rest: type_rest.clone(),
+                        referenced: None,
+                    },
+                    &Crashed::Innermost(Tail::from(referenced)),
+                    rest,
+                )),
+                (PatternModifiers::Final | PatternModifiers::Annotated(_, Finality::Final), _) => {
                     Err(failed(
                         Message::ModifierNotAllowed("final"),
                         Rule::Current,
                         (at, split),
                     ))
                 }
-                PatternModifiers::None | PatternModifiers::Annotated(_, Finality::NotFinal) => {
-                    match (modified, &tested.ty) {
-                        (
-                            PatternModifiers::Annotated(..),
-                            TestedType::Type {
-                                ty,
-                                arguments,
-                                rest: type_rest,
-                                referenced: Some(referenced),
-                            },
-                        ) => Err(crash(
-                            &TestedType::Type {
-                                ty: ty.clone(),
-                                arguments: arguments.clone(),
-                                rest: type_rest.clone(),
-                                referenced: None,
-                            },
-                            &Crashed::Innermost(Tail::from(referenced)),
-                            rest,
-                        )),
-                        (_, _) => Ok((Target::Type(tested), rest)),
-                    }
-                }
+                (
+                    PatternModifiers::None | PatternModifiers::Annotated(_, Finality::NotFinal),
+                    _,
+                ) => Ok((Target::Type(tested), rest)),
             },
         }
     }
@@ -626,7 +625,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 213] = [
+        let cases: [Case; 216] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -730,6 +729,18 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m",
                 Err((25, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof @A final B<T>[]::m",
+                Err((31, "Unexpected type tree: B<T>[]::m (...)")),
+            ),
+            (
+                "a instanceof final @A B[].x[]::m.n",
+                Err((34, "Unexpected type tree: B[].x[]::m (...)")),
+            ),
+            (
+                "a instanceof @A final B[]",
+                Err((22, "modifier final not allowed here")),
             ),
             (
                 "a instanceof @A B[].x[]::m;",
