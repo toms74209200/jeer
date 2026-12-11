@@ -23,12 +23,6 @@ pub(super) enum Term {
 }
 
 #[derive(Clone)]
-pub(super) enum Step {
-    Binary(Lexeme, Term),
-    TypeTest(Target),
-}
-
-#[derive(Clone)]
 pub(super) struct Branches {
     pub(super) then: Box<Expression>,
     pub(super) otherwise: Box<Ternary>,
@@ -36,7 +30,7 @@ pub(super) struct Branches {
 
 #[derive(Clone)]
 pub(super) struct Infix {
-    pub(super) steps: Vec<Step>,
+    pub(super) steps: Vec<Stepped<Term, Target>>,
     pub(super) branches: Option<Branches>,
 }
 
@@ -225,11 +219,11 @@ impl Grammar for InfixGrammar {
         Map(
             Seq(
                 Many(Alt(
-                    Map(Seq(INSTANCEOF, TypeTestTarget), |(_, target)| {
-                        Step::TypeTest(target)
+                    Map(Seq(INSTANCEOF, TypeTestTarget), |(keyword, target)| {
+                        Stepped::TypeTest(keyword, target)
                     }),
-                    Map(Seq(Operator, TermGrammar), |((operator, _), term)| {
-                        Step::Binary(operator, term)
+                    Map(Seq(Operator, TermGrammar), |(operator, term)| {
+                        Stepped::Binary(operator, term)
                     }),
                 )),
                 Opt(Seq(
@@ -237,7 +231,7 @@ impl Grammar for InfixGrammar {
                     Seq(ExpressionGrammar, Seq(Opt(COLON), TernaryGrammar)),
                 )),
             ),
-            |(steps, branches): (Vec<Step>, Option<Read>)| Infix {
+            |(steps, branches): (Vec<Stepped<Term, Target>>, Option<Read>)| Infix {
                 steps,
                 branches: branches.map(|(_, (then, (_, otherwise)))| Branches {
                     then: Box::new(then),

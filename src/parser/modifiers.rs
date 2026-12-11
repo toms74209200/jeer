@@ -434,7 +434,7 @@ impl Operating for Expressed {
     fn operand(operand: Expressed) -> Self {
         operand
     }
-    fn binary(_: Self, operator: Lexeme, _: Self) -> Self {
+    fn binary(_: Self, (operator, _): (Lexeme, u8), _: Self) -> Self {
         Expressed::Other(operator)
     }
     fn tested(_: Self, keyword: Lexeme, (): ()) -> Self {

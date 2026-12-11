@@ -1,7 +1,7 @@
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::continued::{
-    self, Conditioning, Continued, Enclosing, Infix, Operated, Step, Term, Ternary,
+    self, Conditioning, Continued, Enclosing, Infix, Operated, Term, Ternary,
 };
 use crate::parser::creators::{
     ArrayInitializer, Created, Creator, Elements as ArrayElements, Inner, Instance,
@@ -15,7 +15,10 @@ use crate::parser::modifiers::{
     Annotation, Argued, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
 };
 use crate::parser::names::{self, Arrayed, BasicTerm, Generic, Read, Typed};
-use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
+use crate::parser::operators::{
+    Assigned, Branches, Conditioned, INSTANCEOF_PRECEDENCE, Operand, Operating, Operation, Stepped,
+    resolve,
+};
 use crate::parser::patterns::{Components, Pattern};
 use crate::parser::recovered::{Applied, Named, Recovered, Selector, Tail};
 use crate::parser::selectors::{
@@ -138,20 +141,65 @@ fn term(term: &Term, decoded: &Translated) -> Result<String, Unprinted> {
     }
 }
 
+enum Ranked<'a> {
+    Operand(String),
+    Binary(Box<Ranked<'a>>, (Lexeme, u8), Box<Ranked<'a>>),
+    TypeTest(Box<Ranked<'a>>, &'a Target),
+}
+
+impl<'a> Operating for Ranked<'a> {
+    type Operand = String;
+    type Target = &'a Target;
+    fn operand(printed: String) -> Self {
+        Ranked::Operand(printed)
+    }
+    fn binary(left: Self, operator: (Lexeme, u8), right: Self) -> Self {
+        Ranked::Binary(Box::new(left), operator, Box::new(right))
+    }
+    fn tested(left: Self, _: Lexeme, tested: &'a Target) -> Self {
+        Ranked::TypeTest(Box::new(left), tested)
+    }
+}
+
+fn ranked(ranked: Ranked<'_>, context: u8, decoded: &Translated) -> Result<String, Unprinted> {
+    let (printed, own) = match ranked {
+        Ranked::Operand(printed) => return Ok(printed),
+        Ranked::Binary(left, (operator, level), right) => (
+            format!(
+                "{} {} {}",
+                self::ranked(*left, level, decoded)?,
+                decoded.decoded(operator.token.start, operator.token.end),
+                self::ranked(*right, level + 1, decoded)?
+            ),
+            level,
+        ),
+        Ranked::TypeTest(left, tested) => (
+            format!(
+                "{} instanceof {}",
+                self::ranked(*left, INSTANCEOF_PRECEDENCE, decoded)?,
+                target(tested, decoded)?
+            ),
+            INSTANCEOF_PRECEDENCE,
+        ),
+    };
+    Ok(match own < context {
+        true => format!("({printed})"),
+        false => printed,
+    })
+}
+
 fn infix(printed: String, infix: &Infix, decoded: &Translated) -> Result<String, Unprinted> {
     let printed = infix
         .steps
         .iter()
-        .try_fold(printed, |printed, step| match step {
-            Step::Binary(operator, read) => Ok(format!(
-                "{printed} {} {}",
-                decoded.decoded(operator.token.start, operator.token.end),
-                term(read, decoded)?
-            )),
-            Step::TypeTest(tested) => {
-                Ok(format!("{printed} instanceof {}", target(tested, decoded)?))
+        .map(|step| match step {
+            Stepped::Binary(operator, read) => {
+                term(read, decoded).map(|read| Stepped::Binary(*operator, read))
             }
-        })?;
+            Stepped::TypeTest(keyword, tested) => Ok(Stepped::TypeTest(*keyword, tested)),
+        })
+        .collect::<Result<Vec<_>, Unprinted>>()
+        .and_then(|steps| ranked(resolve(Ranked::Operand(printed), steps), NO_PREC, decoded))?;
     match &infix.branches {
         None => Ok(printed),
         Some(continued::Branches { then, otherwise }) => Ok(format!(
