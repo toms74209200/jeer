@@ -740,6 +740,11 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                 _ => Ok(format!("\"{}\"", quoted(literal, decoded))),
             },
             Head::This(this, None) => Ok(decoded.decoded(this.token.start, this.token.end)),
+            Head::This(this, Some(call)) => applied(
+                decoded.decoded(this.token.start, this.token.end),
+                call,
+                decoded,
+            ),
             Head::Super(keyword, suffix) => supered(
                 decoded.decoded(keyword.token.start, keyword.token.end),
                 suffix,
@@ -1642,7 +1647,7 @@ mod tests {
                     r#"@A({new int[]{1, 2}, new int[][]{{1}, {}, {}, x = 1}, new int @B [] @C []{}, new X[]{}, new int[]{1}[0]})"#,
                 ),
             ),
-            (r#"@A(this())"#, Err(Unprinted)),
+            (r#"@A(this())"#, Ok("@A(this())")),
             (r#"@A(<T>this())"#, Err(Unprinted)),
             (r#"@A(x().super())"#, Err(Unprinted)),
             (r#"@A(x + @B B::m)"#, Err(Unprinted)),

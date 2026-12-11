@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 203] = [
+        let cases: [Case; 205] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -980,6 +980,14 @@ mod tests {
                     26,
                     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
                 )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + this(c)",
+                Err((35, "Unexpected type tree: B<T>[]::m + this(c) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + this(2147483648)",
+                Err((44, "Unexpected type tree: B<T>[]::m + this((ERROR)) (...)")),
             ),
             (
                 "a instanceof @A B<T>[]::m += c = d",
