@@ -131,6 +131,9 @@ fn term(term: &Term, decoded: &Translated) -> Result<String, Unprinted> {
                 decoded.decoded(operator.token.start, operator.token.end)
             )
         }),
+        Term::Logged(tail) => String::try_from(Tailed("(ERROR)".to_owned(), tail, decoded)),
+        Term::Parenthesized(expression, tail) => recovered(expression, NO_PREC, decoded)
+            .and_then(|printed| String::try_from(Tailed(format!("({printed})"), tail, decoded))),
         Term::Erroneous => Ok("(ERROR)".to_owned()),
     }
 }

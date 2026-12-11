@@ -218,7 +218,7 @@ fn analyze(
 
 const LEFT_PAREN: Is = Is(Accept::LeftParen);
 
-const RIGHT_PAREN: Is = Is(Accept::RightParen);
+pub(super) const RIGHT_PAREN: Is = Is(Accept::RightParen);
 
 const AMP: OneOf = OneOf(&[TokenKind::Punct(Punct::Amp)]);
 
@@ -291,31 +291,60 @@ impl Grammar for Parenthesis {
     type Output = Operand;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
+        let lambda = |term: LambdaTerm, input: Input<'a>| {
+            Map(term, |(lambda, rest)| Operand::Lambda(lambda, rest)).run(input)
+        };
+        let (parens, _) = Analyzed(self.0).run(input)?;
+        match parens {
+            Parens::Cast => CastTerm(self.0).run(input),
+            Parens::ExplicitLambda(explicitly) => lambda(explicitly.into(), input),
+            Parens::ImplicitLambda(implicitly) => lambda(implicitly.into(), input),
+            Parens::Parenthesized => ParenthesizedTerm(self.0).run(input),
+        }
+        .map_err(|failure| {
+            Miss::Failed(Failure {
+                committed: true,
+                ..failure
+            })
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Analyzed(Mode);
+
+impl Grammar for Analyzed {
+    type Output = Parens;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Parens, Miss> {
         let parser = Parser {
             scan: input.scan,
             pos: input.pos,
             raw: 0,
             split: input.split,
         };
-        let lambda = |term: LambdaTerm, input: Input<'a>| {
-            Map(term, |(lambda, rest)| Operand::Lambda(lambda, rest)).run(input)
-        };
         match (parser.kind(0), input.split) {
-            (TokenKind::Punct(Punct::LParen), None) => {
-                match analyze(&parser, 0, 0, false, Parens::Parenthesized, self.0) {
-                    Parens::Cast => CastTerm(self.0).run(input),
-                    Parens::ExplicitLambda(explicitly) => lambda(explicitly.into(), input),
-                    Parens::ImplicitLambda(implicitly) => lambda(implicitly.into(), input),
-                    Parens::Parenthesized => ParenthesizedTerm(self.0).run(input),
-                }
-                .map_err(|failure| {
-                    Miss::Failed(Failure {
-                        committed: true,
-                        ..failure
-                    })
-                })
-            }
+            (TokenKind::Punct(Punct::LParen), None) => Ok((
+                analyze(&parser, 0, 0, false, Parens::Parenthesized, self.0),
+                input,
+            )),
             _ => Err(Miss::Declined),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Grouping(pub(super) Mode);
+
+impl Grammar for Grouping {
+    type Output = Lexeme;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
+        match Analyzed(self.0).run(input)? {
+            (Parens::Parenthesized, _) => Ok(LEFT_PAREN.run(input)?),
+            (Parens::Cast | Parens::ExplicitLambda(_) | Parens::ImplicitLambda(_), _) => {
+                Err(Miss::Declined)
+            }
         }
     }
 }
