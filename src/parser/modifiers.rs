@@ -125,8 +125,14 @@ pub(crate) struct UnclosedArguments {
 pub(crate) struct Annotation {
     pub(crate) at: Lexeme,
     pub(crate) name: QualifiedName,
-    pub(crate) arguments: Option<Arguments>,
-    pub(crate) unclosed: Option<UnclosedArguments>,
+    pub(crate) arguments: AnnotationArguments,
+}
+
+#[derive(Clone)]
+pub(crate) enum AnnotationArguments {
+    Bare,
+    Closed(Arguments),
+    Unclosed(UnclosedArguments),
 }
 
 pub(crate) enum Argued<C, U> {
@@ -137,20 +143,10 @@ pub(crate) enum Argued<C, U> {
 
 impl<'a> From<&'a Annotation> for Argued<&'a Arguments, &'a UnclosedArguments> {
     fn from(annotation: &'a Annotation) -> Self {
-        match (&annotation.arguments, &annotation.unclosed) {
-            (Some(closed), _) => Argued::Closed(closed),
-            (None, Some(unclosed)) => Argued::Unclosed(unclosed),
-            (None, None) => Argued::Bare,
-        }
-    }
-}
-
-impl From<Annotation> for Argued<Arguments, UnclosedArguments> {
-    fn from(annotation: Annotation) -> Self {
-        match (annotation.arguments, annotation.unclosed) {
-            (Some(closed), _) => Argued::Closed(closed),
-            (None, Some(unclosed)) => Argued::Unclosed(unclosed),
-            (None, None) => Argued::Bare,
+        match &annotation.arguments {
+            AnnotationArguments::Bare => Argued::Bare,
+            AnnotationArguments::Closed(closed) => Argued::Closed(closed),
+            AnnotationArguments::Unclosed(unclosed) => Argued::Unclosed(unclosed),
         }
     }
 }
@@ -212,8 +208,7 @@ impl Grammar for AnnotationGrammar {
             Annotation {
                 at,
                 name,
-                arguments,
-                unclosed: None,
+                arguments: arguments.map_or(AnnotationArguments::Bare, AnnotationArguments::Closed),
             },
             rest_input,
         ))
@@ -253,8 +248,7 @@ impl Grammar for UnclosedAnnotation {
             Annotation {
                 at,
                 name,
-                arguments: None,
-                unclosed: Some(UnclosedArguments {
+                arguments: AnnotationArguments::Unclosed(UnclosedArguments {
                     open,
                     keyword,
                     dimensions,
@@ -1672,9 +1666,9 @@ impl From<Annotation> for Tree {
     fn from(annotation: Annotation) -> Self {
         let head = [Piece::Token(annotation.at), annotation.name.clone().into()];
         let arguments =
-            match Argued::from(annotation) {
-                Argued::Bare => None,
-                Argued::Closed(arguments) => Some(Piece::Tree(Tree {
+            match annotation.arguments {
+                AnnotationArguments::Bare => None,
+                AnnotationArguments::Closed(arguments) => Some(Piece::Tree(Tree {
                     kind: NodeKind::AnnotationArguments,
                     children: std::iter::once(Piece::Token(arguments.open))
                         .chain(arguments.listed.into_iter().flat_map(|(first, rest)| {
@@ -1685,7 +1679,7 @@ impl From<Annotation> for Tree {
                         .chain([Piece::Token(arguments.close)])
                         .collect(),
                 })),
-                Argued::Unclosed(unclosed) => Some(Piece::Tree(Tree {
+                AnnotationArguments::Unclosed(unclosed) => Some(Piece::Tree(Tree {
                     kind: NodeKind::AnnotationArguments,
                     children: vec![
                         Piece::Token(unclosed.open),
