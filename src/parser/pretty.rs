@@ -12,7 +12,7 @@ use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedT
 use crate::parser::lambdas::{Body, Enclosed, Explicit, Implicit, Kind, Lambda, Parameters};
 use crate::parser::literals::{Constant, Integral, Negated};
 use crate::parser::modifiers::{
-    Annotation, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
+    Annotation, Argued, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
 };
 use crate::parser::names::{self, Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
@@ -204,9 +204,11 @@ fn annotation(annotation: &Annotation, decoded: &Translated) -> Result<String, U
         .map(|id| decoded.decoded(id.token.start, id.token.end))
         .collect::<Vec<String>>()
         .join(".");
-    match &annotation.arguments {
-        None | Some(Arguments { listed: None, .. }) => Ok(format!("@{annotation_type}")),
-        Some(Arguments {
+    match Argued::from(annotation) {
+        Argued::Bare | Argued::Unclosed(_) | Argued::Closed(Arguments { listed: None, .. }) => {
+            Ok(format!("@{annotation_type}"))
+        }
+        Argued::Closed(Arguments {
             listed: Some((first, rest)),
             ..
         }) => std::iter::once(first)

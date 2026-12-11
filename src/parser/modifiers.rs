@@ -129,6 +129,22 @@ pub(crate) struct Annotation {
     pub(crate) unclosed: Option<UnclosedArguments>,
 }
 
+pub(crate) enum Argued<'a> {
+    Bare,
+    Closed(&'a Arguments),
+    Unclosed(&'a UnclosedArguments),
+}
+
+impl<'a> From<&'a Annotation> for Argued<'a> {
+    fn from(annotation: &'a Annotation) -> Self {
+        match (&annotation.arguments, &annotation.unclosed) {
+            (Some(closed), _) => Argued::Closed(closed),
+            (None, Some(unclosed)) => Argued::Unclosed(unclosed),
+            (None, None) => Argued::Bare,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum Modifier {
     Keyword(Lexeme),
@@ -1644,40 +1660,37 @@ impl From<Argument> for Piece {
 
 impl From<Annotation> for Tree {
     fn from(annotation: Annotation) -> Self {
-        let arguments =
-            annotation.arguments.map(|arguments| {
-                Piece::Tree(Tree {
-                    kind: NodeKind::AnnotationArguments,
-                    children: std::iter::once(Piece::Token(arguments.open))
-                        .chain(arguments.listed.into_iter().flat_map(|(first, rest)| {
-                            std::iter::once(Piece::from(first)).chain(rest.into_iter().flat_map(
-                                |(comma, argument)| [Piece::Token(comma), argument.into()],
-                            ))
-                        }))
-                        .chain([Piece::Token(arguments.close)])
-                        .collect(),
-                })
-            });
-        let unclosed = annotation.unclosed.map(|unclosed| {
-            Piece::Tree(Tree {
+        let arguments = match Argued::from(&annotation) {
+            Argued::Bare => None,
+            Argued::Closed(arguments) => Some(Piece::Tree(Tree {
+                kind: NodeKind::AnnotationArguments,
+                children: std::iter::once(Piece::Token(arguments.open))
+                    .chain(arguments.listed.iter().flat_map(|(first, rest)| {
+                        std::iter::once(Piece::from(first.clone())).chain(rest.iter().flat_map(
+                            |(comma, argument)| [Piece::Token(*comma), argument.clone().into()],
+                        ))
+                    }))
+                    .chain([Piece::Token(arguments.close)])
+                    .collect(),
+            })),
+            Argued::Unclosed(unclosed) => Some(Piece::Tree(Tree {
                 kind: NodeKind::AnnotationArguments,
                 children: vec![
                     Piece::Token(unclosed.open),
                     Piece::Tree(Tree::from(BasicTerm::Primitive {
                         keyword: unclosed.keyword,
-                        dimensions: unclosed.dimensions,
+                        dimensions: unclosed.dimensions.clone(),
                         suffix: None,
                         rest: Vec::new(),
                     })),
                 ],
-            })
-        });
+            })),
+        };
         Tree {
             kind: NodeKind::Annotation,
             children: [Piece::Token(annotation.at), annotation.name.into()]
                 .into_iter()
                 .chain(arguments)
-                .chain(unclosed)
                 .collect(),
         }
     }
