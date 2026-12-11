@@ -549,16 +549,32 @@ impl Grammar for SingleLambda {
     }
 }
 
-impl Grammar for LambdaTerm {
-    type Output = (Box<Lambda>, Vec<Rest>);
+#[derive(Clone, Copy)]
+pub(super) struct LambdaHead(pub(super) LambdaTerm);
+
+impl Grammar for LambdaHead {
+    type Output = (Parameters, Lexeme);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Box<Lambda>, Vec<Rest>)> {
-        let (parameters, rest) = match self.0 {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Parameters, Lexeme)> {
+        let (parameters, rest) = match self.0.0 {
             Start::Single => Map(SINGLE, Parameters::Single).run(input),
             Start::Implicit => ImplicitParameters.run(input),
             Start::Explicit => ExplicitParameters.run(input),
         }?;
-        let ((arrow, body), rest) = Seq(ARROW, BODY).run(rest).map_err(|failure| Failure {
+        let (arrow, rest) = ARROW.run(rest).map_err(|failure| Failure {
+            committed: true,
+            ..failure
+        })?;
+        Ok(((parameters, arrow), rest))
+    }
+}
+
+impl Grammar for LambdaTerm {
+    type Output = (Box<Lambda>, Vec<Rest>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Box<Lambda>, Vec<Rest>)> {
+        let ((parameters, arrow), rest) = LambdaHead(*self).run(input)?;
+        let (body, rest) = BODY.run(rest).map_err(|failure| Failure {
             committed: true,
             ..failure
         })?;
