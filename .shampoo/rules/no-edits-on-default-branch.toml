@@ -1,0 +1,4 @@
+rule = "No edit happens on the default branch: create the task branch with git switch -c before the first change to the working tree."
+check = "no-edits-on-default-branch"
+transitions = ["edit", "task"]
+judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }
