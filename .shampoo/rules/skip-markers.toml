@@ -1,4 +1,4 @@
-rule = "A skip marker a task adds sits on a fixture jeer does not pass yet: a fixture jeer already passes carries none (docs/development.md §8.4, §8.7 and §8.1)."
+rule = "A skip marker a task adds sits on a fixture jeer does not pass yet: a fixture jeer already passes carries none."
 check = "skip-markers"
 transitions = ["task", "pr"]
 paths = ["scripts/brief.sh", "**.rs", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tests/fixtures/**", "scripts/check-skip-markers.sh", "scripts/test-fixtures.sh"]

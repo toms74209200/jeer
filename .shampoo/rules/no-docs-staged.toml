@@ -1,0 +1,4 @@
+rule = "No commit stages docs/: docs/ holds the basic development policy; what the code, rules or policies state goes in them instead."
+check = "no-docs-staged"
+transitions = ["edit", "task", "pr"]
+judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }

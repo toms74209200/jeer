@@ -1,6 +1,6 @@
 review = true
 text = '''
-jeer is written as a port of the pinned oracle (docs/development.md §8.4),
+jeer is written as a port of the pinned oracle,
 not as a formatter of its own that is tuned to its output.
 - Port GJF's logic with its semantics (its break levels and line-break priorities), not a lookalike tuned to the corpus
 - No branch for a specific input, file or identifier: a fix is a rule that GJF also has. A mismatch that is a GJF bug is reproduced, not fixed

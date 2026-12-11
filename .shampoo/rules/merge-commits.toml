@@ -1,4 +1,4 @@
-rule = "A task branch is ordinary commits on master: the commits after its merge-base with master hold no merge commit (docs/development.md §8.2, §8.5)."
+rule = "A task branch is ordinary commits on master: the commits after its merge-base with master hold no merge commit."
 check = "merge-commits"
 transitions = ["task", "pr"]
 judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }
