@@ -8,12 +8,14 @@ use super::operators::{
     INSTANCEOF_PRECEDENCE, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
     Stepped, UNARY, resolve,
 };
+use super::recovered::{Recovering, Tail};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
 pub(super) enum Term {
     Read(Operand),
     Prefixed(Lexeme, Box<Term>),
+    Logged(Tail),
     Erroneous,
 }
 
@@ -159,7 +161,7 @@ impl Grammar for TermGrammar {
             Peek(Negative).run(input),
             Peek(TERM3).run(input),
         ) {
-            (Ok(((), rest)), _, _) => Ok((Term::Erroneous, rest)),
+            (Ok(((), rest)), _, _) => Map(Recovering, Term::Logged).run(rest),
             (Err(_), Ok(_), _) => Map(UNARY, Term::Read).run(input),
             (Err(_), Err(_), Ok(_)) => Alt(
                 Map(Seq(PREFIX, TermGrammar), |(operator, term)| {
