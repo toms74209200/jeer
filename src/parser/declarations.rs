@@ -18,9 +18,9 @@ use super::type_declarations::{
     TypeDeclaration, TypeDeclarationGrammar, TypeParameters, TypeParametersGrammar,
 };
 use super::types::{
-    ANNOTATIONS, ArgumentType, DIMENSIONS, DeclaratorShape, Dimension, Dimensions, NameKind,
-    THROWN_TYPE, Type, TypeName, TypeOrVoid, UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID,
-    UNRESTRICTED_TYPE, Unrestricted, shape,
+    ANNOTATIONS, ArgumentType, Base, BaseKind, ClassType, DIMENSIONS, DeclaratorShape, Dimension,
+    Dimensions, NameKind, THROWN_TYPE, Type, TypeName, TypeOrVoid,
+    UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE, Unrestricted, shape,
 };
 use super::{ParseError, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -169,12 +169,27 @@ pub(crate) struct FormalParameters {
 }
 
 #[derive(Clone)]
+pub(crate) enum VarargsAnnotations {
+    Written(Vec<Annotation>),
+    PushedBack(Vec<Annotation>),
+}
+
+impl VarargsAnnotations {
+    pub(crate) fn as_slice(&self) -> &[Annotation] {
+        match self {
+            VarargsAnnotations::Written(annotations)
+            | VarargsAnnotations::PushedBack(annotations) => annotations,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) enum Parameter {
     Formal {
         modifiers: Modifiers,
         ty: TypeOrVoid,
         rest: TypeRest,
-        annotations: Vec<Annotation>,
+        annotations: VarargsAnnotations,
         ellipsis: Option<Lexeme>,
         name: Lexeme,
         dimensions: Vec<Dimension>,
@@ -759,12 +774,12 @@ impl Grammar for ParameterGrammar {
 pub(super) struct ParameterTypeGrammar;
 
 impl Grammar for ParameterTypeGrammar {
-    type Output = (ArgumentType, Vec<Annotation>, Option<Lexeme>);
+    type Output = (ArgumentType, VarargsAnnotations, Option<Lexeme>);
     type Failure = Failure;
     fn run<'a>(
         &self,
         input: Input<'a>,
-    ) -> Ran<'a, (ArgumentType, Vec<Annotation>, Option<Lexeme>)> {
+    ) -> Ran<'a, (ArgumentType, VarargsAnnotations, Option<Lexeme>)> {
         let ((Unrestricted(ty), in_type), after) =
             Pushing(UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
         let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(after)?;
@@ -774,12 +789,50 @@ impl Grammar for ParameterTypeGrammar {
             annotations.first().map(|annotation| annotation.at.at),
             nested,
         ) {
-            (TokenKind::Punct(Punct::Ellipsis), _, Some(at)) | (_, None, Some(at)) => {
-                Fail(Message::IllegalStartOfType, Rule::Earlier(at), PhantomData).run(after)
-            }
-            (TokenKind::Punct(Punct::Ellipsis), _, None) => {
+            (TokenKind::Punct(Punct::Ellipsis), None, Some(at))
+                if !matches!(
+                    (&ty.ty, &ty.rest),
+                    (
+                        TypeOrVoid::Type(Type {
+                            base: Base {
+                                kind: BaseKind::Class(ClassType {
+                                    arguments: None,
+                                    members,
+                                    ..
+                                }),
+                                ..
+                            },
+                            dimensions,
+                        }),
+                        TypeRest {
+                            selected,
+                            bracketed: None,
+                        },
+                    ) if dimensions.is_empty()
+                        && members.iter().all(|member| member.arguments.is_none())
+                        && selected.iter().all(|select| select.arguments.is_none())
+                ) =>
+            {
+                let ((pushed, _), _) = Pushing(ANNOTATIONS).run(Input {
+                    pos: at,
+                    split: None,
+                    ..after
+                })?;
                 let (ellipsis, rest) = Any.run(after)?;
-                Ok(((ty, annotations, Some(ellipsis)), rest))
+                Ok((
+                    (ty, VarargsAnnotations::PushedBack(pushed), Some(ellipsis)),
+                    rest,
+                ))
+            }
+            (TokenKind::Punct(Punct::Ellipsis), _, _) => {
+                let (ellipsis, rest) = Any.run(after)?;
+                Ok((
+                    (ty, VarargsAnnotations::Written(annotations), Some(ellipsis)),
+                    rest,
+                ))
+            }
+            (_, None, Some(at)) => {
+                Fail(Message::IllegalStartOfType, Rule::Earlier(at), PhantomData).run(after)
             }
             (_, Some(annotation), _) => Fail(
                 Message::IllegalStartOfType,
@@ -787,7 +840,7 @@ impl Grammar for ParameterTypeGrammar {
                 PhantomData,
             )
             .run(after),
-            (_, None, None) => Ok(((ty, annotations, None), after)),
+            (_, None, None) => Ok(((ty, VarargsAnnotations::Written(annotations), None), after)),
         }
     }
 }
@@ -1127,7 +1180,14 @@ impl From<FormalParameters> for Piece {
                     Piece::Tree(rest.on(project(Construct::TypeOrVoid(ty)))),
                 ]
                 .into_iter()
-                .chain(annotations.into_iter().map(Piece::from))
+                .chain(
+                    match annotations {
+                        VarargsAnnotations::Written(annotations) => annotations,
+                        VarargsAnnotations::PushedBack(_) => Vec::new(),
+                    }
+                    .into_iter()
+                    .map(Piece::from),
+                )
                 .chain(ellipsis.map(Piece::Token))
                 .chain([Piece::Token(name)])
                 .chain(
@@ -1232,6 +1292,11 @@ impl From<LocalDeclarators> for Vec<Piece> {
 
 #[cfg(test)]
 mod tests {
+    use super::{ParameterGrammar, VarargsAnnotations};
+    use crate::parser::grammar::{Grammar, Input};
+    use crate::parser::literals::Overflow;
+    use crate::parser::{Parser, Scanned};
+
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
     #[test]
@@ -1705,6 +1770,57 @@ mod tests {
                     .map_err(|(offset, message)| (offset, message.to_owned())),
                 "{source:?}"
             );
+        }
+    }
+
+    #[test]
+    fn when_parameter_with_pushed_back_annotations_then_returns_javac_s_varargs_annotations() {
+        let cases = [
+            (
+                "String @A(x = new int[] @B {}) ... y",
+                ("written", vec!["@A"]),
+            ),
+            (
+                "List<@A(new int[] @B {}) String> ... y",
+                ("pushed back", vec!["@B"]),
+            ),
+            (
+                "List<@A(new int[] @B {}) String> @C ... y",
+                ("written", vec!["@C"]),
+            ),
+            (
+                "java.lang.@A(new int[] @B {}) String ... y",
+                ("written", vec![]),
+            ),
+            (
+                "java.lang.@A(new int[] @B {}) String[] ... y",
+                ("pushed back", vec!["@B"]),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                split: None,
+                overflow: Overflow::Failing,
+            };
+
+            let Ok(((super::Parameter::Formal { annotations, .. }, _), _)) =
+                ParameterGrammar.run(input)
+            else {
+                panic!("the parameter reads as a formal parameter: {source}");
+            };
+
+            let (placed, read) = match &annotations {
+                VarargsAnnotations::Written(read) => ("written", read),
+                VarargsAnnotations::PushedBack(read) => ("pushed back", read),
+            };
+            let names: Vec<&str> = read
+                .iter()
+                .map(|annotation| &source[annotation.at.token.start..annotation.at.token.start + 2])
+                .collect();
+            assert_eq!((placed, names), expected, "{source}");
         }
     }
 }

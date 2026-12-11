@@ -3376,6 +3376,62 @@ mod tests {
                     "../tests/fixtures/gjf/reject-instanceof-member-annotated-array-method-reference/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-annotation-creator-pushback/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-annotation-creator-pushback/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-type-argument-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-type-argument-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-qualified-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-qualified-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-qualified-bracketed-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-qualified-bracketed-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-direct-annotation-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-direct-annotation-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-varargs-type-argument-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-varargs-type-argument-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-varargs-annotation-creator-pushback/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-varargs-annotation-creator-pushback/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -5359,6 +5415,69 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-instanceof-member-annotated-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-annotation-creator-pushback/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-annotation-creator-pushback/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-type-argument-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-type-argument-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-qualified-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-qualified-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-qualified-bracketed-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-qualified-bracketed-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-direct-annotation-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-varargs-direct-annotation-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-varargs-type-argument-annotated-creator/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-varargs-type-argument-annotated-creator/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-varargs-annotation-creator-pushback/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-varargs-annotation-creator-pushback/expected.error"
                 ),
             ),
         ];
