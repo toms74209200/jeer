@@ -3,8 +3,8 @@ use std::marker::PhantomData;
 use super::Parser;
 use super::blocks::{BlockStatementGrammar, Unclosed};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, Any, COMMA, Close, Cut, DOT, Fail, Failure, Grammar, Input, Is,
-    LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition,
+    AT, Accept, Ahead, Alt, Any, COMMA, Close, Cut, DOT, Fail, Failure, Grammar, IDENTIFIER, Input,
+    Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition,
     RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::instanceof::TypeTestTarget;
@@ -1021,43 +1021,46 @@ impl Grammar for RecoveredSelectors {
                             ),
                             Alt(
                                 Map(Seq(Peek(Ahead(DOT, AT)), Any), |_| ()),
-                                Alt(
-                                    Map(
-                                        Seq(
-                                            DOT,
-                                            Seq(
-                                                Opt(RecoveredTypeArguments(TYPE_OR_VOID)),
-                                                Alt(
-                                                    Map(
-                                                        Seq(
-                                                            SUPER,
-                                                            Seq(
-                                                                RecoveredSuperSuffix,
-                                                                RecoveredRest,
-                                                            ),
-                                                        ),
-                                                        |_| (),
-                                                    ),
-                                                    Map(
-                                                        Seq(
-                                                            Opt(LAX_IDENTIFIER),
-                                                            RecoveredSelectors,
-                                                        ),
-                                                        |_| (),
-                                                    ),
-                                                ),
-                                            ),
-                                        ),
-                                        |_| (),
-                                    ),
-                                    RecoveredRest,
-                                ),
+                                Alt(RecoveredSelect, RecoveredRest),
                             ),
                         ),
                     ),
                 ),
             )
             .run(annotated),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RecoveredSelect;
+
+impl Grammar for RecoveredSelect {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        let ((_, typed), after) = Seq(DOT, Opt(RecoveredTypeArguments(TYPE_OR_VOID))).run(input)?;
+        let superclass = Map(Seq(SUPER, Seq(RecoveredSuperSuffix, RecoveredRest)), |_| ());
+        match typed {
+            None => Alt(
+                superclass,
+                Map(Seq(Opt(LAX_IDENTIFIER), RecoveredSelectors), |_| ()),
+            )
+            .run(after),
+            Some(()) => Alt(
+                superclass,
+                Map(
+                    Seq(
+                        Opt(LAX_IDENTIFIER),
+                        Alt(
+                            Map(Seq(Peek(Ahead(DOT, IDENTIFIER)), DOT), |_| ()),
+                            RecoveredSelectors,
+                        ),
+                    ),
+                    |_| (),
+                ),
+            )
+            .run(after),
         }
     }
 }

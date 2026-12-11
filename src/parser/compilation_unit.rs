@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 176] = [
+        let cases: [Case; 177] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -1041,6 +1041,13 @@ mod tests {
             (
                 "<T> @A(a.<-) int f() {}",
                 Err((10, "illegal start of type")),
+            ),
+            (
+                "<T> @A(a.<b>c.d) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
             ),
             (
                 "<T> @A(a.super.<-) int f() {}",
