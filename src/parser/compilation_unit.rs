@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 82] = [
+        let cases: [Case; 99] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -721,6 +721,71 @@ mod tests {
                     22,
                     "no annotations are allowed in the type of a class literal",
                 )),
+            ),
+            (
+                "<T> @A((-)) int f() {}",
+                Err((9, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(f(-)) int f() {}",
+                Err((10, "illegal start of expression")),
+            ),
+            ("<T> @A(a.) int f() {}", Err((9, "<identifier> expected"))),
+            ("<T> @A(new) int f() {}", Err((10, "<identifier> expected"))),
+            (
+                "<T> @A(a instanceof ) int f() {}",
+                Err((20, "illegal start of type")),
+            ),
+            (
+                "<T> @A(-@B) int f() {}",
+                Err((10, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(1 + @B x) int f() {}",
+                Err((11, "illegal start of expression")),
+            ),
+            ("<T> @A(a[]) int f() {}", Err((10, "'.class' expected"))),
+            (
+                "<T> @A(a[-]) int f() {}",
+                Err((10, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(a @B) int f() {}",
+                Err((9, "illegal start of expression")),
+            ),
+            (
+                "<T> @A(a.@B) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A(a.assert.<T>f()) int f() {}",
+                Err((
+                    9,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "<T> @A(a.assert.class) int f() {}",
+                Err((
+                    9,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "<T> @A(new(-)) int f() {}",
+                Err((10, "<identifier> expected")),
+            ),
+            ("<T> @A(new int) int f() {}", Err((14, "'[' expected"))),
+            (
+                "<T> @A(new a.) int f() {}",
+                Err((13, "<identifier> expected")),
+            ),
+            (
+                "<T> @A(a instanceof B.) int f() {}",
+                Err((22, "<identifier> expected")),
             ),
             (
                 "<T> @A(;) int f() {}",
