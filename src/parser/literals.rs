@@ -432,10 +432,10 @@ impl Grammar for Hyphened {
 #[derive(Clone, Copy)]
 pub(super) struct Logs<G>(pub(super) G);
 
-impl<G: Grammar<Failure = Failure>> Grammar for Logs<G> {
+impl<G: Grammar> Grammar for Logs<G> {
     type Output = (G::Output, Option<Proposition>);
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (G::Output, Option<Proposition>)> {
+    type Failure = G::Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (G::Output, Option<Proposition>), G::Failure> {
         let log = Cell::new(None);
         match self.0.run(Input {
             overflow: Overflow::Logging(&log),
@@ -455,10 +455,10 @@ impl<G: Grammar<Failure = Failure>> Grammar for Logs<G> {
                 },
             )),
             Err(failure) => Err(match log.get() {
-                Some(logged) => Failure {
+                Some(logged) => G::Failure::from(Failure {
                     reason: Reason::Failed(logged),
                     committed: true,
-                },
+                }),
                 None => failure,
             }),
         }
