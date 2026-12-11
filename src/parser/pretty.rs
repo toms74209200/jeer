@@ -299,7 +299,7 @@ fn expression(conditioned: &Conditioned, decoded: &Translated) -> Result<String,
         Conditioned {
             condition,
             branches: None,
-        } => operation(condition, decoded),
+        } => ranked(operation(condition, decoded)?, NO_PREC, decoded),
         Conditioned {
             condition,
             branches: Some(Branches {
@@ -307,7 +307,7 @@ fn expression(conditioned: &Conditioned, decoded: &Translated) -> Result<String,
             }),
         } => Ok(format!(
             "{} ? {} : {}",
-            operation(condition, decoded)?,
+            ranked(operation(condition, decoded)?, NO_PREC, decoded)?,
             assigned(then, NO_PREC, decoded)?,
             expression(otherwise, decoded)?
         )),
@@ -342,19 +342,18 @@ fn assigned(assigned: &Assigned, context: u8, decoded: &Translated) -> Result<St
     }
 }
 
-fn operation(operation: &Operation, decoded: &Translated) -> Result<String, Unprinted> {
+fn operation<'a>(operation: &'a Operation, decoded: &Translated) -> Result<Ranked<'a>, Unprinted> {
     match operation {
-        Operation::Operand(read) => operand(read, decoded),
-        Operation::Binary(left, operator, right) => Ok(format!(
-            "{} {} {}",
+        Operation::Operand(read) => operand(read, decoded).map(Ranked::Operand),
+        Operation::Binary(left, operator, level, right) => Ok(Ranked::binary(
             self::operation(left, decoded)?,
-            decoded.decoded(operator.token.start, operator.token.end),
-            self::operation(right, decoded)?
+            (*operator, *level),
+            self::operation(right, decoded)?,
         )),
-        Operation::TypeTest(operand, _, target) => Ok(format!(
-            "{} instanceof {}",
+        Operation::TypeTest(operand, keyword, target) => Ok(Ranked::tested(
             self::operation(operand, decoded)?,
-            self::target(target, decoded)?
+            *keyword,
+            target,
         )),
     }
 }
@@ -463,7 +462,7 @@ fn tested_type(ty: &TestedType, decoded: &Translated) -> Result<String, Unprinte
                                             "{printed} {} {}",
                                             decoded
                                                 .decoded(operator.token.start, operator.token.end),
-                                            operation(right, decoded)?
+                                            ranked(operation(right, decoded)?, NO_PREC, decoded)?
                                         )),
                                         Enclosing::TypeTest(_, tested) => Ok(format!(
                                             "{printed} instanceof {}",

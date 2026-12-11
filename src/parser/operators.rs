@@ -32,7 +32,7 @@ pub(crate) enum Operand {
 #[derive(Clone)]
 pub(crate) enum Operation {
     Operand(Operand),
-    Binary(Box<Operation>, Lexeme, Box<Operation>),
+    Binary(Box<Operation>, Lexeme, u8, Box<Operation>),
     TypeTest(Box<Operation>, Lexeme, Target),
 }
 
@@ -78,8 +78,8 @@ impl Operating for Operation {
     fn operand(operand: Operand) -> Self {
         Operation::Operand(operand)
     }
-    fn binary(left: Self, (operator, _): (Lexeme, u8), right: Self) -> Self {
-        Operation::Binary(Box::new(left), operator, Box::new(right))
+    fn binary(left: Self, (operator, level): (Lexeme, u8), right: Self) -> Self {
+        Operation::Binary(Box::new(left), operator, level, Box::new(right))
     }
     fn tested(left: Self, keyword: Lexeme, target: Target) -> Self {
         Operation::TypeTest(Box::new(left), keyword, target)

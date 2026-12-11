@@ -1580,7 +1580,7 @@ impl From<Operation> for Tree {
     fn from(operation: Operation) -> Self {
         match operation {
             Operation::Operand(operand) => Tree::from(operand),
-            Operation::Binary(left, operator, right) => Tree {
+            Operation::Binary(left, operator, .., right) => Tree {
                 kind: NodeKind::Binary,
                 children: vec![
                     Tree::from(*left).into(),
