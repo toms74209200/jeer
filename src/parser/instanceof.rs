@@ -4,6 +4,7 @@ use super::grammar::{
     Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
     Opt, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
+use super::literals::Logs;
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
@@ -228,67 +229,88 @@ impl Grammar for TypeTestTarget {
                     annotations: Vec::new(),
                     ..first
                 };
-                match (Seq(REST, Many(POSTFIX)).run(rest), &modified) {
-                    (
-                        Ok(((rest_selectors, postfixes), rest)),
-                        PatternModifiers::Annotated(_, Finality::NotFinal),
-                    ) => {
-                        let parsed = Referenced {
-                            rest: rest_selectors,
-                            postfixes,
-                            continued: None,
-                        };
-                        match Opt(ContinuedGrammar).run(rest)? {
-                            (Some(continued), after) if !follows(after) => Ok((
-                                (
-                                    referenced,
-                                    Tailing::Recovered(Crashed::Continued(
-                                        Tail::from(&parsed),
-                                        continued,
-                                    )),
-                                ),
-                                after,
-                            )),
-                            (_, _) => {
-                                let (operated, rest) =
-                                    Opt(OperatedGrammar).run(rest).map_err(commit)?;
-                                Ok((
-                                    (
-                                        referenced,
-                                        Tailing::Parsed(Referenced {
-                                            continued: operated.map(Box::new),
-                                            ..parsed
-                                        }),
-                                    ),
-                                    rest,
-                                ))
-                            }
-                        }
-                    }
-                    (Ok(((selectors, postfixes), rest)), _) => Ok((
-                        (
-                            referenced,
-                            Tailing::Parsed(Referenced {
-                                rest: selectors,
-                                postfixes,
-                                continued: None,
-                            }),
-                        ),
-                        rest,
-                    )),
-                    (Err(failure), PatternModifiers::Annotated(_, Finality::NotFinal)) => {
-                        match Seq(Recovering, Opt(ContinuedGrammar)).run(rest) {
-                            Ok(((tail, continued), rest)) if !follows(rest) => {
-                                let crashed = match continued {
-                                    None => Crashed::Innermost(tail),
-                                    Some(continued) => Crashed::Continued(tail, continued),
+                match &modified {
+                    PatternModifiers::Annotated(_, Finality::NotFinal) => {
+                        match Logs(Seq(REST, Many(POSTFIX))).run(rest) {
+                            Ok((((rest_selectors, postfixes), logged), rest)) => {
+                                let parsed = Referenced {
+                                    rest: rest_selectors,
+                                    postfixes,
+                                    continued: None,
                                 };
-                                Ok(((referenced, Tailing::Recovered(crashed)), rest))
+                                let tailed = match Opt(ContinuedGrammar).run(rest) {
+                                    Ok((Some(continued), after)) if !follows(after) => Ok((
+                                        (
+                                            referenced,
+                                            Tailing::Recovered(Crashed::Continued(
+                                                Tail::from(&parsed),
+                                                continued,
+                                            )),
+                                        ),
+                                        after,
+                                    )),
+                                    Ok(_) => Opt(OperatedGrammar).run(rest).map_err(commit).map(
+                                        |(operated, rest)| {
+                                            (
+                                                (
+                                                    referenced,
+                                                    Tailing::Parsed(Referenced {
+                                                        continued: operated.map(Box::new),
+                                                        ..parsed
+                                                    }),
+                                                ),
+                                                rest,
+                                            )
+                                        },
+                                    ),
+                                    Err(failure) => Err(failure),
+                                };
+                                match (tailed, logged) {
+                                    (Ok(((_, Tailing::Parsed(_)), after)), Some(logged))
+                                        if follows(after) =>
+                                    {
+                                        Err(Failure {
+                                            reason: Reason::Failed(logged),
+                                            committed: true,
+                                        })
+                                    }
+                                    (Err(_), Some(logged)) => Err(Failure {
+                                        reason: Reason::Failed(logged),
+                                        committed: true,
+                                    }),
+                                    (tailed, _) => tailed,
+                                }
                             }
-                            Ok(_) | Err(_) => Err(failure),
+                            Err(failure) => {
+                                match Logs(Seq(Recovering, Opt(ContinuedGrammar))).run(rest) {
+                                    Ok((((tail, continued), _), rest)) if !follows(rest) => {
+                                        let crashed = match continued {
+                                            None => Crashed::Innermost(tail),
+                                            Some(continued) => Crashed::Continued(tail, continued),
+                                        };
+                                        Ok(((referenced, Tailing::Recovered(crashed)), rest))
+                                    }
+                                    Ok(_) | Err(_) => Err(failure),
+                                }
+                            }
                         }
                     }
-                    (Err(failure), _) => Err(failure),
+                    PatternModifiers::None
+                    | PatternModifiers::Final
+                    | PatternModifiers::Annotated(_, Finality::Final) => {
+                        let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
+                        Ok((
+                            (
+                                referenced,
+                                Tailing::Parsed(Referenced {
+                                    rest: selectors,
+                                    postfixes,
+                                    continued: None,
+                                }),
+                            ),
+                            rest,
+                        ))
+                    }
                 }
             }
             _ => Ok(((first, Tailing::None), rest)),
@@ -602,7 +624,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 192] = [
+        let cases: [Case; 201] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -903,6 +925,48 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m + m(1e999) + m(2147483648 c)",
                 Err((30, "floating-point number too large")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648)",
+                Err((39, "Unexpected type tree: B<T>[]::m.n((ERROR)) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m[m(2147483648)]",
+                Err((40, "Unexpected type tree: B<T>[]::m[m((ERROR))] (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648) c",
+                Err((28, "integer number too large")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648)()",
+                Err((28, "integer number too large")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648) + c d",
+                Err((28, "integer number too large")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648) + m(c d)",
+                Err((28, "integer number too large")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648 c)",
+                Err((28, "integer number too large")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648).<T>x",
+                Err((
+                    44,
+                    "Unexpected type tree: B<T>[]::m.n((ERROR)).<T>x() (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.n(2147483648)",
+                Err((
+                    44,
+                    "Unexpected type tree: B<T>[]::m.<error>.n((ERROR)) (...)",
+                )),
             ),
             (
                 "a instanceof @A B<T>[]::m += c = d",

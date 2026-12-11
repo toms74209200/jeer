@@ -1,3 +1,4 @@
+use super::Scan;
 use super::grammar::{
     Failure, Grammar, Input, Lexeme, Message, Miss, OneOf, Proposition, Ran, Reason, Rule,
 };
@@ -424,6 +425,42 @@ impl Grammar for Hyphened {
             | Numeral::Decimal(..)
             | Numeral::Hexadecimal(..)
             | Numeral::Other => Err(Miss::Declined),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Logs<G>(pub(super) G);
+
+impl<G: Grammar<Failure = Failure>> Grammar for Logs<G> {
+    type Output = (G::Output, Option<Proposition>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (G::Output, Option<Proposition>)> {
+        let log = Cell::new(None);
+        match self.0.run(Input {
+            overflow: Overflow::Logging(&log),
+            ..input
+        }) {
+            Ok((output, rest)) => Ok((
+                (output, log.get()),
+                Input {
+                    scan: Scan {
+                        pushback: rest.scan.pushback,
+                        pushed: rest.scan.pushed,
+                        ..input.scan
+                    },
+                    pos: rest.pos,
+                    split: rest.split,
+                    overflow: input.overflow,
+                },
+            )),
+            Err(failure) => Err(match log.get() {
+                Some(logged) => Failure {
+                    reason: Reason::Failed(logged),
+                    committed: true,
+                },
+                None => failure,
+            }),
         }
     }
 }
