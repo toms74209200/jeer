@@ -1,13 +1,14 @@
 use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar};
+use super::declarations::{VarargsAnnotations, VarargsGrammar};
 use super::grammar::{
     AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Lexeme, Many,
-    Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Ran, Reason, Refuse, Rule,
-    Seq,
+    Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Pushing, Ran, Reason,
+    Refuse, Rule, Seq,
 };
 use super::instanceof::TypeRest;
-use super::modifiers::{Annotation, Modified, Modifiers, ModifiersGrammar};
+use super::modifiers::{Modified, Modifiers, ModifiersGrammar};
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
@@ -72,7 +73,7 @@ pub(crate) struct Explicit {
     pub(crate) modifiers: Modifiers,
     pub(crate) declared: TypeOrVoid,
     pub(crate) rest: TypeRest,
-    pub(crate) varargs: Option<(Vec<Annotation>, Lexeme)>,
+    pub(crate) varargs: Option<(VarargsAnnotations, Lexeme)>,
     pub(crate) name: Option<Lexeme>,
     pub(crate) dimensions: Vec<Dimension>,
 }
@@ -231,30 +232,6 @@ impl Grammar for ImplicitParameters {
     }
 }
 
-type VariableArity = Option<(Vec<Annotation>, Lexeme)>;
-
-type VariableArityGrammar = Check<
-    Seq<Here, Seq<super::types::AnnotationsGrammar, Opt<OneOf>>>,
-    fn((Position, (Vec<Annotation>, Option<Lexeme>))) -> Result<VariableArity, Failure>,
->;
-
-const VARIABLE_ARITY: VariableArityGrammar = Check(
-    Seq(Here, Seq(ANNOTATIONS, Opt(ELLIPSIS))),
-    |(at, (annotations, ellipsis))| match (annotations.is_empty(), ellipsis) {
-        (_, Some(ellipsis)) => Ok(Some((annotations, ellipsis))),
-        (true, None) => Ok(None),
-        (false, None) => Err(Failure {
-            reason: Reason::Failed(Proposition {
-                message: Message::IllegalStartOfType,
-                rule: Rule::Current,
-                at: at.0,
-                split: at.1,
-            }),
-            committed: true,
-        }),
-    },
-);
-
 #[derive(Clone, Copy)]
 struct ParameterName(Requirement);
 
@@ -295,8 +272,8 @@ impl Grammar for ExplicitParameter {
     type Output = (Explicit, Parameter);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
-        let ((modifiers, selection), rest) =
-            Seq(ModifiersGrammar, SELECTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
+        let ((modifiers, (selection, in_type)), rest) =
+            Seq(ModifiersGrammar, Pushing(SELECTED_UNCHECKED_TYPE_OR_VOID)).run(input)?;
         let declared = match &selection {
             Selection::Plain(ty) => match ty.restriction() {
                 Restriction::Unrestricted => Declared::Explicit,
@@ -311,10 +288,10 @@ impl Grammar for ExplicitParameter {
         } = selection.into();
         let (varargs, rest) = match &ty {
             TypeOrVoid::Void { .. } => Map(Opt(ELLIPSIS), |ellipsis: Option<Lexeme>| {
-                ellipsis.map(|ellipsis| (Vec::new(), ellipsis))
+                ellipsis.map(|ellipsis| (VarargsAnnotations::Written(Vec::new()), ellipsis))
             })
             .run(rest),
-            TypeOrVoid::Type(_) => VARIABLE_ARITY.run(rest),
+            TypeOrVoid::Type(_) => VarargsGrammar(&ty, in_type).run(rest),
         }
         .map_err(|failure| Failure {
             committed: true,
@@ -660,7 +637,11 @@ impl Grammar for LambdaTerm {
 
 #[cfg(test)]
 mod tests {
+    use super::ExplicitParameter;
     use crate::lexer::token::{Punct, TokenKind};
+    use crate::parser::declarations::VarargsAnnotations;
+    use crate::parser::grammar::{Grammar, Input};
+    use crate::parser::literals::Overflow;
     use crate::parser::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
     use crate::parser::projection::Tree;
     use crate::parser::syntax::Element;
@@ -672,7 +653,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 50] = [
+        let cases: [Case; 51] = [
             ("x -> y", Ok("(Lambda (LambdaParameters) (Name))")),
             ("_ -> 1", Ok("(Lambda (LambdaParameters) (Literal))")),
             ("(a, b) -> a", Ok("(Lambda (LambdaParameters) (Name))")),
@@ -870,6 +851,10 @@ mod tests {
                 ),
             ),
             ("(void.x a) -> {}", Err((5, "',', ')', or '[' expected"))),
+            (
+                "(List<@A(new int[] @B {}) String> y) -> 1",
+                Err((19, "illegal start of type")),
+            ),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -925,6 +910,55 @@ mod tests {
                 Ok((expected.to_owned(), TokenKind::Punct(Punct::Arrow))),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_explicit_parameter_with_pushed_back_annotations_then_returns_javac_s_varargs_annotations()
+     {
+        let cases = [
+            (
+                "List<@A(new int[] @B {}) String> ... y",
+                ("pushed back", vec!["@B"]),
+            ),
+            ("String @A(new int[] @B {}) ... y", ("written", vec!["@A"])),
+            (
+                "java.lang.@A(new int[] @B {}) String ... y",
+                ("written", vec![]),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                split: None,
+                overflow: Overflow::Failing,
+            };
+
+            let Ok(((parameter, _), _)) = ExplicitParameter.run(input) else {
+                panic!("the parameter reads as an explicit parameter: {source}");
+            };
+
+            let Some((annotations, _)) = &parameter.varargs else {
+                panic!("the parameter reads as varargs: {source}");
+            };
+            let (placed, read) = match annotations {
+                VarargsAnnotations::Written(read) => ("written", read),
+                VarargsAnnotations::PushedBack(read) => ("pushed back", read),
+            };
+            let names: Vec<&str> = read
+                .iter()
+                .map(|annotation| {
+                    let last = annotation
+                        .name
+                        .rest
+                        .last()
+                        .map_or(annotation.name.first, |(_, name)| *name);
+                    &source[annotation.at.token.start..last.token.end]
+                })
+                .collect();
+            assert_eq!((placed, names), expected, "{source}");
         }
     }
 }

@@ -782,7 +782,24 @@ impl Grammar for ParameterTypeGrammar {
     ) -> Ran<'a, (ArgumentType, VarargsAnnotations, Option<Lexeme>)> {
         let ((Unrestricted(ty), in_type), after) =
             Pushing(UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
-        let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(after)?;
+        let (varargs, rest) = VarargsGrammar(&ty.ty, in_type).run(after)?;
+        let (annotations, ellipsis) = varargs.map_or(
+            (VarargsAnnotations::Written(Vec::new()), None),
+            |(annotations, ellipsis)| (annotations, Some(ellipsis)),
+        );
+        Ok(((ty, annotations, ellipsis), rest))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct VarargsGrammar<'t>(pub(super) &'t TypeOrVoid, pub(super) Option<usize>);
+
+impl Grammar for VarargsGrammar<'_> {
+    type Output = Option<(VarargsAnnotations, Lexeme)>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<(VarargsAnnotations, Lexeme)>> {
+        let VarargsGrammar(ty, in_type) = *self;
+        let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(input)?;
         let nested = in_annotations.or(in_type);
         match (
             kind_at(after, 0),
@@ -791,7 +808,7 @@ impl Grammar for ParameterTypeGrammar {
         ) {
             (TokenKind::Punct(Punct::Ellipsis), None, Some(at))
                 if !matches!(
-                    &ty.ty,
+                    ty,
                     TypeOrVoid::Type(Type {
                         base: Base {
                             kind: BaseKind::Class(ClassType {
@@ -813,14 +830,14 @@ impl Grammar for ParameterTypeGrammar {
                 })?;
                 let (ellipsis, rest) = Any.run(after)?;
                 Ok((
-                    (ty, VarargsAnnotations::PushedBack(pushed), Some(ellipsis)),
+                    Some((VarargsAnnotations::PushedBack(pushed), ellipsis)),
                     rest,
                 ))
             }
             (TokenKind::Punct(Punct::Ellipsis), _, _) => {
                 let (ellipsis, rest) = Any.run(after)?;
                 Ok((
-                    (ty, VarargsAnnotations::Written(annotations), Some(ellipsis)),
+                    Some((VarargsAnnotations::Written(annotations), ellipsis)),
                     rest,
                 ))
             }
@@ -833,7 +850,7 @@ impl Grammar for ParameterTypeGrammar {
                 PhantomData,
             )
             .run(after),
-            (_, None, None) => Ok(((ty, VarargsAnnotations::Written(annotations), None), after)),
+            (_, None, None) => Ok((None, after)),
         }
     }
 }
@@ -1271,6 +1288,17 @@ impl From<Declarators> for Vec<Piece> {
                     .flat_map(|(comma, item)| [Piece::Token(comma), declarator(item)]),
             )
             .collect()
+    }
+}
+
+impl From<VarargsAnnotations> for Vec<Piece> {
+    fn from(annotations: VarargsAnnotations) -> Self {
+        match annotations {
+            VarargsAnnotations::Written(annotations) => {
+                annotations.into_iter().map(Piece::from).collect()
+            }
+            VarargsAnnotations::PushedBack(_) => Vec::new(),
+        }
     }
 }
 
