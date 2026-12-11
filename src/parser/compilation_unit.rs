@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 137] = [
+        let cases: [Case; 139] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -950,6 +950,20 @@ mod tests {
                 Err((16, "<identifier> expected")),
             ),
             ("<T> @A(super) int f() {}", Err((12, "'.' expected"))),
+            (
+                "<T> @A((int[) a) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @A((a, b) -> {) int f() {}",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
             (
                 "<T> @A(;) int f() {}",
                 Err((

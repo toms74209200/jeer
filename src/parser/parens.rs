@@ -16,7 +16,7 @@ pub(super) struct Explicitly(());
 pub(super) struct Implicitly(());
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Parens {
+pub(super) enum Parens {
     Cast,
     ExplicitLambda(Explicitly),
     ImplicitLambda(Implicitly),
@@ -311,7 +311,7 @@ impl Grammar for Parenthesis {
 }
 
 #[derive(Clone, Copy)]
-struct Analyzed(Mode);
+pub(super) struct Analyzed(pub(super) Mode);
 
 impl Grammar for Analyzed {
     type Output = Parens;
@@ -343,32 +343,6 @@ impl Grammar for Grouping {
         match Analyzed(self.0).run(input)? {
             (Parens::Parenthesized, _) => Ok(LEFT_PAREN.run(input)?),
             (Parens::Cast | Parens::ExplicitLambda(_) | Parens::ImplicitLambda(_), _) => {
-                Err(Miss::Declined)
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Casting(pub(super) Mode);
-
-impl Grammar for Casting {
-    type Output = ();
-    type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
-        match Analyzed(self.0).run(input)? {
-            (Parens::Cast, _) => Ok(Map(
-                Seq(
-                    LEFT_PAREN,
-                    Seq(
-                        UNRESTRICTED_SELECTED_TYPE_OR_VOID,
-                        Many(Seq(AMP, UNRESTRICTED_SELECTED_TYPE_OR_VOID)),
-                    ),
-                ),
-                |_| (),
-            )
-            .run(input)?),
-            (Parens::Parenthesized | Parens::ExplicitLambda(_) | Parens::ImplicitLambda(_), _) => {
                 Err(Miss::Declined)
             }
         }
