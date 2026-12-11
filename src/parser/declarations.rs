@@ -1796,6 +1796,18 @@ mod tests {
                 "java.lang.@A(new int[] @B {}) String[] ... y",
                 ("pushed back", vec!["@B"]),
             ),
+            (
+                "Outer.Inner<@A(new int[] @B {}) String> ... y",
+                ("pushed back", vec!["@B"]),
+            ),
+            (
+                "String[].x<@A(new int[] @B {}) T> ... y",
+                ("pushed back", vec!["@B"]),
+            ),
+            (
+                "String[].x @A(new int[] @B {}) [] ... y",
+                ("pushed back", vec!["@B"]),
+            ),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
