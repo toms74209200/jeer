@@ -1,8 +1,6 @@
 use super::super::builder::Unformatted;
 use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredType};
-use super::primaries::Primary;
-use super::selectors;
 use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -344,23 +342,7 @@ impl<'a> Visitor<'a> {
                 rest,
             }) => self.typed_tested_type(Vec::new(), ty, arguments, rest, node),
             DeclaredType::Referenced { head, referenced } => {
-                let operand = referenced.postfixes.iter().try_fold(node, |outer, _| {
-                    self.sync(outer)?;
-                    outer
-                        .children
-                        .iter()
-                        .find_map(NODE)
-                        .ok_or(Unformatted::Deferred)
-                })?;
-                self.typed_selectors(
-                    &referenced.rest,
-                    operand,
-                    &selectors::Base::Primary(Primary::Declared(head)),
-                )?;
-                referenced
-                    .postfixes
-                    .iter()
-                    .try_for_each(|operator| self.token(&operator.token, ZERO, None))
+                self.typed_expression((head, referenced), node)
             }
         }
     }
