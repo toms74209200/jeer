@@ -57,6 +57,12 @@ impl<'a> From<(&'a Annotation, &'a Node)> for Annotated<'a> {
 }
 
 #[derive(Clone, Copy)]
+enum ReturnType<'a> {
+    Void(&'a Lexeme),
+    Value(&'a Type),
+}
+
+#[derive(Clone, Copy)]
 enum ModifierItem<'a> {
     Token(&'a Token),
     Annotation(Annotated<'a>),
@@ -3120,14 +3126,19 @@ impl<'a> Visitor<'a> {
                 .copied()
                 .filter(move |child| child.kind == kind)
         };
-        let returned: Vec<&'a Node> = nodes
-            .iter()
-            .copied()
-            .skip(1 + method.parameters.iter().count())
-            .take(match method.returns {
-                Returns::Constructor => 0,
-                Returns::Void { .. } | Returns::Value(_) => 1,
-            })
+        let return_type = match &method.returns {
+            Returns::Constructor => None,
+            Returns::Void { keyword, .. } => Some(ReturnType::Void(keyword)),
+            Returns::Value(ty) => Some(ReturnType::Value(ty)),
+        };
+        let returned: Vec<(ReturnType<'a>, &'a Node)> = return_type
+            .into_iter()
+            .zip(
+                nodes
+                    .iter()
+                    .copied()
+                    .skip(1 + method.parameters.iter().count()),
+            )
             .collect();
         let own_typed: &'a [Annotation] = match &method.returns {
             Returns::Void { annotations, .. } => annotations,
@@ -3154,7 +3165,7 @@ impl<'a> Visitor<'a> {
         };
         let bases: Vec<&'a Node> = returned
             .iter()
-            .map(|&ty| {
+            .map(|&(_, ty)| {
                 ty.children
                     .iter()
                     .filter_map(NODE)
@@ -3203,7 +3214,7 @@ impl<'a> Visitor<'a> {
             self.token(&parameters.open.token, ZERO, None)?;
             self.typed_type_parameters(parameters, parameters_node, PLUS_FOUR)?;
         }
-        for (&ty, &base) in returned.iter().zip(&bases) {
+        for (&(returns, ty), &base) in returned.iter().zip(&bases) {
             if after_parameters {
                 self.builder.add(Op::Break {
                     mode: BreakMode::Fill,
@@ -3222,10 +3233,10 @@ impl<'a> Visitor<'a> {
                 self.inline_annotations(&return_annotations)?;
                 self.builder.add(SPACE_BREAK)?;
             }
-            match (&method.returns, own) {
-                (Returns::Void { keyword, .. }, 1..) => self.token(&keyword.token, ZERO, None)?,
+            match (returns, own) {
+                (ReturnType::Void(keyword), 1..) => self.token(&keyword.token, ZERO, None)?,
                 (
-                    Returns::Value(Type {
+                    ReturnType::Value(Type {
                         base:
                             Base {
                                 kind: BaseKind::Primitive(keyword),
@@ -3239,7 +3250,7 @@ impl<'a> Visitor<'a> {
                     self.typed_dimensions(dimensions, ty)?;
                 }
                 (
-                    Returns::Value(Type {
+                    ReturnType::Value(Type {
                         base:
                             Base {
                                 kind: BaseKind::Class(class),
@@ -3259,7 +3270,7 @@ impl<'a> Visitor<'a> {
                     )?;
                     self.typed_dimensions(dimensions, ty)?;
                 }
-                (Returns::Value(value), _) => match value.dimensions.is_empty() {
+                (ReturnType::Value(value), _) => match value.dimensions.is_empty() {
                     true => self.typed_base(&value.base, ty)?,
                     false => {
                         for base in ty.children.iter().filter_map(NODE).take(1) {
@@ -3268,11 +3279,10 @@ impl<'a> Visitor<'a> {
                         self.typed_dimensions(&value.dimensions, ty)?;
                     }
                 },
-                (Returns::Void { keyword, .. }, 0) => {
+                (ReturnType::Void(keyword), 0) => {
                     self.sync(ty)?;
                     self.token(&keyword.token, ZERO, None)?;
                 }
-                _ => return Err(Unformatted::Deferred),
             }
             self.builder.add(CLOSE)?;
         }
