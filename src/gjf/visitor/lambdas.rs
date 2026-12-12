@@ -75,7 +75,7 @@ impl<'a> Visitor<'a> {
             self.token(&lambda.arrow.token, ZERO, None)?;
             for point in self
                 .hug_points
-                .remove(&std::ptr::from_ref(node).addr())
+                .remove(&std::ptr::from_ref(lambda).addr())
                 .into_iter()
             {
                 self.builder.add(Op::HugPoint(point))?;
