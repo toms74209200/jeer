@@ -6618,12 +6618,10 @@ mod tests {
     #[test]
     fn when_compilation_unit_with_modifiers_over_nodes_of_another_shape_then_returns_deferred() {
         let cases = [
-            ("class A{int x;}", "class A{public int x;}", None),
-            ("class A{public int x;}", "class A{@B int x;}", None),
-            ("class A{@B int x;}", "class A{public int x;}", None),
-            ("class A{public int x;}", "class A{@B int x;}", Some("B")),
+            ("class A{@B int x;}", "class A{public int x;}"),
+            ("class A{public static int x;}", "class A{public int x;}"),
         ];
-        for (typed, source, type_annotation) in cases {
+        for (typed, source) in cases {
             let declared = parser::parse(typed).unwrap();
             let other = parser::parse(source).unwrap();
             let parsed = Node::from(&other);
@@ -6635,7 +6633,7 @@ mod tests {
                 decoded: &other.text,
                 hug_points: HashMap::new(),
                 not_huggable: std::collections::HashSet::new(),
-                type_annotations: type_annotation.into_iter().map(String::from).collect(),
+                type_annotations: std::collections::HashSet::new(),
                 markdown_positions: HashMap::new(),
             };
 

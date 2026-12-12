@@ -114,7 +114,7 @@ impl<'a> Visitor<'a> {
                 modifiers: Some((
                     &parameter.modifiers.modifiers,
                     modifiers,
-                    field_annotation_direction(modifiers),
+                    field_annotation_direction(&parameter.modifiers.modifiers),
                 )),
                 ty: DeclaredTree::Kept(DeclaredType::selected(
                     &parameter.declared,
