@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use super::doc::{Break, BreakMode, BreakTag, Choice, Doc, Group, HeaderMark, HugPoint, Indent};
 use super::input::{CommentKind, Input, Tok, TokKind, Token};
 use super::output::BlankLine;
+use crate::pipeline::Rejection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reality {
@@ -53,18 +54,11 @@ enum Role {
     Arguments,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Unformatted {
     Deferred,
-    Rejected {
-        offset: usize,
-        message: String,
-    },
-    RejectedAt {
-        line: usize,
-        column: usize,
-        message: String,
-    },
+    Rejected { offset: usize, message: String },
+    RejectedAt(Rejection),
 }
 
 #[derive(Debug, Clone)]
@@ -436,7 +430,7 @@ impl<'a> Builder<'a> {
             }
         }
 
-        let unbalanced = Unformatted::Rejected {
+        let unbalanced = || Unformatted::Rejected {
             offset: self.input_position,
             message: "unbalanced close".to_owned(),
         };
@@ -458,12 +452,12 @@ impl<'a> Builder<'a> {
                     stack.push(levels.len() - 1);
                 }
                 Event::Close => {
-                    let top = stack.pop().ok_or(unbalanced.clone())?;
-                    let parent = *stack.last().ok_or(unbalanced.clone())?;
+                    let top = stack.pop().ok_or_else(unbalanced)?;
+                    let parent = *stack.last().ok_or_else(unbalanced)?;
                     levels[parent].items.push(Item::Level(top));
                 }
                 Event::Break(separator) => {
-                    append = *stack.last().ok_or(unbalanced.clone())?;
+                    append = *stack.last().ok_or_else(unbalanced)?;
                     levels[append].items.push(Item::Doc(Doc::Break(separator)));
                 }
                 Event::Token { token, lines, .. } => {
@@ -486,7 +480,7 @@ impl<'a> Builder<'a> {
                 Event::HugPoint(point) => levels[append].items.push(Item::Doc(Doc::Marker(point))),
                 Event::Fence => {}
                 Event::Header(mark) => {
-                    let innermost = *stack.last().ok_or(unbalanced.clone())?;
+                    let innermost = *stack.last().ok_or_else(unbalanced)?;
                     levels[innermost].items.push(Item::Doc(Doc::Header(mark)));
                 }
             }
@@ -504,7 +498,7 @@ impl<'a> Builder<'a> {
                 match item {
                     Item::Doc(doc) => children.push(Built::Doc(doc)),
                     Item::Level(child) => {
-                        children.push(built[child].take().ok_or(unbalanced.clone())?)
+                        children.push(built[child].take().ok_or_else(unbalanced)?)
                     }
                 }
             }
@@ -523,7 +517,10 @@ impl<'a> Builder<'a> {
                 } => Built::Doc(huggable(level.indent, hugged_plus_indent, point, children)),
             });
         }
-        let root = built[0].take().map(Built::into_doc).ok_or(unbalanced)?;
+        let root = built[0]
+            .take()
+            .map(Built::into_doc)
+            .ok_or_else(unbalanced)?;
         Ok((root, blank_lines))
     }
 }

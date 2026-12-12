@@ -49,44 +49,24 @@ pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
         let Options {
             reflow_long_strings,
         } = options;
-        let unit = parser::parse(text).map_err(|e| Rejection {
-            position: Position::Offset(e.offset),
-            message: e.message,
-        })?;
+        let unit = parser::parse(text).map_err(Rejection::from)?;
         match format(text, &unit) {
             Ok(formatted) => {
                 let ordered = pipeline::compose(vec![
                     Box::new(steps::unused_imports::apply),
                     Box::new(imports::reorder),
                 ])(&formatted)
-                .map_err(
-                    |Located {
-                         line,
-                         column,
-                         message,
-                     }| Rejection {
-                        position: Position::LineColumn { line, column },
-                        message,
-                    },
-                )?;
+                .map_err(Rejection::from)?;
                 match reflow_long_strings {
                     true => match reflow_strings(&ordered) {
                         Err(Unformatted::Rejected { offset, message }) => {
-                            let Located {
-                                line,
-                                column,
-                                message,
-                            } = Located::at(
+                            Err(Rejection::from(Located::at(
                                 &ordered,
                                 Rejection {
                                     position: Position::Offset(offset),
                                     message,
                                 },
-                            );
-                            Err(Rejection {
-                                position: Position::LineColumn { line, column },
-                                message,
-                            })
+                            )))
                         }
                         reflowed => settle(text, reflowed),
                     },
@@ -106,14 +86,7 @@ fn settle(text: &str, result: Result<String, Unformatted>) -> Result<String, Rej
             position: Position::Offset(offset),
             message,
         }),
-        Err(Unformatted::RejectedAt {
-            line,
-            column,
-            message,
-        }) => Err(Rejection {
-            position: Position::LineColumn { line, column },
-            message,
-        }),
+        Err(Unformatted::RejectedAt(rejection)) => Err(rejection),
     }
 }
 
@@ -140,29 +113,17 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
     match cleaned == source {
         true => format_cleaned(source, unit),
         false => {
-            let in_cleaned = |offset: usize, message: String| {
-                let Located {
-                    line,
-                    column,
-                    message,
-                } = Located::at(
-                    &cleaned,
-                    Rejection {
-                        position: Position::Offset(offset),
-                        message,
-                    },
-                );
-                Unformatted::RejectedAt {
-                    line,
-                    column,
-                    message,
-                }
+            let in_cleaned = |rejection: Rejection| {
+                Unformatted::RejectedAt(Rejection::from(Located::at(&cleaned, rejection)))
             };
             crate::parser::parse(&cleaned)
-                .map_err(|error| in_cleaned(error.offset, error.message))
+                .map_err(|error| in_cleaned(Rejection::from(error)))
                 .and_then(|reparsed| {
                     format_cleaned(&cleaned, &reparsed).map_err(|error| match error {
-                        Unformatted::Rejected { offset, message } => in_cleaned(offset, message),
+                        Unformatted::Rejected { offset, message } => in_cleaned(Rejection {
+                            position: Position::Offset(offset),
+                            message,
+                        }),
                         Unformatted::Deferred | Unformatted::RejectedAt { .. } => error,
                     })
                 })
@@ -3494,7 +3455,8 @@ mod tests {
 
             let message = match unit.map(|unit| format(input, &unit)) {
                 Some(Err(
-                    Unformatted::Rejected { message, .. } | Unformatted::RejectedAt { message, .. },
+                    Unformatted::Rejected { message, .. }
+                    | Unformatted::RejectedAt(Rejection { message, .. }),
                 )) => message,
                 Some(Ok(_) | Err(Unformatted::Deferred)) | None => String::new(),
             };
@@ -3739,7 +3701,8 @@ mod tests {
 
             let message = match unit.map(|unit| format(input, &unit)) {
                 Some(Err(
-                    Unformatted::Rejected { message, .. } | Unformatted::RejectedAt { message, .. },
+                    Unformatted::Rejected { message, .. }
+                    | Unformatted::RejectedAt(Rejection { message, .. }),
                 )) => message,
                 Some(Ok(_) | Err(Unformatted::Deferred)) | None => String::new(),
             };
