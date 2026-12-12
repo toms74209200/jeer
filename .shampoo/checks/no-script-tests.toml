@@ -1,0 +1,2 @@
+command = "scripts/brief.sh scripts/check-no-script-tests.sh"
+size = "small"
