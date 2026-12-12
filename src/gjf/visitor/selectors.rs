@@ -1,8 +1,6 @@
 use super::super::builder::{Op, Unformatted};
-use super::declarations::NODE;
-use super::expressions::{self, Argued, Head, Indexed, Link, TypeArgued};
+use super::expressions::{Head, Link};
 use super::primaries::{AnnotatedType, Primary, TypeHead};
-use super::types::TypeAnnotations;
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::creators::Inner;
@@ -13,16 +11,14 @@ use crate::parser::selectors::{
     Call, ClassLiteral, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
     SuperSuffix,
 };
-use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{ArgumentType, TypeArguments};
 use std::ops::ControlFlow;
 
-pub(super) type Qualifier<'a, 'q> =
-    &'q dyn Fn(&mut Visitor<'a>, &'a Node) -> Result<(), Unformatted>;
+pub(super) type Qualifier<'a, 'q> = &'q dyn Fn(&mut Visitor<'a>) -> Result<(), Unformatted>;
 
 type Pair<'a> = (&'a Token, &'a Token, Part);
 
-type Called<'a> = (Option<&'a TypeArguments<ArgumentType>>, &'a Call);
+pub(super) type Called<'a> = (Option<&'a TypeArguments<ArgumentType>>, &'a Call);
 
 #[derive(Clone, Copy)]
 pub(super) enum Named<'a> {
@@ -158,36 +154,8 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_selectors(
         &mut self,
         rest: &'a [Rest],
-        node: &'a Node,
         base: &Base<'a>,
     ) -> Result<(), Unformatted> {
-        let typed_indices = |indices: &[&'a Index], node: &'a Node| {
-            indices.iter().rev().try_fold(
-                (node, Vec::new()),
-                |(access, visited): (&'a Node, Vec<expressions::Index<'a>>), index| match access
-                    .children
-                    .as_slice()
-                {
-                    [
-                        Element::Node(base),
-                        ..,
-                        Element::Token(_),
-                        Element::Node(inner),
-                        Element::Token(_),
-                    ] => Ok((
-                        base,
-                        std::iter::once(expressions::Index {
-                            open: &index.open.token,
-                            index: Indexed::Typed(&index.index, inner),
-                            close: &index.close.token,
-                        })
-                        .chain(visited)
-                        .collect(),
-                    )),
-                    _ => Err(Unformatted::Deferred),
-                },
-            )
-        };
         let selection = match rest.iter().enumerate().rev().try_fold(
             (Vec::new(), Vec::new()),
             |(pending, later): (Vec<&'a Index>, Vec<Field<'a>>), (at, selector)| {
@@ -250,106 +218,24 @@ impl<'a> Visitor<'a> {
             ControlFlow::Continue((pending, later)) => Selection::Based(pending, later),
             ControlFlow::Break(selection) => selection,
         };
-        let typed_links = |selects: &[Field<'a>], node: &'a Node| {
+        let typed_links = |selects: Vec<Field<'a>>| {
             selects
-                .iter()
-                .rev()
-                .try_fold((node, Vec::new()), |(outer, later), select| {
-                    let end = link_end(
-                        select.name,
-                        match select.suffix {
-                            Suffix::Invoked((_, call)) | Suffix::Super(call) => Some(call),
-                            Suffix::Field | Suffix::Typed => None,
-                        },
-                        &select.indices,
-                    );
-                    let (access, indices) = typed_indices(&select.indices, outer)?;
-                    let (inner, call) = match (select.suffix, access.children.as_slice()) {
-                        (
-                            Suffix::Field,
-                            [
-                                Element::Node(inner),
-                                ..,
-                                Element::Token(_),
-                                Element::Token(_),
-                            ],
-                        )
-                        | (
-                            Suffix::Typed,
-                            [
-                                Element::Node(inner),
-                                ..,
-                                Element::Token(_),
-                                Element::Node(_),
-                                Element::Token(_),
-                            ],
-                        ) => (inner, None),
-                        (
-                            Suffix::Invoked((None, call)),
-                            [
-                                Element::Node(inner),
-                                ..,
-                                Element::Token(_),
-                                Element::Token(_),
-                                Element::Node(arguments),
-                            ],
-                        ) => (
-                            inner,
-                            Some(expressions::Call {
-                                type_arguments: None,
-                                arguments: Argued::Typed(call, arguments),
-                            }),
-                        ),
-                        (
-                            Suffix::Invoked((Some(explicit), call)),
-                            [
-                                Element::Node(inner),
-                                ..,
-                                Element::Token(_),
-                                Element::Node(type_arguments),
-                                Element::Token(_),
-                                Element::Node(arguments),
-                            ],
-                        ) => (
-                            inner,
-                            Some(expressions::Call {
-                                type_arguments: Some(TypeArgued::Typed(explicit, type_arguments)),
-                                arguments: Argued::Typed(call, arguments),
-                            }),
-                        ),
-                        (
-                            Suffix::Super(call),
-                            [Element::Node(callee), Element::Node(arguments)],
-                        ) => match callee.children.as_slice() {
-                            [
-                                Element::Node(inner),
-                                ..,
-                                Element::Token(_),
-                                Element::Token(_),
-                            ] => (
-                                inner,
-                                Some(expressions::Call {
-                                    type_arguments: None,
-                                    arguments: Argued::Typed(call, arguments),
-                                }),
-                            ),
-                            _ => return Err(Unformatted::Deferred),
-                        },
-                        _ => return Err(Unformatted::Deferred),
+                .into_iter()
+                .map(|select| {
+                    let call = match select.suffix {
+                        Suffix::Field | Suffix::Typed => None,
+                        Suffix::Invoked(called) => Some(called),
+                        Suffix::Super(call) => Some((None, call)),
                     };
-                    Ok((
-                        inner,
-                        std::iter::once(Link {
-                            dot: Some(select.dot),
-                            name: select.name,
-                            call,
-                            indices,
-                            end,
-                        })
-                        .chain(later)
-                        .collect::<Vec<Link<'a>>>(),
-                    ))
+                    Link {
+                        dot: Some(select.dot),
+                        name: select.name,
+                        call,
+                        end: link_end(select.name, call.map(|(_, call)| call), &select.indices),
+                        indices: select.indices,
+                    }
                 })
+                .collect::<Vec<Link<'a>>>()
         };
         let typed_selected = |visitor: &mut Visitor<'a>,
                               selected: Selected<'a>,
@@ -357,20 +243,14 @@ impl<'a> Visitor<'a> {
                               later: Vec<Field<'a>>| {
             match (pending.as_slice(), later.as_slice()) {
                 ([], []) => match selected {
-                    Selected::Referenced(referenced) => visitor.typed_reference(
-                        referenced.reference,
-                        node,
-                        &|visitor, qualifier| {
-                            visitor.typed_qualifier(&referenced.qualifier, qualifier)
-                        },
-                    ),
-                    Selected::Enclosed(enclosed) => {
-                        visitor.typed_qualified_creation(&enclosed, node)
-                    }
+                    Selected::Referenced(referenced) => visitor
+                        .typed_reference(referenced.reference, &|visitor| {
+                            visitor.typed_qualifier(&referenced.qualifier)
+                        }),
+                    Selected::Enclosed(enclosed) => visitor.typed_qualified_creation(&enclosed),
                 },
                 ([_, ..], _) | (_, [_, ..]) => {
-                    let (receiver, links) = typed_links(&later, node)?;
-                    let (selector, indices) = typed_indices(&pending, receiver)?;
+                    let links = typed_links(later);
                     let start = match &selected {
                         Selected::Referenced(referenced) => referenced.qualifier.start(),
                         Selected::Enclosed(enclosed) => enclosed.qualifier.start(),
@@ -378,10 +258,8 @@ impl<'a> Visitor<'a> {
                     .start;
                     visitor.builder.add(Op::Sync(start))?;
                     let head = match selected {
-                        Selected::Referenced(referenced) => {
-                            Head::Reference(referenced, selector, indices)
-                        }
-                        Selected::Enclosed(enclosed) => Head::Enclosed(enclosed, selector, indices),
+                        Selected::Referenced(referenced) => Head::Reference(referenced, pending),
+                        Selected::Enclosed(enclosed) => Head::Enclosed(enclosed, pending),
                     };
                     visitor.dotted(Some(head), links, start)
                 }
@@ -606,7 +484,7 @@ impl<'a> Visitor<'a> {
                         self.token(name, ZERO, None)
                     }
                     (Leader::Annotated(annotated), None, [], []) => {
-                        self.typed_head(&Primary::Annotated(annotated), node)
+                        self.typed_head(&Primary::Annotated(annotated))
                     }
                     (Leader::Annotated(annotated), Some(_), _, _) => {
                         self.builder.add(Op::Sync(opening.start))?;
@@ -637,53 +515,28 @@ impl<'a> Visitor<'a> {
                         })
                     }
                     (Leader::Annotated(annotated), None, _, _) => {
-                        let (receiver, links) = typed_links(&selects, node)?;
-                        let (base, indices) = typed_indices(&head, receiver)?;
                         self.builder.add(Op::Sync(opening.start))?;
                         self.dotted(
-                            Some(Head::Primary(Primary::Annotated(annotated), base, indices)),
-                            links,
+                            Some(Head::Primary(Primary::Annotated(annotated), head)),
+                            typed_links(selects),
                             annotated.name.start,
                         )
                     }
                     (Leader::Name(name), Some(_), _, _)
                     | (Leader::Name(name), _, [_, ..], _)
                     | (Leader::Name(name), _, _, [_, ..]) => {
-                        let (receiver, links) = typed_links(&selects, node)?;
                         let end = link_end(name, head_call.map(|(_, call)| call), &head);
-                        let (base, indices) = typed_indices(&head, receiver)?;
-                        let call = match (head_call, base.children.as_slice()) {
-                            (None, [Element::Token(_)]) => None,
-                            (Some((None, call)), [Element::Node(_), Element::Node(arguments)]) => {
-                                Some(expressions::Call {
-                                    type_arguments: None,
-                                    arguments: Argued::Typed(call, arguments),
-                                })
-                            }
-                            (
-                                Some((Some(explicit), call)),
-                                [
-                                    Element::Node(type_arguments),
-                                    Element::Token(_),
-                                    Element::Node(arguments),
-                                ],
-                            ) => Some(expressions::Call {
-                                type_arguments: Some(TypeArgued::Typed(explicit, type_arguments)),
-                                arguments: Argued::Typed(call, arguments),
-                            }),
-                            _ => return Err(Unformatted::Deferred),
-                        };
                         self.builder.add(Op::Sync(opening.start))?;
                         self.dotted(
                             None,
                             std::iter::once(Link {
                                 dot: None,
                                 name,
-                                call,
-                                indices,
+                                call: head_call,
+                                indices: head,
                                 end,
                             })
-                            .chain(links)
+                            .chain(typed_links(selects))
                             .collect(),
                             name.start,
                         )
@@ -692,32 +545,27 @@ impl<'a> Visitor<'a> {
             }
             (Selection::Based(pending, later), Base::Primary(primary)) => {
                 match (pending.as_slice(), later.as_slice()) {
-                    ([], []) => self.typed_head(primary, node),
-                    (indices @ [_, ..], []) => {
-                        let (base, visited) = typed_indices(indices, node)?;
+                    ([], []) => self.typed_head(primary),
+                    ([_, ..], []) => {
                         self.builder.add(Op::Sync(opening.start))?;
                         self.builder.add(OPEN_PLUS_FOUR)?;
-                        self.typed_head(primary, base)?;
+                        self.typed_head(primary)?;
                         self.builder.add(BREAK)?;
-                        self.indices(&visited)?;
+                        self.indices(&pending)?;
                         self.builder.add(CLOSE)
                     }
-                    (head, [_, ..]) => {
-                        let (receiver, links) = typed_links(&later, node)?;
-                        let (base, indices) = typed_indices(head, receiver)?;
+                    (_, [_, ..]) => {
                         self.builder.add(Op::Sync(opening.start))?;
                         self.dotted(
-                            Some(Head::Primary(*primary, base, indices)),
-                            links,
+                            Some(Head::Primary(*primary, pending)),
+                            typed_links(later),
                             opening.start,
                         )
                     }
                 }
             }
             (Selection::Based(pending, later), Base::Literal(name, fields, literal)) => {
-                let (receiver, links) = typed_links(&later, node)?;
                 let end = link_end(&literal.keyword.token, None, &pending);
-                let (_, indices) = typed_indices(&pending, receiver)?;
                 let named: Vec<Link<'a>> = std::iter::once(Link {
                     dot: None,
                     name,
@@ -736,40 +584,30 @@ impl<'a> Visitor<'a> {
                     dot: Some(&literal.dot.token),
                     name: &literal.keyword.token,
                     call: None,
-                    indices,
+                    indices: pending,
                     end,
                 }))
-                .chain(links)
+                .chain(typed_links(later))
                 .collect();
                 self.builder.add(Op::Sync(opening.start))?;
                 self.dotted(None, named, name.start)
             }
             (Selection::Based(pending, later), Base::Classed(head, literal)) => {
-                let (receiver, links) = typed_links(&later, node)?;
                 let end = link_end(&literal.keyword.token, None, &pending);
-                let (classed, indices) = typed_indices(&pending, receiver)?;
                 self.builder.add(Op::Sync(opening.start))?;
-                for (ty, (indices, links)) in classed
-                    .children
-                    .iter()
-                    .filter_map(NODE)
-                    .zip(std::iter::once((indices, links)))
-                {
-                    self.dotted(
-                        Some(Head::Primary(Primary::Type(*head), ty, Vec::new())),
-                        std::iter::once(Link {
-                            dot: Some(&literal.dot.token),
-                            name: &literal.keyword.token,
-                            call: None,
-                            indices,
-                            end,
-                        })
-                        .chain(links)
-                        .collect(),
-                        opening.start,
-                    )?;
-                }
-                Ok(())
+                self.dotted(
+                    Some(Head::Primary(Primary::Type(*head), Vec::new())),
+                    std::iter::once(Link {
+                        dot: Some(&literal.dot.token),
+                        name: &literal.keyword.token,
+                        call: None,
+                        indices: pending,
+                        end,
+                    })
+                    .chain(typed_links(later))
+                    .collect(),
+                    opening.start,
+                )
             }
             (Selection::Based(pending, later), Base::Referenced(name, fields, reference)) => {
                 typed_selected(
@@ -788,14 +626,13 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_qualifier(
         &mut self,
         qualifying: &Qualifying<'a>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         match *qualifying {
             Qualifying::Names(name, fields) => {
                 self.builder.add(Op::Sync(name.start))?;
                 self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))
             }
-            Qualifying::Selected(rest, base) => self.typed_selectors(rest, node, &base),
+            Qualifying::Selected(rest, base) => self.typed_selectors(rest, &base),
         }
     }
 
@@ -803,16 +640,7 @@ impl<'a> Visitor<'a> {
         &mut self,
         annotations: &'a [Annotation],
         qualifying: &Qualifying<'a>,
-        operand: &'a Node,
-        qualifier: &'a Node,
     ) -> Result<(), Unformatted> {
-        let annotated =
-            std::iter::successors(Some(operand), |outer| match outer.children.first() {
-                Some(Element::Node(first)) if first.kind != NodeKind::Annotation => Some(first),
-                Some(Element::Node(_) | Element::Token(_)) | None => None,
-            })
-            .last()
-            .unwrap_or(operand);
         match *qualifying {
             Qualifying::Names(_, [_, ..])
             | Qualifying::Selected([.., Rest::Dotted(_, Dotted::Select(Select::Field(_)))], _)
@@ -841,8 +669,8 @@ impl<'a> Visitor<'a> {
                 self.builder.add(Op::Sync(qualifying.start().start))
             }
             _ => {
-                self.type_annotations(TypeAnnotations::Own(annotations), annotated)?;
-                self.typed_qualifier(qualifying, qualifier)
+                self.type_annotations(annotations)?;
+                self.typed_qualifier(qualifying)
             }
         }
     }
@@ -850,25 +678,19 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_qualified_creation(
         &mut self,
         enclosed: &Enclosed<'a>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         self.builder
             .add(Op::Sync(enclosed.qualifier.start().start))?;
-        for outer in parts.iter().take(1) {
-            self.typed_class_creation(
-                &enclosed.inner.new,
-                &enclosed.inner.arguments,
-                &enclosed.inner.instance,
-                parts.split_at(1).1,
-                &|visitor| {
-                    visitor.typed_qualifier(&enclosed.qualifier, outer)?;
-                    visitor.builder.add(BREAK)?;
-                    visitor.token(enclosed.dot, ZERO, None)
-                },
-            )?;
-        }
-        Ok(())
+        self.typed_class_creation(
+            &enclosed.inner.new,
+            &enclosed.inner.arguments,
+            &enclosed.inner.instance,
+            &|visitor| {
+                visitor.typed_qualifier(&enclosed.qualifier)?;
+                visitor.builder.add(BREAK)?;
+                visitor.token(enclosed.dot, ZERO, None)
+            },
+        )
     }
 
     pub(super) fn typed_names(
@@ -900,7 +722,6 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_annotated_member_select(
         &mut self,
         annotated: AnnotatedType<'a>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         let fields = |segments: &'a [(Lexeme, (Vec<Annotation>, Lexeme))]| {
             segments.iter().map(|(dot, (_, field))| (dot, field))
@@ -914,24 +735,13 @@ impl<'a> Visitor<'a> {
             None => self.typed_names(annotated.name, fields(annotated.class)),
             Some((at, (dot, (annotations, name)))) => match annotated.class.split_at(at + 1) {
                 (_, []) => {
-                    self.typed_annotated_member_select(
-                        AnnotatedType {
-                            name: annotated.name,
-                            class: &annotated.class[..at],
-                        },
-                        node,
-                    )?;
+                    self.typed_annotated_member_select(AnnotatedType {
+                        name: annotated.name,
+                        class: &annotated.class[..at],
+                    })?;
                     self.token(&dot.token, ZERO, None)?;
-                    let annotation_nodes = node
-                        .children
-                        .iter()
-                        .skip_while(|child| match child {
-                            Element::Token(token) => token.start != dot.token.start,
-                            Element::Node(_) => true,
-                        })
-                        .filter_map(NODE);
-                    for (annotation, annotation_node) in annotations.iter().zip(annotation_nodes) {
-                        self.typed_annotation(annotation, annotation_node)?;
+                    for annotation in annotations {
+                        self.typed_annotation(annotation)?;
                         self.builder.add(FILL_SPACE)?;
                     }
                     self.token(&name.token, ZERO, None)
@@ -942,7 +752,6 @@ impl<'a> Visitor<'a> {
                             name: annotated.name,
                             class: through,
                         }),
-                        node,
                         Vec::new(),
                     )),
                     fields(after)
@@ -963,23 +772,14 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_reference(
         &mut self,
         reference: &'a Reference,
-        node: &'a Node,
         qualifier: Qualifier<'a, '_>,
     ) -> Result<(), Unformatted> {
-        let parts: Vec<&'a Node> = node
-            .children
-            .iter()
-            .filter_map(NODE)
-            .filter(|part| part.kind != NodeKind::Annotation)
-            .collect();
         self.builder.add(OPEN_PLUS_FOUR)?;
-        for base in parts.iter().take(1) {
-            qualifier(self, base)?;
-        }
+        qualifier(self)?;
         self.builder.add(BREAK)?;
         self.token(&reference.colons.token, ZERO, None)?;
-        for (arguments, arguments_node) in reference.arguments.iter().zip(parts.iter().skip(1)) {
-            self.typed_type_argument_list(arguments, arguments_node, OPEN_PLUS_FOUR)?;
+        if let Some(arguments) = &reference.arguments {
+            self.typed_type_argument_list(arguments, OPEN_PLUS_FOUR)?;
         }
         self.token(&reference.name.token, ZERO, None)?;
         self.builder.add(CLOSE)
@@ -988,7 +788,6 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_type_argument_list(
         &mut self,
         arguments: &'a TypeArguments<ArgumentType>,
-        node: &'a Node,
         opener: Op<'static>,
     ) -> Result<(), Unformatted> {
         let listed = std::iter::once((None, arguments.first.as_ref())).chain(
@@ -997,19 +796,15 @@ impl<'a> Visitor<'a> {
                 .iter()
                 .map(|(comma, argument)| (Some(comma), argument)),
         );
-        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        if nodes.len() != 1 + arguments.rest.len() {
-            return Err(Unformatted::Deferred);
-        }
         self.token(&arguments.open.token, ZERO, None)?;
         self.builder.add(opener)?;
         self.builder.add(Op::Fence)?;
-        for ((comma, argument), argument_node) in listed.zip(nodes) {
+        for (comma, argument) in listed {
             if let Some(comma) = comma {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(FILL_SPACE)?;
             }
-            self.typed_argument_type(argument, argument_node)?;
+            self.typed_argument_type(argument)?;
         }
         self.builder.add(CLOSE)?;
         match &arguments.close {

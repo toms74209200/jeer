@@ -1,18 +1,15 @@
 use super::super::builder::Unformatted;
-use super::declarations::NODE;
 use super::expressions::{Arrayed, Braced};
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, Visitor, ZERO};
 use crate::parser::creators::{ArrayInitializer, Elements, Sized};
 use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
-use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{Base, CreatorArguments, Dimension};
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_array_initializer(
         &mut self,
         initializer: &'a ArrayInitializer,
-        node: &'a Node,
         annotation_distance: Option<usize>,
     ) -> Result<(), Unformatted> {
         let (values, commas, trailing): (Vec<&'a Initializer>, Vec<&'a Lexeme>, bool) =
@@ -38,31 +35,19 @@ impl<'a> Visitor<'a> {
             open: &initializer.open.token,
             commas: commas.iter().map(|comma| &comma.token).collect(),
             close: &initializer.close.token,
-            expressions: values
-                .iter()
-                .map(|value| Arrayed::from(*value))
-                .zip(node.children.iter().filter_map(NODE))
-                .collect(),
+            expressions: values.iter().map(|value| Arrayed::from(*value)).collect(),
             trailing_comma: trailing,
         };
-        self.array_layout(
-            braced,
-            annotation_distance,
-            |visitor, index, element, nested| {
-                values
-                    .iter()
-                    .skip(index)
-                    .take(1)
-                    .try_for_each(|value| match value {
-                        Initializer::Array(array) => {
-                            visitor.typed_array_initializer(array, element, nested)
-                        }
-                        Initializer::Expression(expression) => {
-                            visitor.typed_expression(expression, element)
-                        }
-                    })
-            },
-        )
+        self.array_layout(braced, annotation_distance, |visitor, index, nested| {
+            values
+                .iter()
+                .skip(index)
+                .take(1)
+                .try_for_each(|value| match value {
+                    Initializer::Array(array) => visitor.typed_array_initializer(array, nested),
+                    Initializer::Expression(expression) => visitor.typed_expression(expression),
+                })
+        })
     }
 
     pub(super) fn typed_initialized_array(
@@ -70,29 +55,17 @@ impl<'a> Visitor<'a> {
         (new, base): (&'a Lexeme, &'a Base<CreatorArguments>),
         dimensions: (&'a Dimension, &'a [Dimension]),
         initializer: &'a ArrayInitializer,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.token(&new.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        for (ty, initializer_node) in node
-            .children
-            .iter()
-            .filter_map(NODE)
-            .zip(node.children.iter().filter_map(NODE).skip(1))
-            .take(1)
-        {
-            for base_node in ty.children.iter().filter_map(NODE).take(1) {
-                self.typed_base(base, base_node)?;
-            }
-            self.builder.add(OPEN_ZERO)?;
-            self.typed_dimensions(std::iter::once(dimensions.0).chain(dimensions.1), ty)?;
-            self.builder.add(CLOSE)?;
-            self.builder.add(CLOSE)?;
-            self.builder.add(SPACE)?;
-            self.typed_array_initializer(initializer, initializer_node, None)?;
-        }
-        Ok(())
+        self.typed_base(base)?;
+        self.builder.add(OPEN_ZERO)?;
+        self.typed_dimensions(std::iter::once(dimensions.0).chain(dimensions.1))?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(SPACE)?;
+        self.typed_array_initializer(initializer, None)
     }
 
     pub(super) fn typed_sized_array(
@@ -100,34 +73,20 @@ impl<'a> Visitor<'a> {
         (new, base): (&'a Lexeme, &'a Base<CreatorArguments>),
         sized: (&'a Sized, &'a [Sized]),
         empty: &'a [Dimension],
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.token(&new.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        for base_node in parts.iter().take(1) {
-            self.typed_base(base, base_node)?;
-        }
+        self.typed_base(base)?;
         self.builder.add(OPEN_ZERO)?;
-        for (dimension, dimension_node) in std::iter::once(sized.0)
-            .chain(sized.1)
-            .zip(parts.iter().skip(1))
-        {
-            self.bracket_annotations(&dimension.annotations, dimension_node)?;
+        for dimension in std::iter::once(sized.0).chain(sized.1) {
+            self.bracket_annotations(&dimension.annotations)?;
             self.token(&dimension.open.token, ZERO, None)?;
-            for size in dimension_node
-                .children
-                .iter()
-                .filter_map(NODE)
-                .filter(|child| child.kind != NodeKind::Annotation)
-            {
-                self.typed_expression(&dimension.size, size)?;
-            }
+            self.typed_expression(&dimension.size)?;
             self.token(&dimension.close.token, ZERO, None)?;
         }
-        for (dimension, dimension_node) in empty.iter().zip(parts.iter().skip(2 + sized.1.len())) {
-            self.bracket_annotations(&dimension.annotations, dimension_node)?;
+        for dimension in empty {
+            self.bracket_annotations(&dimension.annotations)?;
             self.token(&dimension.open.token, ZERO, None)?;
             self.token(&dimension.close.token, ZERO, None)?;
         }

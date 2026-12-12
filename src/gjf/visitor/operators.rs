@@ -1,19 +1,17 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::BreakMode;
-use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredTree, DeclaredType};
 use super::ends::{operation_end, rest_end, target_end};
 use super::expressions::{Items, operation_start};
 use super::primaries::Primary;
 use super::selectors;
-use super::types::{ANNOTATION, TypeAnnotations};
+use super::types::ANNOTATION;
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::continued::{self, Conditioning, Enclosing};
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Referenced, Target, TestedType};
 use crate::parser::operators::{Assigned, Branches, Conditioned, Operand, Operation};
-use crate::parser::syntax::{Node, NodeKind};
 
 const PRECEDENCE: [(Punct, u8); 19] = [
     (Punct::PipePipe, 4),
@@ -216,57 +214,38 @@ pub(super) fn assignment_end(assignment: Assignment<'_>) -> &Token {
     }
 }
 
-type Operated<'a> = (Side<'a>, &'a Node);
+type Infix<'a> = (Side<'a>, Vec<(&'a Lexeme, Side<'a>)>);
 
-type Infix<'a> = (Operated<'a>, Vec<(&'a Lexeme, Operated<'a>)>);
-
-fn infix<'a>(side: Side<'a>, node: &'a Node, root: Option<u8>) -> Infix<'a> {
+fn infix(side: Side<'_>, root: Option<u8>) -> Infix<'_> {
     match Shape::from(side) {
         Shape::Binary(left, operator, right)
             if PRECEDENCE.iter().any(|(punct, level)| {
                 operator.token.kind == TokenKind::Punct(*punct) && Some(*level) == root
             }) =>
         {
-            split(left, operator, right, node, root)
+            split(left, operator, right, root)
         }
         Shape::Operand(_) | Shape::Referenced(..) | Shape::Binary(..) | Shape::TypeTest(..) => {
-            ((side, node), Vec::new())
+            (side, Vec::new())
         }
     }
 }
 
-fn split<'a>(
-    left: Side<'a>,
-    operator: &'a Lexeme,
-    right: Side<'a>,
-    node: &'a Node,
-    root: Option<u8>,
-) -> Infix<'a> {
-    let sides = node
-        .children
-        .iter()
-        .filter_map(NODE)
-        .zip(node.children.iter().filter_map(NODE).skip(1));
-    sides
-        .map(|(left_node, right_node)| {
-            let (first, before) = infix(left, left_node, root);
-            let (second, after) = infix(right, right_node, root);
-            let rest = before
-                .into_iter()
-                .chain([(operator, second)])
-                .chain(after)
-                .collect();
-            (first, rest)
-        })
-        .next()
-        .unwrap_or(((left, node), Vec::new()))
+fn split<'a>(left: Side<'a>, operator: &'a Lexeme, right: Side<'a>, root: Option<u8>) -> Infix<'a> {
+    let (first, before) = infix(left, root);
+    let (second, after) = infix(right, root);
+    let rest = before
+        .into_iter()
+        .chain([(operator, second)])
+        .chain(after)
+        .collect();
+    (first, rest)
 }
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_expression(
         &mut self,
         assigned: impl Into<Assignment<'a>>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         let Assignment { target, value } = assigned.into();
         match value {
@@ -274,29 +253,20 @@ impl<'a> Visitor<'a> {
                 self.builder
                     .add(Op::Sync(side_start(target.condition).start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for (variable, value_node) in node
-                    .children
-                    .iter()
-                    .filter_map(NODE)
-                    .zip(node.children.iter().filter_map(NODE).skip(1))
-                    .take(1)
-                {
-                    self.typed_conditioned(target, variable)?;
-                    self.builder.add(SPACE)?;
-                    self.token(&operator.token, ZERO, None)?;
-                    self.builder.add(SPACE_BREAK)?;
-                    self.typed_expression(value, value_node)?;
-                }
+                self.typed_conditioned(target)?;
+                self.builder.add(SPACE)?;
+                self.token(&operator.token, ZERO, None)?;
+                self.builder.add(SPACE_BREAK)?;
+                self.typed_expression(value)?;
                 self.builder.add(CLOSE)
             }
-            None => self.typed_conditioned(target, node),
+            None => self.typed_conditioned(target),
         }
     }
 
     pub(super) fn typed_conditioned(
         &mut self,
         conditioned: impl Into<Conditional<'a>>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         let Conditional {
             condition,
@@ -306,45 +276,31 @@ impl<'a> Visitor<'a> {
             Some(branches) => {
                 self.builder.add(Op::Sync(side_start(condition).start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for ((condition_node, then), otherwise) in node
-                    .children
-                    .iter()
-                    .filter_map(NODE)
-                    .zip(node.children.iter().filter_map(NODE).skip(1))
-                    .zip(node.children.iter().filter_map(NODE).skip(2))
-                    .take(1)
-                {
-                    self.typed_operation(condition, condition_node)?;
-                    self.builder.add(SPACE_BREAK)?;
-                    self.token(&branches.question.token, ZERO, None)?;
-                    self.builder.add(SPACE)?;
-                    self.typed_expression(&branches.then, then)?;
-                    self.builder.add(SPACE_BREAK)?;
-                    self.token(&branches.colon.token, ZERO, None)?;
-                    self.builder.add(SPACE)?;
-                    self.typed_conditioned(&branches.otherwise, otherwise)?;
-                }
+                self.typed_operation(condition)?;
+                self.builder.add(SPACE_BREAK)?;
+                self.token(&branches.question.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                self.typed_expression(&branches.then)?;
+                self.builder.add(SPACE_BREAK)?;
+                self.token(&branches.colon.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                self.typed_conditioned(&branches.otherwise)?;
                 self.builder.add(CLOSE)
             }
-            None => self.typed_operation(condition, node),
+            None => self.typed_operation(condition),
         }
     }
 
-    fn typed_operation(&mut self, side: Side<'a>, node: &'a Node) -> Result<(), Unformatted> {
+    fn typed_operation(&mut self, side: Side<'a>) -> Result<(), Unformatted> {
         match Shape::from(side) {
-            Shape::Operand(operand) => self.typed_operand(operand, node),
+            Shape::Operand(operand) => self.typed_operand(operand),
             Shape::Referenced(head, referenced) => {
-                let operand = referenced.postfixes.iter().try_fold(node, |outer, _| {
-                    self.builder.add(Op::Sync(head.start().start))?;
-                    outer
-                        .children
-                        .iter()
-                        .find_map(NODE)
-                        .ok_or(Unformatted::Deferred)
-                })?;
+                referenced
+                    .postfixes
+                    .iter()
+                    .try_for_each(|_| self.builder.add(Op::Sync(head.start().start)))?;
                 self.typed_selectors(
                     &referenced.rest,
-                    operand,
                     &selectors::Base::Primary(Primary::Declared(head)),
                 )?;
                 referenced
@@ -357,9 +313,9 @@ impl<'a> Visitor<'a> {
                     .iter()
                     .find(|(punct, _)| operator.token.kind == TokenKind::Punct(*punct))
                     .map(|(_, level)| *level);
-                let ((first, first_node), rest) = split(left, operator, right, node, root);
+                let (first, rest) = split(left, operator, right, root);
                 let bounds: Vec<(usize, usize)> = std::iter::once(first)
-                    .chain(rest.iter().map(|(_, (operand, _))| *operand))
+                    .chain(rest.iter().map(|(_, operand)| *operand))
                     .map(|operand| (side_start(operand).start, side_end(operand).end))
                     .collect();
                 let mode = match self.short_items(&bounds)? {
@@ -368,8 +324,8 @@ impl<'a> Visitor<'a> {
                 };
                 self.builder.add(Op::Sync(side_start(left).start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                self.typed_operation(first, first_node)?;
-                for (operator, (operand, operand_node)) in rest {
+                self.typed_operation(first)?;
+                for (operator, operand) in rest {
                     self.builder.add(Op::Break {
                         mode,
                         flat: " ",
@@ -378,110 +334,65 @@ impl<'a> Visitor<'a> {
                     })?;
                     self.token(&operator.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.typed_operation(operand, operand_node)?;
+                    self.typed_operation(operand)?;
                 }
                 self.builder.add(CLOSE)
             }
-            Shape::TypeTest(left, keyword, Target::Type(tested)) => match &tested.ty {
-                TestedType::Void(void) => self.typed_type_test(
-                    left,
-                    keyword,
-                    node,
-                    |visitor, annotation_nodes, target| {
-                        visitor.type_annotations(
-                            TypeAnnotations::Paired(
-                                tested
-                                    .modifiers
-                                    .modifiers
-                                    .iter()
-                                    .filter_map(ANNOTATION)
-                                    .zip(annotation_nodes)
-                                    .collect(),
-                            ),
-                            target,
-                        )?;
-                        visitor.typed_type_or_void(void.as_ref(), target)
-                    },
-                ),
-                TestedType::Type {
-                    ty,
-                    arguments: None,
-                    rest,
-                    referenced: None,
-                } if rest.selected.is_empty() && rest.bracketed.is_none() => self.typed_type_test(
-                    left,
-                    keyword,
-                    node,
-                    |visitor, annotation_nodes, target| {
-                        visitor.typed_type_annotated_by(
-                            TypeAnnotations::Paired(
-                                tested
-                                    .modifiers
-                                    .modifiers
-                                    .iter()
-                                    .filter_map(ANNOTATION)
-                                    .zip(annotation_nodes)
-                                    .collect(),
-                            ),
-                            ty.as_ref(),
-                            target,
-                        )
-                    },
-                ),
-                TestedType::Type {
-                    ty,
-                    arguments,
-                    rest,
-                    referenced: Some(referenced),
-                } => self.typed_type_test(left, keyword, node, |visitor, _, target| {
-                    visitor.typed_type_or_void(
-                        DeclaredType::Referenced {
+            Shape::TypeTest(left, keyword, Target::Type(tested)) => {
+                let annotations = tested.modifiers.modifiers.iter().filter_map(ANNOTATION);
+                match &tested.ty {
+                    TestedType::Void(void) => self.typed_type_test(left, keyword, |visitor| {
+                        visitor.type_annotations(annotations)?;
+                        visitor.typed_type_or_void(void.as_ref())
+                    }),
+                    TestedType::Type {
+                        ty,
+                        arguments: None,
+                        rest,
+                        referenced: None,
+                    } if rest.selected.is_empty() && rest.bracketed.is_none() => self
+                        .typed_type_test(left, keyword, |visitor| {
+                            visitor.typed_type_annotated_by(annotations.collect(), ty.as_ref())
+                        }),
+                    TestedType::Type {
+                        ty,
+                        arguments,
+                        rest,
+                        referenced: Some(referenced),
+                    } => self.typed_type_test(left, keyword, |visitor| {
+                        visitor.typed_type_or_void(DeclaredType::Referenced {
                             head: DeclaredHead::new(ty.as_ref(), arguments.as_deref(), rest),
                             referenced,
-                        },
-                        target,
-                    )
-                }),
-                TestedType::Type {
-                    ty,
-                    arguments,
-                    rest,
-                    referenced: None,
-                } => self.typed_type_test(
-                    left,
-                    keyword,
-                    node,
-                    |visitor, annotation_nodes, target| {
+                        })
+                    }),
+                    TestedType::Type {
+                        ty,
+                        arguments,
+                        rest,
+                        referenced: None,
+                    } => self.typed_type_test(left, keyword, |visitor| {
                         visitor.typed_tested_type(
-                            tested
-                                .modifiers
-                                .modifiers
-                                .iter()
-                                .filter_map(ANNOTATION)
-                                .zip(annotation_nodes)
-                                .collect(),
+                            annotations.collect(),
                             ty.as_ref(),
                             arguments.as_deref(),
                             rest,
-                            target,
                         )
-                    },
-                ),
-            },
+                    }),
+                }
+            }
             Shape::TypeTest(left, keyword, Target::Binding(tested, name)) => {
-                self.typed_type_test(left, keyword, node, |visitor, _, pattern| {
+                self.typed_type_test(left, keyword, |visitor| {
                     visitor.typed_binding(
                         &tested.modifiers,
                         DeclaredTree::Kept(DeclaredType::tested(&tested.ty)),
                         name,
-                        pattern,
                     )
                 })
             }
             Shape::TypeTest(left, keyword, Target::Record(tested, components)) => self
-                .typed_type_test(left, keyword, node, |visitor, _, pattern| {
-                    visitor.typed_record_pattern(components, pattern, |visitor, deconstructor| {
-                        visitor.typed_type_or_void(DeclaredType::tested(&tested.ty), deconstructor)
+                .typed_type_test(left, keyword, |visitor| {
+                    visitor.typed_record_pattern(components, |visitor| {
+                        visitor.typed_type_or_void(DeclaredType::tested(&tested.ty))
                     })
                 }),
         }
@@ -491,25 +402,16 @@ impl<'a> Visitor<'a> {
         &mut self,
         left: Side<'a>,
         keyword: &'a Lexeme,
-        node: &'a Node,
-        visit: impl FnOnce(&mut Self, Vec<&'a Node>, &'a Node) -> Result<(), Unformatted>,
+        visit: impl FnOnce(&mut Self) -> Result<(), Unformatted>,
     ) -> Result<(), Unformatted> {
-        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        let (expression, rest) = parts.split_first().ok_or(Unformatted::Deferred)?;
-        let (target, modifiers) = rest.split_last().ok_or(Unformatted::Deferred)?;
         self.builder.add(Op::Sync(side_start(left).start))?;
         self.builder.add(OPEN_PLUS_FOUR)?;
-        self.typed_operation(left, expression)?;
+        self.typed_operation(left)?;
         self.builder.add(SPACE_BREAK)?;
         self.builder.add(OPEN_ZERO)?;
         self.token(&keyword.token, ZERO, None)?;
         self.builder.add(SPACE_BREAK)?;
-        let annotation_nodes: Vec<&'a Node> = modifiers
-            .iter()
-            .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
-            .filter(|child| child.kind == NodeKind::Annotation)
-            .collect();
-        visit(self, annotation_nodes, target)?;
+        visit(self)?;
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)
     }

@@ -1,11 +1,9 @@
 use super::super::builder::{Op, Unformatted};
-use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredType};
-use super::expressions::{self, Argued, Link, lambda_start, operand_start};
+use super::expressions::{self, Link, lambda_start, operand_start};
 use super::selectors::{Base, Leader, Named, Qualifying, Referenced};
-use super::types::TYPE_ARGUMENTS;
 use super::types::{ClassArguments, Parameters};
-use super::types::{TypeAnnotations, annotated_start, base_start};
+use super::types::{annotated_start, base_start};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -21,8 +19,7 @@ use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
 use crate::parser::selectors::{End, Head, Qualident, Qualified, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
-use crate::parser::syntax::Node;
-use crate::parser::types::{ArgumentType, BaseKind, ClassType, Dimension, Type, TypeArguments};
+use crate::parser::types::{ArgumentType, ClassType, Dimension, Type, TypeArguments};
 
 #[derive(Clone, Copy)]
 pub(super) enum Primary<'a> {
@@ -86,15 +83,9 @@ pub(super) struct Parameterized<'a> {
 }
 
 pub(super) enum Innermost<'a> {
-    Type(Vec<(&'a Annotation, &'a Node)>, &'a Type, &'a Node),
-    Annotated(TypeAnnotations<'a>, &'a Token, &'a Node),
-    Member(
-        Box<Ended<'a>>,
-        &'a Token,
-        TypeAnnotations<'a>,
-        &'a Token,
-        &'a Node,
-    ),
+    Type(Vec<&'a Annotation>, &'a Type),
+    Annotated(Vec<&'a Annotation>, &'a Token),
+    Member(Box<Ended<'a>>, &'a Token, Vec<&'a Annotation>, &'a Token),
 }
 
 pub(super) enum Class<'a> {
@@ -150,31 +141,26 @@ impl<'a> Ended<'a> {
     fn member(
         self,
         dot: &'a Lexeme,
-        annotations: TypeAnnotations<'a>,
+        annotations: Vec<&'a Annotation>,
         name: &'a Lexeme,
-        node: &'a Node,
         arguments: Option<&'a impl ClassArguments<'a>>,
-        arguments_node: impl FnOnce() -> Option<&'a Node>,
-    ) -> Result<Ended<'a>, Unformatted> {
-        let arguments = match arguments {
-            None => None,
-            Some(arguments) => Some(arguments.parameters(arguments_node)?),
-        };
-        let class = match annotations {
-            TypeAnnotations::Own([]) => self.select(dot, name),
-            TypeAnnotations::Paired(pairs) if pairs.is_empty() => self.select(dot, name),
-            annotations => Class::Type(Innermost::Member(
+    ) -> Ended<'a> {
+        let class = match annotations.is_empty() {
+            true => self.select(dot, name),
+            false => Class::Type(Innermost::Member(
                 Box::new(self),
                 &dot.token,
                 annotations,
                 &name.token,
-                node,
             )),
         };
-        Ok(match arguments {
+        match arguments {
             None => Ended::Class(class),
-            Some(arguments) => Ended::Parameterized(Parameterized { class, arguments }),
-        })
+            Some(arguments) => Ended::Parameterized(Parameterized {
+                class,
+                arguments: arguments.parameters(),
+            }),
+        }
     }
 }
 
@@ -321,11 +307,7 @@ fn based(operand: &Operand) -> Result<(&[Rest], Base<'_>), Unformatted> {
 }
 
 impl<'a> Visitor<'a> {
-    pub(super) fn typed_operand(
-        &mut self,
-        operand: &'a Operand,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    pub(super) fn typed_operand(&mut self, operand: &'a Operand) -> Result<(), Unformatted> {
         match operand {
             Operand::Headed(..)
             | Operand::Named(_)
@@ -334,7 +316,7 @@ impl<'a> Visitor<'a> {
             | Operand::Lambda(..)
             | Operand::AnnotatedName(_) => {
                 let (rest, base) = based(operand)?;
-                self.typed_selectors(rest, node, &base)
+                self.typed_selectors(rest, &base)
             }
             Operand::Annotated(annotations, operand, ..) => {
                 let (rest, base) = based(operand)?;
@@ -387,13 +369,8 @@ impl<'a> Visitor<'a> {
                     _ => None,
                 }
                 .ok_or(Unformatted::Deferred)?;
-                self.typed_reference(referenced.reference, node, &|visitor, qualifier| {
-                    visitor.typed_annotated_type(
-                        annotations,
-                        &referenced.qualifier,
-                        node,
-                        qualifier,
-                    )
+                self.typed_reference(referenced.reference, &|visitor| {
+                    visitor.typed_annotated_type(annotations, &referenced.qualifier)
                 })
             }
             Operand::Prefix(operator, operand) => {
@@ -413,43 +390,33 @@ impl<'a> Visitor<'a> {
                 if signed && unary {
                     self.builder.add(SPACE)?;
                 }
-                for inner in node.children.iter().filter_map(NODE) {
-                    self.typed_operand(operand, inner)?;
-                }
-                Ok(())
+                self.typed_operand(operand)
             }
             Operand::Postfix(operand, operator) => {
                 self.builder.add(Op::Sync(operand_start(operand).start))?;
-                for inner in node.children.iter().filter_map(NODE) {
-                    self.typed_operand(operand, inner)?;
-                }
+                self.typed_operand(operand)?;
                 self.token(&operator.token, ZERO, None)
             }
             Operand::Cast(cast) => {
                 self.builder.add(Op::Sync(cast.open.token.start))?;
-                let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.token(&cast.open.token, ZERO, None)?;
                 if !cast.bounds.is_empty() {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                 }
-                for ty in parts.iter().take(1) {
-                    self.typed_argument_type(cast.ty.as_ref(), ty)?;
-                }
-                for ((amp, bound), ty) in cast.bounds.iter().zip(parts.iter().skip(1)) {
+                self.typed_argument_type(cast.ty.as_ref())?;
+                for (amp, bound) in &cast.bounds {
                     self.builder.add(FILL_SPACE)?;
                     self.token(&amp.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.typed_argument_type(bound.as_ref(), ty)?;
+                    self.typed_argument_type(bound.as_ref())?;
                 }
                 if !cast.bounds.is_empty() {
                     self.builder.add(CLOSE)?;
                 }
                 self.token(&cast.close.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
-                for operand in parts.iter().skip(1 + cast.bounds.len()) {
-                    self.typed_operand(&cast.operand, operand)?;
-                }
+                self.typed_operand(&cast.operand)?;
                 self.builder.add(CLOSE)
             }
         }
@@ -460,40 +427,26 @@ impl<'a> Visitor<'a> {
         new: &'a Lexeme,
         explicit: &'a Option<TypeArguments<ArgumentType>>,
         instance: &'a Instance<A>,
-        parts: &[&'a Node],
         enclosing: &dyn Fn(&mut Visitor<'a>) -> Result<(), Unformatted>,
     ) -> Result<(), Unformatted> {
         self.builder.add(OPEN_ZERO)?;
         enclosing(self)?;
         self.token(&new.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        for (explicit, type_arguments) in explicit.iter().zip(parts) {
-            self.typed_type_argument_list(explicit, type_arguments, OPEN_PLUS_FOUR)?;
+        if let Some(explicit) = explicit {
+            self.typed_type_argument_list(explicit, OPEN_PLUS_FOUR)?;
         }
-        let generic = explicit.iter().count();
-        for (created, arguments) in parts
-            .iter()
-            .skip(generic)
-            .zip(parts.iter().skip(generic + 1))
-            .take(1)
-        {
-            let argued = Argued::Typed(&instance.call, arguments);
-            if instance.body.is_some() {
-                self.do_not_hug(&argued)?;
-            }
-            self.builder.add(Op::Sync(
-                annotated_start(&instance.annotations, &instance.class.name.lexeme).start,
-            ))?;
-            self.typed_class(
-                TypeAnnotations::Own(&instance.annotations),
-                &instance.class,
-                created,
-            )?;
-            self.arguments(&argued, PLUS_FOUR, ZERO)?;
+        if instance.body.is_some() {
+            self.do_not_hug(&instance.call)?;
         }
+        self.builder.add(Op::Sync(
+            annotated_start(&instance.annotations, &instance.class.name.lexeme).start,
+        ))?;
+        self.typed_class(instance.annotations.iter().collect(), &instance.class)?;
+        self.arguments(&instance.call, PLUS_FOUR, ZERO)?;
         self.builder.add(CLOSE)?;
-        for (body, body_node) in instance.body.iter().zip(parts.iter().skip(generic + 2)) {
-            self.typed_class_body(body, body_node)?;
+        if let Some(body) = &instance.body {
+            self.typed_class_body(body)?;
         }
         Ok(())
     }
@@ -505,33 +458,27 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         match ended {
             Ended::Class(Class::Names(name, fields)) => self.typed_names(name, fields.into_iter()),
-            Ended::Class(Class::Type(Innermost::Type(annotations, ty, node))) => {
+            Ended::Class(Class::Type(Innermost::Type(annotations, ty))) => {
                 let first = ty
                     .dimensions
                     .first()
                     .map(|dimension| dimension.annotations.as_slice());
                 let start = match (annotations.first(), first) {
-                    (Some((annotation, _)), None | Some([_, ..])) => &annotation.at.token,
+                    (Some(annotation), None | Some([_, ..])) => &annotation.at.token,
                     (None, _) | (Some(_), Some([])) => base_start(&ty.base),
                 };
                 self.builder.add(Op::Sync(start.start))?;
-                self.type_annotations(TypeAnnotations::Paired(annotations), node)?;
-                self.typed_type(ty, node)
+                self.type_annotations(annotations)?;
+                self.typed_type(ty)
             }
-            Ended::Class(Class::Type(Innermost::Annotated(annotations, name, node))) => {
-                self.type_annotations(annotations, node)?;
+            Ended::Class(Class::Type(Innermost::Annotated(annotations, name))) => {
+                self.type_annotations(annotations)?;
                 self.token(name, ZERO, None)
             }
-            Ended::Class(Class::Type(Innermost::Member(
-                qualifier,
-                dot,
-                annotations,
-                name,
-                node,
-            ))) => {
+            Ended::Class(Class::Type(Innermost::Member(qualifier, dot, annotations, name))) => {
                 self.parameterized_type(*qualifier, start)?;
                 self.token(dot, ZERO, None)?;
-                self.type_annotations(annotations, node)?;
+                self.type_annotations(annotations)?;
                 self.token(name, ZERO, None)
             }
             Ended::Class(Class::Selected(selected)) => self.dotted(
@@ -541,11 +488,11 @@ impl<'a> Visitor<'a> {
             ),
             Ended::Parameterized(Parameterized {
                 class,
-                arguments: Parameters::Listed(arguments, arguments_node),
+                arguments: Parameters::Listed(arguments),
             }) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.parameterized_type(Ended::Class(class), start)?;
-                arguments.typed_arguments(self, arguments_node)
+                arguments.typed_arguments(self)
             }
             Ended::Parameterized(Parameterized {
                 class,
@@ -560,118 +507,75 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_selected_type(
         &mut self,
-        annotations: Vec<(&'a Annotation, &'a Node)>,
+        annotations: Vec<&'a Annotation>,
         ty: &'a Type,
         arguments: Option<&'a TypeArguments>,
         selected: &'a [instanceof::Selected],
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let depth = match (arguments, &ty.base.kind, ty.dimensions.as_slice(), selected) {
-            (None, BaseKind::Primitive(_), [], [_, ..]) => selected.len(),
-            (_, _, _, _) => selected.len() + 1,
-        };
-        let levels: Vec<&'a Node> =
-            std::iter::successors(Some(node), |level| level.children.iter().find_map(NODE))
-                .take(depth)
-                .collect();
-        let (base, _) = levels.split_last().ok_or(Unformatted::Deferred)?;
         let start = match annotations.first() {
-            Some((annotation, _)) => &annotation.at.token,
+            Some(annotation) => &annotation.at.token,
             None => base_start(&ty.base),
         };
         let first = match arguments {
             Some(arguments) => Ended::Parameterized(Parameterized {
-                class: Class::Type(Innermost::Type(
-                    annotations,
-                    ty,
-                    base.children
-                        .iter()
-                        .find_map(NODE)
-                        .ok_or(Unformatted::Deferred)?,
-                )),
-                arguments: arguments
-                    .parameters(|| base.children.iter().find_map(TYPE_ARGUMENTS))?,
+                class: Class::Type(Innermost::Type(annotations, ty)),
+                arguments: arguments.parameters(),
             }),
-            None => Ended::Class(Class::Type(Innermost::Type(annotations, ty, base))),
+            None => Ended::Class(Class::Type(Innermost::Type(annotations, ty))),
         };
-        let ended = selected
-            .iter()
-            .zip(levels.iter().take(selected.len()).rev())
-            .try_fold(first, |ended, (member, level)| {
-                ended.member(
-                    &member.dot,
-                    TypeAnnotations::Own(&member.type_annotations),
-                    &member.name,
-                    level,
-                    member.arguments.as_ref(),
-                    || level.children.iter().find_map(TYPE_ARGUMENTS),
-                )
-            })?;
+        let ended = selected.iter().fold(first, |ended, member| {
+            ended.member(
+                &member.dot,
+                member.type_annotations.iter().collect(),
+                &member.name,
+                member.arguments.as_ref(),
+            )
+        });
         self.parameterized_type(ended, start.start)
     }
 
     pub(super) fn typed_class<A: ClassArguments<'a>>(
         &mut self,
-        annotations: TypeAnnotations<'a>,
+        annotations: Vec<&'a Annotation>,
         class: &'a ClassType<A>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let mut nodes = node.children.iter().filter_map(NODE);
-        let pairs = match annotations {
-            TypeAnnotations::Own(own) => own.iter().zip(nodes.by_ref()).collect(),
-            TypeAnnotations::Paired(pairs) => pairs,
-        };
         let name = &class.name.lexeme.token;
-        let start = match pairs.first() {
-            Some((annotation, _)) => annotation.at.token.start,
+        let start = match annotations.first() {
+            Some(annotation) => annotation.at.token.start,
             None => name.start,
         };
-        let head = match pairs.is_empty() {
+        let head = match annotations.is_empty() {
             true => Class::Names(name, Vec::new()),
-            false => Class::Type(Innermost::Annotated(
-                TypeAnnotations::Paired(pairs),
-                name,
-                node,
-            )),
+            false => Class::Type(Innermost::Annotated(annotations, name)),
         };
-        self.class_members(head, class, nodes, node, start)
+        self.class_members(head, class, start)
     }
 
     pub(super) fn class_members<A: ClassArguments<'a>>(
         &mut self,
         head: Class<'a>,
         class: &'a ClassType<A>,
-        mut nodes: impl Iterator<Item = &'a Node>,
-        node: &'a Node,
         start: usize,
     ) -> Result<(), Unformatted> {
         let first = match &class.arguments {
             None => Ended::Class(head),
             Some(arguments) => Ended::Parameterized(Parameterized {
                 class: head,
-                arguments: arguments.parameters(|| nodes.next())?,
+                arguments: arguments.parameters(),
             }),
         };
-        let ended = class.members.iter().try_fold(first, |ended, member| {
-            let annotations =
-                TypeAnnotations::Paired(member.annotations.iter().zip(nodes.by_ref()).collect());
+        let ended = class.members.iter().fold(first, |ended, member| {
             ended.member(
                 &member.dot,
-                annotations,
+                member.annotations.iter().collect(),
                 &member.name,
-                node,
                 member.arguments.as_ref(),
-                || nodes.next(),
             )
-        })?;
+        });
         self.parameterized_type(ended, start)
     }
 
-    pub(super) fn typed_head(
-        &mut self,
-        primary: &Primary<'a>,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    pub(super) fn typed_head(&mut self, primary: &Primary<'a>) -> Result<(), Unformatted> {
         match *primary {
             Primary::Literal(literal) => {
                 self.builder.add(Op::Sync(literal.token.start))?;
@@ -679,64 +583,43 @@ impl<'a> Visitor<'a> {
             }
             Primary::Switch(switch) => {
                 self.builder.add(Op::Sync(switch.keyword.token.start))?;
-                for (selector, block) in node
-                    .children
-                    .iter()
-                    .filter_map(NODE)
-                    .zip(node.children.iter().filter_map(NODE).skip(1))
-                    .take(1)
-                {
-                    self.typed_switch(switch, selector, block)?;
-                }
-                Ok(())
+                self.typed_switch(switch)
             }
             Primary::Created(creator) => match &creator.created {
                 Created::Class(instance) => {
                     self.builder.add(Op::Sync(creator.new.token.start))?;
-                    let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-                    self.typed_class_creation(
-                        &creator.new,
-                        &creator.arguments,
-                        instance,
-                        &parts,
-                        &|_| Ok(()),
-                    )
+                    self.typed_class_creation(&creator.new, &creator.arguments, instance, &|_| {
+                        Ok(())
+                    })
                 }
                 Created::Initialized {
                     base,
                     first,
                     more,
                     initializer,
-                } => self.typed_initialized_array(
-                    (&creator.new, base),
-                    (first, more),
-                    initializer,
-                    node,
-                ),
+                } => self.typed_initialized_array((&creator.new, base), (first, more), initializer),
                 Created::Sized {
                     base,
                     first,
                     more,
                     empty,
-                } => self.typed_sized_array((&creator.new, base), (first, more), empty, node),
+                } => self.typed_sized_array((&creator.new, base), (first, more), empty),
             },
             Primary::SuperReference(keyword, reference) => {
-                self.typed_reference(reference, node, &|visitor, _| {
+                self.typed_reference(reference, &|visitor| {
                     visitor.builder.add(Op::Sync(keyword.token.start))?;
                     visitor.token(&keyword.token, ZERO, None)
                 })
             }
-            Primary::Lambda(lambda) => self.typed_lambda(lambda, node),
-            Primary::Declared(head) => self.typed_type_or_void(DeclaredType::Selected(head), node),
+            Primary::Lambda(lambda) => self.typed_lambda(lambda),
+            Primary::Declared(head) => self.typed_type_or_void(DeclaredType::Selected(head)),
             Primary::Annotated(annotated) => {
                 self.builder.add(Op::Sync(annotated.name.start))?;
-                self.typed_annotated_member_select(annotated, node)
+                self.typed_annotated_member_select(annotated)
             }
             Primary::Parenthesized(parenthesized) => {
                 self.token(&parenthesized.open.token, ZERO, None)?;
-                for inner in node.children.iter().filter_map(NODE) {
-                    self.typed_expression(&parenthesized.expression, inner)?;
-                }
+                self.typed_expression(&parenthesized.expression)?;
                 self.token(&parenthesized.close.token, ZERO, None)
             }
             Primary::Type(TypeHead::Basic(keyword, [])) => {
@@ -747,38 +630,37 @@ impl<'a> Visitor<'a> {
                 self.builder.add(Op::Sync(keyword.token.start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.token(&keyword.token, ZERO, None)?;
-                self.typed_dimensions(dimensions, node)?;
+                self.typed_dimensions(dimensions)?;
                 self.builder.add(CLOSE)
             }
             Primary::Type(TypeHead::Array(name, fields, first, dimensions)) => {
                 self.builder.add(Op::Sync(name.start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))?;
-                self.typed_dimensions(std::iter::once(first).chain(dimensions), node)?;
+                self.typed_dimensions(std::iter::once(first).chain(dimensions))?;
                 self.builder.add(CLOSE)
             }
             Primary::Type(TypeHead::Generic(name, fields, arguments, members, [])) => {
-                let mut nodes = node.children.iter().filter_map(TYPE_ARGUMENTS);
                 let first = Parameterized {
                     class: Class::Names(
                         name,
                         fields.iter().map(|(dot, field)| (dot, field)).collect(),
                     ),
-                    arguments: arguments.parameters(|| nodes.next())?,
+                    arguments: arguments.parameters(),
                 };
-                let ended = members.iter().try_fold(
+                let ended = members.iter().fold(
                     Ended::Parameterized(first),
                     |ended, (dot, (member, member_arguments))| {
                         let selected = ended.select(dot, member);
                         match member_arguments {
-                            None => Ok(Ended::Class(selected)),
-                            Some(member_arguments) => Ok(Ended::Parameterized(Parameterized {
+                            None => Ended::Class(selected),
+                            Some(member_arguments) => Ended::Parameterized(Parameterized {
                                 class: selected,
-                                arguments: member_arguments.parameters(|| nodes.next())?,
-                            })),
+                                arguments: member_arguments.parameters(),
+                            }),
                         }
                     },
-                )?;
+                );
                 self.builder.add(Op::Sync(name.start))?;
                 self.parameterized_type(ended, name.start)
             }
@@ -791,13 +673,14 @@ impl<'a> Visitor<'a> {
             )) => {
                 self.builder.add(Op::Sync(name.start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for class in node.children.iter().filter_map(NODE).take(1) {
-                    self.typed_head(
-                        &Primary::Type(TypeHead::Generic(name, fields, arguments, members, &[])),
-                        class,
-                    )?;
-                }
-                self.typed_dimensions(dimensions, node)?;
+                self.typed_head(&Primary::Type(TypeHead::Generic(
+                    name,
+                    fields,
+                    arguments,
+                    members,
+                    &[],
+                )))?;
+                self.typed_dimensions(dimensions)?;
                 self.builder.add(CLOSE)
             }
             Primary::Negative(minus, literal) => {

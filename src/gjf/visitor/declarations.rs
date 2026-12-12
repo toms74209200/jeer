@@ -3,10 +3,10 @@ use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
 use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType};
-use super::expressions::{Argued, operation_start};
+use super::expressions::operation_start;
 use super::primaries::Class;
 use super::statements::Collapse;
-use super::types::{ANNOTATION, TypeAnnotations, annotated_start, base_start};
+use super::types::{ANNOTATION, annotated_start, base_start};
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
     OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor,
@@ -31,7 +31,6 @@ use crate::parser::modifiers::{
 };
 use crate::parser::operators::Assigned as Expression;
 use crate::parser::switch::{Entry, Label, RuleBody, Switch};
-use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
     ClassBody, Clause, Component, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration,
     TypeParameters,
@@ -53,11 +52,6 @@ enum ReturnType<'a> {
     Value(&'a Type),
 }
 
-pub(super) const NODE: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
-    Element::Node(node) => Some(node),
-    Element::Token(_) => None,
-};
-
 pub(super) fn field_annotation_direction(modifiers: &[Modifier]) -> Direction {
     let vertical = modifiers.iter().any(|modifier| match modifier {
         Modifier::Keyword(_) => false,
@@ -78,33 +72,19 @@ pub(super) fn field_annotation_direction(modifiers: &[Modifier]) -> Direction {
 
 #[derive(Clone, Copy)]
 enum Value<'a> {
-    Array(&'a ArrayInitializer, &'a Node),
-    Expression(&'a Expression, &'a Node),
+    Array(&'a ArrayInitializer),
+    Expression(&'a Expression),
 }
 
 #[derive(Clone, Copy)]
 struct Fragment<'a> {
     comma: Option<&'a Lexeme>,
     declarator: &'a TypedDeclarator,
-    node: &'a Node,
     initializer: Option<(&'a Lexeme, Value<'a>)>,
 }
 
-fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragment<'a>> {
-    let value = |fragment: &'a Node, skipped: usize| {
-        fragment
-            .children
-            .iter()
-            .filter_map(NODE)
-            .skip(skipped)
-            .find(|child| child.kind != NodeKind::Dimension)
-    };
-    let declared: Vec<(
-        Option<&'a Lexeme>,
-        &'a TypedDeclarator,
-        &'a Node,
-        Option<&'a Node>,
-    )> = match &variable.declarators {
+fn local_fragments(variable: &LocalVariable) -> Vec<Fragment<'_>> {
+    let declared: Vec<(Option<&Lexeme>, &TypedDeclarator)> = match &variable.declarators {
         LocalDeclarators::Listed(declarators) => std::iter::once((None, &declarators.first))
             .chain(
                 declarators
@@ -112,28 +92,24 @@ fn local_fragments<'a>(variable: &'a LocalVariable, node: &'a Node) -> Vec<Fragm
                     .iter()
                     .map(|(comma, declarator)| (Some(comma), declarator)),
             )
-            .zip(node.children.iter().filter_map(NODE).skip(2))
-            .map(|((comma, declarator), fragment)| {
-                (comma, declarator, fragment, value(fragment, 0))
-            })
             .collect(),
-        LocalDeclarators::Bare(declarator) => vec![(None, declarator, node, value(node, 2))],
+        LocalDeclarators::Bare(declarator) => vec![(None, declarator)],
     };
     declared
         .into_iter()
-        .map(|(comma, declarator, fragment, value)| Fragment {
+        .map(|(comma, declarator)| Fragment {
             comma,
             declarator,
-            node: fragment,
-            initializer: declarator.initializer.as_ref().zip(value).map(
-                |((equals, initializer), value)| {
+            initializer: declarator
+                .initializer
+                .as_ref()
+                .map(|(equals, initializer)| {
                     let assigned = match initializer {
-                        Initializer::Array(array) => Value::Array(array, value),
-                        Initializer::Expression(expression) => Value::Expression(expression, value),
+                        Initializer::Array(array) => Value::Array(array),
+                        Initializer::Expression(expression) => Value::Expression(expression),
                     };
                     (equals, assigned)
-                },
-            ),
+                }),
         })
         .collect()
 }
@@ -400,43 +376,31 @@ fn unit_item(implicit: bool, item: &Item) -> Option<UnitItem<'_>> {
 }
 
 impl<'a> Visitor<'a> {
-    pub fn compilation_unit(
-        &mut self,
-        typed: &'a CompilationUnit,
-        unit: &'a Node,
-    ) -> Result<(), Unformatted> {
+    pub fn compilation_unit(&mut self, typed: &'a CompilationUnit) -> Result<(), Unformatted> {
         unit_start(typed)
             .map(|start| self.markdown_javadoc(start))
             .transpose()?;
-        let nodes: Vec<&'a Node> = unit.children.iter().filter_map(NODE).collect();
         let packaged = typed.package.iter().count();
         let implicit = typed
             .items
             .iter()
             .any(|item| matches!(item, Item::Member(_)));
-        for (package, node) in typed.package.iter().zip(&nodes) {
-            self.package(package, node)?;
+        if let Some(package) = &typed.package {
+            self.package(package)?;
             self.builder.add(FORCED)?;
         }
-        let items: Vec<(usize, &'a Item, &'a Node)> = typed
-            .items
-            .iter()
-            .zip(nodes.iter().skip(packaged).copied())
-            .enumerate()
-            .map(|(index, (item, node))| (index, item, node))
-            .collect();
-        let mut members: Vec<(BodyMember<'a>, &'a Node)> = Vec::new();
-        let mut emitted: Vec<(usize, Emitted<'a>, &'a Node)> = Vec::new();
-        let classified = items.iter().filter_map(|&(index, item, node)| {
-            unit_item(implicit, item).map(|classified| (index, classified, node))
+        let mut members: Vec<BodyMember<'a>> = Vec::new();
+        let mut emitted: Vec<(usize, Emitted<'a>)> = Vec::new();
+        let classified = typed.items.iter().enumerate().filter_map(|(index, item)| {
+            unit_item(implicit, item).map(|classified| (index, classified))
         });
-        for (index, classified, node) in classified {
+        for (index, classified) in classified {
             match classified {
-                UnitItem::Member(member) => members.push((member, node)),
-                UnitItem::Emitted(item) => emitted.push((index, item, node)),
+                UnitItem::Member(member) => members.push(member),
+                UnitItem::Emitted(item) => emitted.push((index, item)),
             }
         }
-        for (index, item, node) in emitted {
+        for (index, item) in emitted {
             let after_first = packaged > 0 || index > 0;
             match item {
                 Emitted::Import(keyword, body) => {
@@ -452,26 +416,15 @@ impl<'a> Visitor<'a> {
                     if after_first {
                         self.builder.add(Op::BlankLine(BlankLine::Yes))?;
                     }
-                    self.type_declaration(declaration, node)?;
+                    self.type_declaration(declaration)?;
                 }
                 Emitted::Module(module) => {
                     if after_first {
                         self.builder.add(Op::BlankLine(BlankLine::Yes))?;
                     }
                     self.markdown_javadoc(module_start(module))?;
-                    for (annotation, annotation_node) in
-                        module
-                            .modifiers
-                            .modifiers
-                            .iter()
-                            .filter_map(ANNOTATION)
-                            .zip(
-                                node.children.iter().filter_map(NODE).take(1).flat_map(
-                                    |modifiers| modifiers.children.iter().filter_map(NODE),
-                                ),
-                            )
-                    {
-                        self.typed_annotation(annotation, annotation_node)?;
+                    for annotation in module.modifiers.modifiers.iter().filter_map(ANNOTATION) {
+                        self.typed_annotation(annotation)?;
                         self.builder.add(FORCED)?;
                     }
                     self.module_declaration(module)?;
@@ -480,7 +433,7 @@ impl<'a> Visitor<'a> {
             self.builder.add(FORCED)?;
         }
         if !members.is_empty() {
-            if packaged > 0 || items.len() > members.len() {
+            if packaged > 0 || typed.items.len() > members.len() {
                 self.builder.add(Op::BlankLine(BlankLine::Yes))?;
             }
             self.builder.add(Op::Open(MINUS_TWO))?;
@@ -491,19 +444,13 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    fn package(&mut self, package: &'a Package, node: &'a Node) -> Result<(), Unformatted> {
-        for (modifier, annotation_node) in package.modifiers.modifiers.iter().zip(
-            node.children
-                .iter()
-                .filter_map(NODE)
-                .take(1)
-                .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE)),
-        ) {
+    fn package(&mut self, package: &'a Package) -> Result<(), Unformatted> {
+        for modifier in &package.modifiers.modifiers {
             let Modifier::Annotation(annotation) = modifier else {
                 return Err(Unformatted::Deferred);
             };
             self.builder.add(FORCED)?;
-            self.typed_annotation(annotation, annotation_node)?;
+            self.typed_annotation(annotation)?;
         }
         if !package.modifiers.modifiers.is_empty() {
             self.builder.add(FORCED)?;
@@ -643,24 +590,21 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn inline_annotations(
         &mut self,
-        annotations: &[(&'a Annotation, &'a Node)],
+        annotations: &[&'a Annotation],
     ) -> Result<(), Unformatted> {
-        for (index, &(annotation, node)) in annotations.iter().enumerate() {
+        for (index, annotation) in annotations.iter().enumerate() {
             if index > 0 {
                 self.builder.add(FILL_SPACE)?;
             }
-            self.typed_annotation(annotation, node)?;
+            self.typed_annotation(annotation)?;
         }
         Ok(())
     }
 
-    fn vertical_annotations(
-        &mut self,
-        annotations: &[(&'a Annotation, &'a Node)],
-    ) -> Result<(), Unformatted> {
-        for &(annotation, node) in annotations {
+    fn vertical_annotations(&mut self, annotations: &[&'a Annotation]) -> Result<(), Unformatted> {
+        for annotation in annotations {
             self.builder.add(FORCED)?;
-            self.typed_annotation(annotation, node)?;
+            self.typed_annotation(annotation)?;
             self.builder.add(FORCED)?;
         }
         Ok(())
@@ -669,27 +613,17 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_modifiers(
         &mut self,
         typed: &'a [Modifier],
-        modifiers: &'a Node,
         direction: Direction,
         tag: Option<super::super::doc::BreakTag>,
-    ) -> Result<Vec<(&'a Annotation, &'a Node)>, Unformatted> {
+    ) -> Result<Vec<&'a Annotation>, Unformatted> {
         let (declaration, annotations) = self.split_modifiers(typed);
-        let (elements, annotation_elements) = modifiers
-            .children
-            .split_at_checked(declaration.len())
-            .ok_or(Unformatted::Deferred)?;
-        let paired: Vec<(&'a Annotation, &'a Node)> = annotations
-            .into_iter()
-            .zip(annotation_elements.iter().filter_map(NODE))
-            .collect();
-        self.declaration_modifiers(declaration, elements, direction, tag)?;
-        Ok(paired)
+        self.declaration_modifiers(declaration, direction, tag)?;
+        Ok(annotations)
     }
 
     fn declaration_modifiers(
         &mut self,
         items: &'a [Modifier],
-        elements: &'a [Element],
         direction: Direction,
         tag: Option<super::super::doc::BreakTag>,
     ) -> Result<(), Unformatted> {
@@ -716,11 +650,7 @@ impl<'a> Visitor<'a> {
             if index > 0 {
                 self.builder.add(separator.clone())?;
             }
-            let node = elements
-                .get(index)
-                .and_then(NODE)
-                .ok_or(Unformatted::Deferred)?;
-            self.typed_annotation(annotation, node)?;
+            self.typed_annotation(annotation)?;
             index += 1;
         }
         self.builder.add(CLOSE)?;
@@ -756,11 +686,7 @@ impl<'a> Visitor<'a> {
                     index += 1;
                 }
                 Modifier::Annotation(annotation) => {
-                    let node = elements
-                        .get(index)
-                        .and_then(NODE)
-                        .ok_or(Unformatted::Deferred)?;
-                    self.typed_annotation(annotation, node)?;
+                    self.typed_annotation(annotation)?;
                     index += 1;
                 }
             }
@@ -773,25 +699,14 @@ impl<'a> Visitor<'a> {
         Ok(())
     }
 
-    fn type_declaration(
-        &mut self,
-        typed: &'a TypeDeclaration,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    fn type_declaration(&mut self, typed: &'a TypeDeclaration) -> Result<(), Unformatted> {
         self.markdown_javadoc(type_declaration_start(typed))?;
-        let children: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        let of = |kind: NodeKind| {
-            children
-                .iter()
-                .copied()
-                .filter(move |child| child.kind == kind)
-        };
         match &typed.form {
             Form::Interface {
                 at: Some(at), body, ..
             } => {
                 self.builder.add(OPEN_ZERO)?;
-                self.modifier_annotations(&typed.modifiers.modifiers, &children)?;
+                self.modifier_annotations(&typed.modifiers.modifiers)?;
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&at.token, ZERO, None)?;
                 self.token(&typed.keyword.token, ZERO, None)?;
@@ -799,10 +714,7 @@ impl<'a> Visitor<'a> {
                 self.token(&typed.name.token, ZERO, None)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
-                for body_node in of(NodeKind::ClassBody) {
-                    self.typed_class_body(body, body_node)?;
-                }
-                Ok(())
+                self.typed_class_body(body)
             }
             Form::Class {
                 parameters,
@@ -811,29 +723,26 @@ impl<'a> Visitor<'a> {
                 permits,
                 body,
             } => {
-                self.modifier_annotations(&typed.modifiers.modifiers, &children)?;
+                self.modifier_annotations(&typed.modifiers.modifiers)?;
                 self.type_name(typed, parameters)?;
                 let indent = match (extends, implements, permits) {
                     (None, None, None) => ZERO,
                     (_, _, _) => PLUS_FOUR,
                 };
-                for (typed, type_parameters) in parameters.iter().zip(of(NodeKind::TypeParameters))
-                {
-                    self.typed_type_parameters(typed, type_parameters, indent.clone())?;
+                if let Some(typed) = parameters {
+                    self.typed_type_parameters(typed, indent.clone())?;
                 }
-                for (superclass, clause) in extends.iter().zip(of(NodeKind::ExtendsClause)) {
+                if let Some(superclass) = extends {
                     self.builder.add(FILL_SPACE)?;
                     self.token(&superclass.keyword.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    for ty in clause.children.iter().filter_map(NODE) {
-                        self.typed_type_or_void(&superclass.ty, ty)?;
-                    }
+                    self.typed_type_or_void(&superclass.ty)?;
                 }
-                for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
-                    self.typed_clause(clause, clause_node, Self::typed_type_or_void)?;
+                if let Some(clause) = implements {
+                    self.typed_clause(clause, Self::typed_type_or_void)?;
                 }
-                for (clause, clause_node) in permits.iter().zip(of(NodeKind::PermitsClause)) {
-                    self.typed_clause(clause, clause_node, |visitor, name, _| {
+                if let Some(clause) = permits {
+                    self.typed_clause(clause, |visitor, name| {
                         visitor.builder.add(Op::Sync(name.first.token.start))?;
                         visitor.typed_names(
                             &name.first.token,
@@ -842,10 +751,7 @@ impl<'a> Visitor<'a> {
                     })?;
                 }
                 self.builder.add(CLOSE)?;
-                for body_node in of(NodeKind::ClassBody) {
-                    self.typed_class_body(body, body_node)?;
-                }
-                Ok(())
+                self.typed_class_body(body)
             }
             Form::Interface {
                 at: None,
@@ -854,21 +760,20 @@ impl<'a> Visitor<'a> {
                 permits,
                 body,
             } => {
-                self.modifier_annotations(&typed.modifiers.modifiers, &children)?;
+                self.modifier_annotations(&typed.modifiers.modifiers)?;
                 self.type_name(typed, parameters)?;
                 let indent = match (extends, permits) {
                     (None, None) => ZERO,
                     (_, _) => PLUS_FOUR,
                 };
-                for (typed, type_parameters) in parameters.iter().zip(of(NodeKind::TypeParameters))
-                {
-                    self.typed_type_parameters(typed, type_parameters, indent.clone())?;
+                if let Some(typed) = parameters {
+                    self.typed_type_parameters(typed, indent.clone())?;
                 }
-                for (clause, clause_node) in extends.iter().zip(of(NodeKind::ExtendsClause)) {
-                    self.typed_clause(clause, clause_node, Self::typed_type_or_void)?;
+                if let Some(clause) = extends {
+                    self.typed_clause(clause, Self::typed_type_or_void)?;
                 }
-                for (clause, clause_node) in permits.iter().zip(of(NodeKind::PermitsClause)) {
-                    self.typed_clause(clause, clause_node, |visitor, name, _| {
+                if let Some(clause) = permits {
+                    self.typed_clause(clause, |visitor, name| {
                         visitor.builder.add(Op::Sync(name.first.token.start))?;
                         visitor.typed_names(
                             &name.first.token,
@@ -877,10 +782,7 @@ impl<'a> Visitor<'a> {
                     })?;
                 }
                 self.builder.add(CLOSE)?;
-                for body_node in of(NodeKind::ClassBody) {
-                    self.typed_class_body(body, body_node)?;
-                }
-                Ok(())
+                self.typed_class_body(body)
             }
             Form::Record {
                 parameters,
@@ -888,34 +790,28 @@ impl<'a> Visitor<'a> {
                 implements,
                 body,
             } => {
-                self.modifier_annotations(&typed.modifiers.modifiers, &children)?;
+                self.modifier_annotations(&typed.modifiers.modifiers)?;
                 self.type_name(typed, parameters)?;
                 let indent = match implements {
                     Some(_) => PLUS_FOUR,
                     None => ZERO,
                 };
-                for (typed, type_parameters) in parameters.iter().zip(of(NodeKind::TypeParameters))
-                {
-                    self.typed_type_parameters(typed, type_parameters, indent.clone())?;
+                if let Some(typed) = parameters {
+                    self.typed_type_parameters(typed, indent.clone())?;
                 }
                 self.token(&header.open.token, ZERO, None)?;
-                for header_node in
-                    of(NodeKind::RecordHeader).filter(|_| header.components.is_some())
-                {
+                if header.components.is_some() {
                     self.builder.add(FILL)?;
-                    self.typed_formals(&header.components, header_node)?;
+                    self.typed_formals(&header.components)?;
                 }
                 self.token(&header.close.token, ZERO, None)?;
-                for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
-                    self.typed_clause(clause, clause_node, Self::typed_type_or_void)?;
+                if let Some(clause) = implements {
+                    self.typed_clause(clause, Self::typed_type_or_void)?;
                 }
                 self.builder.add(CLOSE)?;
-                for body_node in of(NodeKind::ClassBody) {
-                    self.typed_class_body(body, body_node)?;
-                }
-                Ok(())
+                self.typed_class_body(body)
             }
-            Form::Enum { implements, body } => self.typed_enum(typed, implements, body, &children),
+            Form::Enum { implements, body } => self.typed_enum(typed, implements, body),
         }
     }
 
@@ -924,34 +820,22 @@ impl<'a> Visitor<'a> {
         typed: &'a TypeDeclaration,
         implements: &'a Option<Clause<TypeOrVoid>>,
         body: &'a EnumBody,
-        children: &[&'a Node],
     ) -> Result<(), Unformatted> {
-        let of = |kind: NodeKind| {
-            children
-                .iter()
-                .copied()
-                .filter(move |child| child.kind == kind)
-        };
-        let entries: Vec<&'a Node> = of(NodeKind::EnumBody)
-            .flat_map(|body| body.children.iter().filter_map(NODE))
-            .collect();
-        let constants: Vec<(&'a EnumConstant, &'a Node)> = body
+        let constants: Vec<&'a EnumConstant> = body
             .items
             .iter()
             .filter_map(|item| match item {
                 EnumItem::Constant(constant) => Some(constant),
                 EnumItem::Member(_) | EnumItem::Separator(_) => None,
             })
-            .zip(entries.iter().copied())
             .collect();
-        let members: Vec<(BodyMember<'a>, &'a Node)> = body
+        let members: Vec<BodyMember<'a>> = body
             .items
             .iter()
             .filter_map(|item| match item {
                 EnumItem::Member(member) => Some(BodyMember::from(member)),
                 EnumItem::Constant(_) | EnumItem::Separator(_) => None,
             })
-            .zip(entries.iter().copied().skip(constants.len()))
             .collect();
         let (commas, semicolons): (Vec<&'a Lexeme>, Vec<&'a Lexeme>) = body
             .items
@@ -962,28 +846,25 @@ impl<'a> Visitor<'a> {
             })
             .partition(|separator| separator.token.kind == TokenKind::Punct(Punct::Comma));
         self.builder.add(OPEN_ZERO)?;
-        self.modifier_annotations(&typed.modifiers.modifiers, children)?;
+        self.modifier_annotations(&typed.modifiers.modifiers)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.token(&typed.keyword.token, ZERO, None)?;
         self.builder.add(SPACE_BREAK)?;
         self.token(&typed.name.token, ZERO, None)?;
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
-        for (clause, clause_node) in implements.iter().zip(of(NodeKind::ImplementsClause)) {
-            let types: Vec<&'a Node> = clause_node.children.iter().filter_map(NODE).collect();
+        if let Some(clause) = implements {
             self.builder.add(OPEN_PLUS_FOUR)?;
             self.builder.add(SPACE_BREAK)?;
             self.builder.add(OPEN_PLUS_FOUR)?;
             self.token(&clause.keyword.token, ZERO, None)?;
             self.builder.add(SPACE_BREAK)?;
             self.builder.add(OPEN_ZERO)?;
-            for ty in types.iter().take(1) {
-                self.typed_type_or_void(&clause.first, ty)?;
-            }
-            for ((comma, typed), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
+            self.typed_type_or_void(&clause.first)?;
+            for (comma, typed) in &clause.rest {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(FILL_SPACE)?;
-                self.typed_type_or_void(typed, ty)?;
+                self.typed_type_or_void(typed)?;
             }
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
@@ -1003,13 +884,13 @@ impl<'a> Visitor<'a> {
                 self.builder.add(Op::BlankLine(BlankLine::No))?;
                 self.builder.add(FORCED)?;
                 self.builder.add(OPEN_ZERO)?;
-                for (index, &(constant, constant_node)) in constants.iter().enumerate() {
+                for (index, constant) in constants.iter().enumerate() {
                     if let Some(comma) = index.checked_sub(1).and_then(|i| commas.get(i)) {
                         self.token(&comma.token, ZERO, None)?;
                         self.builder.add(FORCED)?;
                         self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                     }
-                    self.typed_enum_constant(constant, constant_node)?;
+                    self.typed_enum_constant(constant)?;
                 }
                 let trailing = match constants.len() {
                     0 => commas.first(),
@@ -1042,50 +923,29 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_enum_constant(
-        &mut self,
-        constant: &'a EnumConstant,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    fn typed_enum_constant(&mut self, constant: &'a EnumConstant) -> Result<(), Unformatted> {
         self.markdown_javadoc(annotated_start(&constant.annotations, &constant.name))?;
-        let children: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        for (annotation, annotation_node) in constant.annotations.iter().zip(
-            children
-                .iter()
-                .take(1)
-                .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE)),
-        ) {
-            self.typed_annotation(annotation, annotation_node)?;
+        for annotation in &constant.annotations {
+            self.typed_annotation(annotation)?;
             self.builder.add(FORCED)?;
         }
         self.token(&constant.name.token, ZERO, None)?;
-        for (call, arguments) in constant.arguments.iter().zip(
-            children
-                .iter()
-                .copied()
-                .filter(|child| child.kind == NodeKind::Arguments),
-        ) {
+        if let Some(call) = &constant.arguments {
             match &call.listed {
                 None => {
                     self.token(&call.open.token, ZERO, None)?;
                     self.token(&call.close.token, ZERO, None)?;
                 }
                 Some(_) => {
-                    let argued = Argued::Typed(call, arguments);
                     if constant.body.is_some() {
-                        self.do_not_hug(&argued)?;
+                        self.do_not_hug(call)?;
                     }
-                    self.arguments(&argued, PLUS_FOUR, ZERO)?;
+                    self.arguments(call, PLUS_FOUR, ZERO)?;
                 }
             }
         }
-        for (body, body_node) in constant.body.iter().zip(
-            children
-                .iter()
-                .copied()
-                .filter(|child| child.kind == NodeKind::ClassBody),
-        ) {
-            self.typed_class_body(body, body_node)?;
+        if let Some(body) = &constant.body {
+            self.typed_class_body(body)?;
         }
         Ok(())
     }
@@ -1093,7 +953,6 @@ impl<'a> Visitor<'a> {
     fn typed_type_parameters(
         &mut self,
         parameters: &'a TypeParameters,
-        node: &'a Node,
         plus_indent: Indent,
     ) -> Result<(), Unformatted> {
         self.builder.add(Op::Open(plus_indent))?;
@@ -1105,9 +964,7 @@ impl<'a> Visitor<'a> {
                 .iter()
                 .map(|(comma, parameter)| (Some(comma), parameter)),
         );
-        for ((comma, parameter), parameter_node) in
-            listed.zip(node.children.iter().filter_map(NODE))
-        {
+        for (comma, parameter) in listed {
             if let Some(comma) = comma {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
@@ -1115,43 +972,29 @@ impl<'a> Visitor<'a> {
             self.builder.add(Op::Sync(
                 annotated_start(&parameter.annotations, &parameter.name).start,
             ))?;
-            let parts: Vec<&'a Node> = parameter_node.children.iter().filter_map(NODE).collect();
             self.builder.add(OPEN_ZERO)?;
-            for (index, (annotation, annotation_node)) in parameter
-                .annotations
-                .iter()
-                .zip(
-                    parts
-                        .iter()
-                        .take(1)
-                        .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE)),
-                )
-                .enumerate()
-            {
+            for (index, annotation) in parameter.annotations.iter().enumerate() {
                 if index > 0 {
                     self.builder.add(FILL_SPACE)?;
                 }
-                self.typed_annotation(annotation, annotation_node)?;
+                self.typed_annotation(annotation)?;
             }
             if !parameter.annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
             self.token(&parameter.name.token, ZERO, None)?;
-            for (bound, bound_node) in parameter.bound.iter().zip(parts.iter().skip(1)) {
-                let types: Vec<&'a Node> = bound_node.children.iter().filter_map(NODE).collect();
+            if let Some(bound) = &parameter.bound {
                 self.builder.add(SPACE)?;
                 self.token(&bound.extends.token, ZERO, None)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(SPACE_BREAK)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for ty in types.iter().take(1) {
-                    self.typed_type_or_void(&bound.first, ty)?;
-                }
-                for ((amp, typed), ty) in bound.rest.iter().zip(types.iter().skip(1)) {
+                self.typed_type_or_void(&bound.first)?;
+                for (amp, typed) in &bound.rest {
                     self.builder.add(FILL_SPACE)?;
                     self.token(&amp.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.typed_type_or_void(typed, ty)?;
+                    self.typed_type_or_void(typed)?;
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
@@ -1163,16 +1006,10 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    fn typed_clause<T, V>(
-        &mut self,
-        clause: &'a Clause<T>,
-        node: &'a Node,
-        visit: V,
-    ) -> Result<(), Unformatted>
+    fn typed_clause<T, V>(&mut self, clause: &'a Clause<T>, visit: V) -> Result<(), Unformatted>
     where
-        V: Fn(&mut Self, &'a T, &'a Node) -> Result<(), Unformatted>,
+        V: Fn(&mut Self, &'a T) -> Result<(), Unformatted>,
     {
-        let types: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         self.builder.add(FILL_SPACE)?;
         match clause.rest.is_empty() {
             true => self.builder.add(OPEN_ZERO)?,
@@ -1180,27 +1017,18 @@ impl<'a> Visitor<'a> {
         }
         self.token(&clause.keyword.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        for ty in types.iter().take(1) {
-            visit(self, &clause.first, ty)?;
-        }
-        for ((comma, typed), ty) in clause.rest.iter().zip(types.iter().skip(1)) {
+        visit(self, &clause.first)?;
+        for (comma, typed) in &clause.rest {
             self.token(&comma.token, ZERO, None)?;
             self.builder.add(SPACE_BREAK)?;
-            visit(self, typed, ty)?;
+            visit(self, typed)?;
         }
         self.builder.add(CLOSE)
     }
 
-    fn modifier_annotations(
-        &mut self,
-        typed: &'a [Modifier],
-        children: &[&'a Node],
-    ) -> Result<(), Unformatted> {
-        for modifiers in children.iter().take(1) {
-            let annotations = self.typed_modifiers(typed, modifiers, Direction::Vertical, None)?;
-            self.vertical_annotations(&annotations)?;
-        }
-        Ok(())
+    fn modifier_annotations(&mut self, typed: &'a [Modifier]) -> Result<(), Unformatted> {
+        let annotations = self.typed_modifiers(typed, Direction::Vertical, None)?;
+        self.vertical_annotations(&annotations)
     }
 
     fn type_name(
@@ -1217,17 +1045,8 @@ impl<'a> Visitor<'a> {
         self.builder.add(OPEN_PLUS_FOUR)
     }
 
-    pub(super) fn typed_class_body(
-        &mut self,
-        body: &'a ClassBody,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
-        let members: Vec<(BodyMember<'a>, &'a Node)> = body
-            .members
-            .iter()
-            .map(BodyMember::from)
-            .zip(node.children.iter().filter_map(NODE))
-            .collect();
+    pub(super) fn typed_class_body(&mut self, body: &'a ClassBody) -> Result<(), Unformatted> {
+        let members: Vec<BodyMember<'a>> = body.members.iter().map(BodyMember::from).collect();
         self.builder.add(SPACE)?;
         self.token(&body.open.token, ZERO, Some(PLUS_TWO))?;
         match members.is_empty() {
@@ -1276,13 +1095,13 @@ impl<'a> Visitor<'a> {
 
     fn typed_members(
         &mut self,
-        members: &[(BodyMember<'a>, &'a Node)],
+        members: &[BodyMember<'a>],
         first_blank_line: fn(bool) -> Option<BlankLine>,
     ) -> Result<(), Unformatted> {
         self.builder.add(OPEN_PLUS_TWO)?;
         members
             .iter()
-            .try_fold(None, |last, &(member, node)| match member {
+            .try_fold(None, |last, &member| match member {
                 BodyMember::Empty(semicolon) => {
                     self.builder.add(FORCED)?;
                     self.token(&semicolon.token, ZERO, None)?;
@@ -1290,17 +1109,17 @@ impl<'a> Visitor<'a> {
                 }
                 BodyMember::Type(declaration) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.type_declaration(declaration, node)?;
+                    self.type_declaration(declaration)?;
                     Ok(Some(gets_blank))
                 }
                 BodyMember::Field(field) => {
                     let gets_blank = self.member_blank_line(true, last, first_blank_line)?;
-                    self.typed_field(field, node)?;
+                    self.typed_field(field)?;
                     Ok(Some(gets_blank))
                 }
                 BodyMember::Method(method, appended) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.typed_method(method, appended, node)?;
+                    self.typed_method(method, appended)?;
                     Ok(Some(gets_blank))
                 }
                 BodyMember::Initializer(static_, block) => {
@@ -1315,17 +1134,7 @@ impl<'a> Visitor<'a> {
                     self.builder.add(OPEN_PLUS_TWO)?;
                     self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
                     self.builder.add(Op::BlankLine(BlankLine::No))?;
-                    for body in node
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .filter(|child| child.kind == NodeKind::Block)
-                    {
-                        self.typed_statements(
-                            &block.statements,
-                            body.children.iter().filter_map(NODE),
-                        )?;
-                    }
+                    self.typed_statements(&block.statements)?;
                     self.builder.add(CLOSE)?;
                     self.builder.add(FORCED)?;
                     self.builder.add(CLOSE)?;
@@ -1338,7 +1147,7 @@ impl<'a> Visitor<'a> {
                     let start = headed_start(modifiers, parameters, &name.token);
                     self.builder.add(Op::Sync(start.start))?;
                     self.markdown_javadoc(start)?;
-                    self.typed_compact(modifiers, parameters, block, node)?;
+                    self.typed_compact(modifiers, parameters, block)?;
                     Ok(Some(gets_blank))
                 }
             })?;
@@ -1466,7 +1275,6 @@ impl<'a> Visitor<'a> {
     fn typed_formals<P>(
         &mut self,
         parameters: &'a Option<(P, Vec<(Lexeme, P)>)>,
-        node: &'a Node,
     ) -> Result<(), Unformatted>
     where
         &'a P: Into<Formal<'a>>,
@@ -1481,10 +1289,7 @@ impl<'a> Visitor<'a> {
                         .chain(std::iter::once(None)),
                 )
         });
-        for (index, ((parameter, comma), parameter_node)) in listed
-            .zip(node.children.iter().filter_map(NODE))
-            .enumerate()
-        {
+        for (index, (parameter, comma)) in listed.enumerate() {
             if index > 0 {
                 self.builder.add(SPACE_BREAK)?;
             }
@@ -1492,7 +1297,7 @@ impl<'a> Visitor<'a> {
             if let Named::Name { start, .. } = formal.named {
                 self.builder.add(Op::Sync(start.start))?;
             }
-            self.typed_parameter(formal, parameter_node, comma)?;
+            self.typed_parameter(formal, comma)?;
         }
         self.builder.add(CLOSE)
     }
@@ -1500,182 +1305,153 @@ impl<'a> Visitor<'a> {
     fn typed_parameter(
         &mut self,
         formal: Formal<'a>,
-        node: &'a Node,
         comma: Option<&'a Lexeme>,
     ) -> Result<(), Unformatted> {
-        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let ty = formal.ty;
-        for (modifiers, ty_node) in nodes
+        let type_break = self.builder.tag();
+        let annotation_break = self.builder.tag();
+        match self
+            .split_modifiers(formal.modifiers)
+            .0
             .iter()
-            .copied()
-            .zip(nodes.iter().copied().skip(1))
-            .take(1)
+            .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
+            .count()
         {
-            let type_break = self.builder.tag();
-            let annotation_break = self.builder.tag();
-            match self
-                .split_modifiers(formal.modifiers)
-                .0
-                .iter()
-                .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
-                .count()
-            {
-                0 => self.builder.add(OPEN_ZERO)?,
-                _ => self.builder.add(OPEN_PLUS_FOUR)?,
-            }
-            let annotations = self.typed_modifiers(
-                formal.modifiers,
-                modifiers,
-                Direction::Horizontal,
-                Some(annotation_break),
-            )?;
-            self.builder.add(OPEN_PLUS_FOUR)?;
-            self.builder.add(OPEN_ZERO)?;
-            self.builder.add(OPEN_ZERO)?;
-            self.inline_annotations(&annotations)?;
-            if !annotations.is_empty() {
-                self.builder.add(FILL_SPACE)?;
-            }
-            let (varargs, name) = match formal.named {
-                Named::Name { varargs, name, .. } => (varargs, name),
-                Named::Receiver(_, this) => (None, this),
-            };
-            let varargs = match (ty, formal.named) {
-                (
-                    DeclaredType::Selected(
-                        DeclaredHead::Type(Type {
-                            base:
-                                Base {
-                                    kind:
-                                        BaseKind::Class(ClassType {
-                                            name:
-                                                TypeName {
-                                                    lexeme: var,
-                                                    kind: NameKind::Var,
-                                                },
-                                            ..
-                                        }),
-                                    ..
-                                },
-                            ..
-                        })
-                        | DeclaredHead::Tested {
-                            ty:
-                                Type {
-                                    base:
-                                        Base {
-                                            kind:
-                                                BaseKind::Class(ClassType {
-                                                    name:
-                                                        TypeName {
-                                                            lexeme: var,
-                                                            kind: NameKind::Var,
-                                                        },
-                                                    ..
-                                                }),
-                                            ..
-                                        },
-                                    ..
-                                },
-                            ..
-                        },
-                    ),
-                    _,
-                ) if &self.source[name.token.start..name.token.end] != "var" => {
-                    self.token(&var.token, ZERO, None)?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    None
-                }
-                (DeclaredType::Selected(DeclaredHead::Type(ty)), _) => {
-                    for base in ty_node
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .take(1)
-                        .filter(|_| !ty.dimensions.is_empty())
-                        .chain(std::iter::once(ty_node).filter(|_| ty.dimensions.is_empty()))
-                    {
-                        self.typed_base(&ty.base, base)?;
-                    }
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.typed_dimensions(&ty.dimensions, ty_node)?;
-                    varargs
-                }
-                (ty, _) => {
-                    self.typed_type_or_void(ty, ty_node)?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    varargs
-                }
-            };
-            if let Some((annotations, ellipsis)) = varargs {
-                match annotations.is_empty() {
-                    true => self.builder.add(FILL)?,
-                    false => {
-                        self.builder.add(FILL_SPACE)?;
-                        for (index, (annotation, annotation_node)) in annotations
-                            .iter()
-                            .zip(
-                                nodes
-                                    .iter()
-                                    .skip(2)
-                                    .filter(|child| child.kind == NodeKind::Annotation),
-                            )
-                            .enumerate()
-                        {
-                            if index > 0 {
-                                self.builder.add(FILL_SPACE)?;
-                            }
-                            self.typed_annotation(annotation, annotation_node)?;
-                        }
-                        self.builder.add(FILL_SPACE)?;
-                    }
-                }
-                self.token(&ellipsis.token, ZERO, None)?;
-            }
-            self.builder.add(CLOSE)?;
-            self.builder.add(CLOSE)?;
-            self.builder.add(Op::Break {
-                mode: BreakMode::Fill,
-                flat: " ",
-                plus_indent: ZERO,
-                tag: Some(type_break),
-            })?;
-            self.builder.add(Op::Open(Indent::If(
-                type_break,
-                Box::new(PLUS_FOUR),
-                Box::new(ZERO),
-            )))?;
-            match formal.named {
-                Named::Name {
-                    name, dimensions, ..
-                } => {
-                    self.token(&name.token, ZERO, None)?;
-                    self.typed_dimensions(dimensions, node)?;
-                }
-                Named::Receiver(qualifier, this) => {
-                    self.builder.add(Op::Sync(
-                        qualifier.map_or(this, |(name, _)| name).token.start,
-                    ))?;
-                    if let Some((name, dot)) = qualifier {
-                        self.token(&name.token, ZERO, None)?;
-                        self.token(&dot.token, ZERO, None)?;
-                    }
-                    self.token(&this.token, ZERO, None)?;
-                }
-            }
-            self.builder.add(CLOSE)?;
-            self.builder.add(CLOSE)?;
-            if let Some(comma) = comma {
-                self.token(&comma.token, ZERO, None)?;
-            }
-            self.builder.add(CLOSE)?;
-            self.builder.add(CLOSE)?;
+            0 => self.builder.add(OPEN_ZERO)?,
+            _ => self.builder.add(OPEN_PLUS_FOUR)?,
         }
+        let annotations = self.typed_modifiers(
+            formal.modifiers,
+            Direction::Horizontal,
+            Some(annotation_break),
+        )?;
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        self.builder.add(OPEN_ZERO)?;
+        self.builder.add(OPEN_ZERO)?;
+        self.inline_annotations(&annotations)?;
+        if !annotations.is_empty() {
+            self.builder.add(FILL_SPACE)?;
+        }
+        let (varargs, name) = match formal.named {
+            Named::Name { varargs, name, .. } => (varargs, name),
+            Named::Receiver(_, this) => (None, this),
+        };
+        let varargs = match (ty, formal.named) {
+            (
+                DeclaredType::Selected(
+                    DeclaredHead::Type(Type {
+                        base:
+                            Base {
+                                kind:
+                                    BaseKind::Class(ClassType {
+                                        name:
+                                            TypeName {
+                                                lexeme: var,
+                                                kind: NameKind::Var,
+                                            },
+                                        ..
+                                    }),
+                                ..
+                            },
+                        ..
+                    })
+                    | DeclaredHead::Tested {
+                        ty:
+                            Type {
+                                base:
+                                    Base {
+                                        kind:
+                                            BaseKind::Class(ClassType {
+                                                name:
+                                                    TypeName {
+                                                        lexeme: var,
+                                                        kind: NameKind::Var,
+                                                    },
+                                                ..
+                                            }),
+                                        ..
+                                    },
+                                ..
+                            },
+                        ..
+                    },
+                ),
+                _,
+            ) if &self.source[name.token.start..name.token.end] != "var" => {
+                self.token(&var.token, ZERO, None)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                None
+            }
+            (DeclaredType::Selected(DeclaredHead::Type(ty)), _) => {
+                self.typed_base(&ty.base)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.typed_dimensions(&ty.dimensions)?;
+                varargs
+            }
+            (ty, _) => {
+                self.typed_type_or_void(ty)?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                varargs
+            }
+        };
+        if let Some((annotations, ellipsis)) = varargs {
+            match annotations.is_empty() {
+                true => self.builder.add(FILL)?,
+                false => {
+                    self.builder.add(FILL_SPACE)?;
+                    for (index, annotation) in annotations.iter().enumerate() {
+                        if index > 0 {
+                            self.builder.add(FILL_SPACE)?;
+                        }
+                        self.typed_annotation(annotation)?;
+                    }
+                    self.builder.add(FILL_SPACE)?;
+                }
+            }
+            self.token(&ellipsis.token, ZERO, None)?;
+        }
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(Op::Break {
+            mode: BreakMode::Fill,
+            flat: " ",
+            plus_indent: ZERO,
+            tag: Some(type_break),
+        })?;
+        self.builder.add(Op::Open(Indent::If(
+            type_break,
+            Box::new(PLUS_FOUR),
+            Box::new(ZERO),
+        )))?;
+        match formal.named {
+            Named::Name {
+                name, dimensions, ..
+            } => {
+                self.token(&name.token, ZERO, None)?;
+                self.typed_dimensions(dimensions)?;
+            }
+            Named::Receiver(qualifier, this) => {
+                self.builder.add(Op::Sync(
+                    qualifier.map_or(this, |(name, _)| name).token.start,
+                ))?;
+                if let Some((name, dot)) = qualifier {
+                    self.token(&name.token, ZERO, None)?;
+                    self.token(&dot.token, ZERO, None)?;
+                }
+                self.token(&this.token, ZERO, None)?;
+            }
+        }
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
+        if let Some(comma) = comma {
+            self.token(&comma.token, ZERO, None)?;
+        }
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
         Ok(())
     }
 
-    fn typed_field(&mut self, field: &'a Field, node: &'a Node) -> Result<(), Unformatted> {
-        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+    fn typed_field(&mut self, field: &'a Field) -> Result<(), Unformatted> {
         let declarators = std::iter::once((None, &field.declarators.first)).chain(
             field
                 .declarators
@@ -1683,10 +1459,7 @@ impl<'a> Visitor<'a> {
                 .iter()
                 .map(|(comma, declarator)| (Some(comma), declarator)),
         );
-        let fragments: Vec<(Option<&'a Lexeme>, &'a TypedDeclarator, &'a Node)> = declarators
-            .zip(nodes.iter().copied().skip(2))
-            .map(|((comma, declarator), fragment)| (comma, declarator, fragment))
-            .collect();
+        let fragments: Vec<(Option<&'a Lexeme>, &'a TypedDeclarator)> = declarators.collect();
         if field.declarators.rest.is_empty() {
             self.markdown_javadoc(headed_start(
                 &field.modifiers.modifiers,
@@ -1694,200 +1467,159 @@ impl<'a> Visitor<'a> {
                 base_start(&field.ty.base),
             ))?;
         }
-        for (modifiers, ty) in nodes
-            .iter()
-            .copied()
-            .zip(nodes.iter().copied().skip(1))
-            .take(1)
-        {
-            let direction = field_annotation_direction(&field.modifiers.modifiers);
-            match fragments.as_slice() {
-                [(_, declarator, fragment)] => {
-                    let type_break = self.builder.tag();
-                    let annotation_break = self.builder.tag();
-                    let blank_line = BlankLine::Conditional(vec![annotation_break]);
-                    self.builder.add(Op::BlankLine(blank_line.clone()))?;
-                    self.builder.add(OPEN_ZERO)?;
-                    let annotations = self.typed_modifiers(
-                        &field.modifiers.modifiers,
-                        modifiers,
-                        direction,
-                        Some(annotation_break),
-                    )?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.builder.add(OPEN_ZERO)?;
-                    self.builder.add(OPEN_ZERO)?;
-                    self.inline_annotations(&annotations)?;
-                    if !annotations.is_empty() {
-                        self.builder.add(FILL_SPACE)?;
+        let direction = field_annotation_direction(&field.modifiers.modifiers);
+        match fragments.as_slice() {
+            [(_, declarator)] => {
+                let type_break = self.builder.tag();
+                let annotation_break = self.builder.tag();
+                let blank_line = BlankLine::Conditional(vec![annotation_break]);
+                self.builder.add(Op::BlankLine(blank_line.clone()))?;
+                self.builder.add(OPEN_ZERO)?;
+                let annotations = self.typed_modifiers(
+                    &field.modifiers.modifiers,
+                    direction,
+                    Some(annotation_break),
+                )?;
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.builder.add(OPEN_ZERO)?;
+                self.builder.add(OPEN_ZERO)?;
+                self.inline_annotations(&annotations)?;
+                if !annotations.is_empty() {
+                    self.builder.add(FILL_SPACE)?;
+                }
+                match &field.ty {
+                    Type {
+                        base:
+                            Base {
+                                kind:
+                                    BaseKind::Class(ClassType {
+                                        name:
+                                            TypeName {
+                                                lexeme,
+                                                kind: NameKind::Var,
+                                            },
+                                        ..
+                                    }),
+                                ..
+                            },
+                        ..
+                    } if &self.source[declarator.name.token.start..declarator.name.token.end]
+                        != "var" =>
+                    {
+                        self.token(&lexeme.token, ZERO, None)?;
                     }
-                    match &field.ty {
-                        Type {
-                            base:
-                                Base {
-                                    kind:
-                                        BaseKind::Class(ClassType {
-                                            name:
-                                                TypeName {
-                                                    lexeme,
-                                                    kind: NameKind::Var,
-                                                },
-                                            ..
-                                        }),
-                                    ..
-                                },
-                            ..
-                        } if &self.source
-                            [declarator.name.token.start..declarator.name.token.end]
-                            != "var" =>
-                        {
-                            self.token(&lexeme.token, ZERO, None)?;
+                    field_ty => self.field_type(field_ty)?,
+                }
+                self.builder.add(CLOSE)?;
+                self.builder.add(Op::Break {
+                    mode: BreakMode::Fill,
+                    flat: " ",
+                    plus_indent: ZERO,
+                    tag: Some(type_break),
+                })?;
+                self.builder.add(Op::Open(Indent::If(
+                    type_break,
+                    Box::new(PLUS_FOUR),
+                    Box::new(ZERO),
+                )))?;
+                self.token(&declarator.name.token, ZERO, None)?;
+                self.typed_dimensions(&declarator.dimensions)?;
+                self.builder.add(CLOSE)?;
+                self.builder.add(CLOSE)?;
+                if let Some((equals, value)) = &declarator.initializer {
+                    self.builder.add(SPACE)?;
+                    self.token(&equals.token, ZERO, None)?;
+                    match value {
+                        Initializer::Array(array) => {
+                            self.builder.add(Op::Open(MINUS_FOUR))?;
+                            self.builder.add(SPACE)?;
+                            self.typed_array_initializer(array, None)?;
                         }
-                        field_ty => self.field_type(field_ty, ty)?,
+                        Initializer::Expression(expression) => {
+                            self.builder.add(Op::Open(Indent::If(
+                                type_break,
+                                Box::new(PLUS_FOUR),
+                                Box::new(ZERO),
+                            )))?;
+                            self.builder.add(FILL_SPACE)?;
+                            self.typed_expression(expression)?;
+                        }
                     }
                     self.builder.add(CLOSE)?;
-                    self.builder.add(Op::Break {
-                        mode: BreakMode::Fill,
-                        flat: " ",
-                        plus_indent: ZERO,
-                        tag: Some(type_break),
-                    })?;
-                    self.builder.add(Op::Open(Indent::If(
-                        type_break,
-                        Box::new(PLUS_FOUR),
-                        Box::new(ZERO),
-                    )))?;
+                }
+                self.token(&field.semicolon.token, ZERO, None)?;
+                self.builder.add(CLOSE)?;
+                self.builder.add(CLOSE)?;
+                self.builder.add(Op::BlankLine(blank_line))?;
+            }
+            _ => {
+                self.builder.add(OPEN_ZERO)?;
+                let annotations =
+                    self.typed_modifiers(&field.modifiers.modifiers, direction, None)?;
+                self.inline_annotations(&annotations)?;
+                if !annotations.is_empty() {
+                    self.builder.add(FILL_SPACE)?;
+                }
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.builder.add(OPEN_ZERO)?;
+                self.field_type(&field.ty)?;
+                for (index, &(comma, declarator)) in fragments.iter().enumerate() {
+                    if let Some(comma) = comma {
+                        self.token(&comma.token, ZERO, None)?;
+                    }
+                    self.builder.add(SPACE_BREAK)?;
+                    self.builder.add(OPEN_ZERO)?;
                     self.token(&declarator.name.token, ZERO, None)?;
-                    self.typed_dimensions(&declarator.dimensions, fragment)?;
-                    self.builder.add(CLOSE)?;
-                    self.builder.add(CLOSE)?;
-                    for ((equals, value), value_node) in declarator.initializer.iter().zip(
-                        fragment
-                            .children
-                            .iter()
-                            .filter_map(NODE)
-                            .filter(|child| child.kind != NodeKind::Dimension),
-                    ) {
+                    self.typed_dimensions(&declarator.dimensions)?;
+                    if let Some((equals, initializer)) = &declarator.initializer {
                         self.builder.add(SPACE)?;
                         self.token(&equals.token, ZERO, None)?;
-                        match value {
+                        self.builder.add(OPEN_PLUS_FOUR)?;
+                        self.builder.add(SPACE_BREAK)?;
+                        match initializer {
                             Initializer::Array(array) => {
-                                self.builder.add(Op::Open(MINUS_FOUR))?;
-                                self.builder.add(SPACE)?;
-                                self.typed_array_initializer(array, value_node, None)?;
+                                self.typed_array_initializer(array, None)?;
                             }
                             Initializer::Expression(expression) => {
-                                self.builder.add(Op::Open(Indent::If(
-                                    type_break,
-                                    Box::new(PLUS_FOUR),
-                                    Box::new(ZERO),
-                                )))?;
-                                self.builder.add(FILL_SPACE)?;
-                                self.typed_expression(expression, value_node)?;
+                                self.typed_expression(expression)?;
                             }
                         }
                         self.builder.add(CLOSE)?;
                     }
-                    self.token(&field.semicolon.token, ZERO, None)?;
                     self.builder.add(CLOSE)?;
-                    self.builder.add(CLOSE)?;
-                    self.builder.add(Op::BlankLine(blank_line))?;
-                }
-                _ => {
-                    self.builder.add(OPEN_ZERO)?;
-                    let annotations = self.typed_modifiers(
-                        &field.modifiers.modifiers,
-                        modifiers,
-                        direction,
-                        None,
-                    )?;
-                    self.inline_annotations(&annotations)?;
-                    if !annotations.is_empty() {
-                        self.builder.add(FILL_SPACE)?;
-                    }
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.builder.add(OPEN_ZERO)?;
-                    self.field_type(&field.ty, ty)?;
-                    for (index, &(comma, declarator, fragment)) in fragments.iter().enumerate() {
-                        if let Some(comma) = comma {
-                            self.token(&comma.token, ZERO, None)?;
-                        }
-                        self.builder.add(SPACE_BREAK)?;
-                        self.builder.add(OPEN_ZERO)?;
-                        self.token(&declarator.name.token, ZERO, None)?;
-                        self.typed_dimensions(&declarator.dimensions, fragment)?;
-                        for ((equals, initializer), value) in declarator.initializer.iter().zip(
-                            fragment
-                                .children
-                                .iter()
-                                .filter_map(NODE)
-                                .filter(|child| child.kind != NodeKind::Dimension),
-                        ) {
-                            self.builder.add(SPACE)?;
-                            self.token(&equals.token, ZERO, None)?;
-                            self.builder.add(OPEN_PLUS_FOUR)?;
-                            self.builder.add(SPACE_BREAK)?;
-                            match initializer {
-                                Initializer::Array(array) => {
-                                    self.typed_array_initializer(array, value, None)?;
-                                }
-                                Initializer::Expression(expression) => {
-                                    self.typed_expression(expression, value)?;
-                                }
-                            }
-                            self.builder.add(CLOSE)?;
-                        }
+                    if index == 0 {
                         self.builder.add(CLOSE)?;
-                        if index == 0 {
-                            self.builder.add(CLOSE)?;
-                        }
                     }
-                    self.builder.add(CLOSE)?;
-                    self.token(&field.semicolon.token, ZERO, None)?;
-                    self.builder.add(CLOSE)?;
                 }
+                self.builder.add(CLOSE)?;
+                self.token(&field.semicolon.token, ZERO, None)?;
+                self.builder.add(CLOSE)?;
             }
         }
         Ok(())
     }
 
-    fn field_type(&mut self, ty: &'a Type, node: &'a Node) -> Result<(), Unformatted> {
-        match ty.dimensions.is_empty() {
-            true => self.typed_base(&ty.base, node)?,
-            false => {
-                for base in node.children.iter().filter_map(NODE).take(1) {
-                    self.typed_base(&ty.base, base)?;
-                }
-            }
-        }
+    fn field_type(&mut self, ty: &'a Type) -> Result<(), Unformatted> {
+        self.typed_base(&ty.base)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
-        self.typed_dimensions(&ty.dimensions, node)?;
+        self.typed_dimensions(&ty.dimensions)?;
         self.builder.add(CLOSE)
     }
 
     pub(super) fn typed_dimensions(
         &mut self,
         dimensions: impl IntoIterator<Item = &'a Dimension>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let dimension_nodes = node
-            .children
-            .iter()
-            .filter_map(NODE)
-            .filter(|child| child.kind == NodeKind::Dimension);
-        self.dimension_tokens(
-            FILL,
-            dimensions
-                .into_iter()
-                .zip(dimension_nodes)
-                .filter(|(dimension, _)| !dimension.annotations.is_empty()),
-        )
+        let annotated = dimensions
+            .into_iter()
+            .filter(|dimension| !dimension.annotations.is_empty());
+        self.dimension_tokens(FILL, annotated)
     }
 
     fn dimension_tokens(
         &mut self,
         bracket_break: Op<'static>,
-        mut annotated: impl Iterator<Item = (&'a Dimension, &'a Node)>,
+        mut annotated: impl Iterator<Item = &'a Dimension>,
     ) -> Result<(), Unformatted> {
         let input = self.builder.input;
         match input
@@ -1896,24 +1628,13 @@ impl<'a> Visitor<'a> {
             .map(|next| next.tok.text.as_str())
         {
             Some("@") => match annotated.next() {
-                Some((dimension, dimension_node)) => {
+                Some(dimension) => {
                     self.builder.add(FILL_SPACE)?;
-                    for (index, (annotation, annotation_node)) in dimension
-                        .annotations
-                        .iter()
-                        .zip(
-                            dimension_node
-                                .children
-                                .iter()
-                                .filter_map(NODE)
-                                .filter(|child| child.kind == NodeKind::Annotation),
-                        )
-                        .enumerate()
-                    {
+                    for (index, annotation) in dimension.annotations.iter().enumerate() {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.typed_annotation(annotation, annotation_node)?;
+                        self.typed_annotation(annotation)?;
                     }
                     self.dimension_tokens(FILL_SPACE, annotated)
                 }
@@ -1937,93 +1658,60 @@ impl<'a> Visitor<'a> {
     pub(super) fn bracket_annotations(
         &mut self,
         annotations: &'a [Annotation],
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         match annotations.is_empty() {
             true => self.builder.add(FILL),
             false => {
                 self.builder.add(FILL_SPACE)?;
-                for (index, (annotation, annotation_node)) in annotations
-                    .iter()
-                    .zip(
-                        node.children
-                            .iter()
-                            .filter_map(NODE)
-                            .filter(|child| child.kind == NodeKind::Annotation),
-                    )
-                    .enumerate()
-                {
+                for (index, annotation) in annotations.iter().enumerate() {
                     if index > 0 {
                         self.builder.add(FILL_SPACE)?;
                     }
-                    self.typed_annotation(annotation, annotation_node)?;
+                    self.typed_annotation(annotation)?;
                 }
                 self.builder.add(FILL_SPACE)
             }
         }
     }
 
-    fn typed_statements(
-        &mut self,
-        statements: &'a [BlockStatement],
-        nodes: impl Iterator<Item = &'a Node>,
-    ) -> Result<(), Unformatted> {
-        for (index, (statement, node)) in statements.iter().zip(nodes).enumerate() {
+    fn typed_statements(&mut self, statements: &'a [BlockStatement]) -> Result<(), Unformatted> {
+        for (index, statement) in statements.iter().enumerate() {
             self.builder.add(FORCED)?;
             if index > 0 {
                 self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
             }
             match statement {
                 BlockStatement::Read(Statement::Class { declaration, .. }) => {
-                    for inner in node.children.iter().filter_map(NODE) {
-                        self.type_declaration(declaration, inner)?;
-                    }
+                    self.type_declaration(declaration)?;
                 }
                 BlockStatement::Read(Statement::Executable(executable)) => {
-                    self.typed_executable(executable, node)?;
+                    self.typed_executable(executable)?;
                 }
                 BlockStatement::Read(Statement::Variable {
                     variable,
                     semicolon,
                     ..
                 }) => {
-                    let annotations: Vec<&'a Node> = node
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .take(1)
-                        .flat_map(|modifiers| modifiers.children.iter().filter_map(NODE))
-                        .collect();
-                    let parameterless = annotations
-                        .iter()
-                        .filter(|annotation| {
-                            !annotation
-                                .children
-                                .iter()
-                                .filter_map(NODE)
-                                .any(|arguments| {
-                                    arguments.kind == NodeKind::AnnotationArguments
-                                        && arguments
-                                            .children
-                                            .iter()
-                                            .any(|value| matches!(value, Element::Node(_)))
-                                })
-                        })
-                        .count();
-                    let direction = match parameterless <= 1 && parameterless == annotations.len() {
-                        true => Direction::Horizontal,
-                        false => Direction::Vertical,
+                    let modifiers: &[Modifier] = match &variable.modifiers {
+                        LocalModifiers::Absent => &[],
+                        LocalModifiers::Read(modifiers) => &modifiers.modifiers,
                     };
-                    self.typed_variables(direction, variable, node, semicolon)?;
+                    let direction = match (
+                        field_annotation_direction(modifiers),
+                        modifiers.iter().filter_map(ANNOTATION).count(),
+                    ) {
+                        (Direction::Horizontal, 0 | 1) => Direction::Horizontal,
+                        (Direction::Horizontal | Direction::Vertical, _) => Direction::Vertical,
+                    };
+                    self.typed_variables(direction, variable, semicolon)?;
                 }
-                BlockStatement::Simple(simple) => self.typed_simple(simple, node)?,
+                BlockStatement::Simple(simple) => self.typed_simple(simple)?,
             }
         }
         Ok(())
     }
 
-    fn typed_simple(&mut self, simple: &'a Simple, node: &'a Node) -> Result<(), Unformatted> {
-        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+    fn typed_simple(&mut self, simple: &'a Simple) -> Result<(), Unformatted> {
         let start = match simple {
             Simple::Block(block) => &block.open,
             Simple::If(statement) => &statement.keyword,
@@ -2045,7 +1733,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(Op::Sync(start.token.start))?;
         match simple {
             Simple::Block(block) => {
-                self.typed_block(block, node, Collapse::Never, BlankLine::No, BlankLine::No)
+                self.typed_block(block, Collapse::Never, BlankLine::No, BlankLine::No)
             }
             Simple::Synchronized {
                 keyword,
@@ -2059,22 +1747,13 @@ impl<'a> Visitor<'a> {
                 self.builder.add(Op::Header(HeaderMark::Start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(BREAK)?;
-                for inner in parts
-                    .iter()
-                    .take(1)
-                    .flat_map(|condition| condition.children.iter().filter_map(NODE))
-                {
-                    self.typed_expression(&lock.expression, inner)?;
-                }
+                self.typed_expression(&lock.expression)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(Op::Header(HeaderMark::End))?;
                 self.token(&lock.close.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
-                for block in parts.iter().skip(1) {
-                    self.builder.add(Op::Sync(body.open.token.start))?;
-                    self.typed_block(body, block, Collapse::Never, BlankLine::No, BlankLine::No)?;
-                }
-                Ok(())
+                self.builder.add(Op::Sync(body.open.token.start))?;
+                self.typed_block(body, Collapse::Never, BlankLine::No, BlankLine::No)
             }
             Simple::Return {
                 keyword,
@@ -2082,18 +1761,16 @@ impl<'a> Visitor<'a> {
                 semicolon,
             } => {
                 self.token(&keyword.token, ZERO, None)?;
-                for (value, value_node) in value.iter().zip(&parts) {
+                if let Some(value) = value {
                     self.builder.add(SPACE)?;
-                    self.typed_expression(value, value_node)?;
+                    self.typed_expression(value)?;
                 }
                 self.token(&semicolon.token, ZERO, None)
             }
             Simple::Throw(thrown) => {
                 self.token(&thrown.keyword.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
-                for value in parts.iter().take(1) {
-                    self.typed_expression(&thrown.value, value)?;
-                }
+                self.typed_expression(&thrown.value)?;
                 self.token(&thrown.semicolon.token, ZERO, None)
             }
             Simple::Break {
@@ -2138,21 +1815,19 @@ impl<'a> Visitor<'a> {
                     None => self.builder.add(OPEN_ZERO)?,
                 }
                 self.builder.add(Op::Fence)?;
-                for condition_node in parts.iter().take(1) {
-                    self.typed_expression(condition, condition_node)?;
-                }
-                for ((colon, detail), detail_node) in message.iter().zip(parts.iter().skip(1)) {
+                self.typed_expression(condition)?;
+                if let Some((colon, detail)) = message {
                     self.builder.add(SPACE_BREAK)?;
                     self.token(&colon.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.typed_expression(detail, detail_node)?;
+                    self.typed_expression(detail)?;
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
                 self.token(&semicolon.token, ZERO, None)
             }
             Simple::If(typed) => {
-                let (chained, last) = Self::typed_clauses(typed, node);
+                let (chained, last) = Self::typed_clauses(typed);
                 let count = 1 + chained.len();
                 let collapse = match count == 1 && last.is_none() {
                     true => Collapse::Empty,
@@ -2172,47 +1847,33 @@ impl<'a> Visitor<'a> {
                 };
                 self.builder.add(OPEN_ZERO)?;
                 let previous = std::iter::once(typed.as_ref())
-                    .chain(chained.iter().map(|(_, clause, _)| *clause));
-                let clauses = std::iter::once((None, typed.as_ref(), node)).chain(
+                    .chain(chained.iter().map(|(_, clause)| *clause));
+                let clauses = std::iter::once((None, typed.as_ref())).chain(
                     chained
                         .iter()
                         .zip(previous)
-                        .map(|(&(word, clause, clause_node), previous)| {
-                            (Some((word, previous)), clause, clause_node)
-                        }),
+                        .map(|(&(word, clause), previous)| (Some((word, previous)), clause)),
                 );
-                for (position, (before, clause, clause_node)) in clauses.enumerate() {
+                for (position, (before, clause)) in clauses.enumerate() {
                     if let Some((word, previous)) = before {
                         self.builder.add(separator(previous))?;
                         self.token(&word.token, ZERO, None)?;
                         self.builder.add(SPACE)?;
                     }
-                    let parts: Vec<&'a Node> =
-                        clause_node.children.iter().filter_map(NODE).collect();
                     self.token(&clause.keyword.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
                     self.token(&clause.condition.open.token, ZERO, None)?;
                     self.builder.add(Op::Header(HeaderMark::Start))?;
-                    for inner in parts
-                        .iter()
-                        .take(1)
-                        .flat_map(|condition| condition.children.iter().filter_map(NODE))
-                    {
-                        self.typed_expression(&clause.condition.expression, inner)?;
-                    }
+                    self.typed_expression(&clause.condition.expression)?;
                     self.builder.add(Op::Header(HeaderMark::End))?;
                     self.token(&clause.condition.close.token, ZERO, None)?;
-                    for then in parts.iter().skip(1).take(1) {
-                        self.typed_embedded(&clause.then, then, collapse, trailing(position))?;
-                    }
+                    self.typed_embedded(&clause.then, collapse, trailing(position))?;
                 }
-                if let Some((word, otherwise, otherwise_node)) = last {
-                    let previous = chained
-                        .last()
-                        .map_or(typed.as_ref(), |(_, clause, _)| *clause);
+                if let Some((word, otherwise)) = last {
+                    let previous = chained.last().map_or(typed.as_ref(), |(_, clause)| *clause);
                     self.builder.add(separator(previous))?;
                     self.token(&word.token, ZERO, None)?;
-                    self.typed_embedded(otherwise, otherwise_node, Collapse::Never, BlankLine::No)?;
+                    self.typed_embedded(otherwise, Collapse::Never, BlankLine::No)?;
                 }
                 self.builder.add(CLOSE)
             }
@@ -2225,25 +1886,14 @@ impl<'a> Visitor<'a> {
                 self.builder.add(SPACE)?;
                 self.token(&condition.open.token, ZERO, None)?;
                 self.builder.add(Op::Header(HeaderMark::Start))?;
-                for inner in parts
-                    .iter()
-                    .take(1)
-                    .flat_map(|condition| condition.children.iter().filter_map(NODE))
-                {
-                    self.typed_expression(&condition.expression, inner)?;
-                }
+                self.typed_expression(&condition.expression)?;
                 self.builder.add(Op::Header(HeaderMark::End))?;
                 self.token(&condition.close.token, ZERO, None)?;
-                for body_node in parts.iter().skip(1) {
-                    self.typed_embedded(body, body_node, Collapse::Empty, BlankLine::No)?;
-                }
-                Ok(())
+                self.typed_embedded(body, Collapse::Empty, BlankLine::No)
             }
             Simple::Do(typed) => {
                 self.token(&typed.keyword.token, ZERO, None)?;
-                for body in parts.iter().take(1) {
-                    self.typed_embedded(&typed.body, body, Collapse::Empty, BlankLine::Preserve)?;
-                }
+                self.typed_embedded(&typed.body, Collapse::Empty, BlankLine::Preserve)?;
                 match &typed.body {
                     EmbeddedStatement::Simple(body)
                         if matches!(body.as_ref(), Simple::Block(_)) =>
@@ -2257,22 +1907,11 @@ impl<'a> Visitor<'a> {
                 self.token(&typed.until.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
                 self.token(&typed.condition.open.token, ZERO, None)?;
-                for inner in parts
-                    .iter()
-                    .skip(1)
-                    .flat_map(|condition| condition.children.iter().filter_map(NODE))
-                {
-                    self.typed_expression(&typed.condition.expression, inner)?;
-                }
+                self.typed_expression(&typed.condition.expression)?;
                 self.token(&typed.condition.close.token, ZERO, None)?;
                 self.token(&typed.semicolon.token, ZERO, None)
             }
             Simple::For(typed) => {
-                let conditioned = typed.condition.iter().count();
-                let init = parts.iter().take(1);
-                let condition = parts.iter().skip(1).take(conditioned);
-                let update = parts.iter().skip(1 + conditioned).take(1);
-                let body = parts.iter().skip(2 + conditioned).take(1);
                 self.token(&typed.keyword.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
                 self.token(&typed.open.token, ZERO, None)?;
@@ -2287,54 +1926,40 @@ impl<'a> Visitor<'a> {
                         self.builder.add(OPEN_ZERO)?;
                     }
                 }
-                for init in init {
-                    match &typed.init {
-                        ForInit::Empty => self.token(&typed.first.token, ZERO, None)?,
-                        ForInit::Variable(variable) => {
-                            for variable_node in init.children.iter().filter_map(NODE) {
-                                self.typed_variables(
-                                    Direction::Horizontal,
-                                    variable,
-                                    variable_node,
-                                    &typed.first,
-                                )?;
-                            }
-                        }
-                        ForInit::Expressions(expressions) => {
-                            self.builder.add(OPEN_ZERO)?;
-                            self.typed_expressions(expressions, init, SPACE_BREAK)?;
-                            self.token(&typed.first.token, ZERO, None)?;
-                            self.builder.add(CLOSE)?;
-                        }
+                match &typed.init {
+                    ForInit::Empty => self.token(&typed.first.token, ZERO, None)?,
+                    ForInit::Variable(variable) => {
+                        self.typed_variables(Direction::Horizontal, variable, &typed.first)?;
+                    }
+                    ForInit::Expressions(expressions) => {
+                        self.builder.add(OPEN_ZERO)?;
+                        self.typed_expressions(expressions, SPACE_BREAK)?;
+                        self.token(&typed.first.token, ZERO, None)?;
+                        self.builder.add(CLOSE)?;
                     }
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(SPACE_BREAK)?;
-                for (typed_condition, condition) in typed.condition.iter().zip(condition) {
-                    self.typed_expression(typed_condition, condition)?;
+                if let Some(condition) = &typed.condition {
+                    self.typed_expression(condition)?;
                 }
                 self.token(&typed.second.token, ZERO, None)?;
-                for update in update {
-                    match &typed.update {
-                        ForUpdate::Empty => self.builder.add(SPACE)?,
-                        ForUpdate::Expressions(expressions) => {
-                            self.builder.add(SPACE_BREAK)?;
-                            match expressions.rest.is_empty() {
-                                true => self.builder.add(OPEN_ZERO)?,
-                                false => self.builder.add(OPEN_PLUS_FOUR)?,
-                            }
-                            self.typed_expressions(expressions, update, FILL_SPACE)?;
-                            self.builder.add(CLOSE)?;
+                match &typed.update {
+                    ForUpdate::Empty => self.builder.add(SPACE)?,
+                    ForUpdate::Expressions(expressions) => {
+                        self.builder.add(SPACE_BREAK)?;
+                        match expressions.rest.is_empty() {
+                            true => self.builder.add(OPEN_ZERO)?,
+                            false => self.builder.add(OPEN_PLUS_FOUR)?,
                         }
+                        self.typed_expressions(expressions, FILL_SPACE)?;
+                        self.builder.add(CLOSE)?;
                     }
                 }
                 self.builder.add(CLOSE)?;
                 self.builder.add(Op::Header(HeaderMark::End))?;
                 self.token(&typed.close.token, ZERO, None)?;
-                for body in body {
-                    self.typed_embedded(&typed.body, body, Collapse::Empty, BlankLine::No)?;
-                }
-                Ok(())
+                self.typed_embedded(&typed.body, Collapse::Empty, BlankLine::No)
             }
             Simple::Try(typed) => {
                 let (catches, finally): (Vec<&'a Catch>, Option<&'a (Lexeme, Block)>) =
@@ -2353,74 +1978,37 @@ impl<'a> Visitor<'a> {
                         Handled::Finally(finally) => (Vec::new(), Some(finally)),
                     };
                 let clauses = catches.len() + finally.iter().count();
-                let resourced = match &typed.handled {
-                    Handled::Resources { .. } => 1,
-                    Handled::Caught { .. } | Handled::Finally(_) => 0,
-                };
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&typed.keyword.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
                 if let Handled::Resources { resources, .. } = &typed.handled {
-                    for spec in parts.iter().take(1) {
-                        self.typed_resources(resources, spec)?;
-                    }
+                    self.typed_resources(resources)?;
                 }
                 let (collapse, trailing) = match clauses {
                     0 => (Collapse::Empty, BlankLine::No),
                     _ => (Collapse::Never, BlankLine::Preserve),
                 };
-                for body in parts.iter().skip(resourced).take(1) {
-                    self.typed_block(
-                        &typed.body,
-                        body,
-                        collapse,
-                        BlankLine::Preserve,
-                        trailing.clone(),
-                    )?;
-                }
-                let clause_nodes = parts.iter().skip(resourced + 1);
-                for (index, (catch, clause)) in catches.iter().zip(clause_nodes.clone()).enumerate()
-                {
+                self.typed_block(&typed.body, collapse, BlankLine::Preserve, trailing)?;
+                for (index, catch) in catches.iter().enumerate() {
                     let trailing = match index + 1 < clauses {
                         true => BlankLine::Preserve,
                         false => BlankLine::No,
                     };
-                    self.typed_catch(catch, clause, trailing)?;
+                    self.typed_catch(catch, trailing)?;
                 }
-                for ((word, block), clause) in finally.iter().zip(clause_nodes.skip(catches.len()))
-                {
+                if let Some((word, block)) = finally {
                     self.builder.add(SPACE)?;
                     self.token(&word.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    for block_node in clause.children.iter().filter_map(NODE) {
-                        self.typed_block(
-                            block,
-                            block_node,
-                            Collapse::Never,
-                            BlankLine::Preserve,
-                            BlankLine::No,
-                        )?;
-                    }
+                    self.typed_block(block, Collapse::Never, BlankLine::Preserve, BlankLine::No)?;
                 }
                 self.builder.add(CLOSE)
             }
-            Simple::Switch(switch) => {
-                for (selector, block) in parts
-                    .iter()
-                    .take(1)
-                    .flat_map(|condition| condition.children.iter().filter_map(NODE))
-                    .zip(parts.iter().skip(1))
-                {
-                    self.typed_switch(switch, selector, block)?;
-                }
-                Ok(())
-            }
+            Simple::Switch(switch) => self.typed_switch(switch),
             Simple::Yield(yielded) => {
                 self.token(&yielded.keyword.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
-                for value in parts.iter().take(1) {
-                    self.typed_expression(&yielded.value, value)?;
-                }
+                self.typed_expression(&yielded.value)?;
                 self.token(&yielded.semicolon.token, ZERO, None)
             }
             Simple::ForEach(each) => {
@@ -2430,42 +2018,30 @@ impl<'a> Visitor<'a> {
                 self.token(&each.open.token, ZERO, None)?;
                 self.builder.add(Op::Header(HeaderMark::Start))?;
                 self.builder.add(OPEN_ZERO)?;
-                for ((variable, iterable), body) in parts
-                    .iter()
-                    .zip(parts.iter().skip(1))
-                    .zip(parts.iter().skip(2))
-                    .take(1)
-                {
-                    let modifiers: &[Modifier] = match &each.variable.modifiers {
-                        LocalModifiers::Absent => &[],
-                        LocalModifiers::Read(modifiers) => &modifiers.modifiers,
-                    };
-                    self.builder.add(Op::Sync(
-                        declared_start(modifiers, (&each.variable.ty).into()).start,
-                    ))?;
-                    for fragment in local_fragments(&each.variable, variable) {
-                        self.typed_declare_one(
-                            Declaration::Local,
-                            Direction::Horizontal,
-                            &each.variable,
-                            variable,
-                            Fragment {
-                                initializer: Some((
-                                    &each.colon,
-                                    Value::Expression(&each.expression, iterable),
-                                )),
-                                ..fragment
-                            },
-                            None,
-                        )?;
-                    }
-                    self.builder.add(CLOSE)?;
-                    self.builder.add(Op::Header(HeaderMark::End))?;
-                    self.token(&each.close.token, ZERO, None)?;
-                    self.builder.add(CLOSE)?;
-                    self.typed_embedded(&each.body, body, Collapse::Empty, BlankLine::No)?;
+                let modifiers: &[Modifier] = match &each.variable.modifiers {
+                    LocalModifiers::Absent => &[],
+                    LocalModifiers::Read(modifiers) => &modifiers.modifiers,
+                };
+                self.builder.add(Op::Sync(
+                    declared_start(modifiers, (&each.variable.ty).into()).start,
+                ))?;
+                for fragment in local_fragments(&each.variable) {
+                    self.typed_declare_one(
+                        Declaration::Local,
+                        Direction::Horizontal,
+                        &each.variable,
+                        Fragment {
+                            initializer: Some((&each.colon, Value::Expression(&each.expression))),
+                            ..fragment
+                        },
+                        None,
+                    )?;
                 }
-                Ok(())
+                self.builder.add(CLOSE)?;
+                self.builder.add(Op::Header(HeaderMark::End))?;
+                self.token(&each.close.token, ZERO, None)?;
+                self.builder.add(CLOSE)?;
+                self.typed_embedded(&each.body, Collapse::Empty, BlankLine::No)
             }
             Simple::Empty(semicolon) => {
                 self.builder.add(FORCED)?;
@@ -2477,7 +2053,6 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_block(
         &mut self,
         block: &'a Block,
-        node: &'a Node,
         collapse: Collapse,
         leading: BlankLine,
         trailing: BlankLine,
@@ -2493,7 +2068,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
                 self.builder.add(Op::BlankLine(leading))?;
-                self.typed_statements(&block.statements, node.children.iter().filter_map(NODE))?;
+                self.typed_statements(&block.statements)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(FORCED)?;
                 self.builder.add(CLOSE)?;
@@ -2503,131 +2078,87 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_catch(
-        &mut self,
-        catch: &'a Catch,
-        clause: &'a Node,
-        trailing: BlankLine,
-    ) -> Result<(), Unformatted> {
+    fn typed_catch(&mut self, catch: &'a Catch, trailing: BlankLine) -> Result<(), Unformatted> {
         let start = declared_start(&catch.modifiers.modifiers, catch.first.as_ref().into()).start;
-        let nodes: Vec<&'a Node> = clause.children.iter().filter_map(NODE).collect();
         self.builder.add(SPACE)?;
         self.token(&catch.keyword.token, ZERO, None)?;
         self.builder.add(SPACE)?;
         self.token(&catch.open.token, ZERO, None)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.builder.add(Op::Fence)?;
-        for (modifiers, types) in nodes
-            .iter()
-            .copied()
-            .zip(nodes.iter().copied().skip(1))
-            .take(1)
-        {
-            let alternatives: Vec<&'a Node> = types.children.iter().filter_map(NODE).collect();
-            match catch.rest.split_last() {
-                None => {
-                    for ty in alternatives.iter().take(1) {
-                        self.builder.add(FILL)?;
-                        self.builder.add(OPEN_ZERO)?;
-                        self.builder.add(Op::Sync(start))?;
-                        self.typed_declared(Declared {
-                            kind: Declaration::Local,
-                            modifiers: Some((
-                                &catch.modifiers.modifiers,
-                                modifiers,
-                                field_annotation_direction(&catch.modifiers.modifiers),
-                            )),
-                            ty: DeclaredTree::Kept(catch.first.as_ref().into()),
-                            ty_node: ty,
-                            varargs: None,
-                            name: Some(&catch.name),
-                            dimensions: &catch.dimensions,
-                            node: clause,
-                        })?;
-                        self.builder.add(CLOSE)?;
-                    }
-                }
-                Some(((last_bar, last_type), middle)) => {
-                    self.builder.add(OPEN_ZERO)?;
-                    self.builder.add(OPEN_ZERO)?;
-                    self.builder.add(Op::Sync(start))?;
-                    let annotations = self.typed_modifiers(
+        match catch.rest.split_last() {
+            None => {
+                self.builder.add(FILL)?;
+                self.builder.add(OPEN_ZERO)?;
+                self.builder.add(Op::Sync(start))?;
+                self.typed_declared(Declared {
+                    kind: Declaration::Local,
+                    modifiers: Some((
                         &catch.modifiers.modifiers,
-                        modifiers,
-                        Direction::Horizontal,
-                        None,
-                    )?;
-                    self.inline_annotations(&annotations)?;
-                    if !annotations.is_empty() {
-                        self.builder.add(FILL_SPACE)?;
-                    }
-                    for first in alternatives.iter().take(1) {
-                        self.typed_type_or_void(catch.first.as_ref(), first)?;
-                    }
-                    for ((bar, alternative), ty) in middle.iter().zip(alternatives.iter().skip(1)) {
-                        self.builder.add(SPACE_BREAK)?;
-                        self.token(&bar.token, ZERO, None)?;
-                        self.builder.add(SPACE)?;
-                        self.typed_type_or_void(alternative.as_ref(), ty)?;
-                    }
-                    self.builder.add(SPACE_BREAK)?;
-                    self.token(&last_bar.token, ZERO, None)?;
-                    self.builder.add(SPACE)?;
-                    for last in alternatives.iter().skip(catch.rest.len()) {
-                        self.typed_declared(Declared {
-                            kind: Declaration::Local,
-                            modifiers: None,
-                            ty: DeclaredTree::Kept(last_type.as_ref().into()),
-                            ty_node: last,
-                            varargs: None,
-                            name: Some(&catch.name),
-                            dimensions: &catch.dimensions,
-                            node: clause,
-                        })?;
-                    }
-                    self.builder.add(CLOSE)?;
-                    self.builder.add(CLOSE)?;
+                        field_annotation_direction(&catch.modifiers.modifiers),
+                    )),
+                    ty: DeclaredTree::Kept(catch.first.as_ref().into()),
+                    varargs: None,
+                    name: Some(&catch.name),
+                    dimensions: &catch.dimensions,
+                })?;
+                self.builder.add(CLOSE)?;
+            }
+            Some(((last_bar, last_type), middle)) => {
+                self.builder.add(OPEN_ZERO)?;
+                self.builder.add(OPEN_ZERO)?;
+                self.builder.add(Op::Sync(start))?;
+                let annotations =
+                    self.typed_modifiers(&catch.modifiers.modifiers, Direction::Horizontal, None)?;
+                self.inline_annotations(&annotations)?;
+                if !annotations.is_empty() {
+                    self.builder.add(FILL_SPACE)?;
                 }
+                self.typed_type_or_void(catch.first.as_ref())?;
+                for (bar, alternative) in middle {
+                    self.builder.add(SPACE_BREAK)?;
+                    self.token(&bar.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                    self.typed_type_or_void(alternative.as_ref())?;
+                }
+                self.builder.add(SPACE_BREAK)?;
+                self.token(&last_bar.token, ZERO, None)?;
+                self.builder.add(SPACE)?;
+                self.typed_declared(Declared {
+                    kind: Declaration::Local,
+                    modifiers: None,
+                    ty: DeclaredTree::Kept(last_type.as_ref().into()),
+                    varargs: None,
+                    name: Some(&catch.name),
+                    dimensions: &catch.dimensions,
+                })?;
+                self.builder.add(CLOSE)?;
+                self.builder.add(CLOSE)?;
             }
         }
         self.builder.add(CLOSE)?;
         self.token(&catch.close.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        for block in nodes.iter().skip(2 + catch.dimensions.len()) {
-            self.typed_block(
-                &catch.body,
-                block,
-                Collapse::Never,
-                BlankLine::Preserve,
-                trailing.clone(),
-            )?;
-        }
-        Ok(())
+        self.typed_block(&catch.body, Collapse::Never, BlankLine::Preserve, trailing)
     }
 
-    pub(super) fn typed_switch(
-        &mut self,
-        switch: &'a Switch,
-        selector: &'a Node,
-        block: &'a Node,
-    ) -> Result<(), Unformatted> {
+    pub(super) fn typed_switch(&mut self, switch: &'a Switch) -> Result<(), Unformatted> {
         self.token(&switch.keyword.token, ZERO, None)?;
         self.builder.add(SPACE)?;
         self.token(&switch.selector.open.token, ZERO, None)?;
         self.builder.add(Op::Header(HeaderMark::Start))?;
-        self.typed_expression(&switch.selector.expression, selector)?;
+        self.typed_expression(&switch.selector.expression)?;
         self.builder.add(Op::Header(HeaderMark::End))?;
         self.token(&switch.selector.close.token, ZERO, None)?;
         self.builder.add(SPACE)?;
         self.token(&switch.block.open.token, ZERO, Some(PLUS_TWO))?;
         self.builder.add(Op::BlankLine(BlankLine::No))?;
         self.builder.add(OPEN_PLUS_TWO)?;
-        let entries = block.children.iter().filter_map(NODE);
-        for (index, (entry, entry_node)) in switch.block.entries.iter().zip(entries).enumerate() {
+        for (index, entry) in switch.block.entries.iter().enumerate() {
             if index > 0 {
                 self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
             }
-            self.typed_case(entry, entry_node)?;
+            self.typed_case(entry)?;
         }
         self.builder.add(CLOSE)?;
         self.builder.add(FORCED)?;
@@ -2635,8 +2166,7 @@ impl<'a> Visitor<'a> {
         self.token(&switch.block.close.token, PLUS_FOUR, None)
     }
 
-    fn typed_case(&mut self, entry: &'a Entry, node: &'a Node) -> Result<(), Unformatted> {
-        let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
+    fn typed_case(&mut self, entry: &'a Entry) -> Result<(), Unformatted> {
         let label = match entry {
             Entry::Rule { label, .. } | Entry::Group { label, .. } => label,
         };
@@ -2649,64 +2179,41 @@ impl<'a> Visitor<'a> {
             Entry::Rule { .. } => self.builder.add(OPEN_PLUS_FOUR)?,
             Entry::Group { .. } => self.builder.add(OPEN_ZERO)?,
         }
-        for label_node in parts.iter().take(1) {
-            let mut nodes = label_node
-                .children
-                .iter()
-                .filter_map(NODE)
-                .filter(|child| child.kind != NodeKind::Guard);
-            match label {
-                Label::Default(keyword) => self.token(&keyword.token, ZERO, None)?,
-                Label::Case {
-                    keyword,
-                    labels,
-                    guard,
-                } => {
-                    self.token(&keyword.token, ZERO, None)?;
-                    self.builder.add(OPEN_ZERO)?;
+        match label {
+            Label::Default(keyword) => self.token(&keyword.token, ZERO, None)?,
+            Label::Case {
+                keyword,
+                labels,
+                guard,
+            } => {
+                self.token(&keyword.token, ZERO, None)?;
+                self.builder.add(OPEN_ZERO)?;
+                self.builder.add(SPACE)?;
+                let listed = std::iter::once((None, &labels.first)).chain(
+                    labels
+                        .rest
+                        .iter()
+                        .map(|(comma, label)| (Some(comma), label)),
+                );
+                for (comma, case) in listed {
+                    if let Some(comma) = comma {
+                        self.token(&comma.token, ZERO, None)?;
+                        self.builder.add(SPACE_BREAK)?;
+                    }
+                    match case {
+                        CaseLabel::Default(keyword) => self.token(&keyword.token, ZERO, None)?,
+                        CaseLabel::Null(constant) | CaseLabel::Constant(constant) => {
+                            self.typed_expression(constant)?;
+                        }
+                        CaseLabel::Pattern(pattern) => self.typed_pattern(pattern)?,
+                    }
+                }
+                self.builder.add(CLOSE)?;
+                if let Some(guard) = guard {
+                    self.builder.add(FILL_SPACE)?;
+                    self.token(&guard.keyword.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    let listed = std::iter::once((None, &labels.first)).chain(
-                        labels
-                            .rest
-                            .iter()
-                            .map(|(comma, label)| (Some(comma), label)),
-                    );
-                    for (comma, case) in listed {
-                        if let Some(comma) = comma {
-                            self.token(&comma.token, ZERO, None)?;
-                            self.builder.add(SPACE_BREAK)?;
-                        }
-                        match case {
-                            CaseLabel::Default(keyword) => {
-                                self.token(&keyword.token, ZERO, None)?
-                            }
-                            CaseLabel::Null(constant) | CaseLabel::Constant(constant) => {
-                                for label in nodes.by_ref().take(1) {
-                                    self.typed_expression(constant, label)?;
-                                }
-                            }
-                            CaseLabel::Pattern(pattern) => {
-                                for label in nodes.by_ref().take(1) {
-                                    self.typed_pattern(pattern, label)?;
-                                }
-                            }
-                        }
-                    }
-                    self.builder.add(CLOSE)?;
-                    for (guard, guard_node) in guard.iter().zip(
-                        label_node
-                            .children
-                            .iter()
-                            .filter_map(NODE)
-                            .filter(|child| child.kind == NodeKind::Guard),
-                    ) {
-                        self.builder.add(FILL_SPACE)?;
-                        self.token(&guard.keyword.token, ZERO, None)?;
-                        self.builder.add(SPACE)?;
-                        for condition in guard_node.children.iter().filter_map(NODE) {
-                            self.typed_expression(&guard.condition, condition)?;
-                        }
-                    }
+                    self.typed_expression(&guard.condition)?;
                 }
             }
         }
@@ -2716,49 +2223,37 @@ impl<'a> Visitor<'a> {
             } => {
                 self.token(&colon.token, ZERO, None)?;
                 self.builder.add(OPEN_PLUS_TWO)?;
-                self.typed_statements(statements, parts.iter().copied().skip(1))?;
+                self.typed_statements(statements)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)
             }
             Entry::Rule { arrow, body, .. } => {
                 self.builder.add(SPACE)?;
                 self.token(&arrow.token, ZERO, None)?;
-                for body_node in parts.iter().skip(1).take(1) {
-                    match body {
-                        RuleBody::Block(block) => {
-                            self.builder.add(CLOSE)?;
-                            self.builder.add(SPACE)?;
-                            self.typed_block(
-                                block,
-                                body_node,
-                                Collapse::Empty,
-                                BlankLine::No,
-                                BlankLine::No,
-                            )?;
-                        }
-                        RuleBody::Expression {
-                            expression: StatementExpression(value),
-                            semicolon,
-                        }
-                        | RuleBody::Value { value, semicolon } => {
-                            self.builder.add(SPACE_BREAK)?;
-                            for expression in body_node.children.iter().filter_map(NODE) {
-                                self.typed_expression(value, expression)?;
-                            }
-                            self.builder.add(CLOSE)?;
-                            self.token(&semicolon.token, ZERO, None)?;
-                        }
-                        RuleBody::Throw(thrown) => {
-                            self.builder.add(SPACE_BREAK)?;
-                            self.builder.add(Op::Sync(thrown.keyword.token.start))?;
-                            self.token(&thrown.keyword.token, ZERO, None)?;
-                            self.builder.add(SPACE)?;
-                            for value in body_node.children.iter().filter_map(NODE) {
-                                self.typed_expression(&thrown.value, value)?;
-                            }
-                            self.token(&thrown.semicolon.token, ZERO, None)?;
-                            self.builder.add(CLOSE)?;
-                        }
+                match body {
+                    RuleBody::Block(block) => {
+                        self.builder.add(CLOSE)?;
+                        self.builder.add(SPACE)?;
+                        self.typed_block(block, Collapse::Empty, BlankLine::No, BlankLine::No)?;
+                    }
+                    RuleBody::Expression {
+                        expression: StatementExpression(value),
+                        semicolon,
+                    }
+                    | RuleBody::Value { value, semicolon } => {
+                        self.builder.add(SPACE_BREAK)?;
+                        self.typed_expression(value)?;
+                        self.builder.add(CLOSE)?;
+                        self.token(&semicolon.token, ZERO, None)?;
+                    }
+                    RuleBody::Throw(thrown) => {
+                        self.builder.add(SPACE_BREAK)?;
+                        self.builder.add(Op::Sync(thrown.keyword.token.start))?;
+                        self.token(&thrown.keyword.token, ZERO, None)?;
+                        self.builder.add(SPACE)?;
+                        self.typed_expression(&thrown.value)?;
+                        self.token(&thrown.semicolon.token, ZERO, None)?;
+                        self.builder.add(CLOSE)?;
                     }
                 }
                 Ok(())
@@ -2770,16 +2265,14 @@ impl<'a> Visitor<'a> {
         &mut self,
         direction: Direction,
         variable: &'a LocalVariable,
-        node: &'a Node,
         trailing: &'a Lexeme,
     ) -> Result<(), Unformatted> {
-        let fragments = local_fragments(variable, node);
+        let fragments = local_fragments(variable);
         match fragments.as_slice() {
             [fragment] => self.typed_declare_one(
                 Declaration::Local,
                 direction,
                 variable,
-                node,
                 *fragment,
                 Some(trailing),
             ),
@@ -2788,55 +2281,46 @@ impl<'a> Visitor<'a> {
                     LocalModifiers::Absent => &[],
                     LocalModifiers::Read(modifiers) => &modifiers.modifiers,
                 };
-                for (modifiers, ty) in node
-                    .children
-                    .iter()
-                    .filter_map(NODE)
-                    .zip(node.children.iter().filter_map(NODE).skip(1))
-                    .take(1)
-                {
-                    self.builder.add(OPEN_ZERO)?;
-                    let annotations =
-                        self.typed_modifiers(typed_modifiers, modifiers, direction, None)?;
-                    self.inline_annotations(&annotations)?;
-                    if !annotations.is_empty() {
-                        self.builder.add(FILL_SPACE)?;
+                self.builder.add(OPEN_ZERO)?;
+                let annotations = self.typed_modifiers(typed_modifiers, direction, None)?;
+                self.inline_annotations(&annotations)?;
+                if !annotations.is_empty() {
+                    self.builder.add(FILL_SPACE)?;
+                }
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.builder.add(OPEN_ZERO)?;
+                self.local_type(&variable.ty)?;
+                for (index, fragment) in fragments.iter().enumerate() {
+                    if let Some(comma) = fragment.comma {
+                        self.token(&comma.token, ZERO, None)?;
                     }
-                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    self.builder.add(SPACE_BREAK)?;
                     self.builder.add(OPEN_ZERO)?;
-                    self.local_type(&variable.ty, ty)?;
-                    for (index, fragment) in fragments.iter().enumerate() {
-                        if let Some(comma) = fragment.comma {
-                            self.token(&comma.token, ZERO, None)?;
-                        }
+                    self.token(&fragment.declarator.name.token, ZERO, None)?;
+                    self.typed_dimensions(&fragment.declarator.dimensions)?;
+                    if let Some((equals, value)) = fragment.initializer {
+                        self.builder.add(SPACE)?;
+                        self.token(&equals.token, ZERO, None)?;
+                        self.builder.add(OPEN_PLUS_FOUR)?;
                         self.builder.add(SPACE_BREAK)?;
-                        self.builder.add(OPEN_ZERO)?;
-                        self.token(&fragment.declarator.name.token, ZERO, None)?;
-                        self.typed_dimensions(&fragment.declarator.dimensions, fragment.node)?;
-                        if let Some((equals, value)) = fragment.initializer {
-                            self.builder.add(SPACE)?;
-                            self.token(&equals.token, ZERO, None)?;
-                            self.builder.add(OPEN_PLUS_FOUR)?;
-                            self.builder.add(SPACE_BREAK)?;
-                            match value {
-                                Value::Array(array, value) => {
-                                    self.typed_array_initializer(array, value, None)?;
-                                }
-                                Value::Expression(expression, value) => {
-                                    self.typed_expression(expression, value)?;
-                                }
+                        match value {
+                            Value::Array(array) => {
+                                self.typed_array_initializer(array, None)?;
                             }
-                            self.builder.add(CLOSE)?;
+                            Value::Expression(expression) => {
+                                self.typed_expression(expression)?;
+                            }
                         }
                         self.builder.add(CLOSE)?;
-                        if index == 0 {
-                            self.builder.add(CLOSE)?;
-                        }
                     }
                     self.builder.add(CLOSE)?;
-                    self.token(&trailing.token, ZERO, None)?;
-                    self.builder.add(CLOSE)?;
+                    if index == 0 {
+                        self.builder.add(CLOSE)?;
+                    }
                 }
+                self.builder.add(CLOSE)?;
+                self.token(&trailing.token, ZERO, None)?;
+                self.builder.add(CLOSE)?;
                 Ok(())
             }
         }
@@ -2847,7 +2331,6 @@ impl<'a> Visitor<'a> {
         declaration: Declaration,
         direction: Direction,
         variable: &'a LocalVariable,
-        node: &'a Node,
         fragment: Fragment<'a>,
         trailing: Option<&'a Lexeme>,
     ) -> Result<(), Unformatted> {
@@ -2855,112 +2338,100 @@ impl<'a> Visitor<'a> {
             LocalModifiers::Absent => &[],
             LocalModifiers::Read(modifiers) => &modifiers.modifiers,
         };
-        for (modifiers, ty) in node
-            .children
+        let type_break = self.builder.tag();
+        let annotation_break = self.builder.tag();
+        let annotated = self
+            .split_modifiers(typed_modifiers)
+            .0
             .iter()
-            .filter_map(NODE)
-            .zip(node.children.iter().filter_map(NODE).skip(1))
-            .take(1)
-        {
-            let type_break = self.builder.tag();
-            let annotation_break = self.builder.tag();
-            let annotated = self
-                .split_modifiers(typed_modifiers)
-                .0
-                .iter()
-                .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
-                .count()
-                > 0;
-            match (declaration, annotated) {
-                (Declaration::Parameter, true) => self.builder.add(OPEN_PLUS_FOUR)?,
-                (Declaration::Parameter | Declaration::Local, _) => {
-                    self.builder.add(OPEN_ZERO)?;
+            .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
+            .count()
+            > 0;
+        match (declaration, annotated) {
+            (Declaration::Parameter, true) => self.builder.add(OPEN_PLUS_FOUR)?,
+            (Declaration::Parameter | Declaration::Local, _) => {
+                self.builder.add(OPEN_ZERO)?;
+            }
+        }
+        let annotations =
+            self.typed_modifiers(typed_modifiers, direction, Some(annotation_break))?;
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        self.builder.add(OPEN_ZERO)?;
+        self.builder.add(OPEN_ZERO)?;
+        self.inline_annotations(&annotations)?;
+        if !annotations.is_empty() {
+            self.builder.add(FILL_SPACE)?;
+        }
+        match &variable.ty {
+            TypeOrVoid::Type(Type {
+                base:
+                    Base {
+                        kind:
+                            BaseKind::Class(ClassType {
+                                name:
+                                    TypeName {
+                                        lexeme,
+                                        kind: NameKind::Var,
+                                    },
+                                ..
+                            }),
+                        ..
+                    },
+                ..
+            }) if &self.source
+                [fragment.declarator.name.token.start..fragment.declarator.name.token.end]
+                != "var" =>
+            {
+                self.token(&lexeme.token, ZERO, None)?;
+            }
+            local => self.local_type(local)?,
+        }
+        self.builder.add(CLOSE)?;
+        self.builder.add(Op::Break {
+            mode: BreakMode::Fill,
+            flat: " ",
+            plus_indent: ZERO,
+            tag: Some(type_break),
+        })?;
+        self.builder.add(Op::Open(Indent::If(
+            type_break,
+            Box::new(PLUS_FOUR),
+            Box::new(ZERO),
+        )))?;
+        self.token(&fragment.declarator.name.token, ZERO, None)?;
+        self.typed_dimensions(&fragment.declarator.dimensions)?;
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
+        if let Some((equals, value)) = fragment.initializer {
+            self.builder.add(SPACE)?;
+            self.token(&equals.token, ZERO, None)?;
+            match value {
+                Value::Array(array) => {
+                    self.builder.add(Op::Open(MINUS_FOUR))?;
+                    self.builder.add(SPACE)?;
+                    self.typed_array_initializer(array, None)?;
+                }
+                Value::Expression(expression) => {
+                    self.builder.add(Op::Open(Indent::If(
+                        type_break,
+                        Box::new(PLUS_FOUR),
+                        Box::new(ZERO),
+                    )))?;
+                    self.builder.add(FILL_SPACE)?;
+                    self.typed_expression(expression)?;
                 }
             }
-            let annotations = self.typed_modifiers(
-                typed_modifiers,
-                modifiers,
-                direction,
-                Some(annotation_break),
-            )?;
-            self.builder.add(OPEN_PLUS_FOUR)?;
-            self.builder.add(OPEN_ZERO)?;
-            self.builder.add(OPEN_ZERO)?;
-            self.inline_annotations(&annotations)?;
-            if !annotations.is_empty() {
-                self.builder.add(FILL_SPACE)?;
-            }
-            match &variable.ty {
-                TypeOrVoid::Type(Type {
-                    base:
-                        Base {
-                            kind:
-                                BaseKind::Class(ClassType {
-                                    name:
-                                        TypeName {
-                                            lexeme,
-                                            kind: NameKind::Var,
-                                        },
-                                    ..
-                                }),
-                            ..
-                        },
-                    ..
-                }) if &self.source
-                    [fragment.declarator.name.token.start..fragment.declarator.name.token.end]
-                    != "var" =>
-                {
-                    self.token(&lexeme.token, ZERO, None)?;
-                }
-                local => self.local_type(local, ty)?,
-            }
-            self.builder.add(CLOSE)?;
-            self.builder.add(Op::Break {
-                mode: BreakMode::Fill,
-                flat: " ",
-                plus_indent: ZERO,
-                tag: Some(type_break),
-            })?;
-            self.builder.add(Op::Open(Indent::If(
-                type_break,
-                Box::new(PLUS_FOUR),
-                Box::new(ZERO),
-            )))?;
-            self.token(&fragment.declarator.name.token, ZERO, None)?;
-            self.typed_dimensions(&fragment.declarator.dimensions, fragment.node)?;
-            self.builder.add(CLOSE)?;
-            self.builder.add(CLOSE)?;
-            if let Some((equals, value)) = fragment.initializer {
-                self.builder.add(SPACE)?;
-                self.token(&equals.token, ZERO, None)?;
-                match value {
-                    Value::Array(array, value) => {
-                        self.builder.add(Op::Open(MINUS_FOUR))?;
-                        self.builder.add(SPACE)?;
-                        self.typed_array_initializer(array, value, None)?;
-                    }
-                    Value::Expression(expression, value) => {
-                        self.builder.add(Op::Open(Indent::If(
-                            type_break,
-                            Box::new(PLUS_FOUR),
-                            Box::new(ZERO),
-                        )))?;
-                        self.builder.add(FILL_SPACE)?;
-                        self.typed_expression(expression, value)?;
-                    }
-                }
-                self.builder.add(CLOSE)?;
-            }
-            if let Some(trailing) = trailing {
-                self.token(&trailing.token, ZERO, None)?;
-            }
-            self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
         }
+        if let Some(trailing) = trailing {
+            self.token(&trailing.token, ZERO, None)?;
+        }
+        self.builder.add(CLOSE)?;
+        self.builder.add(CLOSE)?;
         Ok(())
     }
 
-    fn local_type(&mut self, ty: &'a TypeOrVoid, node: &'a Node) -> Result<(), Unformatted> {
+    fn local_type(&mut self, ty: &'a TypeOrVoid) -> Result<(), Unformatted> {
         match ty {
             TypeOrVoid::Type(Type {
                 base:
@@ -2981,16 +2452,12 @@ impl<'a> Visitor<'a> {
             }) if annotations.is_empty() && members.is_empty() => {
                 self.token(&lexeme.token, ZERO, None)
             }
-            TypeOrVoid::Type(ty) => self.field_type(ty, node),
-            void @ TypeOrVoid::Void { .. } => self.typed_type_or_void(void, node),
+            TypeOrVoid::Type(ty) => self.field_type(ty),
+            void @ TypeOrVoid::Void { .. } => self.typed_type_or_void(void),
         }
     }
 
-    fn typed_resources(
-        &mut self,
-        resources: &'a Resources,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    fn typed_resources(&mut self, resources: &'a Resources) -> Result<(), Unformatted> {
         let listed: Vec<(Option<&'a Lexeme>, &'a Resource)> =
             std::iter::once((None, &resources.first))
                 .chain(
@@ -3007,11 +2474,7 @@ impl<'a> Visitor<'a> {
             false => self.builder.add(OPEN_ZERO)?,
         }
         self.builder.add(Op::Fence)?;
-        for (index, ((semicolon, resource), resource_node)) in listed
-            .iter()
-            .zip(node.children.iter().filter_map(NODE))
-            .enumerate()
-        {
+        for (index, (semicolon, resource)) in listed.iter().enumerate() {
             if let Some(semicolon) = semicolon {
                 self.token(&semicolon.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
@@ -3025,32 +2488,20 @@ impl<'a> Visitor<'a> {
                         LocalModifiers::Absent => &[],
                         LocalModifiers::Read(modifiers) => &modifiers.modifiers,
                     };
-                    for (_, fragment) in resource_node
-                        .children
-                        .iter()
-                        .filter_map(NODE)
-                        .zip(local_fragments(variable, resource_node))
-                    {
+                    for fragment in local_fragments(variable) {
                         self.typed_declare_one(
                             Declaration::Parameter,
                             field_annotation_direction(modifiers),
                             variable,
-                            resource_node,
                             fragment,
                             None,
                         )?;
                     }
                 }
-                Resource::Expression(expression) => {
-                    for expression_node in resource_node.children.iter().filter_map(NODE) {
-                        self.typed_expression(expression, expression_node)?;
-                    }
-                }
+                Resource::Expression(expression) => self.typed_expression(expression)?,
                 Resource::Type(class) => {
-                    for expression in resource_node.children.iter().filter_map(NODE) {
-                        self.builder.add(Op::Sync(class.name.lexeme.token.start))?;
-                        self.typed_class(TypeAnnotations::Own(&[]), class, expression)?;
-                    }
+                    self.builder.add(Op::Sync(class.name.lexeme.token.start))?;
+                    self.typed_class(Vec::new(), class)?;
                 }
             }
         }
@@ -3067,19 +2518,13 @@ impl<'a> Visitor<'a> {
     fn typed_expressions(
         &mut self,
         expressions: &'a StatementExpressions,
-        node: &'a Node,
         separator: Op<'static>,
     ) -> Result<(), Unformatted> {
-        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        for first in nodes.iter().take(1) {
-            self.typed_expression(&expressions.first.0, first)?;
-        }
-        for ((comma, expression), expression_node) in
-            expressions.rest.iter().zip(nodes.iter().skip(1))
-        {
+        self.typed_expression(&expressions.first.0)?;
+        for (comma, expression) in &expressions.rest {
             self.token(&comma.token, ZERO, None)?;
             self.builder.add(separator.clone())?;
-            self.typed_expression(&expression.0, expression_node)?;
+            self.typed_expression(&expression.0)?;
         }
         Ok(())
     }
@@ -3087,7 +2532,6 @@ impl<'a> Visitor<'a> {
     fn typed_embedded(
         &mut self,
         statement: &'a EmbeddedStatement,
-        node: &'a Node,
         collapse: Collapse,
         trailing: BlankLine,
     ) -> Result<(), Unformatted> {
@@ -3096,29 +2540,25 @@ impl<'a> Visitor<'a> {
                 Simple::Block(block) => {
                     self.builder.add(Op::Sync(block.open.token.start))?;
                     self.builder.add(SPACE)?;
-                    self.typed_block(block, node, collapse, BlankLine::Preserve, trailing)
+                    self.typed_block(block, collapse, BlankLine::Preserve, trailing)
                 }
                 other => {
                     self.builder.add(OPEN_PLUS_TWO)?;
                     self.builder.add(SPACE_BREAK)?;
-                    self.typed_simple(other, node)?;
+                    self.typed_simple(other)?;
                     self.builder.add(CLOSE)
                 }
             },
             EmbeddedStatement::Executable(executable) => {
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.builder.add(SPACE_BREAK)?;
-                self.typed_executable(executable, node)?;
+                self.typed_executable(executable)?;
                 self.builder.add(CLOSE)
             }
         }
     }
 
-    fn typed_executable(
-        &mut self,
-        executable: &'a Executable,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    fn typed_executable(&mut self, executable: &'a Executable) -> Result<(), Unformatted> {
         match executable {
             Executable::Expression {
                 expression,
@@ -3127,9 +2567,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(Op::Sync(
                     operation_start(&expression.0.target.condition).start,
                 ))?;
-                for expression_node in node.children.iter().filter_map(NODE) {
-                    self.typed_expression(&expression.0, expression_node)?;
-                }
+                self.typed_expression(&expression.0)?;
                 self.token(&semicolon.token, ZERO, None)
             }
             Executable::Labeled(labeled) => {
@@ -3139,15 +2577,10 @@ impl<'a> Visitor<'a> {
                 self.token(&labeled.colon.token, ZERO, None)?;
                 self.builder.add(FORCED)?;
                 self.builder.add(CLOSE)?;
-                for embedded in node.children.iter().filter_map(NODE).take(1) {
-                    match &labeled.statement {
-                        EmbeddedStatement::Simple(simple) => self.typed_simple(simple, embedded)?,
-                        EmbeddedStatement::Executable(executable) => {
-                            self.typed_executable(executable, embedded)?;
-                        }
-                    }
+                match &labeled.statement {
+                    EmbeddedStatement::Simple(simple) => self.typed_simple(simple),
+                    EmbeddedStatement::Executable(executable) => self.typed_executable(executable),
                 }
-                Ok(())
             }
         }
     }
@@ -3158,31 +2591,23 @@ impl<'a> Visitor<'a> {
     )]
     fn typed_clauses(
         typed: &'a If,
-        node: &'a Node,
     ) -> (
-        Vec<(&'a Lexeme, &'a If, &'a Node)>,
-        Option<(&'a Lexeme, &'a EmbeddedStatement, &'a Node)>,
+        Vec<(&'a Lexeme, &'a If)>,
+        Option<(&'a Lexeme, &'a EmbeddedStatement)>,
     ) {
-        let otherwise = typed
-            .otherwise
-            .iter()
-            .zip(node.children.iter().filter_map(NODE).skip(2))
-            .next();
-        match otherwise {
-            Some(((word, EmbeddedStatement::Simple(chained)), chained_node))
+        match &typed.otherwise {
+            Some((word, EmbeddedStatement::Simple(chained)))
                 if let Simple::If(chained) = chained.as_ref() =>
             {
-                let (rest, last) = Self::typed_clauses(chained, chained_node);
+                let (rest, last) = Self::typed_clauses(chained);
                 (
-                    std::iter::once((word, chained.as_ref(), chained_node))
+                    std::iter::once((word, chained.as_ref()))
                         .chain(rest)
                         .collect(),
                     last,
                 )
             }
-            Some(((word, otherwise), otherwise_node)) => {
-                (Vec::new(), Some((word, otherwise, otherwise_node)))
-            }
+            Some((word, otherwise)) => (Vec::new(), Some((word, otherwise))),
             None => (Vec::new(), None),
         }
     }
@@ -3192,29 +2617,20 @@ impl<'a> Visitor<'a> {
         typed_modifiers: &'a [Modifier],
         parameters: Option<&'a TypeParameters>,
         block: &'a Block,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
-        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        for modifiers in nodes.iter().take(1) {
-            let annotations = self.typed_modifiers(
-                leading_modifiers(typed_modifiers, parameters),
-                modifiers,
-                Direction::Vertical,
-                None,
-            )?;
-            self.vertical_annotations(&annotations)?;
-        }
+        let annotations = self.typed_modifiers(
+            leading_modifiers(typed_modifiers, parameters),
+            Direction::Vertical,
+            None,
+        )?;
+        self.vertical_annotations(&annotations)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         let before_name = self.builder.tag();
         let before_type = self.builder.tag();
         self.builder.add(OPEN_ZERO)?;
-        for (parameters, parameters_node) in parameters.iter().zip(
-            nodes
-                .iter()
-                .filter(|child| child.kind == NodeKind::TypeParameters),
-        ) {
+        if let Some(parameters) = parameters {
             self.token(&parameters.open.token, ZERO, None)?;
-            self.typed_type_parameters(parameters, parameters_node, PLUS_FOUR)?;
+            self.typed_type_parameters(parameters, PLUS_FOUR)?;
             self.builder.add(Op::Break {
                 mode: BreakMode::Fill,
                 flat: " ",
@@ -3258,12 +2674,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.builder.add(FORCED)?;
                 self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
-                for body in nodes.iter().filter(|child| child.kind == NodeKind::Block) {
-                    self.typed_statements(
-                        &block.statements,
-                        body.children.iter().filter_map(NODE),
-                    )?;
-                }
+                self.typed_statements(&block.statements)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(FORCED)?;
                 self.builder.add(Op::BlankLine(BlankLine::No))?;
@@ -3272,76 +2683,25 @@ impl<'a> Visitor<'a> {
         self.token(&block.close.token, PLUS_TWO, None)
     }
 
-    fn typed_method(
-        &mut self,
-        method: &'a Method,
-        appended: Appended,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    fn typed_method(&mut self, method: &'a Method, appended: Appended) -> Result<(), Unformatted> {
         self.markdown_javadoc(method_start(method))?;
-        let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        let of = |kind: NodeKind| {
-            nodes
-                .iter()
-                .copied()
-                .filter(move |child| child.kind == kind)
-        };
-        let return_type = match &method.returns {
+        let returned = match &method.returns {
             Returns::Constructor => None,
             Returns::Void { keyword, .. } => Some(ReturnType::Void(keyword)),
             Returns::Value(ty) => Some(ReturnType::Value(ty)),
         };
-        let returned: Vec<(ReturnType<'a>, &'a Node)> = return_type
-            .into_iter()
-            .zip(
-                nodes
-                    .iter()
-                    .copied()
-                    .skip(1 + method.parameters.iter().count()),
-            )
-            .collect();
         let own_typed: &'a [Annotation] = match &method.returns {
             Returns::Void { annotations, .. } => annotations,
             Returns::Value(ty) => &ty.base.annotations,
             Returns::Constructor => &[],
         };
         let own = own_typed.len();
-        let type_annotations: Vec<(&'a Annotation, &'a Node)> = nodes
-            .iter()
-            .take(1)
-            .map(|modifiers| {
-                self.typed_modifiers(
-                    leading_modifiers(&method.modifiers.modifiers, method.parameters.as_ref()),
-                    modifiers,
-                    Direction::Vertical,
-                    None,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?
-            .concat();
-        let arrayed = match &method.returns {
-            Returns::Value(ty) => !ty.dimensions.is_empty(),
-            Returns::Constructor | Returns::Void { .. } => false,
-        };
-        let bases: Vec<&'a Node> = returned
-            .iter()
-            .map(|&(_, ty)| {
-                ty.children
-                    .iter()
-                    .filter_map(NODE)
-                    .next()
-                    .filter(|_| arrayed)
-                    .unwrap_or(ty)
-            })
-            .collect();
-        let own_annotations: Vec<(&'a Annotation, &'a Node)> = bases
-            .iter()
-            .flat_map(|base| {
-                own_typed
-                    .iter()
-                    .zip(base.children.iter().take(own).filter_map(NODE))
-            })
-            .collect();
+        let type_annotations = self.typed_modifiers(
+            leading_modifiers(&method.modifiers.modifiers, method.parameters.as_ref()),
+            Direction::Vertical,
+            None,
+        )?;
+        let own_annotations: Vec<&'a Annotation> = own_typed.iter().collect();
         let (leading, return_annotations) = match (&method.parameters, &method.returns, own) {
             (_, Returns::Constructor, _) => {
                 self.vertical_annotations(&type_annotations)?;
@@ -3365,16 +2725,14 @@ impl<'a> Visitor<'a> {
         self.builder.add(OPEN_ZERO)?;
         self.inline_annotations(&leading)?;
         let after_parameters = !leading.is_empty() || method.parameters.is_some();
-        for (parameters, parameters_node) in
-            method.parameters.iter().zip(of(NodeKind::TypeParameters))
-        {
+        if let Some(parameters) = &method.parameters {
             if !leading.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
             self.token(&parameters.open.token, ZERO, None)?;
-            self.typed_type_parameters(parameters, parameters_node, PLUS_FOUR)?;
+            self.typed_type_parameters(parameters, PLUS_FOUR)?;
         }
-        for (&(returns, ty), &base) in returned.iter().zip(&bases) {
+        if let Some(returns) = returned {
             if after_parameters {
                 self.builder.add(Op::Break {
                     mode: BreakMode::Fill,
@@ -3407,7 +2765,7 @@ impl<'a> Visitor<'a> {
                     1..,
                 ) => {
                     self.token(&keyword.token, ZERO, None)?;
-                    self.typed_dimensions(dimensions, ty)?;
+                    self.typed_dimensions(dimensions)?;
                 }
                 (
                     ReturnType::Value(Type {
@@ -3421,24 +2779,13 @@ impl<'a> Visitor<'a> {
                     1..,
                 ) => {
                     let name = &class.name.lexeme.token;
-                    self.class_members(
-                        Class::Names(name, Vec::new()),
-                        class,
-                        base.children.iter().filter_map(NODE).skip(own),
-                        base,
-                        name.start,
-                    )?;
-                    self.typed_dimensions(dimensions, ty)?;
+                    self.class_members(Class::Names(name, Vec::new()), class, name.start)?;
+                    self.typed_dimensions(dimensions)?;
                 }
-                (ReturnType::Value(value), _) => match value.dimensions.is_empty() {
-                    true => self.typed_base(&value.base, ty)?,
-                    false => {
-                        for base in ty.children.iter().filter_map(NODE).take(1) {
-                            self.typed_base(&value.base, base)?;
-                        }
-                        self.typed_dimensions(&value.dimensions, ty)?;
-                    }
-                },
+                (ReturnType::Value(value), _) => {
+                    self.typed_base(&value.base)?;
+                    self.typed_dimensions(&value.dimensions)?;
+                }
                 (ReturnType::Void(keyword), 0) => {
                     self.builder.add(Op::Sync(keyword.token.start))?;
                     self.token(&keyword.token, ZERO, None)?;
@@ -3446,7 +2793,7 @@ impl<'a> Visitor<'a> {
             }
             self.builder.add(CLOSE)?;
         }
-        if after_parameters || !returned.is_empty() {
+        if after_parameters || returned.is_some() {
             self.builder.add(Op::Break {
                 mode: BreakMode::Fill,
                 flat: " ",
@@ -3454,7 +2801,7 @@ impl<'a> Visitor<'a> {
                 tag: Some(before_name),
             })?;
         }
-        if returned.is_empty() {
+        if returned.is_none() {
             self.builder.add(OPEN_ZERO)?;
         }
         match method.returns {
@@ -3488,57 +2835,40 @@ impl<'a> Visitor<'a> {
             Box::new(ZERO),
         )))?;
         self.builder.add(OPEN_ZERO)?;
-        for formals in
-            of(NodeKind::FormalParameters).filter(|_| method.formals.parameters.is_some())
-        {
+        if method.formals.parameters.is_some() {
             self.builder.add(FILL)?;
-            self.typed_formals(&method.formals.parameters, formals)?;
+            self.typed_formals(&method.formals.parameters)?;
         }
         self.token(&method.formals.close.token, ZERO, None)?;
-        let dimensions = node
-            .children
-            .iter()
-            .position(|child| matches!(child, Element::Node(dimension) if dimension.kind == NodeKind::Dimension))
-            .map_or(&node.children[..0], |start| {
-                &node.children[start..start + method.dimensions.len()]
-            });
-        self.dimensions(dimensions)?;
-        for ((keyword, first, rest), clause) in method.throws.iter().zip(of(NodeKind::ThrowsClause))
-        {
-            let types: Vec<&'a Node> = clause.children.iter().filter_map(NODE).collect();
+        self.typed_dimensions(&method.dimensions)?;
+        if let Some((keyword, first, rest)) = &method.throws {
             self.builder.add(FILL_SPACE)?;
             self.builder.add(OPEN_PLUS_FOUR)?;
             self.token(&keyword.token, ZERO, None)?;
             self.builder.add(FILL_SPACE)?;
-            for ty in types.iter().take(1) {
-                self.typed_type(first, ty)?;
-            }
-            for ((comma, typed), ty) in rest.iter().zip(types.iter().skip(1)) {
+            self.typed_type(first)?;
+            for (comma, typed) in rest {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
-                self.typed_type(typed, ty)?;
+                self.typed_type(typed)?;
             }
             self.builder.add(CLOSE)?;
         }
         if let Body::Default { keyword, value, .. } = &method.body {
-            for default in of(NodeKind::DefaultValue) {
-                for element in default.children.iter().filter_map(NODE) {
+            self.builder.add(SPACE)?;
+            self.token(&keyword.token, ZERO, None)?;
+            match value {
+                ElementValue::Array { .. } => {
+                    self.builder.add(Op::Open(MINUS_FOUR))?;
                     self.builder.add(SPACE)?;
-                    self.token(&keyword.token, ZERO, None)?;
-                    match value {
-                        ElementValue::Array { .. } => {
-                            self.builder.add(Op::Open(MINUS_FOUR))?;
-                            self.builder.add(SPACE)?;
-                        }
-                        ElementValue::Annotation(_) | ElementValue::Expression(_) => {
-                            self.builder.add(OPEN_ZERO)?;
-                            self.builder.add(FILL_SPACE)?;
-                        }
-                    }
-                    self.typed_element_value(value, element, None)?;
-                    self.builder.add(CLOSE)?;
+                }
+                ElementValue::Annotation(_) | ElementValue::Expression(_) => {
+                    self.builder.add(OPEN_ZERO)?;
+                    self.builder.add(FILL_SPACE)?;
                 }
             }
+            self.typed_element_value(value, None)?;
+            self.builder.add(CLOSE)?;
         }
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
@@ -3554,12 +2884,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(OPEN_PLUS_TWO)?;
                         self.builder.add(FORCED)?;
                         self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
-                        for body in of(NodeKind::Block) {
-                            self.typed_statements(
-                                &block.statements,
-                                body.children.iter().filter_map(NODE),
-                            )?;
-                        }
+                        self.typed_statements(&block.statements)?;
                         self.builder.add(CLOSE)?;
                         self.builder.add(FORCED)?;
                         self.builder.add(Op::BlankLine(BlankLine::No))?;
@@ -3572,21 +2897,6 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)
             }
         }
-    }
-
-    pub(super) fn dimensions(&mut self, dims: &'a [Element]) -> Result<(), Unformatted> {
-        for dim in dims {
-            let Element::Node(dim) = dim else {
-                return Err(Unformatted::Deferred);
-            };
-            let [Element::Token(open), Element::Token(close)] = dim.children.as_slice() else {
-                return Err(Unformatted::Deferred);
-            };
-            self.builder.add(FILL)?;
-            self.token(open, ZERO, None)?;
-            self.token(close, ZERO, None)?;
-        }
-        Ok(())
     }
 }
 

@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
-use super::declarations::{Declaration, NODE};
+use super::declarations::Declaration;
 use super::ends::{named_end, type_end};
 use super::types::{annotated_start, base_start};
 use super::{
@@ -10,7 +10,6 @@ use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::{Referenced, TestedType, TypeRest};
 use crate::parser::modifiers::{Annotation, Modifier};
-use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{
     Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeArguments, TypeName, TypeOrVoid,
 };
@@ -205,23 +204,19 @@ impl<'a> DeclaredTree<'a> {
 
 pub(super) struct Declared<'a> {
     pub(super) kind: Declaration,
-    pub(super) modifiers: Option<(&'a [Modifier], &'a Node, Direction)>,
+    pub(super) modifiers: Option<(&'a [Modifier], Direction)>,
     pub(super) ty: DeclaredTree<'a>,
-    pub(super) ty_node: &'a Node,
     pub(super) varargs: Option<(&'a [Annotation], &'a Lexeme)>,
     pub(super) name: Option<&'a Lexeme>,
     pub(super) dimensions: &'a [Dimension],
-    pub(super) node: &'a Node,
 }
 
 impl<'a> Visitor<'a> {
     pub(super) fn typed_declared(&mut self, declared: Declared<'a>) -> Result<(), Unformatted> {
-        let ty = declared.ty_node;
-        let node = declared.node;
         {
             let type_break = self.builder.tag();
             let annotation_break = self.builder.tag();
-            let annotated = declared.modifiers.is_some_and(|(typed, _, _)| {
+            let annotated = declared.modifiers.is_some_and(|(typed, _)| {
                 self.split_modifiers(typed)
                     .0
                     .iter()
@@ -234,8 +229,8 @@ impl<'a> Visitor<'a> {
                 }
             }
             let annotations = match declared.modifiers {
-                Some((typed, modifiers, direction)) => {
-                    self.typed_modifiers(typed, modifiers, direction, Some(annotation_break))?
+                Some((typed, direction)) => {
+                    self.typed_modifiers(typed, direction, Some(annotation_break))?
                 }
                 None => Vec::new(),
             };
@@ -243,7 +238,7 @@ impl<'a> Visitor<'a> {
                 .name
                 .is_some_and(|name| &self.source[name.token.start..name.token.end] == "var");
             let (typed, trailing) = match declared.ty {
-                DeclaredTree::Kept(ty) => (Some(ty), (declared.dimensions, node)),
+                DeclaredTree::Kept(ty) => (Some(ty), declared.dimensions),
                 DeclaredTree::Dropped(
                     head @ DeclaredHead::Type(Type {
                         base:
@@ -258,24 +253,15 @@ impl<'a> Visitor<'a> {
                             },
                         dimensions,
                     }),
-                ) if members.is_empty() && dimensions.is_empty() => (
-                    Some(DeclaredType::Selected(head)),
-                    (declared.dimensions, node),
-                ),
-                DeclaredTree::Dropped(head) if !named_var => (
-                    Some(DeclaredType::Selected(head)),
-                    (declared.dimensions, node),
-                ),
-                DeclaredTree::Dropped(head) => {
-                    let (dropped, depth) = match head {
-                        DeclaredHead::Type(dropped) => (dropped, 0),
-                        DeclaredHead::Tested {
-                            ty: dropped, rest, ..
-                        } => (
-                            dropped,
-                            rest.selected.len() + usize::from(rest.bracketed.is_some()),
-                        ),
-                    };
+                ) if members.is_empty() && dimensions.is_empty() => {
+                    (Some(DeclaredType::Selected(head)), declared.dimensions)
+                }
+                DeclaredTree::Dropped(head) if !named_var => {
+                    (Some(DeclaredType::Selected(head)), declared.dimensions)
+                }
+                DeclaredTree::Dropped(
+                    DeclaredHead::Type(dropped) | DeclaredHead::Tested { ty: dropped, .. },
+                ) => {
                     let leading = match &dropped.base.kind {
                         BaseKind::Class(ClassType {
                             arguments: None,
@@ -288,12 +274,7 @@ impl<'a> Visitor<'a> {
                             .unwrap_or_default(),
                         _ => &[],
                     };
-                    let dimensions_node = std::iter::successors(Some(ty), |level| {
-                        level.children.iter().find_map(NODE)
-                    })
-                    .nth(depth)
-                    .ok_or(Unformatted::Deferred)?;
-                    (None, (leading, dimensions_node))
+                    (None, leading)
                 }
             };
             match typed {
@@ -334,19 +315,10 @@ impl<'a> Visitor<'a> {
                         self.token(&lexeme.token, ZERO, None)?;
                     }
                     typed => {
-                        for base in ty
-                            .children
-                            .iter()
-                            .filter_map(NODE)
-                            .take(1)
-                            .filter(|_| !typed.dimensions.is_empty())
-                            .chain(std::iter::once(ty).filter(|_| typed.dimensions.is_empty()))
-                        {
-                            self.typed_base(&typed.base, base)?;
-                        }
+                        self.typed_base(&typed.base)?;
                         self.builder.add(OPEN_PLUS_FOUR)?;
-                        self.typed_dimensions(&typed.dimensions, ty)?;
-                        self.declared_varargs(declared.varargs, node)?;
+                        self.typed_dimensions(&typed.dimensions)?;
+                        self.declared_varargs(declared.varargs)?;
                         self.builder.add(CLOSE)?;
                     }
                 },
@@ -377,32 +349,21 @@ impl<'a> Visitor<'a> {
                     arguments,
                     rest,
                 })) => {
-                    let base = match &rest.bracketed {
-                        Some(_) => ty
-                            .children
-                            .iter()
-                            .find_map(NODE)
-                            .ok_or(Unformatted::Deferred)?,
-                        None => ty,
-                    };
-                    self.typed_selected_type(Vec::new(), tested, arguments, &rest.selected, base)?;
+                    self.typed_selected_type(Vec::new(), tested, arguments, &rest.selected)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.typed_dimensions(
-                        rest.bracketed.iter().flat_map(|bracketed| {
-                            std::iter::once(&bracketed.first).chain(&bracketed.dimensions)
-                        }),
-                        ty,
-                    )?;
-                    self.declared_varargs(declared.varargs, node)?;
+                    self.typed_dimensions(rest.bracketed.iter().flat_map(|bracketed| {
+                        std::iter::once(&bracketed.first).chain(&bracketed.dimensions)
+                    }))?;
+                    self.declared_varargs(declared.varargs)?;
                     self.builder.add(CLOSE)?;
                 }
                 Some(referenced @ DeclaredType::Referenced { .. }) => {
-                    self.typed_type_or_void(referenced, ty)?;
+                    self.typed_type_or_void(referenced)?;
                 }
                 Some(void @ DeclaredType::Void { .. }) => {
-                    self.typed_type_or_void(void, ty)?;
+                    self.typed_type_or_void(void)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.declared_varargs(declared.varargs, node)?;
+                    self.declared_varargs(declared.varargs)?;
                     self.builder.add(CLOSE)?;
                 }
             }
@@ -424,7 +385,7 @@ impl<'a> Visitor<'a> {
                 .name
                 .iter()
                 .try_for_each(|name| self.token(&name.token, ZERO, None))?;
-            self.typed_dimensions(trailing.0, trailing.1)?;
+            self.typed_dimensions(trailing)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
@@ -436,28 +397,17 @@ impl<'a> Visitor<'a> {
     fn declared_varargs(
         &mut self,
         varargs: Option<(&'a [Annotation], &'a Lexeme)>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         if let Some((annotations, ellipsis)) = varargs {
             match annotations.is_empty() {
                 true => self.builder.add(FILL)?,
                 false => {
                     self.builder.add(FILL_SPACE)?;
-                    for (index, (annotation, annotation_node)) in annotations
-                        .iter()
-                        .zip(
-                            node.children
-                                .iter()
-                                .filter_map(NODE)
-                                .skip(2)
-                                .filter(|child| child.kind == NodeKind::Annotation),
-                        )
-                        .enumerate()
-                    {
+                    for (index, annotation) in annotations.iter().enumerate() {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.typed_annotation(annotation, annotation_node)?;
+                        self.typed_annotation(annotation)?;
                     }
                     self.builder.add(FILL_SPACE)?;
                 }
