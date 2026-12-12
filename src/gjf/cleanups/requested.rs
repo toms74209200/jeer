@@ -1677,6 +1677,8 @@ mod tests {
                 "enum E { X, Y; ; void h() {} }\n",
                 "enum E { X, Y;void h() {} }\n",
             ),
+            ("enum E { ; void f() {} }\n", "enum E { ; void f() {} }\n"),
+            ("enum E { ; ; void f() {} }\n", "enum E { ;void f() {} }\n"),
             (
                 "class C { void f() { switch (a) { case 1: ; } } }\n",
                 "class C { void f() { switch (a) { case 1:} } }\n",
