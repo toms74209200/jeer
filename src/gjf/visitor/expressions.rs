@@ -183,7 +183,7 @@ enum Bodied {
 }
 
 enum Lone<'n> {
-    Lambda(&'n Node, Bodied),
+    Lambda(&'n Lambda, Bodied),
     Other,
 }
 
@@ -199,11 +199,11 @@ fn lone<'n>(items: &[Indexed<'n>]) -> Lone<'n> {
                         },
                     value: None,
                 },
-                only,
+                _,
             ),
         ] => match (&lambda.body, rest.as_slice()) {
-            (Body::Block(_), []) => Lone::Lambda(only, Bodied::Block),
-            (Body::Expression(_), []) => Lone::Lambda(only, Bodied::Expression),
+            (Body::Block(_), []) => Lone::Lambda(lambda, Bodied::Block),
+            (Body::Expression(_), []) => Lone::Lambda(lambda, Bodied::Expression),
             (Body::Block(_) | Body::Expression(_), [_, ..]) => Lone::Other,
         },
         _ => Lone::Other,
@@ -211,7 +211,7 @@ fn lone<'n>(items: &[Indexed<'n>]) -> Lone<'n> {
 }
 
 enum Hugged<'n> {
-    Lambda(&'n Node, Indent),
+    Lambda(&'n Lambda, Indent),
     Not,
 }
 
