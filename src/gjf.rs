@@ -1806,6 +1806,20 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/case-label-primitive-selects/input.java"),
                 include_str!("../tests/fixtures/gjf/case-label-primitive-selects/expected.java"),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/method-type-parameters-annotated-member-return-type/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/method-type-parameters-annotated-member-return-type/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/try-resource-type-annotated-member/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/try-resource-type-annotated-member/expected.java"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();

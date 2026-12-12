@@ -179,7 +179,7 @@ impl<'a> Visitor<'a> {
             });
             match (declared.kind, annotated) {
                 (Declaration::Parameter, true) => self.builder.add(OPEN_PLUS_FOUR)?,
-                (Declaration::Parameter | Declaration::Field | Declaration::Local, _) => {
+                (Declaration::Parameter | Declaration::Local, _) => {
                     self.builder.add(OPEN_ZERO)?;
                 }
             }
@@ -349,8 +349,8 @@ impl<'a> Visitor<'a> {
                 Some(referenced @ DeclaredType::Referenced { .. }) => {
                     self.typed_type_or_void(referenced, ty)?;
                 }
-                Some(DeclaredType::Void { .. }) => {
-                    self.scan(ty)?;
+                Some(void @ DeclaredType::Void { .. }) => {
+                    self.typed_type_or_void(void, ty)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.declared_varargs(declared.varargs, node)?;
                     self.builder.add(CLOSE)?;
