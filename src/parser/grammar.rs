@@ -78,6 +78,7 @@ pub(super) enum Message {
     ExpectedGreaterOrComma,
     ExpectedWildcardBound,
     ExpectedParenOrBracket,
+    ExpectedParenOrComma,
     ArrayDimensionMissing,
     DimensionAndInitializer,
     ArrayWithDiamond,
@@ -379,6 +380,7 @@ impl Scan<'_> {
             (Some(_), Message::ExpectedGreaterOrComma) => "> or ',' expected".to_owned(),
             (Some(_), Message::ExpectedWildcardBound) => ">, extends, or super expected".to_owned(),
             (Some(_), Message::ExpectedParenOrBracket) => "'(' or '[' expected".to_owned(),
+            (Some(_), Message::ExpectedParenOrComma) => "')' or ',' expected".to_owned(),
             (Some(_), Message::ArrayDimensionMissing) => "array dimension missing".to_owned(),
             (Some(_), Message::DimensionAndInitializer) => {
                 "array creation with both dimension expression and initialization is illegal"

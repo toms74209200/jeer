@@ -181,7 +181,14 @@ impl<G: Grammar<Failure = Failure> + Copy> Grammar for CallGrammar<G> {
                             Some((Box::new(first), rest))
                         }),
                     ),
-                    Is(Accept::RightParen),
+                    Alt(
+                        Is(Accept::RightParen),
+                        Fail(
+                            Message::ExpectedParenOrComma,
+                            Rule::PreviousEnd,
+                            PhantomData,
+                        ),
+                    ),
                 ),
             ),
             |(open, (listed, close))| Call {
@@ -803,6 +810,7 @@ mod tests {
             ("f().<T>new B()", Err((7, "illegal start of expression"))),
             ("f().<T>g;", Err((8, "'(' expected"))),
             ("a[0;", Err((3, "']' expected"))),
+            ("m(c d)", Err((3, "')' or ',' expected"))),
             ("f().<T>g ;", Err((9, "'(' expected"))),
             ("f().super ;", Err((10, "'(' expected"))),
             ("f().<T>super ;", Err((13, "'(' expected"))),
