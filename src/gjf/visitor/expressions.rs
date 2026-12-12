@@ -19,7 +19,7 @@ use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
 use crate::parser::selectors::{
     self, Dotted, End, Head as Started, Qualident, Qualified, Rest, Select, SuperSuffix,
 };
-use crate::parser::syntax::{Element, Node, NodeKind};
+use crate::parser::syntax::{Node, NodeKind};
 use crate::parser::types::{ArgumentType, TypeArguments};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -549,47 +549,6 @@ fn select_kind(select: &Select) -> ExpressionKind {
 }
 
 impl<'a> Visitor<'a> {
-    pub(super) fn qualified_name(&mut self, name: &'a Node) -> Result<(), Unformatted> {
-        let mut links = Vec::new();
-        let mut dot = None;
-        for part in &name.children {
-            let Element::Token(part) = part else {
-                return Err(Unformatted::Deferred);
-            };
-            match part.kind {
-                TokenKind::Punct(_) => dot = Some(part),
-                TokenKind::Identifier | TokenKind::Keyword(_) => links.push(Link {
-                    dot: dot.take(),
-                    name: part,
-                    call: None,
-                    indices: Vec::new(),
-                    end: part.end,
-                }),
-                TokenKind::Whitespace
-                | TokenKind::Newline
-                | TokenKind::LineComment
-                | TokenKind::BlockComment
-                | TokenKind::JavadocComment
-                | TokenKind::True
-                | TokenKind::False
-                | TokenKind::Null
-                | TokenKind::IntegerLiteral
-                | TokenKind::FloatingLiteral
-                | TokenKind::CharLiteral
-                | TokenKind::StringLiteral
-                | TokenKind::TextBlock
-                | TokenKind::Eof => return Err(Unformatted::Deferred),
-            }
-        }
-        match links.as_slice() {
-            [single] => self.token(single.name, ZERO, None),
-            _ => {
-                let start = links.first().ok_or(Unformatted::Deferred)?.name.start;
-                self.chain(None, links, start)
-            }
-        }
-    }
-
     pub(super) fn dotted(
         &mut self,
         head: Option<Head<'a>>,
