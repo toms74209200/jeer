@@ -6,6 +6,7 @@ use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::Target;
 use crate::parser::lambdas::{Body, Lambda};
 use crate::parser::literals::Negated;
+use crate::parser::modifiers::{Annotation, AnnotationArguments};
 use crate::parser::names::{BasicTerm, Read, Typed};
 use crate::parser::operators::{Operand, Operation};
 use crate::parser::selectors::{
@@ -210,13 +211,35 @@ pub(super) fn named_end<'n>(name: &'n Lexeme, arguments: Option<&'n TypeArgument
     }
 }
 
+pub(super) fn annotation_end(annotation: &Annotation) -> &Token {
+    match &annotation.arguments {
+        AnnotationArguments::Bare => {
+            &annotation
+                .name
+                .rest
+                .last()
+                .map_or(&annotation.name.first, |(_, name)| name)
+                .token
+        }
+        AnnotationArguments::Closed(arguments) => &arguments.close.token,
+        AnnotationArguments::Unclosed(unclosed) => {
+            &unclosed
+                .dimensions
+                .last()
+                .map_or(&unclosed.keyword, |dimension| &dimension.close)
+                .token
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{operation_end, read_end};
+    use super::{annotation_end, operation_end, read_end};
     use crate::gjf::visitor::expressions::operation_start;
     use crate::parser::blocks::{BlockStatement, Executable, Statement, StatementExpression};
     use crate::parser::compilation_unit::Item;
     use crate::parser::declarations::{Body, Initializer, Member};
+    use crate::parser::modifiers::Modifier;
     use crate::parser::operators::{Operand, Operation};
 
     #[test]
@@ -394,6 +417,33 @@ mod tests {
             let end = read_end(&named.name, &named.read);
 
             assert_eq!(&source[11..end.end], expected, "{expression}");
+        }
+    }
+
+    #[test]
+    fn when_annotation_end_with_each_argument_form_then_returns_its_last_token() {
+        let cases = [
+            ("@A int f() {}", "@A"),
+            ("@A.B int f() {}", "@A.B"),
+            ("@A(1) int f() {}", "@A(1)"),
+            ("<T> @A( int f() {}", "@A( int"),
+            ("<T> @A( int[] f() {}", "@A( int[]"),
+        ];
+        for (source, annotation) in cases {
+            let unit = crate::parser::parse(source).unwrap();
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Method(method) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some(Modifier::Annotation(last)) = method.modifiers.modifiers.last() else {
+                panic!("{source}");
+            };
+
+            let end = annotation_end(last);
+
+            assert_eq!(&source[last.at.token.start..end.end], annotation);
         }
     }
 }

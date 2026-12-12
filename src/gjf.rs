@@ -953,6 +953,12 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/decl-annotation-arrays/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/decl-annotation-element-value-rows/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-element-value-rows/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/decl-annotation-members/input.java"),
                 include_str!("../tests/fixtures/gjf/decl-annotation-members/expected.java"),
             ),

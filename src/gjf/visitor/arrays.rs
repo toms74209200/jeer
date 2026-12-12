@@ -1,6 +1,6 @@
 use super::super::builder::Unformatted;
 use super::declarations::NODE;
-use super::expressions::Braced;
+use super::expressions::{Arrayed, Braced};
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, Visitor, ZERO};
 use crate::parser::creators::{ArrayInitializer, Elements, Sized};
 use crate::parser::declarations::Initializer;
@@ -38,7 +38,11 @@ impl<'a> Visitor<'a> {
             open: &initializer.open.token,
             commas: commas.iter().map(|comma| &comma.token).collect(),
             close: &initializer.close.token,
-            expressions: node.children.iter().filter_map(NODE).collect(),
+            expressions: values
+                .iter()
+                .map(|value| Arrayed::from(*value))
+                .zip(node.children.iter().filter_map(NODE))
+                .collect(),
             trailing_comma: trailing,
         };
         self.array_layout(
