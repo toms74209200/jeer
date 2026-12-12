@@ -134,23 +134,25 @@ fn term(term: &Term, decoded: &Translated) -> Result<String, Unprinted> {
         }),
         Term::Logged(tail) => String::try_from(Tailed("(ERROR)".to_owned(), tail, decoded)),
         Term::Qualified(qualified, tail) => {
-            let printed = qualified.segments.iter().fold(
-                decoded.decoded(qualified.name.token.start, qualified.name.token.end),
-                |printed, segment| format!("{printed}.{}", named(segment, decoded)),
-            );
+            let name = decoded.decoded(qualified.name.token.start, qualified.name.token.end);
+            let printed = match qualified.segments.split_last() {
+                None => name,
+                Some((last, segments)) => format!(
+                    "{}.{}{}",
+                    segments.iter().fold(name, |printed, segment| format!(
+                        "{printed}.{}",
+                        named(segment, decoded)
+                    )),
+                    match &qualified.looped {
+                        Looped::Called(arguments, _) => explicit(arguments.as_ref(), decoded)?,
+                        Looped::Open | Looped::Super(_) => String::new(),
+                    },
+                    named(last, decoded)
+                ),
+            };
             let printed = match &qualified.looped {
                 Looped::Open => Ok(printed),
-                Looped::Called(None, call) => applied(printed, call, recovered, decoded),
-                Looped::Called(Some((arguments, segment)), call) => applied(
-                    format!(
-                        "{printed}.{}{}",
-                        explicit(arguments.as_ref(), decoded)?,
-                        named(segment, decoded)
-                    ),
-                    call,
-                    recovered,
-                    decoded,
-                ),
+                Looped::Called(_, call) => applied(printed, call, recovered, decoded),
                 Looped::Super(Supered::Called(call)) => {
                     applied(format!("{printed}.super"), call, recovered, decoded)
                 }

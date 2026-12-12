@@ -38,7 +38,7 @@ pub(super) enum Selector {
 #[derive(Clone)]
 pub(super) enum Looped {
     Open,
-    Called(Option<(Option<Explicit>, Named)>, Call<Expression>),
+    Called(Option<Explicit>, Call<Expression>),
     Super(Supered),
 }
 
@@ -147,17 +147,7 @@ impl RecoveredQualident {
         mut segments: Vec<Named>,
         input: Input<'a>,
     ) -> Ran<'a, IdentLoop, Miss> {
-        let looped = |segments: Vec<Named>, looped: Looped, rest: Input<'a>| {
-            Ok((
-                IdentLoop {
-                    name,
-                    segments,
-                    looped,
-                },
-                rest,
-            ))
-        };
-        match input.current().map(|lexeme| lexeme.token.kind) {
+        let (segments, looped, rest) = match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Punct(Punct::Dot)) => {
                 let ((_, arguments), named) = Seq(DOT, Opt(EXPRESSION_ARGUMENTS)).run(input)?;
                 match named.current().map(|lexeme| lexeme.token.kind) {
@@ -169,14 +159,14 @@ impl RecoveredQualident {
                         };
                         match Opt(CallGrammar(ExpressionGrammar)).run(after)? {
                             (Some(call), rest) => {
-                                looped(segments, Looped::Super(Supered::Called(call)), rest)
+                                (segments, Looped::Super(Supered::Called(call)), rest)
                             }
                             (None, _) => {
                                 let (_, dotted) = Opt(DOT).run(after)?;
                                 let (suffix, suffixed) = identified(dotted);
                                 let (call, rest) =
                                     Opt(CallGrammar(ExpressionGrammar)).run(suffixed)?;
-                                looped(
+                                (
                                     segments,
                                     Looped::Super(Supered::Selected(suffix, call)),
                                     rest,
@@ -186,26 +176,28 @@ impl RecoveredQualident {
                     }
                     _ => {
                         let (segment, segmented) = identified(named);
+                        segments.push(segment);
                         match Opt(CallGrammar(ExpressionGrammar)).run(segmented)? {
-                            (Some(call), rest) => looped(
-                                segments,
-                                Looped::Called(Some((arguments, segment)), call),
-                                rest,
-                            ),
-                            (None, rest) => {
-                                segments.push(segment);
-                                self.gather(name, segments, rest)
-                            }
+                            (Some(call), rest) => (segments, Looped::Called(arguments, call), rest),
+                            (None, rest) => return self.gather(name, segments, rest),
                         }
                     }
                 }
             }
             Some(TokenKind::Punct(Punct::LParen)) => {
                 let (call, rest) = CallGrammar(ExpressionGrammar).run(input)?;
-                looped(segments, Looped::Called(None, call), rest)
+                (segments, Looped::Called(None, call), rest)
             }
-            _ => looped(segments, Looped::Open, input),
-        }
+            _ => (segments, Looped::Open, input),
+        };
+        Ok((
+            IdentLoop {
+                name,
+                segments,
+                looped,
+            },
+            rest,
+        ))
     }
 }
 
