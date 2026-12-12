@@ -8,6 +8,7 @@ pub mod javadoc;
 pub mod output;
 pub mod reflow;
 pub mod visitor;
+pub mod walk;
 
 use std::collections::HashMap;
 

@@ -1,10 +1,10 @@
 use super::builder::Unformatted;
 use super::input;
+use super::walk::Walk;
 use crate::lexer::identifier::{self, CharClass};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::lexer::{self};
 use crate::parser::Unit;
-use requested::Requested;
 
 mod requested;
 
@@ -86,17 +86,17 @@ pub fn ast_cleanups(source: &str, unit: &Unit) -> String {
         semicolons: &semicolons,
         comments: &comments,
     };
-    let deletions =
-        unit.unit
-            .requests(&context)
-            .into_iter()
-            .fold(Vec::new(), |deletions, request| {
-                let range = match request {
-                    Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
-                    Request::Range(start, end) => (start, end),
-                };
-                merge(deletions, range)
-            });
+    let deletions = unit
+        .unit
+        .walk(&context)
+        .into_iter()
+        .fold(Vec::new(), |deletions, request| {
+            let range = match request {
+                Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
+                Request::Range(start, end) => (start, end),
+            };
+            merge(deletions, range)
+        });
     let identifier_part = |c: Option<char>| {
         c.filter(|c| c.len_utf16() == 1)
             .is_some_and(|c| identifier::class(c) != CharClass::Other)
