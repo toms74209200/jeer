@@ -638,7 +638,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 235] = [
+        let cases: [Case; 240] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -1451,6 +1451,38 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m.n(c.<T>d)",
                 Err((35, "Unexpected type tree: B<T>[]::m.n(c.d) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.d(e.))",
+                Err((
+                    36,
+                    "Unexpected type tree: B<T>[]::m.n(c.d(e.<error>)) (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.<T>d(e.))",
+                Err((
+                    39,
+                    "Unexpected type tree: B<T>[]::m.n(c.<T>d(e.<error>)) (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.super.d(e.))",
+                Err((
+                    42,
+                    "Unexpected type tree: B<T>[]::m.n(c.super.d(e.<error>)) (...)",
+                )),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c(e.))",
+                Err((34, "Unexpected type tree: B<T>[]::m.n(c(e.<error>)) (...)")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.super(e.))",
+                Err((
+                    40,
+                    "Unexpected type tree: B<T>[]::m.n(c.super(e.<error>)) (...)",
+                )),
             ),
             (
                 "a instanceof @A B<T>[]::m.n(this.) c",

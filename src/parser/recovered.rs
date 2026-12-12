@@ -38,7 +38,14 @@ pub(super) enum Selector {
 #[derive(Clone)]
 pub(super) enum Looped {
     Open,
-    Super(Named),
+    Called(Option<(Option<Explicit>, Named)>, Call<Expression>),
+    Super(Supered),
+}
+
+#[derive(Clone)]
+pub(super) enum Supered {
+    Called(Call<Expression>),
+    Selected(Named, Option<Call<Expression>>),
 }
 
 #[derive(Clone)]
@@ -140,41 +147,64 @@ impl RecoveredQualident {
         mut segments: Vec<Named>,
         input: Input<'a>,
     ) -> Ran<'a, IdentLoop, Miss> {
-        match input.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Punct(Punct::Dot)) => {
-                let ((_, _), named) = Seq(DOT, Opt(EXPRESSION_ARGUMENTS)).run(input)?;
-                match named.current().map(|lexeme| lexeme.token.kind) {
-                    Some(TokenKind::Keyword(Keyword::Super)) => {
-                        let (_, dotted) = Opt(DOT).run(Input {
-                            pos: named.pos + 1,
-                            split: None,
-                            ..named
-                        })?;
-                        let (suffix, rest) = identified(dotted);
-                        Ok((
-                            IdentLoop {
-                                name,
-                                segments,
-                                looped: Looped::Super(suffix),
-                            },
-                            rest,
-                        ))
-                    }
-                    _ => {
-                        let (segment, rest) = identified(named);
-                        segments.push(segment);
-                        self.gather(name, segments, rest)
-                    }
-                }
-            }
-            _ => Ok((
+        let looped = |segments: Vec<Named>, looped: Looped, rest: Input<'a>| {
+            Ok((
                 IdentLoop {
                     name,
                     segments,
-                    looped: Looped::Open,
+                    looped,
                 },
-                input,
-            )),
+                rest,
+            ))
+        };
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::Dot)) => {
+                let ((_, arguments), named) = Seq(DOT, Opt(EXPRESSION_ARGUMENTS)).run(input)?;
+                match named.current().map(|lexeme| lexeme.token.kind) {
+                    Some(TokenKind::Keyword(Keyword::Super)) => {
+                        let after = Input {
+                            pos: named.pos + 1,
+                            split: None,
+                            ..named
+                        };
+                        match Opt(CallGrammar(ExpressionGrammar)).run(after)? {
+                            (Some(call), rest) => {
+                                looped(segments, Looped::Super(Supered::Called(call)), rest)
+                            }
+                            (None, _) => {
+                                let (_, dotted) = Opt(DOT).run(after)?;
+                                let (suffix, suffixed) = identified(dotted);
+                                let (call, rest) =
+                                    Opt(CallGrammar(ExpressionGrammar)).run(suffixed)?;
+                                looped(
+                                    segments,
+                                    Looped::Super(Supered::Selected(suffix, call)),
+                                    rest,
+                                )
+                            }
+                        }
+                    }
+                    _ => {
+                        let (segment, segmented) = identified(named);
+                        match Opt(CallGrammar(ExpressionGrammar)).run(segmented)? {
+                            (Some(call), rest) => looped(
+                                segments,
+                                Looped::Called(Some((arguments, segment)), call),
+                                rest,
+                            ),
+                            (None, rest) => {
+                                segments.push(segment);
+                                self.gather(name, segments, rest)
+                            }
+                        }
+                    }
+                }
+            }
+            Some(TokenKind::Punct(Punct::LParen)) => {
+                let (call, rest) = CallGrammar(ExpressionGrammar).run(input)?;
+                looped(segments, Looped::Called(None, call), rest)
+            }
+            _ => looped(segments, Looped::Open, input),
         }
     }
 }
