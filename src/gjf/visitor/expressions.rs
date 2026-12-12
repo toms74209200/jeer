@@ -541,7 +541,7 @@ impl<'a> Visitor<'a> {
         match links.as_slice() {
             [single] => self.token(single.name, ZERO, None),
             _ => {
-                let (start, _) = self.span(name)?;
+                let start = links.first().ok_or(Unformatted::Deferred)?.name.start;
                 self.chain(None, links, start)
             }
         }
