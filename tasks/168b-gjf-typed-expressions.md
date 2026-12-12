@@ -2,10 +2,9 @@
 
 Bounded context: `gjf` (`src/gjf/`).
 
-GJF's JavaInputAstVisitor for expressions and types over the new parser's types, replacing the visitor's procedures for these constructs, with no deferral. Cut into task 167r (the parser exposes its expression types) and tasks 168b1 to 168b12 (types, primaries, operators, dot chains, calls and method references, lambdas, class instance creations, switch expressions, casts with type tests and patterns, type arguments before a switch expression, array creations, type positions, annotated types), which hold the cases the first parser's visitor tasks held. This task closes it once they are done: the `Node` visitor's procedures for expressions and types go, and the visitor reads the projection no more.
+GJF's JavaInputAstVisitor for expressions and types over the new parser's types, with no deferral. Tasks 167r and 168b1 to 168b12 ported each construct, and no typed parent hands a construct to the `Node` visitor any more: its `scan` and its procedures for statements, declarations, expressions and types are removed. What is left is the visitor's reading of the projection beside the typed tree: each typed visit still takes the construct's `Node` and walks its children in step with the type, for `sync` and `span` (comment and token checks, `actual_size`), for the nodes of its children, for the layout of array initializers (`node_cell`, `node_length`, `expression_kind`), for module directives and their names (`directive`, `qualified_name`), and `format_cleaned` builds the token input from `Node::from(unit)`.
 
 ## Done when
-- Tasks 167r and 168b1 to 168b12 are done
-- Every expression and type is reached from its parent's type, so none is handed to the `Node` visitor
-- The visitor calls the projection no more (cleanups and reflow do until task 168c), and the `Node` visitor's expression and type procedures are deleted
+- Every typed visit takes only its construct's type: sync points, spans and sizes come from the construct's own tokens, and no visit receives or walks a `Node`
+- The visitor calls the projection no more (cleanups and reflow do until task 168c)
 - Every fixture and the dev corpus pass
