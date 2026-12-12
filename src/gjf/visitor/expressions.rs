@@ -10,7 +10,7 @@ use super::{
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance};
 use crate::parser::declarations::Initializer;
-use crate::parser::lambdas::{Body, Parameters};
+use crate::parser::lambdas::{Body, Lambda, Parameters};
 use crate::parser::names::{BasicTerm, Read};
 use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
 use crate::parser::selectors::{
@@ -261,13 +261,17 @@ pub(super) fn operation_start(operation: &Operation) -> &Token {
     }
 }
 
-fn operand_start(operand: &Operand) -> &Token {
+pub(super) fn lambda_start(lambda: &Lambda) -> &Token {
+    match &lambda.parameters {
+        Parameters::Single(name) => &name.token,
+        Parameters::Implicit(enclosed) => &enclosed.open.token,
+        Parameters::Explicit(enclosed) => &enclosed.open.token,
+    }
+}
+
+pub(super) fn operand_start(operand: &Operand) -> &Token {
     match operand {
-        Operand::Lambda(lambda, _) => match &lambda.parameters {
-            Parameters::Single(name) => &name.token,
-            Parameters::Implicit(enclosed) => &enclosed.open.token,
-            Parameters::Explicit(enclosed) => &enclosed.open.token,
-        },
+        Operand::Lambda(lambda, _) => lambda_start(lambda),
         Operand::Cast(cast) => &cast.open.token,
         Operand::Named(named) => &named.name.token,
         Operand::Basic(term) => match term.as_ref() {

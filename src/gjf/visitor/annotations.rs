@@ -1,4 +1,4 @@
-use super::super::builder::Unformatted;
+use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::expressions::Braced;
 use super::{BREAK, CLOSE, FORCED, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
@@ -40,7 +40,7 @@ impl<'a> Visitor<'a> {
         annotation: &'a Annotation,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
+        self.builder.add(Op::Sync(annotation.at.token.start))?;
         let argument_nodes: Vec<&'a Node> = node
             .children
             .iter()
@@ -142,7 +142,7 @@ impl<'a> Visitor<'a> {
                 assign,
                 value,
             } => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(name.token.start))?;
                 let valued = valued(value);
                 match valued {
                     Valued::NewArray => self.builder.add(OPEN_ZERO)?,

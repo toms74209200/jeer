@@ -1,6 +1,6 @@
-use super::super::builder::Unformatted;
-use super::declarations::{Declaration, NODE};
-use super::declared::{Declared, DeclaredTree};
+use super::super::builder::{Op, Unformatted};
+use super::declarations::{Declaration, NODE, declared_start};
+use super::declared::{Declared, DeclaredTree, DeclaredType};
 use super::{BREAK, CLOSE, Direction, OPEN_PLUS_FOUR, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::Modifiers;
@@ -42,7 +42,13 @@ impl<'a> Visitor<'a> {
         name: &'a Lexeme,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
+        let start = match ty {
+            DeclaredTree::Kept(ty) => declared_start(&modifiers.modifiers, ty),
+            DeclaredTree::Dropped(head) => {
+                declared_start(&modifiers.modifiers, DeclaredType::Selected(head))
+            }
+        };
+        self.builder.add(Op::Sync(start.start))?;
         for (modifiers_node, ty_node) in node
             .children
             .iter()

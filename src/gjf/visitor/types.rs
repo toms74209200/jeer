@@ -1,9 +1,10 @@
-use super::super::builder::Unformatted;
+use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredType};
 use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
+use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::TypeRest;
 use crate::parser::modifiers::{Annotation, Modifier};
@@ -103,9 +104,23 @@ impl<'a, X: TypedArgument<'a> + 'a> ClassArguments<'a> for CreatorArguments<X> {
     }
 }
 
+pub(super) fn annotated_start<'t>(annotations: &'t [Annotation], first: &'t Lexeme) -> &'t Token {
+    match annotations.first() {
+        Some(annotation) => &annotation.at.token,
+        None => &first.token,
+    }
+}
+
+pub(super) fn base_start<A>(base: &Base<A>) -> &Token {
+    match &base.kind {
+        BaseKind::Primitive(keyword) => annotated_start(&base.annotations, keyword),
+        BaseKind::Class(class) => annotated_start(&base.annotations, &class.name.lexeme),
+    }
+}
+
 impl<'a> Visitor<'a> {
     pub(super) fn typed_type(&mut self, ty: &'a Type, node: &'a Node) -> Result<(), Unformatted> {
-        self.sync(node)?;
+        self.builder.add(Op::Sync(base_start(&ty.base).start))?;
         self.typed_type_annotated_by(TypeAnnotations::Own(&ty.base.annotations), ty, node)
     }
 
@@ -133,7 +148,7 @@ impl<'a> Visitor<'a> {
         base: &'a Base<A>,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
+        self.builder.add(Op::Sync(base_start(base).start))?;
         self.typed_base_annotated_by(TypeAnnotations::Own(&base.annotations), &base.kind, node)
     }
 
@@ -218,7 +233,8 @@ impl<'a> Visitor<'a> {
                 question,
                 bound,
             } => {
-                self.sync(node)?;
+                self.builder
+                    .add(Op::Sync(annotated_start(annotations, question).start))?;
                 self.type_annotations(TypeAnnotations::Own(annotations), node)?;
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&question.token, ZERO, None)?;
@@ -287,7 +303,8 @@ impl<'a> Visitor<'a> {
                 annotations,
                 keyword,
             } => {
-                self.sync(node)?;
+                self.builder
+                    .add(Op::Sync(annotated_start(annotations, keyword).start))?;
                 self.type_annotations(TypeAnnotations::Own(annotations), node)?;
                 self.token(&keyword.token, ZERO, None)
             }
@@ -305,7 +322,7 @@ impl<'a> Visitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::ANNOTATION;
+    use super::{ANNOTATION, annotated_start};
     use crate::parser::compilation_unit::Item;
 
     #[test]
@@ -332,6 +349,32 @@ mod tests {
                 .collect();
 
             assert_eq!(starts, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_annotated_start_with_and_without_annotations_then_returns_its_first_token() {
+        let cases = [
+            ("<T> void m() {}", "T"),
+            ("<T extends B> void m() {}", "T"),
+            ("<@A T> void m() {}", "@"),
+            ("<@A @B T> void m() {}", "@"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let crate::parser::declarations::Member::Method(method) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some(parameters) = &method.parameters else {
+                panic!("{source}");
+            };
+
+            let start = annotated_start(&parameters.first.annotations, &parameters.first.name);
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
         }
     }
 }
