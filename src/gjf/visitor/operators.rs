@@ -145,6 +145,15 @@ impl<'a> From<&'a Assigned> for Assignment<'a> {
     }
 }
 
+impl<'a> From<&'a Conditioned> for Assignment<'a> {
+    fn from(conditioned: &'a Conditioned) -> Self {
+        Assignment {
+            target: Conditional::from(conditioned),
+            value: None,
+        }
+    }
+}
+
 impl<'a> From<&'a Box<Assigned>> for Assignment<'a> {
     fn from(assigned: &'a Box<Assigned>) -> Self {
         Assignment::from(&**assigned)

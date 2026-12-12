@@ -1,6 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::declarations::NODE;
+use super::ends::annotation_end;
 use super::operators::{Assignment, assignment_end};
 use super::primaries::{Class, Ended, Innermost, Parameterized, Primary};
 use super::selectors::{Enclosed, Referenced};
@@ -12,6 +13,7 @@ use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance};
 use crate::parser::declarations::Initializer;
 use crate::parser::lambdas::{Body, Lambda, Parameters};
+use crate::parser::modifiers::{self, ElementValue};
 use crate::parser::names::{BasicTerm, Read};
 use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
 use crate::parser::selectors::{
@@ -52,8 +54,30 @@ pub(super) struct Braced<'a> {
     pub(super) open: &'a Token,
     pub(super) commas: Vec<&'a Token>,
     pub(super) close: &'a Token,
-    pub(super) expressions: Vec<&'a Node>,
+    pub(super) expressions: Vec<(Arrayed<'a>, &'a Node)>,
     pub(super) trailing_comma: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Arrayed<'a> {
+    Nested(&'a ArrayInitializer),
+    Expression(&'a Assigned),
+    Value(&'a ElementValue),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Counted {
+    NewArray(usize),
+    Other,
+}
+
+impl<'a> From<&'a Initializer> for Arrayed<'a> {
+    fn from(initializer: &'a Initializer) -> Self {
+        match initializer {
+            Initializer::Array(nested) => Arrayed::Nested(nested),
+            Initializer::Expression(expression) => Arrayed::Expression(expression),
+        }
+    }
 }
 
 pub(super) enum Table {
@@ -299,73 +323,99 @@ pub(super) fn operand_start(operand: &Operand) -> &Token {
     }
 }
 
-fn row_length(assigned: &Assigned) -> usize {
-    match assigned {
-        Assigned {
-            target:
-                Conditioned {
-                    condition: Operation::Operand(Operand::Headed(head, rest)),
-                    branches: None,
-                },
+fn element_bounds(element: Arrayed<'_>) -> (&Token, &Token) {
+    match element {
+        Arrayed::Nested(initializer) => (&initializer.open.token, &initializer.close.token),
+        Arrayed::Expression(assigned) => (
+            operation_start(&assigned.target.condition),
+            assignment_end(Assignment::from(assigned)),
+        ),
+        Arrayed::Value(ElementValue::Array { open, close, .. }) => (&open.token, &close.token),
+        Arrayed::Value(ElementValue::Annotation(annotation)) => {
+            (&annotation.at.token, annotation_end(annotation))
+        }
+        Arrayed::Value(ElementValue::Expression(conditioned)) => (
+            operation_start(&conditioned.condition),
+            assignment_end(Assignment::from(conditioned.as_ref())),
+        ),
+    }
+}
+
+fn counted(element: Arrayed<'_>) -> Counted {
+    match element {
+        Arrayed::Nested(initializer) => Counted::NewArray(match &initializer.elements {
+            Elements::Empty | Elements::Comma(_) => 0,
+            Elements::Listed { first, rest, .. } => std::iter::once(first.as_ref())
+                .chain(rest.iter().map(|(_, element)| element))
+                .map(|element| match counted(Arrayed::from(element)) {
+                    Counted::NewArray(length) => length,
+                    Counted::Other => 1,
+                })
+                .sum(),
+        }),
+        Arrayed::Expression(Assigned {
+            target,
             value: None,
+        }) => created(target),
+        Arrayed::Expression(Assigned { value: Some(_), .. })
+        | Arrayed::Value(ElementValue::Annotation(_)) => Counted::Other,
+        Arrayed::Value(ElementValue::Array { elements, .. }) => Counted::NewArray(match elements {
+            modifiers::Elements::Empty | modifiers::Elements::Comma(_) => 0,
+            modifiers::Elements::Values { first, rest, .. } => std::iter::once(first.as_ref())
+                .chain(rest.iter().map(|(_, value)| value))
+                .map(|value| match counted(Arrayed::Value(value)) {
+                    Counted::NewArray(length) => length,
+                    Counted::Other => 1,
+                })
+                .sum(),
+        }),
+        Arrayed::Value(ElementValue::Expression(conditioned)) => created(conditioned),
+    }
+}
+
+fn created(conditioned: &Conditioned) -> Counted {
+    match conditioned {
+        Conditioned {
+            condition: Operation::Operand(Operand::Headed(head, rest)),
+            branches: None,
         } => match (head.as_ref(), rest.as_slice()) {
             (Started::Created(creator), []) => match &creator.created {
-                Created::Initialized { initializer, .. } => initializer_length(initializer),
-                Created::Class(_) | Created::Sized { .. } => 1,
+                Created::Initialized { initializer, .. } => counted(Arrayed::Nested(initializer)),
+                Created::Sized { .. } => Counted::NewArray(1),
+                Created::Class(_) => Counted::Other,
             },
-            (_, _) => 1,
+            (_, _) => Counted::Other,
         },
-        _ => 1,
+        _ => Counted::Other,
     }
 }
 
-fn node_length(node: &Node) -> usize {
-    match node.kind {
-        NodeKind::ArrayInitializer | NodeKind::ElementValueArray => {
-            node.children.iter().filter_map(NODE).map(node_length).sum()
-        }
-        NodeKind::NewArray => node
-            .children
-            .iter()
-            .filter_map(NODE)
-            .find(|child| child.kind == NodeKind::ArrayInitializer)
-            .map_or(1, node_length),
-        _ => 1,
-    }
-}
-
-fn initializer_length(initializer: &ArrayInitializer) -> usize {
-    match &initializer.elements {
-        Elements::Empty | Elements::Comma(_) => 0,
-        Elements::Listed { first, rest, .. } => std::iter::once(first.as_ref())
-            .chain(rest.iter().map(|(_, element)| element))
-            .map(|element| match element {
-                Initializer::Array(nested) => initializer_length(nested),
-                Initializer::Expression(expression) => row_length(expression),
-            })
-            .sum(),
-    }
-}
-
-fn parallel_kind(source: &str, assigned: &Assigned) -> ExpressionKind {
-    match assigned {
-        Assigned {
+fn element_kind(source: &str, element: Arrayed<'_>) -> ExpressionKind {
+    match element {
+        Arrayed::Nested(_) | Arrayed::Value(ElementValue::Array { .. }) => ExpressionKind::NewArray,
+        Arrayed::Expression(Assigned {
             value: Some((operator, _)),
             ..
-        } => ExpressionKind::Operator(NodeKind::Assignment, operator.token.kind),
-        Assigned {
-            target: Conditioned {
-                branches: Some(_), ..
-            },
+        }) => ExpressionKind::Operator(NodeKind::Assignment, operator.token.kind),
+        Arrayed::Expression(Assigned {
+            target,
             value: None,
+        }) => conditioned_kind(source, target),
+        Arrayed::Value(ElementValue::Annotation(_)) => ExpressionKind::Other(NodeKind::Annotation),
+        Arrayed::Value(ElementValue::Expression(conditioned)) => {
+            conditioned_kind(source, conditioned)
+        }
+    }
+}
+
+fn conditioned_kind(source: &str, conditioned: &Conditioned) -> ExpressionKind {
+    match conditioned {
+        Conditioned {
+            branches: Some(_), ..
         } => ExpressionKind::Other(NodeKind::Conditional),
-        Assigned {
-            target:
-                Conditioned {
-                    condition: Operation::Operand(operand),
-                    branches: None,
-                },
-            value: None,
+        Conditioned {
+            condition: Operation::Operand(operand),
+            branches: None,
         } => operand_kind(
             source,
             match operand {
@@ -373,21 +423,13 @@ fn parallel_kind(source: &str, assigned: &Assigned) -> ExpressionKind {
                 operand => operand,
             },
         ),
-        Assigned {
-            target:
-                Conditioned {
-                    condition: Operation::Binary(_, operator, ..),
-                    branches: None,
-                },
-            value: None,
+        Conditioned {
+            condition: Operation::Binary(_, operator, ..),
+            branches: None,
         } => ExpressionKind::Operator(NodeKind::Binary, operator.token.kind),
-        Assigned {
-            target:
-                Conditioned {
-                    condition: Operation::TypeTest(..),
-                    branches: None,
-                },
-            value: None,
+        Conditioned {
+            condition: Operation::TypeTest(..),
+            branches: None,
         } => ExpressionKind::Other(NodeKind::InstanceOf),
     }
 }
@@ -1101,19 +1143,14 @@ impl<'a> Visitor<'a> {
             commas,
             close,
         } = listed(arguments)?;
-        let cells: Result<Vec<Cell>, Unformatted> = items
+        let elements: Vec<Arrayed<'a>> = items
             .iter()
             .map(|item| match item {
-                Indexed::Typed(assigned, _) => Ok(Cell {
-                    column: self
-                        .actual_column(operation_start(&assigned.target.condition).start)?,
-                    length: row_length(assigned),
-                    kind: parallel_kind(self.source, assigned),
-                }),
+                Indexed::Typed(assigned, _) => Arrayed::Expression(assigned),
             })
             .collect();
         let tabular =
-            items.len().is_multiple_of(2) && matches!(Self::tabular(&cells?), Table::Rows(2));
+            items.len().is_multiple_of(2) && matches!(self.tabular(&elements)?, Table::Rows(2));
         let format = match items.first().map_or(Concatenation::Other, concatenation) {
             Concatenation::Strings(strings) => strings.iter().any(|token| {
                 let decoded: Vec<char> = self
@@ -1277,11 +1314,8 @@ impl<'a> Visitor<'a> {
             }
             return self.token(close, PLUS_TWO, None);
         }
-        let cells: Result<Vec<Cell>, Unformatted> = expressions
-            .iter()
-            .map(|expression| self.node_cell(expression))
-            .collect();
-        match Self::tabular(&cells?) {
+        let elements: Vec<Arrayed<'a>> = expressions.iter().map(|(element, _)| *element).collect();
+        match self.tabular(&elements)? {
             Table::Rows(columns) => {
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, None)?;
@@ -1290,15 +1324,11 @@ impl<'a> Visitor<'a> {
                     if row > 0 {
                         self.builder.add(FORCED)?;
                     }
-                    let array = matches!(
-                        items[0].kind,
-                        NodeKind::ArrayInitializer
-                            | NodeKind::ElementValueArray
-                            | NodeKind::NewArray
-                    );
-                    match array || columns == 1 {
-                        true => self.builder.add(OPEN_ZERO)?,
-                        false => self.builder.add(OPEN_PLUS_FOUR)?,
+                    match (counted(items[0].0), columns) {
+                        (Counted::NewArray(_), _) | (Counted::Other, 1) => {
+                            self.builder.add(OPEN_ZERO)?;
+                        }
+                        (Counted::Other, _) => self.builder.add(OPEN_PLUS_FOUR)?,
                     }
                     for (column, item) in items.iter().enumerate() {
                         let position = row * columns + column;
@@ -1310,7 +1340,7 @@ impl<'a> Visitor<'a> {
                             )?;
                             self.builder.add(FILL_SPACE)?;
                         }
-                        visit(self, position, item, nested)?;
+                        visit(self, position, item.1, nested)?;
                     }
                     if let Some(comma) = commas.get(row * columns + items.len() - 1) {
                         self.token(comma, ZERO, None)?;
@@ -1328,11 +1358,14 @@ impl<'a> Visitor<'a> {
             }
             Table::No => {
                 let in_pair = annotation_distance == Some(1);
-                let bounds: Result<Vec<(usize, usize)>, Unformatted> = expressions
+                let bounds: Vec<(usize, usize)> = expressions
                     .iter()
-                    .map(|expression| self.span(expression))
+                    .map(|(element, _)| {
+                        let (start, end) = element_bounds(*element);
+                        (start.start, end.end)
+                    })
                     .collect();
-                let items = self.short_items(&bounds?)?;
+                let items = self.short_items(&bounds)?;
                 let mode = match items {
                     Items::Short => BreakMode::Fill,
                     Items::Long => BreakMode::Unified,
@@ -1356,7 +1389,7 @@ impl<'a> Visitor<'a> {
                 if own_line {
                     self.builder.add(OPEN_ZERO)?;
                 }
-                for (index, expression) in expressions.iter().enumerate() {
+                for (index, (_, expression)) in expressions.iter().enumerate() {
                     if index > 0 {
                         self.token(
                             commas.get(index - 1).ok_or(Unformatted::Deferred)?,
@@ -1409,135 +1442,30 @@ impl<'a> Visitor<'a> {
             .map_or(token.tok.column, |tok| tok.column))
     }
 
-    fn node_cell(&self, node: &Node) -> Result<Cell, Unformatted> {
-        let item = match (node.kind, node.children.as_slice()) {
-            (NodeKind::Unary, [_, Element::Node(operand)])
-            | (NodeKind::Postfix, [Element::Node(operand), _]) => operand,
-            (NodeKind::Unary | NodeKind::Postfix, _)
-            | (
-                NodeKind::CompilationUnit
-                | NodeKind::PackageDecl
-                | NodeKind::ImportDecl
-                | NodeKind::ModuleDecl
-                | NodeKind::ModuleDirective
-                | NodeKind::QualifiedName
-                | NodeKind::Modifiers
-                | NodeKind::Annotation
-                | NodeKind::AnnotationArguments
-                | NodeKind::ElementValuePair
-                | NodeKind::ElementValueArray
-                | NodeKind::ClassDecl
-                | NodeKind::InterfaceDecl
-                | NodeKind::EnumDecl
-                | NodeKind::RecordDecl
-                | NodeKind::AnnotationTypeDecl
-                | NodeKind::TypeParameters
-                | NodeKind::TypeParameter
-                | NodeKind::TypeBound
-                | NodeKind::ExtendsClause
-                | NodeKind::ImplementsClause
-                | NodeKind::PermitsClause
-                | NodeKind::ClassBody
-                | NodeKind::EnumBody
-                | NodeKind::EnumConstant
-                | NodeKind::RecordHeader
-                | NodeKind::RecordComponent
-                | NodeKind::FieldDecl
-                | NodeKind::VariableDeclarator
-                | NodeKind::MethodDecl
-                | NodeKind::ConstructorDecl
-                | NodeKind::CompactConstructorDecl
-                | NodeKind::FormalParameters
-                | NodeKind::FormalParameter
-                | NodeKind::ReceiverParameter
-                | NodeKind::ThrowsClause
-                | NodeKind::DefaultValue
-                | NodeKind::Initializer
-                | NodeKind::EmptyDecl
-                | NodeKind::PrimitiveType
-                | NodeKind::ClassType
-                | NodeKind::ArrayType
-                | NodeKind::Dimension
-                | NodeKind::TypeArguments
-                | NodeKind::Wildcard
-                | NodeKind::VoidType
-                | NodeKind::Block
-                | NodeKind::LocalVariableDecl
-                | NodeKind::LocalClassDecl
-                | NodeKind::ExpressionStmt
-                | NodeKind::IfStmt
-                | NodeKind::WhileStmt
-                | NodeKind::DoStmt
-                | NodeKind::ForStmt
-                | NodeKind::ForInit
-                | NodeKind::ForUpdate
-                | NodeKind::ForEachStmt
-                | NodeKind::TryStmt
-                | NodeKind::ResourceSpecification
-                | NodeKind::Resource
-                | NodeKind::CatchClause
-                | NodeKind::CatchType
-                | NodeKind::FinallyClause
-                | NodeKind::SwitchStmt
-                | NodeKind::SwitchBlock
-                | NodeKind::SwitchRule
-                | NodeKind::SwitchGroup
-                | NodeKind::SwitchLabel
-                | NodeKind::Guard
-                | NodeKind::ReturnStmt
-                | NodeKind::BreakStmt
-                | NodeKind::ContinueStmt
-                | NodeKind::ThrowStmt
-                | NodeKind::YieldStmt
-                | NodeKind::SynchronizedStmt
-                | NodeKind::LabeledStmt
-                | NodeKind::AssertStmt
-                | NodeKind::EmptyStmt
-                | NodeKind::Literal
-                | NodeKind::Name
-                | NodeKind::FieldAccess
-                | NodeKind::MethodCall
-                | NodeKind::Arguments
-                | NodeKind::NewClass
-                | NodeKind::NewArray
-                | NodeKind::ArrayInitializer
-                | NodeKind::ArrayAccess
-                | NodeKind::Binary
-                | NodeKind::InstanceOf
-                | NodeKind::Conditional
-                | NodeKind::Assignment
-                | NodeKind::Lambda
-                | NodeKind::LambdaParameters
-                | NodeKind::MethodReference
-                | NodeKind::Cast
-                | NodeKind::Parenthesized
-                | NodeKind::ClassLiteral
-                | NodeKind::This
-                | NodeKind::Super
-                | NodeKind::SwitchExpr
-                | NodeKind::TypePattern
-                | NodeKind::RecordPattern
-                | NodeKind::MatchAllPattern,
-                _,
-            ) => node,
-        };
-        Ok(Cell {
-            column: self.actual_column(self.span(node)?.0)?,
-            length: node_length(node),
-            kind: self.expression_kind(item),
-        })
-    }
-
-    fn tabular(cells: &[Cell]) -> Table {
+    fn tabular(&self, elements: &[Arrayed<'_>]) -> Result<Table, Unformatted> {
+        let collected: Result<Vec<Cell>, Unformatted> = elements
+            .iter()
+            .map(|element| {
+                Ok(Cell {
+                    column: self.actual_column(element_bounds(*element).0.start)?,
+                    length: match counted(*element) {
+                        Counted::NewArray(length) => length,
+                        Counted::Other => 1,
+                    },
+                    kind: element_kind(self.source, *element),
+                })
+            })
+            .collect();
+        let cells = &collected?[..];
         if cells.is_empty() {
-            return Table::No;
+            return Ok(Table::No);
         }
         let start = cells[0].column;
         let mut rows: Vec<&[Cell]> = Vec::new();
         let mut index = 0;
         while index < cells.len() {
             if cells[index].column != start {
-                return Table::No;
+                return Ok(Table::No);
             }
             let from = index;
             index += 1;
@@ -1548,7 +1476,7 @@ impl<'a> Visitor<'a> {
             if rows.is_empty()
                 && (index == cells.len() || row.iter().map(|cell| cell.length).sum::<usize>() <= 1)
             {
-                return Table::No;
+                return Ok(Table::No);
             }
             rows.push(row);
         }
@@ -1568,203 +1496,145 @@ impl<'a> Visitor<'a> {
         };
         let width = rows[0].len();
         if !parallel(0, rows.len()) {
-            return Table::No;
+            return Ok(Table::No);
         }
         for column in 1..width {
             if !parallel(column, rows.len() / 2 + 1) {
-                return Table::No;
+                return Ok(Table::No);
             }
         }
         if rows.len() == 2 {
-            return match width == rows[1].len() {
+            return Ok(match width == rows[1].len() {
                 true => Table::Rows(width),
                 false => Table::No,
-            };
+            });
         }
         if rows[1..rows.len() - 1].iter().any(|row| row.len() != width)
             || width < rows[rows.len() - 1].len()
         {
-            return Table::No;
+            return Ok(Table::No);
         }
-        Table::Rows(width)
-    }
-
-    fn expression_kind(&self, node: &Node) -> ExpressionKind {
-        let first_token = node.children.iter().find_map(|child| match child {
-            Element::Token(token) => Some(token),
-            Element::Node(_) => None,
-        });
-        let operator = |kind: NodeKind| {
-            first_token.map_or(ExpressionKind::Other(kind), |token| {
-                ExpressionKind::Operator(kind, token.kind)
-            })
-        };
-        match node.kind {
-            NodeKind::Literal => {
-                let Some(token) = first_token else {
-                    return ExpressionKind::Other(NodeKind::Literal);
-                };
-                ExpressionKind::Literal(literal(self.source, token))
-            }
-            NodeKind::Unary => match node.children.as_slice() {
-                [Element::Token(minus), Element::Node(literal)]
-                    if &self.source[minus.start..minus.end] == "-"
-                        && matches!(
-                            literal.children.as_slice(),
-                            [Element::Token(Token { kind: TokenKind::IntegerLiteral, start, .. })]
-                                if matches!(self.source.as_bytes()[*start], b'1'..=b'9')
-                        ) =>
-                {
-                    self.expression_kind(literal)
-                }
-                _ => operator(NodeKind::Unary),
-            },
-            NodeKind::Binary | NodeKind::Assignment | NodeKind::Postfix => operator(node.kind),
-            NodeKind::Name => ExpressionKind::Identifier,
-            NodeKind::This | NodeKind::Super => match node.children.as_slice() {
-                [Element::Token(_)] => ExpressionKind::Identifier,
-                _ => ExpressionKind::MemberSelect,
-            },
-            NodeKind::FieldAccess | NodeKind::ClassLiteral => ExpressionKind::MemberSelect,
-            NodeKind::ArrayInitializer | NodeKind::ElementValueArray | NodeKind::NewArray => {
-                ExpressionKind::NewArray
-            }
-            NodeKind::CompilationUnit
-            | NodeKind::PackageDecl
-            | NodeKind::ImportDecl
-            | NodeKind::ModuleDecl
-            | NodeKind::ModuleDirective
-            | NodeKind::QualifiedName
-            | NodeKind::Modifiers
-            | NodeKind::Annotation
-            | NodeKind::AnnotationArguments
-            | NodeKind::ElementValuePair
-            | NodeKind::ClassDecl
-            | NodeKind::InterfaceDecl
-            | NodeKind::EnumDecl
-            | NodeKind::RecordDecl
-            | NodeKind::AnnotationTypeDecl
-            | NodeKind::TypeParameters
-            | NodeKind::TypeParameter
-            | NodeKind::TypeBound
-            | NodeKind::ExtendsClause
-            | NodeKind::ImplementsClause
-            | NodeKind::PermitsClause
-            | NodeKind::ClassBody
-            | NodeKind::EnumBody
-            | NodeKind::EnumConstant
-            | NodeKind::RecordHeader
-            | NodeKind::RecordComponent
-            | NodeKind::FieldDecl
-            | NodeKind::VariableDeclarator
-            | NodeKind::MethodDecl
-            | NodeKind::ConstructorDecl
-            | NodeKind::CompactConstructorDecl
-            | NodeKind::FormalParameters
-            | NodeKind::FormalParameter
-            | NodeKind::ReceiverParameter
-            | NodeKind::ThrowsClause
-            | NodeKind::DefaultValue
-            | NodeKind::Initializer
-            | NodeKind::EmptyDecl
-            | NodeKind::PrimitiveType
-            | NodeKind::ClassType
-            | NodeKind::ArrayType
-            | NodeKind::Dimension
-            | NodeKind::TypeArguments
-            | NodeKind::Wildcard
-            | NodeKind::VoidType
-            | NodeKind::Block
-            | NodeKind::LocalVariableDecl
-            | NodeKind::LocalClassDecl
-            | NodeKind::ExpressionStmt
-            | NodeKind::IfStmt
-            | NodeKind::WhileStmt
-            | NodeKind::DoStmt
-            | NodeKind::ForStmt
-            | NodeKind::ForInit
-            | NodeKind::ForUpdate
-            | NodeKind::ForEachStmt
-            | NodeKind::TryStmt
-            | NodeKind::ResourceSpecification
-            | NodeKind::Resource
-            | NodeKind::CatchClause
-            | NodeKind::CatchType
-            | NodeKind::FinallyClause
-            | NodeKind::SwitchStmt
-            | NodeKind::SwitchBlock
-            | NodeKind::SwitchRule
-            | NodeKind::SwitchGroup
-            | NodeKind::SwitchLabel
-            | NodeKind::Guard
-            | NodeKind::ReturnStmt
-            | NodeKind::BreakStmt
-            | NodeKind::ContinueStmt
-            | NodeKind::ThrowStmt
-            | NodeKind::YieldStmt
-            | NodeKind::SynchronizedStmt
-            | NodeKind::LabeledStmt
-            | NodeKind::AssertStmt
-            | NodeKind::EmptyStmt
-            | NodeKind::MethodCall
-            | NodeKind::Arguments
-            | NodeKind::NewClass
-            | NodeKind::ArrayAccess
-            | NodeKind::InstanceOf
-            | NodeKind::Conditional
-            | NodeKind::Lambda
-            | NodeKind::LambdaParameters
-            | NodeKind::MethodReference
-            | NodeKind::Cast
-            | NodeKind::Parenthesized
-            | NodeKind::SwitchExpr
-            | NodeKind::TypePattern
-            | NodeKind::RecordPattern
-            | NodeKind::MatchAllPattern => ExpressionKind::Other(node.kind),
-        }
+        Ok(Table::Rows(width))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Argued, Bodied, ExpressionKind, Literal, Lone, listed, lone, node_length, operation_start,
-        parallel_kind, row_length,
+        Argued, Arrayed, Bodied, Counted, ExpressionKind, Literal, Lone, counted, element_bounds,
+        element_kind, listed, lone, operation_start,
     };
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::blocks::{BlockStatement, Executable, Statement};
     use crate::parser::compilation_unit::Item;
     use crate::parser::creators::Created;
+    use crate::parser::creators::Elements;
     use crate::parser::declarations::{Body, Initializer, Member};
+    use crate::parser::modifiers::{self, AnnotationArguments, Argument, ElementValue, Modifier};
     use crate::parser::operators::{Operand, Operation};
     use crate::parser::selectors::Head;
     use crate::parser::syntax::{Element, Node, NodeKind};
 
     #[test]
-    fn when_node_length_with_each_array_creation_then_returns_its_initializer_count() {
+    fn when_counted_with_each_initializer_element_then_returns_its_bounds_count_and_kind() {
         let cases = [
-            ("Object a = new int[1];", 1),
-            ("Object a = new int[] {};", 0),
-            ("Object a = new int[] {,};", 0),
-            ("Object a = new int[] {1, 2};", 2),
-            ("Object a = new int[][] {{1}, {}};", 1),
-            ("Object a = new int[][] {{1, 2}, {3}};", 3),
+            ("{1, 2}", Counted::NewArray(2), ExpressionKind::NewArray),
+            (
+                "{{1}, {}, {,}}",
+                Counted::NewArray(1),
+                ExpressionKind::NewArray,
+            ),
+            (
+                "x = y",
+                Counted::Other,
+                ExpressionKind::Operator(NodeKind::Assignment, TokenKind::Punct(Punct::Assign)),
+            ),
+            ("-1", Counted::Other, ExpressionKind::Literal(Literal::Int)),
+            (
+                "new int[] {3}",
+                Counted::NewArray(1),
+                ExpressionKind::NewArray,
+            ),
         ];
-        for (source, length) in cases {
-            let root = Node::from(&crate::parser::parse(source).unwrap());
-            let mut pending = vec![&root];
-            let creation = std::iter::from_fn(|| {
-                let node = pending.pop()?;
-                pending.extend(node.children.iter().rev().filter_map(|child| match child {
-                    Element::Node(child) => Some(child),
-                    Element::Token(_) => None,
-                }));
-                Some(node)
-            })
-            .find(|node| node.kind == NodeKind::NewArray)
-            .unwrap();
+        for (element, count, kind) in cases {
+            let source = format!("int[][] a = {{{element}}};");
+            let unit = crate::parser::parse(&source).unwrap();
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{element}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{element}");
+            };
+            let Some((_, Initializer::Array(initializer))) = &field.declarators.first.initializer
+            else {
+                panic!("{element}");
+            };
+            let Elements::Listed { first, .. } = &initializer.elements else {
+                panic!("{element}");
+            };
+            let arrayed = Arrayed::from(first.as_ref());
 
-            assert_eq!(node_length(creation), length, "{source}");
+            let (start, end) = element_bounds(arrayed);
+
+            assert_eq!(&source[start.start..end.end], element);
+            assert!(counted(arrayed) == count, "{element}");
+            assert!(element_kind(&source, arrayed) == kind, "{element}");
+        }
+    }
+
+    #[test]
+    fn when_counted_with_each_element_value_then_returns_its_bounds_count_and_kind() {
+        let other = ExpressionKind::Other;
+        let cases = [
+            ("@B", Counted::Other, other(NodeKind::Annotation)),
+            ("@B.C(1)", Counted::Other, other(NodeKind::Annotation)),
+            (
+                "{1, {2, 3}}",
+                Counted::NewArray(3),
+                ExpressionKind::NewArray,
+            ),
+            ("{}", Counted::NewArray(0), ExpressionKind::NewArray),
+            ("{,}", Counted::NewArray(0), ExpressionKind::NewArray),
+            ("a ? b : c", Counted::Other, other(NodeKind::Conditional)),
+            ("a", Counted::Other, ExpressionKind::Identifier),
+            ("new B()", Counted::Other, other(NodeKind::NewClass)),
+            ("new int[2]", Counted::NewArray(1), ExpressionKind::NewArray),
+            (
+                "new int[2].length",
+                Counted::Other,
+                ExpressionKind::MemberSelect,
+            ),
+        ];
+        for (element, count, kind) in cases {
+            let source = format!("@A({{{element}}}) int a;");
+            let unit = crate::parser::parse(&source).unwrap();
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{element}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{element}");
+            };
+            let [Modifier::Annotation(annotation)] = field.modifiers.modifiers.as_slice() else {
+                panic!("{element}");
+            };
+            let AnnotationArguments::Closed(arguments) = &annotation.arguments else {
+                panic!("{element}");
+            };
+            let Some((Argument::Value(ElementValue::Array { elements, .. }), _)) =
+                &arguments.listed
+            else {
+                panic!("{element}");
+            };
+            let modifiers::Elements::Values { first, .. } = elements else {
+                panic!("{element}");
+            };
+            let arrayed = Arrayed::Value(first);
+
+            let (start, end) = element_bounds(arrayed);
+
+            assert_eq!(&source[start.start..end.end], element);
+            assert!(counted(arrayed) == count, "{element}");
+            assert!(element_kind(&source, arrayed) == kind, "{element}");
         }
     }
 
@@ -1822,156 +1692,371 @@ mod tests {
     }
 
     #[test]
-    fn when_parallel_kind_with_each_argument_then_returns_its_start_kind_and_row_length() {
+    fn when_element_kind_with_each_argument_then_returns_its_start_kind_and_count() {
         let other = ExpressionKind::Other;
         let cases = [
-            ("x = @A a::m;", "@A", other(NodeKind::MethodReference), 1),
-            ("a.@A b.c();", "a.@A", other(NodeKind::MethodCall), 1),
-            ("x = (int) a;", "(int)", other(NodeKind::Cast), 1),
-            ("x = y -> y;", "y ->", other(NodeKind::Lambda), 1),
-            ("x = (y) -> y;", "(y)", other(NodeKind::Lambda), 1),
-            ("x = (int y) -> y;", "(int y)", other(NodeKind::Lambda), 1),
-            ("x = int.class;", "int.", ExpressionKind::MemberSelect, 1),
-            ("x = void.class;", "void.", ExpressionKind::MemberSelect, 1),
-            ("x = A[].class;", "A[]", ExpressionKind::MemberSelect, 1),
-            ("x = A.class;", "A.", ExpressionKind::MemberSelect, 1),
-            ("x = a;", "a;", ExpressionKind::Identifier, 1),
-            ("x = a.b;", "a.b", ExpressionKind::MemberSelect, 1),
-            ("x = a.b();", "a.b", other(NodeKind::MethodCall), 1),
-            ("x = a.<T>f();", "a.", other(NodeKind::MethodCall), 1),
-            ("x = a[0];", "a[", other(NodeKind::ArrayAccess), 1),
-            ("x = a.B.this;", "a.B", ExpressionKind::MemberSelect, 1),
-            ("x = a.B.super.f();", "a.B", other(NodeKind::MethodCall), 1),
+            (
+                "x = @A a::m;",
+                "@A",
+                other(NodeKind::MethodReference),
+                Counted::Other,
+            ),
+            (
+                "a.@A b.c();",
+                "a.@A",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
+            (
+                "x = (int) a;",
+                "(int)",
+                other(NodeKind::Cast),
+                Counted::Other,
+            ),
+            (
+                "x = y -> y;",
+                "y ->",
+                other(NodeKind::Lambda),
+                Counted::Other,
+            ),
+            (
+                "x = (y) -> y;",
+                "(y)",
+                other(NodeKind::Lambda),
+                Counted::Other,
+            ),
+            (
+                "x = (int y) -> y;",
+                "(int y)",
+                other(NodeKind::Lambda),
+                Counted::Other,
+            ),
+            (
+                "x = int.class;",
+                "int.",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            (
+                "x = void.class;",
+                "void.",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            (
+                "x = A[].class;",
+                "A[]",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            (
+                "x = A.class;",
+                "A.",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            ("x = a;", "a;", ExpressionKind::Identifier, Counted::Other),
+            (
+                "x = a.b;",
+                "a.b",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            (
+                "x = a.b();",
+                "a.b",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
+            (
+                "x = a.<T>f();",
+                "a.",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
+            (
+                "x = a[0];",
+                "a[",
+                other(NodeKind::ArrayAccess),
+                Counted::Other,
+            ),
+            (
+                "x = a.B.this;",
+                "a.B",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            (
+                "x = a.B.super.f();",
+                "a.B",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
             (
                 "x = a.B.super::f;",
                 "a.B",
                 other(NodeKind::MethodReference),
-                1,
+                Counted::Other,
             ),
-            ("x = a.new B();", "a.new", other(NodeKind::NewClass), 1),
-            ("x = a.b::c;", "a.b", other(NodeKind::MethodReference), 1),
-            ("x = A<B>::m;", "A<B>", other(NodeKind::MethodReference), 1),
-            ("x = A[]::new;", "A[]", other(NodeKind::MethodReference), 1),
+            (
+                "x = a.new B();",
+                "a.new",
+                other(NodeKind::NewClass),
+                Counted::Other,
+            ),
+            (
+                "x = a.b::c;",
+                "a.b",
+                other(NodeKind::MethodReference),
+                Counted::Other,
+            ),
+            (
+                "x = A<B>::m;",
+                "A<B>",
+                other(NodeKind::MethodReference),
+                Counted::Other,
+            ),
+            (
+                "x = A[]::new;",
+                "A[]",
+                other(NodeKind::MethodReference),
+                Counted::Other,
+            ),
             (
                 "x = int[]::new;",
                 "int[]",
                 other(NodeKind::MethodReference),
-                1,
+                Counted::Other,
             ),
-            ("x = (a);", "(a)", other(NodeKind::Parenthesized), 1),
-            ("x = (a).b;", "(a).b", ExpressionKind::MemberSelect, 1),
-            ("x = 1;", "1;", ExpressionKind::Literal(Literal::Int), 1),
-            ("x = 1L;", "1L", ExpressionKind::Literal(Literal::Long), 1),
-            ("x = -1;", "-1", ExpressionKind::Literal(Literal::Int), 1),
+            (
+                "x = (a);",
+                "(a)",
+                other(NodeKind::Parenthesized),
+                Counted::Other,
+            ),
+            (
+                "x = (a).b;",
+                "(a).b",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            (
+                "x = 1;",
+                "1;",
+                ExpressionKind::Literal(Literal::Int),
+                Counted::Other,
+            ),
+            (
+                "x = 1L;",
+                "1L",
+                ExpressionKind::Literal(Literal::Long),
+                Counted::Other,
+            ),
+            (
+                "x = -1;",
+                "-1",
+                ExpressionKind::Literal(Literal::Int),
+                Counted::Other,
+            ),
             (
                 "x = 1.0f;",
                 "1.0f",
                 ExpressionKind::Literal(Literal::Float),
-                1,
+                Counted::Other,
             ),
             (
                 "x = 1.0;",
                 "1.0",
                 ExpressionKind::Literal(Literal::Double),
-                1,
+                Counted::Other,
             ),
             (
                 "x = true;",
                 "true",
                 ExpressionKind::Literal(Literal::Boolean),
-                1,
+                Counted::Other,
             ),
-            ("x = 'c';", "'c'", ExpressionKind::Literal(Literal::Char), 1),
+            (
+                "x = 'c';",
+                "'c'",
+                ExpressionKind::Literal(Literal::Char),
+                Counted::Other,
+            ),
             (
                 "x = \"s\";",
                 "\"s\"",
                 ExpressionKind::Literal(Literal::String),
-                1,
+                Counted::Other,
             ),
             (
                 "x = null;",
                 "null",
                 ExpressionKind::Literal(Literal::Null),
-                1,
+                Counted::Other,
             ),
-            ("x = this;", "this", ExpressionKind::Identifier, 1),
-            ("this(y);", "this(", other(NodeKind::MethodCall), 1),
-            ("<T>this(y);", "<T>", other(NodeKind::MethodCall), 1),
-            ("super(y);", "super(", other(NodeKind::MethodCall), 1),
-            ("x = super.f;", "super.f", ExpressionKind::MemberSelect, 1),
-            ("x = super.f();", "super.f", other(NodeKind::MethodCall), 1),
+            (
+                "x = this;",
+                "this",
+                ExpressionKind::Identifier,
+                Counted::Other,
+            ),
+            (
+                "this(y);",
+                "this(",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
+            (
+                "<T>this(y);",
+                "<T>",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
+            (
+                "super(y);",
+                "super(",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
+            (
+                "x = super.f;",
+                "super.f",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            (
+                "x = super.f();",
+                "super.f",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
             (
                 "x = super::f;",
                 "super::",
                 other(NodeKind::MethodReference),
-                1,
+                Counted::Other,
             ),
-            ("x = new B();", "new B", other(NodeKind::NewClass), 1),
-            ("x = new int[1];", "new int", ExpressionKind::NewArray, 1),
+            (
+                "x = new B();",
+                "new B",
+                other(NodeKind::NewClass),
+                Counted::Other,
+            ),
+            (
+                "x = new int[1];",
+                "new int",
+                ExpressionKind::NewArray,
+                Counted::NewArray(1),
+            ),
             (
                 "x = new int[] {1, 2};",
                 "new int",
                 ExpressionKind::NewArray,
-                2,
+                Counted::NewArray(2),
             ),
             (
                 "x = new int[][] {{1, 2}, {}, {3}};",
                 "new int",
                 ExpressionKind::NewArray,
-                3,
+                Counted::NewArray(3),
             ),
-            ("x = new int[] {};", "new int", ExpressionKind::NewArray, 0),
-            ("x = new int[] {,};", "new int", ExpressionKind::NewArray, 0),
+            (
+                "x = new int[] {};",
+                "new int",
+                ExpressionKind::NewArray,
+                Counted::NewArray(0),
+            ),
+            (
+                "x = new int[] {,};",
+                "new int",
+                ExpressionKind::NewArray,
+                Counted::NewArray(0),
+            ),
             (
                 "x = new int[] {1, 2}.length;",
                 "new int",
                 ExpressionKind::MemberSelect,
-                1,
+                Counted::Other,
             ),
             (
                 "x = switch (a) { default -> 1; };",
                 "switch",
                 other(NodeKind::SwitchExpr),
-                1,
+                Counted::Other,
             ),
-            ("x = -a;", "-a", ExpressionKind::Identifier, 1),
-            ("x = a++;", "a++", ExpressionKind::Identifier, 1),
+            ("x = -a;", "-a", ExpressionKind::Identifier, Counted::Other),
+            (
+                "x = a++;",
+                "a++",
+                ExpressionKind::Identifier,
+                Counted::Other,
+            ),
             (
                 "x = - -a;",
                 "- -a",
                 ExpressionKind::Operator(NodeKind::Unary, TokenKind::Punct(Punct::Minus)),
-                1,
+                Counted::Other,
             ),
             (
                 "x = -a++;",
                 "-a++",
                 ExpressionKind::Operator(NodeKind::Postfix, TokenKind::Punct(Punct::PlusPlus)),
-                1,
+                Counted::Other,
             ),
             (
                 "x = a + b;",
                 "a + b",
                 ExpressionKind::Operator(NodeKind::Binary, TokenKind::Punct(Punct::Plus)),
-                1,
+                Counted::Other,
             ),
             (
                 "x = y += 1;",
                 "y +=",
                 ExpressionKind::Operator(NodeKind::Assignment, TokenKind::Punct(Punct::PlusEq)),
-                1,
+                Counted::Other,
             ),
             (
                 "x = a instanceof B;",
                 "a instanceof",
                 other(NodeKind::InstanceOf),
-                1,
+                Counted::Other,
             ),
-            ("x = a ? b : c;", "a ?", other(NodeKind::Conditional), 1),
-            ("x = f()[0];", "f()", other(NodeKind::ArrayAccess), 1),
-            ("x = f().super();", "f()", other(NodeKind::MethodCall), 1),
-            ("x = f().new B();", "f()", other(NodeKind::NewClass), 1),
-            ("x = f().g;", "f()", ExpressionKind::MemberSelect, 1),
-            ("x = f().g();", "f()", other(NodeKind::MethodCall), 1),
+            (
+                "x = a ? b : c;",
+                "a ?",
+                other(NodeKind::Conditional),
+                Counted::Other,
+            ),
+            (
+                "x = f()[0];",
+                "f()",
+                other(NodeKind::ArrayAccess),
+                Counted::Other,
+            ),
+            (
+                "x = f().super();",
+                "f()",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
+            (
+                "x = f().new B();",
+                "f()",
+                other(NodeKind::NewClass),
+                Counted::Other,
+            ),
+            (
+                "x = f().g;",
+                "f()",
+                ExpressionKind::MemberSelect,
+                Counted::Other,
+            ),
+            (
+                "x = f().g();",
+                "f()",
+                other(NodeKind::MethodCall),
+                Counted::Other,
+            ),
         ];
         for (statement, start, kind, length) in cases {
             let source = format!("void m() {{ {statement} }}");
@@ -2002,8 +2087,14 @@ mod tests {
             let started = operation_start(&argument.target.condition);
 
             assert!(source[started.start..].starts_with(start), "{statement}");
-            assert!(parallel_kind(&source, argument) == kind, "{statement}");
-            assert_eq!(row_length(argument), length, "{statement}");
+            assert!(
+                element_kind(&source, Arrayed::Expression(argument)) == kind,
+                "{statement}"
+            );
+            assert!(
+                counted(Arrayed::Expression(argument)) == length,
+                "{statement}"
+            );
         }
     }
 }

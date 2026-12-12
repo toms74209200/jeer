@@ -15,7 +15,6 @@ mod types;
 use super::builder::{Builder, Op, Unformatted};
 use super::doc::{BreakMode, Indent};
 use crate::lexer::token::{Token, TokenKind};
-use crate::parser::syntax::{Element, Node};
 
 const ZERO: Indent = Indent::Const(0);
 const PLUS_TWO: Indent = Indent::Const(2);
@@ -175,26 +174,6 @@ impl<'a> Visitor<'a> {
             | TokenKind::JavadocComment
             | TokenKind::Eof => Err(Unformatted::Deferred),
         }
-    }
-
-    fn span(&self, node: &Node) -> Result<(usize, usize), Unformatted> {
-        let mut first = node;
-        let start = loop {
-            match first.children.first() {
-                Some(Element::Token(token)) => break token.start,
-                Some(Element::Node(child)) => first = child,
-                None => return Err(Unformatted::Deferred),
-            }
-        };
-        let mut last = node;
-        let end = loop {
-            match last.children.last() {
-                Some(Element::Token(token)) => break token.end,
-                Some(Element::Node(child)) => last = child,
-                None => return Err(Unformatted::Deferred),
-            }
-        };
-        Ok((start, end))
     }
 
     fn actual_size(&self, (start, end): (usize, usize)) -> Result<usize, Unformatted> {
