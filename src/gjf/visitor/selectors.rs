@@ -146,6 +146,14 @@ impl<'a> Qualifying<'a> {
     }
 }
 
+fn link_end(name: &Token, call: Option<&Call>, indices: &[&Index]) -> usize {
+    match (indices.last(), call) {
+        (Some(index), _) => index.close.token.end,
+        (None, Some(call)) => call.close.token.end,
+        (None, None) => name.end,
+    }
+}
+
 impl<'a> Visitor<'a> {
     pub(super) fn typed_selectors(
         &mut self,
@@ -242,12 +250,19 @@ impl<'a> Visitor<'a> {
             ControlFlow::Continue((pending, later)) => Selection::Based(pending, later),
             ControlFlow::Break(selection) => selection,
         };
-        let typed_links = |visitor: &Visitor<'a>, selects: &[Field<'a>], node: &'a Node| {
+        let typed_links = |selects: &[Field<'a>], node: &'a Node| {
             selects
                 .iter()
                 .rev()
                 .try_fold((node, Vec::new()), |(outer, later), select| {
-                    let (_, end) = visitor.span(outer)?;
+                    let end = link_end(
+                        select.name,
+                        match select.suffix {
+                            Suffix::Invoked((_, call)) | Suffix::Super(call) => Some(call),
+                            Suffix::Field | Suffix::Typed => None,
+                        },
+                        &select.indices,
+                    );
                     let (access, indices) = typed_indices(&select.indices, outer)?;
                     let (inner, call) = match (select.suffix, access.children.as_slice()) {
                         (
@@ -354,16 +369,14 @@ impl<'a> Visitor<'a> {
                     }
                 },
                 ([_, ..], _) | (_, [_, ..]) => {
-                    let (start, _) = visitor.span(node)?;
-                    let (receiver, links) = typed_links(visitor, &later, node)?;
+                    let (receiver, links) = typed_links(&later, node)?;
                     let (selector, indices) = typed_indices(&pending, receiver)?;
-                    visitor.builder.add(Op::Sync(
-                        match &selected {
-                            Selected::Referenced(referenced) => referenced.qualifier.start(),
-                            Selected::Enclosed(enclosed) => enclosed.qualifier.start(),
-                        }
-                        .start,
-                    ))?;
+                    let start = match &selected {
+                        Selected::Referenced(referenced) => referenced.qualifier.start(),
+                        Selected::Enclosed(enclosed) => enclosed.qualifier.start(),
+                    }
+                    .start;
+                    visitor.builder.add(Op::Sync(start))?;
                     let head = match selected {
                         Selected::Referenced(referenced) => {
                             Head::Reference(referenced, selector, indices)
@@ -624,7 +637,7 @@ impl<'a> Visitor<'a> {
                         })
                     }
                     (Leader::Annotated(annotated), None, _, _) => {
-                        let (receiver, links) = typed_links(self, &selects, node)?;
+                        let (receiver, links) = typed_links(&selects, node)?;
                         let (base, indices) = typed_indices(&head, receiver)?;
                         self.builder.add(Op::Sync(opening.start))?;
                         self.dotted(
@@ -636,8 +649,8 @@ impl<'a> Visitor<'a> {
                     (Leader::Name(name), Some(_), _, _)
                     | (Leader::Name(name), _, [_, ..], _)
                     | (Leader::Name(name), _, _, [_, ..]) => {
-                        let (receiver, links) = typed_links(self, &selects, node)?;
-                        let (_, end) = self.span(receiver)?;
+                        let (receiver, links) = typed_links(&selects, node)?;
+                        let end = link_end(name, head_call.map(|(_, call)| call), &head);
                         let (base, indices) = typed_indices(&head, receiver)?;
                         let call = match (head_call, base.children.as_slice()) {
                             (None, [Element::Token(_)]) => None,
@@ -690,17 +703,20 @@ impl<'a> Visitor<'a> {
                         self.builder.add(CLOSE)
                     }
                     (head, [_, ..]) => {
-                        let (start, _) = self.span(node)?;
-                        let (receiver, links) = typed_links(self, &later, node)?;
+                        let (receiver, links) = typed_links(&later, node)?;
                         let (base, indices) = typed_indices(head, receiver)?;
                         self.builder.add(Op::Sync(opening.start))?;
-                        self.dotted(Some(Head::Primary(*primary, base, indices)), links, start)
+                        self.dotted(
+                            Some(Head::Primary(*primary, base, indices)),
+                            links,
+                            opening.start,
+                        )
                     }
                 }
             }
             (Selection::Based(pending, later), Base::Literal(name, fields, literal)) => {
-                let (receiver, links) = typed_links(self, &later, node)?;
-                let (_, end) = self.span(receiver)?;
+                let (receiver, links) = typed_links(&later, node)?;
+                let end = link_end(&literal.keyword.token, None, &pending);
                 let (_, indices) = typed_indices(&pending, receiver)?;
                 let named: Vec<Link<'a>> = std::iter::once(Link {
                     dot: None,
@@ -729,9 +745,8 @@ impl<'a> Visitor<'a> {
                 self.dotted(None, named, name.start)
             }
             (Selection::Based(pending, later), Base::Classed(head, literal)) => {
-                let (start, _) = self.span(node)?;
-                let (receiver, links) = typed_links(self, &later, node)?;
-                let (_, end) = self.span(receiver)?;
+                let (receiver, links) = typed_links(&later, node)?;
+                let end = link_end(&literal.keyword.token, None, &pending);
                 let (classed, indices) = typed_indices(&pending, receiver)?;
                 self.builder.add(Op::Sync(opening.start))?;
                 for (ty, (indices, links)) in classed
@@ -751,7 +766,7 @@ impl<'a> Visitor<'a> {
                         })
                         .chain(links)
                         .collect(),
-                        start,
+                        opening.start,
                     )?;
                 }
                 Ok(())
@@ -1005,12 +1020,13 @@ impl<'a> Visitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Base, Qualifying};
+    use super::{Base, Qualifying, link_end};
     use crate::gjf::visitor::primaries::Primary;
     use crate::parser::compilation_unit::Item;
     use crate::parser::declarations::{Initializer, Member};
     use crate::parser::names::Read;
     use crate::parser::operators::{Operand, Operation};
+    use crate::parser::selectors::{End, Qualident, Rest};
 
     #[test]
     fn when_qualifying_start_with_names_or_a_selected_base_then_returns_its_first_token() {
@@ -1054,5 +1070,57 @@ mod tests {
             .collect();
 
         assert_eq!(starts, ["b", "("]);
+    }
+
+    #[test]
+    fn when_link_end_with_a_name_a_call_or_indices_then_returns_the_end_of_its_last_token() {
+        let cases = [
+            ("b", "b"),
+            ("b(c)", "b(c)"),
+            ("b[0]", "b[0]"),
+            ("b(c)[0][1]", "b(c)[0][1]"),
+        ];
+        for (expression, expected) in cases {
+            let source = format!("Object x = {expression};");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{expression}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{expression}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{expression}");
+            };
+            let Operation::Operand(Operand::Named(named)) = &assigned.target.condition else {
+                panic!("{expression}");
+            };
+            let Read::Qualified(Qualident { segments, end }) = &named.read else {
+                panic!("{expression}");
+            };
+            let [] = segments.as_slice() else {
+                panic!("{expression}");
+            };
+            let call = match end {
+                Some(End::Call(call)) => Some(call),
+                _ => None,
+            };
+            let indices: Vec<_> = match end {
+                Some(End::Index(index)) => Some(index),
+                _ => None,
+            }
+            .into_iter()
+            .chain(named.rest.iter().filter_map(|rest| match rest {
+                Rest::Index(index) => Some(index),
+                _ => None,
+            }))
+            .collect();
+
+            let end = link_end(&named.name.token, call, &indices);
+
+            let start = named.name.token.start;
+            assert_eq!(&source[start..end], expected, "{expression}");
+        }
     }
 }

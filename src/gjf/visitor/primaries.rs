@@ -575,6 +575,10 @@ impl<'a> Visitor<'a> {
                 .take(depth)
                 .collect();
         let (base, _) = levels.split_last().ok_or(Unformatted::Deferred)?;
+        let start = match annotations.first() {
+            Some((annotation, _)) => &annotation.at.token,
+            None => base_start(&ty.base),
+        };
         let first = match arguments {
             Some(arguments) => Ended::Parameterized(Parameterized {
                 class: Class::Type(Innermost::Type(
@@ -603,8 +607,7 @@ impl<'a> Visitor<'a> {
                     || level.children.iter().find_map(TYPE_ARGUMENTS),
                 )
             })?;
-        let (start, _) = self.span(node)?;
-        self.parameterized_type(ended, start)
+        self.parameterized_type(ended, start.start)
     }
 
     pub(super) fn typed_class<A: ClassArguments<'a>>(
@@ -619,6 +622,10 @@ impl<'a> Visitor<'a> {
             TypeAnnotations::Paired(pairs) => pairs,
         };
         let name = &class.name.lexeme.token;
+        let start = match pairs.first() {
+            Some((annotation, _)) => annotation.at.token.start,
+            None => name.start,
+        };
         let head = match pairs.is_empty() {
             true => Class::Names(name, Vec::new()),
             false => Class::Type(Innermost::Annotated(
@@ -627,7 +634,6 @@ impl<'a> Visitor<'a> {
                 node,
             )),
         };
-        let (start, _) = self.span(node)?;
         self.class_members(head, class, nodes, node, start)
     }
 
