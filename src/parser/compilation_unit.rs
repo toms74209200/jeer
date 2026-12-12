@@ -88,7 +88,6 @@ impl Grammar for CompilationUnitGrammar {
             (Some(package), true) => {
                 Fail(Message::CompactSourcePackage, Rule::Current, PhantomData).run(Input {
                     pos: package.keyword.at,
-                    split: None,
                     ..rest
                 })
             }

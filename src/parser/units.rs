@@ -235,7 +235,7 @@ const DIRECTIVE: DirectiveGrammar = Alt(
                                     message: Message::RepeatedModifier,
                                     rule: Rule::Current,
                                     at: modifier.at,
-                                    split: None,
+                                    severed: None,
                                 }),
                                 committed: true,
                             }),

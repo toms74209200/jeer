@@ -394,7 +394,7 @@ impl Grammar for RestSelector {
                         message: Message::IllegalStartOfExpression,
                         rule: Rule::Current,
                         at: input.pos,
-                        split: input.split,
+                        severed: input.severed,
                     }),
                     committed: true,
                 },

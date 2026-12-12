@@ -133,7 +133,6 @@ impl Grammar for Operator {
                 read,
                 Input {
                     pos: input.pos + 1,
-                    split: None,
                     ..input
                 },
             )),

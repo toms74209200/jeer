@@ -16,7 +16,7 @@ use super::types::{
     ANNOTATIONS, ArgumentType, Arrayed, DIMENSIONS, Dimension, Dimensions, Restriction,
     SELECTED_UNCHECKED_TYPE_OR_VOID, Selection, TypeOrVoid, shape,
 };
-use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
 pub(crate) struct Lambda {
@@ -78,7 +78,7 @@ pub(crate) struct Explicit {
     pub(crate) dimensions: Vec<Dimension>,
 }
 
-type Position = (usize, Option<Token>);
+type Position = (usize, Option<usize>);
 
 #[derive(Clone, Copy)]
 enum Start {
@@ -178,7 +178,7 @@ impl Grammar for ImplicitName {
                                         message: Message::Expected(Accept::Identifier),
                                         rule: Rule::Current,
                                         at: at.0,
-                                        split: at.1,
+                                        severed: at.1,
                                     }),
                                     committed: true,
                                 }),
@@ -334,7 +334,7 @@ impl Grammar for ExplicitParameter {
                     message: Message::VarargsNotLast,
                     rule: Rule::Current,
                     at: at.0,
-                    split: at.1,
+                    severed: at.1,
                 }),
                 committed: true,
             });
@@ -444,7 +444,7 @@ impl Grammar for ExplicitParameters {
                     message: Message::InvalidLambdaParameters,
                     rule: Rule::Current,
                     at: open.at,
-                    split: None,
+                    severed: None,
                 }),
                 committed: true,
             }),
@@ -453,7 +453,7 @@ impl Grammar for ExplicitParameters {
                     message: Message::VarArrayElement,
                     rule: Rule::Current,
                     at: at.0,
-                    split: at.1,
+                    severed: at.1,
                 }),
                 committed: true,
             }),
@@ -516,7 +516,7 @@ impl<R: Grammar<Output = Option<Lexeme>, Failure = Failure> + Copy> Grammar
                 message,
                 rule: Rule::Current,
                 at,
-                split,
+                severed: split,
             }),
             committed: true,
         };
@@ -573,7 +573,7 @@ impl Grammar for SingleLambda {
         match (
             input.current().map(|lexeme| lexeme.token.kind),
             next,
-            input.split,
+            input.scan.pending(input.pos, input.severed),
         ) {
             (
                 Some(
@@ -937,7 +937,6 @@ mod tests {
             let input = Input {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
-                split: None,
                 severed: None,
                 overflow: Overflow::Failing,
             };

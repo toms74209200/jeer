@@ -343,7 +343,7 @@ impl Type {
                 message: Message::NotAllowedHere(word),
                 rule: Rule::Current,
                 at: at(name),
-                split: None,
+                severed: None,
             }),
             committed: true,
         };
@@ -631,7 +631,7 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                     message: Message::Expected(Accept::RightBracket),
                     rule: Rule::PreviousEnd,
                     at: rest.pos + 1,
-                    split: None,
+                    severed: None,
                 }),
                 committed: true,
             }),

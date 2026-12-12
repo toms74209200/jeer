@@ -1765,7 +1765,6 @@ mod tests {
             let input = Input {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
-                split: None,
                 severed: None,
                 overflow: Overflow::Failing,
             };

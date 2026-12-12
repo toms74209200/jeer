@@ -22,7 +22,6 @@ pub(super) fn yielding(input: Input) -> Yielding {
         scan: input.scan,
         pos: input.pos,
         raw: 0,
-        split: input.split,
         severed: input.severed,
     };
     match parser.kind(1) {
@@ -172,7 +171,7 @@ impl Grammar for SwitchLabel {
                 message: Message::GuardNotAllowed,
                 rule: Rule::Earlier(guard.keyword.at),
                 at: after.pos,
-                split: after.split,
+                severed: after.severed,
             }),
             committed: true,
         };
@@ -254,7 +253,7 @@ impl Grammar for RuleGrammar {
                 message: Message::UnexpectedCaseStatement,
                 rule: Rule::Current,
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: true,
         };
@@ -339,7 +338,7 @@ impl Grammar for SwitchEntry {
                     message: Message::CaseDefaultOrBrace,
                     rule: Rule::Current,
                     at: input.pos,
-                    split: input.split,
+                    severed: input.severed,
                 }),
                 committed: true,
             })),

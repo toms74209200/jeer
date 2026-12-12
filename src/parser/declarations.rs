@@ -235,7 +235,6 @@ fn kind_at(input: Input<'_>, ahead: usize) -> TokenKind {
         scan: input.scan,
         pos: input.pos,
         raw: 0,
-        split: input.split,
         severed: input.severed,
     };
     view.kind(ahead)
@@ -256,7 +255,6 @@ impl Grammar for MemberGrammar {
             scan: after.scan,
             pos: after.pos,
             raw: 0,
-            split: after.split,
             severed: after.severed,
         };
         let initializer_static = match modifiers.modifiers.as_slice() {
@@ -825,11 +823,7 @@ impl Grammar for VarargsGrammar<'_> {
                         && members.iter().all(|member| member.arguments.is_none())
                 ) =>
             {
-                let ((pushed, _), _) = Pushing(ANNOTATIONS).run(Input {
-                    pos: at,
-                    split: None,
-                    ..after
-                })?;
+                let ((pushed, _), _) = Pushing(ANNOTATIONS).run(Input { pos: at, ..after })?;
                 let (ellipsis, rest) = Any.run(after)?;
                 Ok((
                     Some((VarargsAnnotations::PushedBack(pushed), ellipsis)),
@@ -1842,7 +1836,6 @@ mod tests {
             let input = Input {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
-                split: None,
                 severed: None,
                 overflow: Overflow::Failing,
             };

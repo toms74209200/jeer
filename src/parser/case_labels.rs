@@ -41,7 +41,7 @@ pub(super) fn labels<'a>(allowing: Allowing, input: Input<'a>) -> Ran<'a, CaseLa
             message: Message::DefaultLabelNotAllowed,
             rule: Rule::Current,
             at: input.pos,
-            split: input.split,
+            severed: input.severed,
         }),
         committed: true,
     };
@@ -56,7 +56,6 @@ pub(super) fn labels<'a>(allowing: Allowing, input: Input<'a>) -> Ran<'a, CaseLa
                 scan: after.scan,
                 pos: after.pos,
                 raw: 0,
-                split: after.split,
                 severed: after.severed,
             };
             match (

@@ -892,7 +892,7 @@ impl Grammar for RecoveredBlockStatement {
                             message: Message::NotAStatement,
                             rule: Rule::Current,
                             at: term.at,
-                            split: None,
+                            severed: None,
                         }),
                         committed: true,
                     }),
@@ -1460,7 +1460,6 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
         scan: input.scan,
         pos: input.pos,
         raw: 0,
-        split: input.split,
         severed: input.severed,
     };
     let (flag, lexemes, rest) = match (parser.kind(0), parser.kind(1), sealing(&parser)) {
@@ -1519,7 +1518,7 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
                 message: Message::RepeatedModifier,
                 rule: Rule::Current,
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: true,
         }),
@@ -1566,7 +1565,7 @@ impl Grammar for PatternModifiersGrammar {
                     message: Message::ModifierNotAllowed(name),
                     rule: Rule::Earlier(refused_at),
                     at: after.pos,
-                    split: after.split,
+                    severed: after.severed,
                 }),
                 committed: true,
             }),
@@ -1873,7 +1872,6 @@ mod tests {
             let input = Input {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
-                split: None,
                 severed: None,
                 overflow: Overflow::Failing,
             };

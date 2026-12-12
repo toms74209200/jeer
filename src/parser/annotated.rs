@@ -14,7 +14,6 @@ use super::selectors::{
 };
 use super::syntax::NodeKind;
 use super::types::ANNOTATIONS;
-use crate::lexer::token::Token;
 
 #[derive(Clone)]
 pub(crate) struct AnnotatedReference {
@@ -267,7 +266,7 @@ impl Grammar for Monkeys {
                     message,
                     rule: Rule::Current,
                     at: at.pos,
-                    split: at.split,
+                    severed: at.severed,
                 }),
                 committed: true,
             })
@@ -318,7 +317,7 @@ impl Grammar for AnnotatedAfterArguments {
                     message,
                     rule: Rule::Current,
                     at: at.pos,
-                    split: at.split,
+                    severed: at.severed,
                 }),
                 committed: true,
             })
@@ -344,7 +343,7 @@ impl Grammar for AnnotatedAfterArguments {
 
 type Annotated = (Lexeme, (Vec<Annotation>, Lexeme));
 
-type Ended = (Annotated, (usize, Option<Token>));
+type Ended = (Annotated, (usize, Option<usize>));
 
 #[derive(Clone)]
 pub(crate) struct AnnotatedName {
@@ -365,7 +364,7 @@ impl Grammar for AnnotatedHead {
             true => Miss::Failed(failure),
             false => Miss::Declined,
         };
-        let ((name, mut class), read): ((Lexeme, Vec<Ended>), _) = Seq(
+        let ((name, mut class), _): ((Lexeme, Vec<Ended>), _) = Seq(
             Name,
             Many(Map(
                 Seq(
@@ -382,12 +381,7 @@ impl Grammar for AnnotatedHead {
             .rposition(|((_, (annotations, _)), _)| !annotations.is_empty())
             .ok_or(Miss::Declined)?;
         class.truncate(last + 1);
-        let (pos, split) = class[last].1;
-        let severed = {
-            let log = input.scan.severed.borrow();
-            std::iter::successors(read.severed, |&at| log[at].earlier)
-                .find(|&at| log[at].piece.at < pos)
-        };
+        let (pos, severed) = class[last].1;
         let commit = |failure: Failure| {
             Miss::Failed(Failure {
                 committed: true,
@@ -397,7 +391,6 @@ impl Grammar for AnnotatedHead {
         let (qualident, after) = Qualify(self.0)
             .run(Input {
                 pos,
-                split,
                 severed,
                 ..input
             })

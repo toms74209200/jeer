@@ -91,7 +91,6 @@ struct Parser<'a> {
     scan: Scan<'a>,
     pos: usize,
     raw: usize,
-    split: Option<Token>,
     severed: Option<usize>,
 }
 
@@ -177,7 +176,6 @@ impl<'a> From<&'a Scanned> for Parser<'a> {
             },
             pos: 0,
             raw: 0,
-            split: None,
             severed: None,
         }
     }
@@ -233,7 +231,7 @@ impl Scanned {
 
 impl Parser<'_> {
     fn token(&self, n: usize) -> Option<Token> {
-        match (n, self.split) {
+        match (n, self.scan.pending(self.pos, self.severed)) {
             (0, Some(rest)) => Some(rest),
             _ => self
                 .scan
@@ -261,7 +259,6 @@ impl Parser<'_> {
         let input = Input {
             scan: self.scan,
             pos: self.pos,
-            split: self.split,
             severed: self.severed,
             overflow: Overflow::Failing,
         };
@@ -269,7 +266,6 @@ impl Parser<'_> {
             Ok((output, rest)) => {
                 self.scan = rest.scan;
                 self.pos = rest.pos;
-                self.split = rest.split;
                 self.severed = rest.severed;
                 Ok(output)
             }

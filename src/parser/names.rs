@@ -158,7 +158,6 @@ impl Grammar for UnboundMemberRef {
             scan: input.scan,
             pos: input.pos,
             raw: 0,
-            split: input.split,
             severed: input.severed,
         };
         match (parser.kind(0), unbound(&parser, 0, 0)) {
@@ -181,7 +180,7 @@ impl Grammar for BracketsTail {
                 message,
                 rule,
                 at,
-                split: None,
+                severed: None,
             }),
             committed: true,
         };
@@ -235,7 +234,7 @@ impl Grammar for AnnotatedSuffix {
                     message: Message::NoAnnotationsOnDotClass,
                     rule: Rule::Current,
                     at,
-                    split,
+                    severed: split,
                 }),
                 committed: true,
             }),
@@ -351,7 +350,7 @@ impl Grammar for GenericEnd {
                     message: illegal,
                     rule: Rule::Current,
                     at: rest.pos,
-                    split: rest.split,
+                    severed: rest.severed,
                 }),
                 committed: true,
             })),
@@ -380,7 +379,7 @@ impl Grammar for LoopAnnotations {
                 message: Message::IllegalStartOfExpression,
                 rule: Rule::Current,
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: true,
         }))
@@ -405,7 +404,7 @@ impl Grammar for NameTerm {
                     message: Message::InvalidYield,
                     rule: Rule::Earlier(name.at),
                     at: input.pos,
-                    split: input.split,
+                    severed: input.severed,
                 }),
                 committed: true,
             });
@@ -419,7 +418,7 @@ impl Grammar for NameTerm {
                 message: Message::IllegalStartOfExpression,
                 rule: Rule::Current,
                 at,
-                split,
+                severed: split,
             }),
             committed: true,
         };
@@ -447,7 +446,7 @@ impl Grammar for NameTerm {
                 )
                 .run(rest)
                 .map_err(commit)?;
-                return Err(illegal(after.pos, after.split));
+                return Err(illegal(after.pos, after.severed));
             }
             (Some(End::Dotted(dot, qualified)), Some(fields)) => match *qualified {
                 Qualified::Class(keyword) => (
@@ -562,7 +561,7 @@ impl Grammar for BasicTermGrammar {
                         message: Message::IllegalStartOfExpression,
                         rule: Rule::Current,
                         at: keyword.at,
-                        split: None,
+                        severed: None,
                     }),
                     committed: true,
                 })),
