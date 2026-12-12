@@ -3805,6 +3805,15 @@ mod tests {
             (
                 crate::pipeline::Profile::Gjf,
                 include_str!(
+                    "../tests/fixtures/gjf/reject-call-arguments-without-comma/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-call-arguments-without-comma/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-chained-call/input.java"
                 ),
                 include_str!(
