@@ -132,8 +132,7 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
 }
 
 fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
-    let parsed = Node::from(unit);
-    let input = input::build(source, &parsed.tokens());
+    let input = input::build(source, &unit.tokens());
     let comments = input
         .tokens
         .iter()
@@ -147,7 +146,7 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
                 .map(|tokens| (tok.text.as_str(), tokens))
         })
         .collect();
-    let tree = significant(&parsed);
+    let tree = significant(&Node::from(unit));
     let mut visitor = Visitor {
         builder: Builder::from(&input),
         source,
