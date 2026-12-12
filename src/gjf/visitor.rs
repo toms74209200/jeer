@@ -14,7 +14,7 @@ mod types;
 use super::builder::{Builder, Op, Unformatted};
 use super::doc::{BreakMode, Indent};
 use crate::lexer::token::{Token, TokenKind};
-use crate::parser::syntax::{Element, Node, NodeKind};
+use crate::parser::syntax::{Element, Node};
 
 const ZERO: Indent = Indent::Const(0);
 const PLUS_TWO: Indent = Indent::Const(2);
@@ -222,88 +222,5 @@ impl<'a> Visitor<'a> {
             .map(|tok| tok.position + tok.text.len())
             .fold(last.tok.position + last.tok.text.len(), usize::max);
         Ok(self.source[from..to].encode_utf16().count())
-    }
-
-    pub(super) fn sync(&mut self, node: &Node) -> Result<(), Unformatted> {
-        let synced = matches!(
-            node.kind,
-            NodeKind::ImportDecl
-                | NodeKind::ClassDecl
-                | NodeKind::InterfaceDecl
-                | NodeKind::EnumDecl
-                | NodeKind::RecordDecl
-                | NodeKind::AnnotationTypeDecl
-                | NodeKind::Annotation
-                | NodeKind::ElementValuePair
-                | NodeKind::TypeParameter
-                | NodeKind::FieldDecl
-                | NodeKind::LocalVariableDecl
-                | NodeKind::FormalParameter
-                | NodeKind::RecordComponent
-                | NodeKind::MethodDecl
-                | NodeKind::ConstructorDecl
-                | NodeKind::CompactConstructorDecl
-                | NodeKind::PrimitiveType
-                | NodeKind::VoidType
-                | NodeKind::Initializer
-                | NodeKind::ClassType
-                | NodeKind::ArrayType
-                | NodeKind::Wildcard
-                | NodeKind::Block
-                | NodeKind::ExpressionStmt
-                | NodeKind::IfStmt
-                | NodeKind::WhileStmt
-                | NodeKind::DoStmt
-                | NodeKind::ForStmt
-                | NodeKind::ForEachStmt
-                | NodeKind::TryStmt
-                | NodeKind::CatchClause
-                | NodeKind::SwitchStmt
-                | NodeKind::SwitchRule
-                | NodeKind::SwitchGroup
-                | NodeKind::ReturnStmt
-                | NodeKind::BreakStmt
-                | NodeKind::ContinueStmt
-                | NodeKind::ThrowStmt
-                | NodeKind::YieldStmt
-                | NodeKind::SynchronizedStmt
-                | NodeKind::LabeledStmt
-                | NodeKind::AssertStmt
-                | NodeKind::EmptyStmt
-                | NodeKind::Literal
-                | NodeKind::Name
-                | NodeKind::FieldAccess
-                | NodeKind::MethodCall
-                | NodeKind::NewClass
-                | NodeKind::ArrayAccess
-                | NodeKind::Unary
-                | NodeKind::Postfix
-                | NodeKind::Binary
-                | NodeKind::InstanceOf
-                | NodeKind::Conditional
-                | NodeKind::Assignment
-                | NodeKind::Lambda
-                | NodeKind::Cast
-                | NodeKind::ClassLiteral
-                | NodeKind::This
-                | NodeKind::Super
-                | NodeKind::SwitchExpr
-                | NodeKind::TypePattern
-        );
-        match synced {
-            true => self.sync_start(&node.children),
-            false => Ok(()),
-        }
-    }
-
-    pub(super) fn sync_start(&mut self, elements: &[Element]) -> Result<(), Unformatted> {
-        let mut pending: Vec<&Element> = elements.iter().rev().collect();
-        while let Some(element) = pending.pop() {
-            match element {
-                Element::Token(token) => return self.builder.add(Op::Sync(token.start)),
-                Element::Node(child) => pending.extend(child.children.iter().rev()),
-            }
-        }
-        Ok(())
     }
 }

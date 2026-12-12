@@ -68,7 +68,6 @@ impl<'a> Visitor<'a> {
         initializer: &'a ArrayInitializer,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.token(&new.token, ZERO, None)?;
         self.builder.add(SPACE)?;
@@ -99,7 +98,6 @@ impl<'a> Visitor<'a> {
         empty: &'a [Dimension],
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.token(&new.token, ZERO, None)?;
         self.builder.add(SPACE)?;

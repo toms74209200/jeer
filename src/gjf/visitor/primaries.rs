@@ -1,11 +1,11 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredType};
-use super::expressions::{self, Argued, Link};
+use super::expressions::{self, Argued, Link, lambda_start, operand_start};
 use super::selectors::{Base, Leader, Named, Qualifying, Referenced};
 use super::types::TYPE_ARGUMENTS;
-use super::types::TypeAnnotations;
 use super::types::{ClassArguments, Parameters};
+use super::types::{TypeAnnotations, annotated_start, base_start};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -60,6 +60,24 @@ pub(super) enum TypeHead<'a> {
         &'a [(Lexeme, (Lexeme, Option<TypeArguments>))],
         &'a [Dimension],
     ),
+}
+
+impl<'a> Primary<'a> {
+    pub(super) fn start(self) -> &'a Token {
+        match self {
+            Primary::Literal(first)
+            | Primary::Negative(first, _)
+            | Primary::SuperReference(first, _)
+            | Primary::Type(TypeHead::Basic(first, _)) => &first.token,
+            Primary::Annotated(AnnotatedType { name, .. })
+            | Primary::Type(TypeHead::Array(name, ..) | TypeHead::Generic(name, ..)) => name,
+            Primary::Created(creator) => &creator.new.token,
+            Primary::Switch(switch) => &switch.keyword.token,
+            Primary::Parenthesized(parenthesized) => &parenthesized.open.token,
+            Primary::Lambda(lambda) => lambda_start(lambda),
+            Primary::Declared(head) => head.start(),
+        }
+    }
 }
 
 pub(super) struct Parameterized<'a> {
@@ -379,7 +397,7 @@ impl<'a> Visitor<'a> {
                 })
             }
             Operand::Prefix(operator, operand) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(operator.token.start))?;
                 self.token(&operator.token, ZERO, None)?;
                 let signed = matches!(
                     operator.token.kind,
@@ -401,14 +419,14 @@ impl<'a> Visitor<'a> {
                 Ok(())
             }
             Operand::Postfix(operand, operator) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(operand_start(operand).start))?;
                 for inner in node.children.iter().filter_map(NODE) {
                     self.typed_operand(operand, inner)?;
                 }
                 self.token(&operator.token, ZERO, None)
             }
             Operand::Cast(cast) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(cast.open.token.start))?;
                 let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.token(&cast.open.token, ZERO, None)?;
@@ -463,7 +481,9 @@ impl<'a> Visitor<'a> {
             if instance.body.is_some() {
                 self.do_not_hug(&argued)?;
             }
-            self.sync(created)?;
+            self.builder.add(Op::Sync(
+                annotated_start(&instance.annotations, &instance.class.name.lexeme).start,
+            ))?;
             self.typed_class(
                 TypeAnnotations::Own(&instance.annotations),
                 &instance.class,
@@ -491,10 +511,10 @@ impl<'a> Visitor<'a> {
                     .first()
                     .map(|dimension| dimension.annotations.as_slice());
                 let start = match (annotations.first(), first) {
-                    (Some((_, annotation)), None | Some([_, ..])) => annotation,
-                    (None, _) | (Some(_), Some([])) => node,
+                    (Some((annotation, _)), None | Some([_, ..])) => &annotation.at.token,
+                    (None, _) | (Some(_), Some([])) => base_start(&ty.base),
                 };
-                self.sync(start)?;
+                self.builder.add(Op::Sync(start.start))?;
                 self.type_annotations(TypeAnnotations::Paired(annotations), node)?;
                 self.typed_type(ty, node)
             }
@@ -648,7 +668,7 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         match *primary {
             Primary::Literal(literal) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(literal.token.start))?;
                 self.token(&literal.token, ZERO, None)
             }
             Primary::Switch(switch) => {
@@ -666,7 +686,7 @@ impl<'a> Visitor<'a> {
             }
             Primary::Created(creator) => match &creator.created {
                 Created::Class(instance) => {
-                    self.sync(node)?;
+                    self.builder.add(Op::Sync(creator.new.token.start))?;
                     let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
                     self.typed_class_creation(
                         &creator.new,
@@ -695,19 +715,18 @@ impl<'a> Visitor<'a> {
                 } => self.typed_sized_array((&creator.new, base), (first, more), empty, node),
             },
             Primary::SuperReference(keyword, reference) => {
-                self.typed_reference(reference, node, &|visitor, base| {
-                    visitor.sync(base)?;
+                self.typed_reference(reference, node, &|visitor, _| {
+                    visitor.builder.add(Op::Sync(keyword.token.start))?;
                     visitor.token(&keyword.token, ZERO, None)
                 })
             }
             Primary::Lambda(lambda) => self.typed_lambda(lambda, node),
             Primary::Declared(head) => self.typed_type_or_void(DeclaredType::Selected(head), node),
             Primary::Annotated(annotated) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(annotated.name.start))?;
                 self.typed_annotated_member_select(annotated, node)
             }
             Primary::Parenthesized(parenthesized) => {
-                self.sync(node)?;
                 self.token(&parenthesized.open.token, ZERO, None)?;
                 for inner in node.children.iter().filter_map(NODE) {
                     self.typed_expression(&parenthesized.expression, inner)?;
@@ -715,26 +734,20 @@ impl<'a> Visitor<'a> {
                 self.token(&parenthesized.close.token, ZERO, None)
             }
             Primary::Type(TypeHead::Basic(keyword, [])) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(keyword.token.start))?;
                 self.token(&keyword.token, ZERO, None)
             }
             Primary::Type(TypeHead::Basic(keyword, dimensions @ [_, ..])) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(keyword.token.start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for base in node.children.iter().filter_map(NODE).take(1) {
-                    self.sync(base)?;
-                    self.token(&keyword.token, ZERO, None)?;
-                }
+                self.token(&keyword.token, ZERO, None)?;
                 self.typed_dimensions(dimensions, node)?;
                 self.builder.add(CLOSE)
             }
             Primary::Type(TypeHead::Array(name, fields, first, dimensions)) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(name.start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                for class in node.children.iter().filter_map(NODE).take(1) {
-                    self.sync(class)?;
-                    self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))?;
-                }
+                self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))?;
                 self.typed_dimensions(std::iter::once(first).chain(dimensions), node)?;
                 self.builder.add(CLOSE)
             }
@@ -760,7 +773,7 @@ impl<'a> Visitor<'a> {
                         }
                     },
                 )?;
-                self.sync(node)?;
+                self.builder.add(Op::Sync(name.start))?;
                 self.parameterized_type(ended, name.start)
             }
             Primary::Type(TypeHead::Generic(
@@ -770,7 +783,7 @@ impl<'a> Visitor<'a> {
                 members,
                 dimensions @ [_, ..],
             )) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(name.start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 for class in node.children.iter().filter_map(NODE).take(1) {
                     self.typed_head(
@@ -782,7 +795,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)
             }
             Primary::Negative(minus, literal) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(minus.token.start))?;
                 self.token(&minus.token, ZERO, None)?;
                 self.builder.add(Op::Token {
                     text: self.source[minus.token.end..literal.token.end].trim(),
@@ -791,5 +804,133 @@ impl<'a> Visitor<'a> {
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AnnotatedType, Primary, based};
+    use crate::gjf::visitor::declared::DeclaredHead;
+    use crate::gjf::visitor::selectors::Base;
+    use crate::parser::blocks::{BlockStatement, Executable, Statement};
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Body, Initializer, Member};
+    use crate::parser::operators::Operation;
+
+    #[test]
+    fn when_base_start_with_each_base_shape_then_returns_its_first_token() {
+        let cases = [
+            ("<T>this(1);", "<"),
+            ("x = b.c;", "b"),
+            ("b.@C D.e();", "b"),
+            ("x = b.C.class;", "b"),
+            ("x = b.c::d;", "b"),
+            ("x = int.class;", "int"),
+            ("x = (b).c;", "("),
+        ];
+        for (statement, expected) in cases {
+            let source = format!("void m() {{ {statement} }}");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{statement}");
+            };
+            let Member::Method(method) = member.as_ref() else {
+                panic!("{statement}");
+            };
+            let Body::Block(block) = &method.body else {
+                panic!("{statement}");
+            };
+            let [
+                BlockStatement::Read(Statement::Executable(Executable::Expression {
+                    expression,
+                    ..
+                })),
+            ] = block.statements.as_slice()
+            else {
+                panic!("{statement}");
+            };
+            let argument = match &expression.0.value {
+                Some((_, value)) => value.as_ref(),
+                None => expression.0.as_ref(),
+            };
+            let Operation::Operand(operand) = &argument.target.condition else {
+                panic!("{statement}");
+            };
+            let Ok((_, base)) = based(operand) else {
+                panic!("{statement}");
+            };
+
+            let start = base.start();
+
+            assert_eq!(&source[start.start..start.end], expected, "{statement}");
+        }
+    }
+
+    #[test]
+    fn when_primary_start_with_each_operand_primary_then_returns_its_first_token() {
+        let cases = [
+            ("Object a = 1;", "1"),
+            ("Object a = -1;", "-"),
+            ("Object a = super::m;", "super"),
+            ("Object a = int[]::new;", "int"),
+            ("Object a = b.C[]::new;", "b"),
+            ("Object a = b.C<D>::new;", "b"),
+            ("Object a = new B();", "new"),
+            ("Object a = switch (b) { default -> 1; };", "switch"),
+            ("Object a = (b);", "("),
+            ("Object a = b -> b;", "b"),
+            ("Object a = (b) -> b;", "("),
+            ("Object a = (B b) -> b;", "("),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{source}");
+            };
+            let Operation::Operand(operand) = &assigned.target.condition else {
+                panic!("{source}");
+            };
+            let Ok((_, Base::Primary(primary))) = based(operand) else {
+                panic!("{source}");
+            };
+
+            let start = primary.start();
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_primary_start_with_a_declared_or_annotated_type_then_returns_its_first_token() {
+        let source = "java.util.List a;";
+        let unit = crate::parser::parse(source).expect("the source parses");
+        let [Item::Member(member)] = unit.unit.items.as_slice() else {
+            panic!("{source}");
+        };
+        let Member::Field(field) = member.as_ref() else {
+            panic!("{source}");
+        };
+        let primaries = [
+            Primary::Declared(DeclaredHead::Type(&field.ty)),
+            Primary::Annotated(AnnotatedType {
+                name: &field.declarators.first.name.token,
+                class: &[],
+            }),
+        ];
+
+        let starts: Vec<&str> = primaries
+            .into_iter()
+            .map(|primary| primary.start())
+            .map(|start| &source[start.start..start.end])
+            .collect();
+
+        assert_eq!(starts, ["java", "a"]);
     }
 }

@@ -2,12 +2,12 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::BreakMode;
 use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredTree, DeclaredType};
-use super::expressions::Items;
+use super::expressions::{Items, operation_start};
 use super::primaries::Primary;
 use super::selectors;
 use super::types::{ANNOTATION, TypeAnnotations};
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
-use crate::lexer::token::{Punct, TokenKind};
+use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::continued::{self, Conditioning, Enclosing};
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Referenced, Target, TestedType};
@@ -46,6 +46,13 @@ enum Side<'a> {
         &'a Enclosing,
         &'a [Enclosing],
     ),
+}
+
+fn side_start(side: Side<'_>) -> &Token {
+    match side {
+        Side::Operation(operation) => operation_start(operation),
+        Side::Referenced(head, _) | Side::Enclosed(head, ..) => head.start(),
+    }
 }
 
 enum Shape<'a> {
@@ -210,7 +217,8 @@ impl<'a> Visitor<'a> {
         let Assignment { target, value } = assigned.into();
         match value {
             Some((operator, value)) => {
-                self.sync(node)?;
+                self.builder
+                    .add(Op::Sync(side_start(target.condition).start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 for (variable, value_node) in node
                     .children
@@ -242,7 +250,7 @@ impl<'a> Visitor<'a> {
         } = conditioned.into();
         match branches {
             Some(branches) => {
-                self.sync(node)?;
+                self.builder.add(Op::Sync(side_start(condition).start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 for ((condition_node, then), otherwise) in node
                     .children
@@ -273,7 +281,7 @@ impl<'a> Visitor<'a> {
             Shape::Operand(operand) => self.typed_operand(operand, node),
             Shape::Referenced(head, referenced) => {
                 let operand = referenced.postfixes.iter().try_fold(node, |outer, _| {
-                    self.sync(outer)?;
+                    self.builder.add(Op::Sync(head.start().start))?;
                     outer
                         .children
                         .iter()
@@ -303,7 +311,7 @@ impl<'a> Visitor<'a> {
                     Items::Short => BreakMode::Fill,
                     Items::Long => BreakMode::Unified,
                 };
-                self.sync(node)?;
+                self.builder.add(Op::Sync(side_start(left).start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.typed_operation(first, first_node)?;
                 for (operator, (operand, operand_node)) in rest {
@@ -434,7 +442,7 @@ impl<'a> Visitor<'a> {
         let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let (expression, rest) = parts.split_first().ok_or(Unformatted::Deferred)?;
         let (target, modifiers) = rest.split_last().ok_or(Unformatted::Deferred)?;
-        self.sync(node)?;
+        self.builder.add(Op::Sync(side_start(left).start))?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.typed_operation(left, expression)?;
         self.builder.add(SPACE_BREAK)?;
@@ -449,5 +457,47 @@ impl<'a> Visitor<'a> {
         visit(self, annotation_nodes, target)?;
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Side, side_start};
+    use crate::gjf::visitor::declared::DeclaredHead;
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Initializer, Member};
+    use crate::parser::instanceof::Referenced;
+
+    #[test]
+    fn when_side_start_with_an_operation_or_a_referenced_head_then_returns_its_first_token() {
+        let source = "java.util.List a = b + c;";
+        let unit = crate::parser::parse(source).expect("the source parses");
+        let [Item::Member(member)] = unit.unit.items.as_slice() else {
+            panic!("{source}");
+        };
+        let Member::Field(field) = member.as_ref() else {
+            panic!("{source}");
+        };
+        let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+        else {
+            panic!("{source}");
+        };
+        let referenced = Referenced {
+            rest: Vec::new(),
+            postfixes: Vec::new(),
+            continued: None,
+        };
+        let sides = [
+            Side::Operation(&assigned.target.condition),
+            Side::Referenced(DeclaredHead::Type(&field.ty), &referenced),
+        ];
+
+        let starts: Vec<&str> = sides
+            .into_iter()
+            .map(side_start)
+            .map(|start| &source[start.start..start.end])
+            .collect();
+
+        assert_eq!(starts, ["b", "java"]);
     }
 }

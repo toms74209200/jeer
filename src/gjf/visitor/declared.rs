@@ -1,9 +1,11 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::declarations::{Declaration, NODE};
+use super::types::{annotated_start, base_start};
 use super::{
     CLOSE, Direction, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO,
 };
+use crate::lexer::token::Token;
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Referenced, TestedType, TypeRest};
 use crate::parser::modifiers::{Annotation, Modifier};
@@ -82,7 +84,25 @@ impl<'a> DeclaredType<'a> {
     }
 }
 
+impl<'a> DeclaredType<'a> {
+    pub(super) fn start(self) -> &'a Token {
+        match self {
+            DeclaredType::Void {
+                annotations,
+                keyword,
+            } => annotated_start(annotations, keyword),
+            DeclaredType::Selected(head) | DeclaredType::Referenced { head, .. } => head.start(),
+        }
+    }
+}
+
 impl<'a> DeclaredHead<'a> {
+    pub(super) fn start(self) -> &'a Token {
+        match self {
+            DeclaredHead::Type(ty) | DeclaredHead::Tested { ty, .. } => base_start(&ty.base),
+        }
+    }
+
     pub(super) fn new(
         ty: &'a Type,
         arguments: Option<&'a TypeArguments>,

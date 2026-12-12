@@ -6,7 +6,7 @@ use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType};
 use super::expressions::{Argued, operation_start};
 use super::primaries::Class;
 use super::statements::Collapse;
-use super::types::{ANNOTATION, TypeAnnotations};
+use super::types::{ANNOTATION, TypeAnnotations, annotated_start};
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
     OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor,
@@ -32,7 +32,7 @@ use crate::parser::switch::{Entry, Label, RuleBody, Switch};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
     ClassBody, Clause, Component, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration,
-    TypeParameter, TypeParameters,
+    TypeParameters,
 };
 use crate::parser::types::{
     Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
@@ -169,7 +169,7 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
                 modifiers: &modifiers.modifiers,
                 ty: DeclaredType::selected(ty, rest),
                 named: Named::Name {
-                    start: declared_start(&modifiers.modifiers, ty),
+                    start: declared_start(&modifiers.modifiers, ty.into()),
                     varargs: ellipsis
                         .as_ref()
                         .map(|ellipsis| (annotations.as_slice(), ellipsis)),
@@ -198,7 +198,7 @@ impl<'a> From<&'a Component> for Formal<'a> {
             modifiers: &component.modifiers.modifiers,
             ty: DeclaredType::selected(&component.ty, &component.rest),
             named: Named::Name {
-                start: declared_start(&component.modifiers.modifiers, &component.ty),
+                start: declared_start(&component.modifiers.modifiers, (&component.ty).into()),
                 varargs: component
                     .ellipsis
                     .as_ref()
@@ -210,40 +210,11 @@ impl<'a> From<&'a Component> for Formal<'a> {
     }
 }
 
-fn declared_start<'t>(modifiers: &'t [Modifier], ty: &'t TypeOrVoid) -> &'t Token {
-    match (modifiers.first(), ty) {
-        (Some(Modifier::Keyword(keyword)), _)
-        | (None, TypeOrVoid::Void { keyword, .. })
-        | (
-            None,
-            TypeOrVoid::Type(Type {
-                base:
-                    Base {
-                        kind: BaseKind::Primitive(keyword),
-                        ..
-                    },
-                ..
-            }),
-        ) => &keyword.token,
-        (Some(Modifier::Annotation(annotation)), _) => &annotation.at.token,
-        (
-            None,
-            TypeOrVoid::Type(Type {
-                base:
-                    Base {
-                        kind: BaseKind::Class(class),
-                        ..
-                    },
-                ..
-            }),
-        ) => &class.name.lexeme.token,
-    }
-}
-
-fn type_parameter_start(parameter: &TypeParameter) -> &Token {
-    match parameter.annotations.first() {
-        Some(annotation) => &annotation.at.token,
-        None => &parameter.name.token,
+pub(super) fn declared_start<'t>(modifiers: &'t [Modifier], ty: DeclaredType<'t>) -> &'t Token {
+    match modifiers.first() {
+        Some(Modifier::Keyword(keyword)) => &keyword.token,
+        Some(Modifier::Annotation(annotation)) => &annotation.at.token,
+        None => ty.start(),
     }
 }
 
@@ -1056,8 +1027,9 @@ impl<'a> Visitor<'a> {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
             }
-            self.builder
-                .add(Op::Sync(type_parameter_start(parameter).start))?;
+            self.builder.add(Op::Sync(
+                annotated_start(&parameter.annotations, &parameter.name).start,
+            ))?;
             let parts: Vec<&'a Node> = parameter_node.children.iter().filter_map(NODE).collect();
             self.builder.add(OPEN_ZERO)?;
             for (index, (annotation, annotation_node)) in parameter
@@ -2375,8 +2347,9 @@ impl<'a> Visitor<'a> {
                         LocalModifiers::Absent => &[],
                         LocalModifiers::Read(modifiers) => &modifiers.modifiers,
                     };
-                    self.builder
-                        .add(Op::Sync(declared_start(modifiers, &each.variable.ty).start))?;
+                    self.builder.add(Op::Sync(
+                        declared_start(modifiers, (&each.variable.ty).into()).start,
+                    ))?;
                     for fragment in local_fragments(&each.variable, variable) {
                         self.typed_declare_one(
                             Declaration::Local,
@@ -2443,7 +2416,7 @@ impl<'a> Visitor<'a> {
         clause: &'a Node,
         trailing: BlankLine,
     ) -> Result<(), Unformatted> {
-        let start = declared_start(&catch.modifiers.modifiers, catch.first.as_ref()).start;
+        let start = declared_start(&catch.modifiers.modifiers, catch.first.as_ref().into()).start;
         let nodes: Vec<&'a Node> = clause.children.iter().filter_map(NODE).collect();
         self.builder.add(SPACE)?;
         self.token(&catch.keyword.token, ZERO, None)?;
@@ -3519,9 +3492,7 @@ impl<'a> Visitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        compact_start, declared_start, initializer_start, type_parameter_start, unit_item,
-    };
+    use super::{compact_start, declared_start, initializer_start, unit_item};
     use crate::parser::compilation_unit::Item;
     use crate::parser::declarations::{Member, Parameter};
     use crate::parser::type_declarations::Form;
@@ -3551,33 +3522,7 @@ mod tests {
                 panic!("{source}");
             };
 
-            let start = declared_start(&modifiers.modifiers, ty);
-
-            assert_eq!(&source[start.start..start.end], expected, "{source}");
-        }
-    }
-
-    #[test]
-    fn when_type_parameter_start_with_and_without_annotations_then_returns_its_first_token() {
-        let cases = [
-            ("<T> void m() {}", "T"),
-            ("<T extends B> void m() {}", "T"),
-            ("<@A T> void m() {}", "@"),
-            ("<@A @B T> void m() {}", "@"),
-        ];
-        for (source, expected) in cases {
-            let unit = crate::parser::parse(source).expect("the source parses");
-            let [Item::Member(member)] = unit.unit.items.as_slice() else {
-                panic!("{source}");
-            };
-            let Member::Method(method) = member.as_ref() else {
-                panic!("{source}");
-            };
-            let Some(parameters) = &method.parameters else {
-                panic!("{source}");
-            };
-
-            let start = type_parameter_start(&parameters.first);
+            let start = declared_start(&modifiers.modifiers, ty.into());
 
             assert_eq!(&source[start.start..start.end], expected, "{source}");
         }

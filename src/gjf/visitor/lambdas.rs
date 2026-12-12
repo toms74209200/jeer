@@ -2,6 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, NODE, field_annotation_direction};
 use super::declared::{Declared, DeclaredTree, DeclaredType};
+use super::expressions::lambda_start;
 use super::statements::Collapse;
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::lambdas::{Body, Explicit, Lambda, Parameters};
@@ -13,7 +14,7 @@ impl<'a> Visitor<'a> {
         lambda: &'a Lambda,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
+        self.builder.add(Op::Sync(lambda_start(lambda).start))?;
         for (parameters, body) in node
             .children
             .iter()
