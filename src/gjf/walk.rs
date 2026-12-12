@@ -54,9 +54,17 @@ pub enum Construct<'a> {
     Lambda(&'a Lambda),
 }
 
+#[derive(Clone, Copy)]
+pub enum Taken<'a> {
+    Operation(&'a Operation),
+    Operand(&'a Operand),
+    Continued(&'a Enclosing, &'a [Enclosing]),
+}
+
 pub trait Reader {
     type Found: Clone;
     fn read(&self, construct: Construct) -> Vec<Self::Found>;
+    fn take(&self, taken: Taken) -> Vec<Self::Found>;
 }
 
 pub trait Walk {
@@ -835,15 +843,7 @@ impl Walk for Conditioned {
 
 impl Walk for Operation {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        match self {
-            Operation::Operand(operand) => operand.walk(reader),
-            Operation::Binary(left, _, _, right) => {
-                [left.walk(reader), right.walk(reader)].concat()
-            }
-            Operation::TypeTest(tested, _, target) => {
-                [tested.walk(reader), target.walk(reader)].concat()
-            }
-        }
+        reader.take(Taken::Operation(self))
     }
 }
 
@@ -904,12 +904,9 @@ impl Walk for Operated {
         match self {
             Operated::Conditioned(conditioning, value) => {
                 let conditioned = match conditioning {
-                    Conditioning::Stepped(first, rest, branches) => std::iter::once(first)
-                        .chain(rest)
-                        .flat_map(|enclosing| match enclosing {
-                            Enclosing::Binary(_, operation) => operation.walk(reader),
-                            Enclosing::TypeTest(_, target) => target.walk(reader),
-                        })
+                    Conditioning::Stepped(first, rest, branches) => reader
+                        .take(Taken::Continued(first, rest))
+                        .into_iter()
                         .chain(branches.iter().flat_map(|branches| {
                             [branches.then.walk(reader), branches.otherwise.walk(reader)].concat()
                         }))
@@ -930,26 +927,56 @@ impl Walk for Operated {
 
 impl Walk for Operand {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+        reader.take(Taken::Operand(self))
+    }
+}
+
+impl Walk for Enclosing {
+    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
         match self {
-            Operand::Lambda(lambda, rest) => [lambda.walk(reader), rest.walk(reader)].concat(),
-            Operand::Cast(cast) => [
-                cast.ty.as_ref().walk(reader),
-                cast.bounds
-                    .iter()
-                    .flat_map(|(_, bound)| bound.as_ref().walk(reader))
-                    .collect(),
-                cast.operand.walk(reader),
-            ]
-            .concat(),
-            Operand::Named(named) => named.walk(reader),
-            Operand::Basic(basic) => basic.walk(reader),
-            Operand::Parenthesized(parenthesized, rest) => {
-                [parenthesized.expression.walk(reader), rest.walk(reader)].concat()
-            }
-            Operand::Headed(head, rest) => [head.walk(reader), rest.walk(reader)].concat(),
-            Operand::Annotated(.., split) => split.walk(reader),
-            Operand::AnnotatedName(name) => name.walk(reader),
-            Operand::Prefix(_, operand) | Operand::Postfix(operand, _) => operand.walk(reader),
+            Enclosing::Binary(_, operation) => operation.walk(reader),
+            Enclosing::TypeTest(_, target) => target.walk(reader),
+        }
+    }
+}
+
+impl Walk for Taken<'_> {
+    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+        match self {
+            Taken::Operation(operation) => match operation {
+                Operation::Operand(operand) => operand.walk(reader),
+                Operation::Binary(left, _, _, right) => {
+                    [left.walk(reader), right.walk(reader)].concat()
+                }
+                Operation::TypeTest(tested, _, target) => {
+                    [tested.walk(reader), target.walk(reader)].concat()
+                }
+            },
+            Taken::Operand(operand) => match operand {
+                Operand::Lambda(lambda, rest) => [lambda.walk(reader), rest.walk(reader)].concat(),
+                Operand::Cast(cast) => [
+                    cast.ty.as_ref().walk(reader),
+                    cast.bounds
+                        .iter()
+                        .flat_map(|(_, bound)| bound.as_ref().walk(reader))
+                        .collect(),
+                    cast.operand.walk(reader),
+                ]
+                .concat(),
+                Operand::Named(named) => named.walk(reader),
+                Operand::Basic(basic) => basic.walk(reader),
+                Operand::Parenthesized(parenthesized, rest) => {
+                    [parenthesized.expression.walk(reader), rest.walk(reader)].concat()
+                }
+                Operand::Headed(head, rest) => [head.walk(reader), rest.walk(reader)].concat(),
+                Operand::Annotated(.., split) => split.walk(reader),
+                Operand::AnnotatedName(name) => name.walk(reader),
+                Operand::Prefix(_, operand) | Operand::Postfix(operand, _) => operand.walk(reader),
+            },
+            Taken::Continued(first, rest) => std::iter::once(*first)
+                .chain(*rest)
+                .flat_map(|enclosing| enclosing.walk(reader))
+                .collect(),
         }
     }
 }
