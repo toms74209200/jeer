@@ -254,7 +254,7 @@ fn typed_concatenation(operation: &Operation) -> Concatenation<'_> {
     }
 }
 
-fn operation_start(operation: &Operation) -> &Token {
+pub(super) fn operation_start(operation: &Operation) -> &Token {
     match operation {
         Operation::Operand(operand) => operand_start(operand),
         Operation::Binary(left, ..) | Operation::TypeTest(left, ..) => operation_start(left),
