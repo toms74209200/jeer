@@ -65,10 +65,7 @@ pub fn run(plan: Plan, inputs: &io::Inputs) -> Outcome {
     match plan.profile.pipeline()(&source) {
         Ok(formatted) if formatted.as_bytes() == inputs.stdin => Outcome::Unchanged(formatted),
         Ok(formatted) => Outcome::Changed(formatted),
-        Err(rejection) => Outcome::Rejected(format!(
-            "jeer: {}:{}: {}\n",
-            rejection.line, rejection.column, rejection.message
-        )),
+        Err(rejection) => Outcome::Rejected(format!("jeer: {rejection}\n")),
     }
 }
 
