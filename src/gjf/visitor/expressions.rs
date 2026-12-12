@@ -1,6 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::declarations::NODE;
+use super::operators::{Assignment, assignment_end};
 use super::primaries::{Class, Ended, Innermost, Parameterized, Primary};
 use super::selectors::{Enclosed, Referenced};
 use super::{
@@ -1211,13 +1212,16 @@ impl<'a> Visitor<'a> {
         opener: Op<'static>,
     ) -> Result<(), Unformatted> {
         self.builder.add(opener)?;
-        let expressions: Vec<&'a Node> = items
+        let bounds: Vec<(usize, usize)> = items
             .iter()
             .map(|item| match item {
-                Indexed::Typed(_, node) => *node,
+                Indexed::Typed(assigned, _) => (
+                    operation_start(&assigned.target.condition).start,
+                    assignment_end(Assignment::from(*assigned)).end,
+                ),
             })
             .collect();
-        let mode = match self.short_items(&expressions)? {
+        let mode = match self.short_items(&bounds)? {
             Items::Short => BreakMode::Fill,
             Items::Long => BreakMode::Unified,
         };
@@ -1240,9 +1244,9 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    pub(super) fn short_items(&self, expressions: &[&'a Node]) -> Result<Items, Unformatted> {
-        for expression in expressions {
-            if self.actual_size(expression)? >= 10 {
+    pub(super) fn short_items(&self, bounds: &[(usize, usize)]) -> Result<Items, Unformatted> {
+        for bound in bounds {
+            if self.actual_size(*bound)? >= 10 {
                 return Ok(Items::Long);
             }
         }
@@ -1324,7 +1328,11 @@ impl<'a> Visitor<'a> {
             }
             Table::No => {
                 let in_pair = annotation_distance == Some(1);
-                let items = self.short_items(&expressions)?;
+                let bounds: Result<Vec<(usize, usize)>, Unformatted> = expressions
+                    .iter()
+                    .map(|expression| self.span(expression))
+                    .collect();
+                let items = self.short_items(&bounds?)?;
                 let mode = match items {
                     Items::Short => BreakMode::Fill,
                     Items::Long => BreakMode::Unified,

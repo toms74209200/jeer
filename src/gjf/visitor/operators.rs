@@ -2,6 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::BreakMode;
 use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredTree, DeclaredType};
+use super::ends::{operation_end, rest_end, target_end};
 use super::expressions::{Items, operation_start};
 use super::primaries::Primary;
 use super::selectors;
@@ -52,6 +53,22 @@ fn side_start(side: Side<'_>) -> &Token {
     match side {
         Side::Operation(operation) => operation_start(operation),
         Side::Referenced(head, _) | Side::Enclosed(head, ..) => head.start(),
+    }
+}
+
+fn side_end(side: Side<'_>) -> &Token {
+    match side {
+        Side::Operation(operation) => operation_end(operation),
+        Side::Referenced(head, referenced) => referenced
+            .postfixes
+            .last()
+            .map(|operator| &operator.token)
+            .or_else(|| referenced.rest.last().map(rest_end))
+            .unwrap_or_else(|| head.end()),
+        Side::Enclosed(_, _, innermost, outer) => match outer.last().unwrap_or(innermost) {
+            Enclosing::Binary(_, right) => operation_end(right),
+            Enclosing::TypeTest(_, target) => target_end(target),
+        },
     }
 }
 
@@ -159,6 +176,34 @@ impl<'a> From<(DeclaredHead<'a>, &'a Referenced)> for Assignment<'a> {
             },
             value,
         }
+    }
+}
+
+pub(super) fn assignment_end(assignment: Assignment<'_>) -> &Token {
+    match assignment {
+        Assignment {
+            value: Some((_, value)),
+            ..
+        } => assignment_end(Assignment::from(value)),
+        Assignment {
+            target:
+                Conditional {
+                    branches: Some(branches),
+                    ..
+                },
+            value: None,
+        } => assignment_end(Assignment {
+            target: Conditional::from(&branches.otherwise),
+            value: None,
+        }),
+        Assignment {
+            target:
+                Conditional {
+                    condition,
+                    branches: None,
+                },
+            value: None,
+        } => side_end(condition),
     }
 }
 
@@ -304,10 +349,11 @@ impl<'a> Visitor<'a> {
                     .find(|(punct, _)| operator.token.kind == TokenKind::Punct(*punct))
                     .map(|(_, level)| *level);
                 let ((first, first_node), rest) = split(left, operator, right, node, root);
-                let operand_nodes: Vec<&'a Node> = std::iter::once(first_node)
-                    .chain(rest.iter().map(|(_, (_, operand_node))| *operand_node))
+                let bounds: Vec<(usize, usize)> = std::iter::once(first)
+                    .chain(rest.iter().map(|(_, (operand, _))| *operand))
+                    .map(|operand| (side_start(operand).start, side_end(operand).end))
                     .collect();
-                let mode = match self.short_items(&operand_nodes)? {
+                let mode = match self.short_items(&bounds)? {
                     Items::Short => BreakMode::Fill,
                     Items::Long => BreakMode::Unified,
                 };
@@ -462,11 +508,14 @@ impl<'a> Visitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Side, side_start};
+    use super::{Assignment, Side, assignment_end, side_end, side_start};
     use crate::gjf::visitor::declared::DeclaredHead;
     use crate::parser::compilation_unit::Item;
+    use crate::parser::continued::{Conditioning, Operated};
     use crate::parser::declarations::{Initializer, Member};
     use crate::parser::instanceof::Referenced;
+    use crate::parser::instanceof::{Target, TestedType};
+    use crate::parser::operators::Operation;
 
     #[test]
     fn when_side_start_with_an_operation_or_a_referenced_head_then_returns_its_first_token() {
@@ -499,5 +548,107 @@ mod tests {
             .collect();
 
         assert_eq!(starts, ["b", "java"]);
+    }
+
+    #[test]
+    fn when_assignment_end_with_a_value_branches_or_neither_then_returns_its_last_token() {
+        let expressions = [
+            "a = b + c",
+            "a = b = c",
+            "a ? b : c",
+            "a ? b : c ? d : e",
+            "a",
+        ];
+        for expression in expressions {
+            let source = format!("Object x = {expression};");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{expression}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{expression}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{expression}");
+            };
+
+            let end = assignment_end(Assignment::from(assigned));
+
+            assert_eq!(&source[11..end.end], expression);
+        }
+    }
+
+    #[test]
+    fn when_side_end_with_a_referenced_or_enclosed_head_then_returns_its_last_token() {
+        let cases = [
+            ("a instanceof B<T>[]::m", "B<T>[]::m"),
+            ("a instanceof B<T>[]::m.n", "B<T>[]::m.n"),
+            ("a instanceof B<T>[]::m++", "B<T>[]::m++"),
+            ("a instanceof B<T>[]::m + c", "B<T>[]::m + c"),
+            ("a instanceof B<T>[]::m + c == d", "B<T>[]::m + c == d"),
+            (
+                "a instanceof B<T>[]::m instanceof C",
+                "B<T>[]::m instanceof C",
+            ),
+        ];
+        for (expression, expected) in cases {
+            let source = format!("Object x = {expression};");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{expression}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{expression}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{expression}");
+            };
+            let Operation::TypeTest(_, _, Target::Type(tested)) = &assigned.target.condition else {
+                panic!("{expression}");
+            };
+            let TestedType::Type {
+                ty,
+                arguments,
+                rest,
+                referenced: Some(referenced),
+            } = &tested.ty
+            else {
+                panic!("{expression}");
+            };
+            let head = DeclaredHead::new(ty.as_ref(), arguments.as_deref(), rest);
+            let side = match referenced.continued.as_deref() {
+                Some(Operated::Conditioned(Conditioning::Stepped(innermost, outer, _), _)) => {
+                    Side::Enclosed(head, referenced, innermost, outer)
+                }
+                _ => Side::Referenced(head, referenced),
+            };
+
+            let end = side_end(side);
+
+            assert_eq!(&source[head.start().start..end.end], expected);
+        }
+    }
+
+    #[test]
+    fn when_side_end_with_a_bare_referenced_head_then_returns_the_end_of_its_type() {
+        let source = "java.util.List<T> a;";
+        let unit = crate::parser::parse(source).expect("the source parses");
+        let [Item::Member(member)] = unit.unit.items.as_slice() else {
+            panic!("{source}");
+        };
+        let Member::Field(field) = member.as_ref() else {
+            panic!("{source}");
+        };
+        let referenced = Referenced {
+            rest: Vec::new(),
+            postfixes: Vec::new(),
+            continued: None,
+        };
+
+        let end = side_end(Side::Referenced(DeclaredHead::Type(&field.ty), &referenced));
+
+        assert_eq!(&source[..end.end], "java.util.List<T>");
     }
 }
