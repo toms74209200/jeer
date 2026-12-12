@@ -3609,6 +3609,10 @@ mod tests {
                     "../tests/fixtures/gjf-reflow/reflow-method-reference-pattern/expected.java"
                 ),
             ),
+            (
+                include_str!("../tests/fixtures/gjf-reflow/reflow-literal-positions/input.java"),
+                include_str!("../tests/fixtures/gjf-reflow/reflow-literal-positions/expected.java"),
+            ),
         ];
         let reflowing = step(Options {
             reflow_long_strings: true,
