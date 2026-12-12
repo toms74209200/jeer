@@ -3,7 +3,7 @@ use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
 use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType};
-use super::expressions::Argued;
+use super::expressions::{Argued, operation_start};
 use super::primaries::Class;
 use super::statements::Collapse;
 use super::types::{ANNOTATION, TypeAnnotations};
@@ -32,7 +32,7 @@ use crate::parser::switch::{Entry, Label, RuleBody, Switch};
 use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::type_declarations::{
     ClassBody, Clause, Component, EnumBody, EnumConstant, EnumItem, Form, TypeDeclaration,
-    TypeParameters,
+    TypeParameter, TypeParameters,
 };
 use crate::parser::types::{
     Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
@@ -146,6 +146,7 @@ struct Formal<'a> {
 #[derive(Clone, Copy)]
 enum Named<'a> {
     Name {
+        start: &'a Token,
         varargs: Option<(&'a [Annotation], &'a Lexeme)>,
         name: &'a Lexeme,
         dimensions: &'a [Dimension],
@@ -168,6 +169,7 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
                 modifiers: &modifiers.modifiers,
                 ty: DeclaredType::selected(ty, rest),
                 named: Named::Name {
+                    start: declared_start(&modifiers.modifiers, ty),
                     varargs: ellipsis
                         .as_ref()
                         .map(|ellipsis| (annotations.as_slice(), ellipsis)),
@@ -196,6 +198,7 @@ impl<'a> From<&'a Component> for Formal<'a> {
             modifiers: &component.modifiers.modifiers,
             ty: DeclaredType::selected(&component.ty, &component.rest),
             named: Named::Name {
+                start: declared_start(&component.modifiers.modifiers, &component.ty),
                 varargs: component
                     .ellipsis
                     .as_ref()
@@ -204,6 +207,68 @@ impl<'a> From<&'a Component> for Formal<'a> {
                 dimensions: &[],
             },
         }
+    }
+}
+
+fn declared_start<'t>(modifiers: &'t [Modifier], ty: &'t TypeOrVoid) -> &'t Token {
+    match (modifiers.first(), ty) {
+        (Some(Modifier::Keyword(keyword)), _)
+        | (None, TypeOrVoid::Void { keyword, .. })
+        | (
+            None,
+            TypeOrVoid::Type(Type {
+                base:
+                    Base {
+                        kind: BaseKind::Primitive(keyword),
+                        ..
+                    },
+                ..
+            }),
+        ) => &keyword.token,
+        (Some(Modifier::Annotation(annotation)), _) => &annotation.at.token,
+        (
+            None,
+            TypeOrVoid::Type(Type {
+                base:
+                    Base {
+                        kind: BaseKind::Class(class),
+                        ..
+                    },
+                ..
+            }),
+        ) => &class.name.lexeme.token,
+    }
+}
+
+fn type_parameter_start(parameter: &TypeParameter) -> &Token {
+    match parameter.annotations.first() {
+        Some(annotation) => &annotation.at.token,
+        None => &parameter.name.token,
+    }
+}
+
+fn initializer_start<'t>(static_: Option<&'t Lexeme>, block: &'t Block) -> &'t Token {
+    match static_ {
+        Some(keyword) => &keyword.token,
+        None => &block.open.token,
+    }
+}
+
+fn compact_start<'t>(
+    modifiers: &'t [Modifier],
+    parameters: Option<&'t TypeParameters>,
+    name: &'t Lexeme,
+) -> &'t Token {
+    match (modifiers.first(), parameters) {
+        (Some(Modifier::Keyword(keyword)), _) => &keyword.token,
+        (Some(Modifier::Annotation(annotation)), None) => &annotation.at.token,
+        (Some(Modifier::Annotation(annotation)), Some(parameters))
+            if annotation.at.token.start < parameters.open.token.start =>
+        {
+            &annotation.at.token
+        }
+        (_, Some(parameters)) => &parameters.open.token,
+        (None, None) => &name.token,
     }
 }
 
@@ -220,7 +285,12 @@ enum BodyMember<'a> {
     Field(&'a Field),
     Method(&'a Method, Appended),
     Initializer(Option<&'a Lexeme>, &'a Block),
-    Compact(&'a [Modifier], Option<&'a TypeParameters>, &'a Block),
+    Compact(
+        &'a [Modifier],
+        Option<&'a TypeParameters>,
+        &'a Lexeme,
+        &'a Block,
+    ),
 }
 
 impl<'a> From<&'a Member> for BodyMember<'a> {
@@ -236,9 +306,9 @@ impl<'a> From<&'a Member> for BodyMember<'a> {
             Member::Compact {
                 modifiers,
                 parameters,
+                name,
                 block,
-                ..
-            } => BodyMember::Compact(&modifiers.modifiers, parameters.as_deref(), block),
+            } => BodyMember::Compact(&modifiers.modifiers, parameters.as_deref(), name, block),
         }
     }
 }
@@ -707,8 +777,8 @@ impl<'a> Visitor<'a> {
                     self.typed_clause(clause, clause_node, Self::typed_type_or_void)?;
                 }
                 for (clause, clause_node) in permits.iter().zip(of(NodeKind::PermitsClause)) {
-                    self.typed_clause(clause, clause_node, |visitor, name, node| {
-                        visitor.sync(node)?;
+                    self.typed_clause(clause, clause_node, |visitor, name, _| {
+                        visitor.builder.add(Op::Sync(name.first.token.start))?;
                         visitor.typed_names(
                             &name.first.token,
                             name.rest.iter().map(|(dot, part)| (dot, part)),
@@ -742,8 +812,8 @@ impl<'a> Visitor<'a> {
                     self.typed_clause(clause, clause_node, Self::typed_type_or_void)?;
                 }
                 for (clause, clause_node) in permits.iter().zip(of(NodeKind::PermitsClause)) {
-                    self.typed_clause(clause, clause_node, |visitor, name, node| {
-                        visitor.sync(node)?;
+                    self.typed_clause(clause, clause_node, |visitor, name, _| {
+                        visitor.builder.add(Op::Sync(name.first.token.start))?;
                         visitor.typed_names(
                             &name.first.token,
                             name.rest.iter().map(|(dot, part)| (dot, part)),
@@ -986,7 +1056,8 @@ impl<'a> Visitor<'a> {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
             }
-            self.sync(parameter_node)?;
+            self.builder
+                .add(Op::Sync(type_parameter_start(parameter).start))?;
             let parts: Vec<&'a Node> = parameter_node.children.iter().filter_map(NODE).collect();
             self.builder.add(OPEN_ZERO)?;
             for (index, (annotation, annotation_node)) in parameter
@@ -1177,7 +1248,8 @@ impl<'a> Visitor<'a> {
                 }
                 BodyMember::Initializer(static_, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.sync(node)?;
+                    self.builder
+                        .add(Op::Sync(initializer_start(static_, block).start))?;
                     if let Some(keyword) = static_ {
                         self.token(&keyword.token, ZERO, None)?;
                         self.builder.add(SPACE)?;
@@ -1204,9 +1276,10 @@ impl<'a> Visitor<'a> {
                     self.token(&block.close.token, PLUS_TWO, None)?;
                     Ok(Some(gets_blank))
                 }
-                BodyMember::Compact(modifiers, parameters, block) => {
+                BodyMember::Compact(modifiers, parameters, name, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.sync(node)?;
+                    self.builder
+                        .add(Op::Sync(compact_start(modifiers, parameters, name).start))?;
                     self.typed_compact(modifiers, parameters, block, node)?;
                     Ok(Some(gets_blank))
                 }
@@ -1354,8 +1427,11 @@ impl<'a> Visitor<'a> {
             if index > 0 {
                 self.builder.add(SPACE_BREAK)?;
             }
-            self.sync(parameter_node)?;
-            self.typed_parameter(parameter.into(), parameter_node, comma)?;
+            let formal: Formal<'a> = parameter.into();
+            if let Named::Name { start, .. } = formal.named {
+                self.builder.add(Op::Sync(start.start))?;
+            }
+            self.typed_parameter(formal, parameter_node, comma)?;
         }
         self.builder.add(CLOSE)
     }
@@ -1834,7 +1910,6 @@ impl<'a> Visitor<'a> {
             }
             match statement {
                 BlockStatement::Read(Statement::Class { declaration, .. }) => {
-                    self.sync(node)?;
                     for inner in node.children.iter().filter_map(NODE) {
                         self.type_declaration(declaration, inner)?;
                     }
@@ -1884,7 +1959,25 @@ impl<'a> Visitor<'a> {
 
     fn typed_simple(&mut self, simple: &'a Simple, node: &'a Node) -> Result<(), Unformatted> {
         let parts: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
-        self.sync(node)?;
+        let start = match simple {
+            Simple::Block(block) => &block.open,
+            Simple::If(statement) => &statement.keyword,
+            Simple::Do(statement) => &statement.keyword,
+            Simple::For(statement) => &statement.keyword,
+            Simple::ForEach(statement) => &statement.keyword,
+            Simple::Try(statement) => &statement.keyword,
+            Simple::Throw(thrown) => &thrown.keyword,
+            Simple::Switch(switch) => &switch.keyword,
+            Simple::Yield(yielded) => &yielded.keyword,
+            Simple::While { keyword, .. }
+            | Simple::Synchronized { keyword, .. }
+            | Simple::Return { keyword, .. }
+            | Simple::Break { keyword, .. }
+            | Simple::Continue { keyword, .. }
+            | Simple::Assert { keyword, .. } => keyword,
+            Simple::Empty(semicolon) => semicolon,
+        };
+        self.builder.add(Op::Sync(start.token.start))?;
         match simple {
             Simple::Block(block) => {
                 self.typed_block(block, node, Collapse::Never, BlankLine::No, BlankLine::No)
@@ -1913,7 +2006,7 @@ impl<'a> Visitor<'a> {
                 self.token(&lock.close.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
                 for block in parts.iter().skip(1) {
-                    self.sync(block)?;
+                    self.builder.add(Op::Sync(body.open.token.start))?;
                     self.typed_block(body, block, Collapse::Never, BlankLine::No, BlankLine::No)?;
                 }
                 Ok(())
@@ -2278,7 +2371,12 @@ impl<'a> Visitor<'a> {
                     .zip(parts.iter().skip(2))
                     .take(1)
                 {
-                    self.sync(variable)?;
+                    let modifiers: &[Modifier] = match &each.variable.modifiers {
+                        LocalModifiers::Absent => &[],
+                        LocalModifiers::Read(modifiers) => &modifiers.modifiers,
+                    };
+                    self.builder
+                        .add(Op::Sync(declared_start(modifiers, &each.variable.ty).start))?;
                     for fragment in local_fragments(&each.variable, variable) {
                         self.typed_declare_one(
                             Declaration::Local,
@@ -2345,7 +2443,7 @@ impl<'a> Visitor<'a> {
         clause: &'a Node,
         trailing: BlankLine,
     ) -> Result<(), Unformatted> {
-        let parameter = &clause.children[2..clause.children.len() - 2];
+        let start = declared_start(&catch.modifiers.modifiers, catch.first.as_ref()).start;
         let nodes: Vec<&'a Node> = clause.children.iter().filter_map(NODE).collect();
         self.builder.add(SPACE)?;
         self.token(&catch.keyword.token, ZERO, None)?;
@@ -2365,7 +2463,7 @@ impl<'a> Visitor<'a> {
                     for ty in alternatives.iter().take(1) {
                         self.builder.add(FILL)?;
                         self.builder.add(OPEN_ZERO)?;
-                        self.sync_start(parameter)?;
+                        self.builder.add(Op::Sync(start))?;
                         self.typed_declared(Declared {
                             kind: Declaration::Local,
                             modifiers: Some((
@@ -2386,7 +2484,7 @@ impl<'a> Visitor<'a> {
                 Some(((last_bar, last_type), middle)) => {
                     self.builder.add(OPEN_ZERO)?;
                     self.builder.add(OPEN_ZERO)?;
-                    self.sync_start(parameter)?;
+                    self.builder.add(Op::Sync(start))?;
                     let annotations = self.typed_modifiers(
                         &catch.modifiers.modifiers,
                         modifiers,
@@ -2476,7 +2574,10 @@ impl<'a> Visitor<'a> {
         let label = match entry {
             Entry::Rule { label, .. } | Entry::Group { label, .. } => label,
         };
-        self.sync(node)?;
+        let keyword = match label {
+            Label::Default(keyword) | Label::Case { keyword, .. } => keyword,
+        };
+        self.builder.add(Op::Sync(keyword.token.start))?;
         self.builder.add(FORCED)?;
         match entry {
             Entry::Rule { .. } => self.builder.add(OPEN_PLUS_FOUR)?,
@@ -2583,7 +2684,7 @@ impl<'a> Visitor<'a> {
                         }
                         RuleBody::Throw(thrown) => {
                             self.builder.add(SPACE_BREAK)?;
-                            self.sync(body_node)?;
+                            self.builder.add(Op::Sync(thrown.keyword.token.start))?;
                             self.token(&thrown.keyword.token, ZERO, None)?;
                             self.builder.add(SPACE)?;
                             for value in body_node.children.iter().filter_map(NODE) {
@@ -2877,7 +2978,7 @@ impl<'a> Visitor<'a> {
                 }
                 Resource::Type(class) => {
                     for expression in resource_node.children.iter().filter_map(NODE) {
-                        self.sync(expression)?;
+                        self.builder.add(Op::Sync(class.name.lexeme.token.start))?;
                         self.typed_class(TypeAnnotations::Own(&[]), class, expression)?;
                     }
                 }
@@ -2920,10 +3021,10 @@ impl<'a> Visitor<'a> {
         collapse: Collapse,
         trailing: BlankLine,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
         match statement {
             EmbeddedStatement::Simple(simple) => match simple.as_ref() {
                 Simple::Block(block) => {
+                    self.builder.add(Op::Sync(block.open.token.start))?;
                     self.builder.add(SPACE)?;
                     self.typed_block(block, node, collapse, BlankLine::Preserve, trailing)
                 }
@@ -2948,18 +3049,21 @@ impl<'a> Visitor<'a> {
         executable: &'a Executable,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.sync(node)?;
         match executable {
             Executable::Expression {
                 expression,
                 semicolon,
             } => {
+                self.builder.add(Op::Sync(
+                    operation_start(&expression.0.target.condition).start,
+                ))?;
                 for expression_node in node.children.iter().filter_map(NODE) {
                     self.typed_expression(&expression.0, expression_node)?;
                 }
                 self.token(&semicolon.token, ZERO, None)
             }
             Executable::Labeled(labeled) => {
+                self.builder.add(Op::Sync(labeled.label.token.start))?;
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&labeled.label.token, ZERO, None)?;
                 self.token(&labeled.colon.token, ZERO, None)?;
@@ -3263,7 +3367,7 @@ impl<'a> Visitor<'a> {
                     }
                 },
                 (ReturnType::Void(keyword), 0) => {
-                    self.sync(ty)?;
+                    self.builder.add(Op::Sync(keyword.token.start))?;
                     self.token(&keyword.token, ZERO, None)?;
                 }
             }
@@ -3415,8 +3519,131 @@ impl<'a> Visitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::unit_item;
+    use super::{
+        compact_start, declared_start, initializer_start, type_parameter_start, unit_item,
+    };
     use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Member, Parameter};
+    use crate::parser::type_declarations::Form;
+
+    #[test]
+    fn when_declared_start_with_each_parameter_shape_then_returns_its_first_token() {
+        let cases = [
+            ("void m(int a) {}", "int"),
+            ("void m(String a) {}", "String"),
+            ("void m(java.util.List<String> a) {}", "java"),
+            ("void m(void a) {}", "void"),
+            ("void m(final int a) {}", "final"),
+            ("void m(@A int a) {}", "@"),
+            ("void m(@A final String a) {}", "@"),
+            ("void m(final @A void a) {}", "final"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Method(method) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some((Parameter::Formal { modifiers, ty, .. }, _)) = &method.formals.parameters
+            else {
+                panic!("{source}");
+            };
+
+            let start = declared_start(&modifiers.modifiers, ty);
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_type_parameter_start_with_and_without_annotations_then_returns_its_first_token() {
+        let cases = [
+            ("<T> void m() {}", "T"),
+            ("<T extends B> void m() {}", "T"),
+            ("<@A T> void m() {}", "@"),
+            ("<@A @B T> void m() {}", "@"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Method(method) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some(parameters) = &method.parameters else {
+                panic!("{source}");
+            };
+
+            let start = type_parameter_start(&parameters.first);
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_initializer_start_with_and_without_static_then_returns_its_first_token() {
+        let cases = [("class A { {} }", "{"), ("class A { static {} }", "static")];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Form::Class { body, .. } = &declaration.form else {
+                panic!("{source}");
+            };
+            let [Member::Initializer { static_, block }] = body.members.as_slice() else {
+                panic!("{source}");
+            };
+
+            let start = initializer_start(static_.as_ref(), block);
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_compact_start_with_each_head_shape_then_returns_its_first_token() {
+        let cases = [
+            ("record R() { R {} }", "R {"),
+            ("record R() { public R {} }", "public"),
+            ("record R() { @A R {} }", "@A"),
+            ("record R() { <T> R {} }", "<"),
+            ("record R() { @A <T> R {} }", "@A"),
+            ("record R() { <T> @A B {} }", "<"),
+            ("record R() { public <T> R {} }", "public"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Form::Record { body, .. } = &declaration.form else {
+                panic!("{source}");
+            };
+            let [
+                Member::Compact {
+                    modifiers,
+                    parameters,
+                    name,
+                    ..
+                },
+            ] = body.members.as_slice()
+            else {
+                panic!("{source}");
+            };
+
+            let start = compact_start(&modifiers.modifiers, parameters.as_deref(), name);
+
+            assert_eq!(
+                &source[start.start..start.start + expected.len()],
+                expected,
+                "{source}"
+            );
+        }
+    }
 
     #[test]
     fn when_unit_item_with_a_semicolon_beside_declarations_then_returns_nothing() {
