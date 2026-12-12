@@ -4040,7 +4040,7 @@ impl<'a> Visitor<'a> {
                             self.builder.add(FILL_SPACE)?;
                         }
                     }
-                    self.element(element, None)?;
+                    self.typed_element_value(value, element, None)?;
                     self.builder.add(CLOSE)?;
                 }
             }

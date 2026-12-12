@@ -164,7 +164,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_element_value(
+    pub(super) fn typed_element_value(
         &mut self,
         value: &'a ElementValue,
         node: &'a Node,
