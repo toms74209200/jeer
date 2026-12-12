@@ -1,0 +1,4 @@
+rule = "No commit adds a test for a script: scripts under scripts/ get no tests; a script is checked by the rule that runs it."
+check = "no-script-tests"
+transitions = ["edit", "task", "pr"]
+judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }
