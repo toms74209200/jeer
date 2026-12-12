@@ -5566,6 +5566,51 @@ mod tests {
                     "../tests/fixtures/gjf/reject-lambda-varargs-annotation-creator-pushback/expected.error"
                 ),
             ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-select-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-array-select-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-final-generic-array-method-reference/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-final-generic-array-method-reference/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-final-method-reference-operators/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-final-method-reference-operators/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-generic-array-method-references/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-generic-array-method-references/expected.error"
+                ),
+            ),
         ];
         for (profile, input, error) in cases {
             let line = profile.pipeline()(input)

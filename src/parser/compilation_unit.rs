@@ -410,6 +410,7 @@ impl From<CompilationUnit> for Tree {
 
 #[cfg(test)]
 mod tests {
+    use crate::parser::{Diagnostic, ParseError};
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
     #[test]
@@ -1191,14 +1192,18 @@ mod tests {
         ];
         for (source, expected) in cases {
             let result = crate::parser::parse(source)
-                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string())
-                .map_err(|error| (error.offset, error.message));
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string());
 
             assert_eq!(
                 result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source:?}"
             );
         }

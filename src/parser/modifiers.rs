@@ -1743,6 +1743,7 @@ mod tests {
     use crate::parser::grammar::{Grammar, Input};
     use crate::parser::literals::Overflow;
     use crate::parser::projection::{Construct, project};
+    use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -1840,14 +1841,18 @@ mod tests {
 
             let result = parser
                 .read(BlockGrammar)
-                .map(|block| parser.weave(project(Construct::Block(block))).to_string())
-                .map_err(|error| (error.offset, error.message));
+                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
 
             assert_eq!(
                 result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source}"
             );
         }

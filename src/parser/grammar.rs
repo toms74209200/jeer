@@ -1,5 +1,5 @@
 use super::literals::Overflow;
-use super::{ParseError, Scan};
+use super::{Diagnostic, ParseError, Scan};
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -445,7 +445,7 @@ impl Scan<'_> {
             }
             (Some(_), Message::ResourceNeedsVariable) => "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable".to_owned(),
         };
-        ParseError { offset, message }
+        ParseError::Diagnostic(Diagnostic { offset, message })
     }
 }
 
@@ -960,6 +960,7 @@ pub(super) const RIGHT_BRACKET: Is = Is(Accept::RightBracket);
 mod tests {
     use super::*;
     use crate::parser::modifiers::AnnotationGrammar;
+    use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (
@@ -1664,18 +1665,23 @@ mod tests {
             };
 
             let result = run(input).map_err(|miss| match miss {
-                Miss::Declined => (0, "declined".to_owned()),
-                Miss::Failed(failure) => {
-                    let error = input.scan.error(failure);
-                    (error.offset, error.message)
-                }
+                Miss::Declined => ParseError::Diagnostic(Diagnostic {
+                    offset: 0,
+                    message: "declined".to_owned(),
+                }),
+                Miss::Failed(failure) => input.scan.error(failure),
             });
 
             assert_eq!(
                 result,
                 expected
                     .map(|(output, pos)| (output.to_owned(), pos))
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source}"
             );
         }

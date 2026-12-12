@@ -750,6 +750,7 @@ pub(super) const INNER: InnerGrammar = Map(
 mod tests {
     use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
+    use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
     #[test]
@@ -940,10 +941,15 @@ mod tests {
                 .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
-                result.map_err(|error| (error.offset, error.message)),
+                result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message): (usize, &str)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source}"
             );
         }
