@@ -1,5 +1,4 @@
 use super::super::builder::{Op, Unformatted};
-use super::declarations::NODE;
 use super::expressions::{Arrayed, Braced};
 use super::{BREAK, CLOSE, FORCED, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::creators::Created;
@@ -7,7 +6,6 @@ use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::{Annotation, Argued, Argument, Arguments, ElementValue, Elements};
 use crate::parser::operators::{Conditioned, Operand, Operation};
 use crate::parser::selectors::Head;
-use crate::parser::syntax::Node;
 
 enum Valued {
     NewArray,
@@ -38,16 +36,8 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_annotation(
         &mut self,
         annotation: &'a Annotation,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         self.builder.add(Op::Sync(annotation.at.token.start))?;
-        let argument_nodes: Vec<&'a Node> = node
-            .children
-            .iter()
-            .filter_map(NODE)
-            .skip(1)
-            .flat_map(|arguments| arguments.children.iter().filter_map(NODE))
-            .collect();
         let name = annotation.name.rest.iter().map(|(dot, field)| (dot, field));
         match Argued::from(annotation) {
             Argued::Bare | Argued::Unclosed(_) => {
@@ -84,9 +74,7 @@ impl<'a> Visitor<'a> {
                 if let Valued::Other = valued {
                     self.builder.add(BREAK)?;
                 }
-                for value_node in argument_nodes.iter().take(1) {
-                    self.typed_element_value(value, value_node, Some(1))?;
-                }
+                self.typed_element_value(value, Some(1))?;
                 self.builder.add(CLOSE)?;
                 self.token(&close.token, ZERO, None)
             }
@@ -117,12 +105,12 @@ impl<'a> Visitor<'a> {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.token(&open.token, ZERO, None)?;
                 self.builder.add(BREAK)?;
-                for ((comma, argument), argument_node) in listed.into_iter().zip(argument_nodes) {
+                for (comma, argument) in listed {
                     if let Some(comma) = comma {
                         self.token(&comma.token, ZERO, None)?;
                         self.builder.add(separator.clone())?;
                     }
-                    self.typed_annotation_argument(argument, argument_node)?;
+                    self.typed_annotation_argument(argument)?;
                 }
                 self.token(&close.token, ZERO, None)?;
                 self.builder.add(CLOSE)?;
@@ -131,11 +119,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_annotation_argument(
-        &mut self,
-        argument: &'a Argument,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    fn typed_annotation_argument(&mut self, argument: &'a Argument) -> Result<(), Unformatted> {
         match argument {
             Argument::Pair {
                 name,
@@ -155,23 +139,20 @@ impl<'a> Visitor<'a> {
                     Valued::NewArray => self.builder.add(SPACE)?,
                     Valued::Other => self.builder.add(SPACE_BREAK)?,
                 }
-                for value_node in node.children.iter().filter_map(NODE).take(1) {
-                    self.typed_element_value(value, value_node, Some(1))?;
-                }
+                self.typed_element_value(value, Some(1))?;
                 self.builder.add(CLOSE)
             }
-            Argument::Value(value) => self.typed_element_value(value, node, Some(1)),
+            Argument::Value(value) => self.typed_element_value(value, Some(1)),
         }
     }
 
     pub(super) fn typed_element_value(
         &mut self,
         value: &'a ElementValue,
-        node: &'a Node,
         annotation_distance: Option<usize>,
     ) -> Result<(), Unformatted> {
         match value {
-            ElementValue::Annotation(annotation) => self.typed_annotation(annotation, node),
+            ElementValue::Annotation(annotation) => self.typed_annotation(annotation),
             ElementValue::Array {
                 open,
                 elements,
@@ -200,24 +181,18 @@ impl<'a> Visitor<'a> {
                     open: &open.token,
                     commas: commas.iter().map(|comma| &comma.token).collect(),
                     close: &close.token,
-                    expressions: values
-                        .iter()
-                        .map(|value| Arrayed::Value(value))
-                        .zip(node.children.iter().filter_map(NODE))
-                        .collect(),
+                    expressions: values.iter().map(|value| Arrayed::Value(value)).collect(),
                     trailing_comma: trailing,
                 };
-                self.array_layout(
-                    braced,
-                    annotation_distance,
-                    |visitor, index, element, nested| {
-                        values.iter().skip(index).take(1).try_for_each(|value| {
-                            visitor.typed_element_value(value, element, nested)
-                        })
-                    },
-                )
+                self.array_layout(braced, annotation_distance, |visitor, index, nested| {
+                    values
+                        .iter()
+                        .skip(index)
+                        .take(1)
+                        .try_for_each(|value| visitor.typed_element_value(value, nested))
+                })
             }
-            ElementValue::Expression(expression) => self.typed_conditioned(expression, node),
+            ElementValue::Expression(expression) => self.typed_conditioned(expression),
         }
     }
 }

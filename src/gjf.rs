@@ -146,7 +146,6 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
                 .map(|tokens| (tok.text.as_str(), tokens))
         })
         .collect();
-    let tree = significant(&Node::from(unit));
     let mut visitor = Visitor {
         builder: Builder::from(&input),
         source,
@@ -156,7 +155,7 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
         type_annotations: std::collections::HashSet::new(),
         markdown_positions: std::collections::HashMap::new(),
     };
-    visitor.compilation_unit(&unit.unit, &tree)?;
+    visitor.compilation_unit(&unit.unit)?;
     let (doc, blank_lines) = visitor.builder.build()?;
     let markdown = visitor.markdown_positions;
     let rewrite = |text: &str, position: usize, max_width: usize, column: usize| {
@@ -6085,171 +6084,6 @@ mod tests {
     }
 
     #[test]
-    fn when_compilation_unit_with_an_index_over_a_node_of_another_shape_then_returns_deferred() {
-        let indexed = parser::parse("class A{void f(){x=a[0];}}").unwrap();
-        let called = parser::parse("class A{void f(){x=a(0);}}").unwrap();
-        let source = "class A{void f(){x=a(0);}}";
-        let parsed = Node::from(&called);
-        let input = input::build(source, &parsed.tokens());
-        let tree = significant(&parsed);
-        let mut visitor = Visitor {
-            builder: Builder::from(&input),
-            source,
-            decoded: &called.text,
-            hug_points: HashMap::new(),
-            not_huggable: std::collections::HashSet::new(),
-            type_annotations: std::collections::HashSet::new(),
-            markdown_positions: HashMap::new(),
-        };
-
-        let visited = visitor.compilation_unit(&indexed.unit, &tree);
-
-        assert_eq!(visited, Err(Unformatted::Deferred));
-    }
-
-    #[test]
-    fn when_compilation_unit_with_a_select_over_a_node_of_another_shape_then_returns_deferred() {
-        let selected = parser::parse("class A{void f(){x=a.b;}}").unwrap();
-        let called = parser::parse("class A{void f(){x=a(b);}}").unwrap();
-        let source = "class A{void f(){x=a(b);}}";
-        let parsed = Node::from(&called);
-        let input = input::build(source, &parsed.tokens());
-        let tree = significant(&parsed);
-        let mut visitor = Visitor {
-            builder: Builder::from(&input),
-            source,
-            decoded: &called.text,
-            hug_points: HashMap::new(),
-            not_huggable: std::collections::HashSet::new(),
-            type_annotations: std::collections::HashSet::new(),
-            markdown_positions: HashMap::new(),
-        };
-
-        let visited = visitor.compilation_unit(&selected.unit, &tree);
-
-        assert_eq!(visited, Err(Unformatted::Deferred));
-    }
-
-    #[test]
-    fn when_compilation_unit_with_a_select_over_a_head_of_another_shape_then_returns_deferred() {
-        let selected = parser::parse("class A{void f(){x=a.b;}}").unwrap();
-        let parenthesized = parser::parse("class A{void f(){x=(a).b;}}").unwrap();
-        let source = "class A{void f(){x=(a).b;}}";
-        let parsed = Node::from(&parenthesized);
-        let input = input::build(source, &parsed.tokens());
-        let tree = significant(&parsed);
-        let mut visitor = Visitor {
-            builder: Builder::from(&input),
-            source,
-            decoded: &parenthesized.text,
-            hug_points: HashMap::new(),
-            not_huggable: std::collections::HashSet::new(),
-            type_annotations: std::collections::HashSet::new(),
-            markdown_positions: HashMap::new(),
-        };
-
-        let visited = visitor.compilation_unit(&selected.unit, &tree);
-
-        assert_eq!(visited, Err(Unformatted::Deferred));
-    }
-
-    #[test]
-    fn when_compilation_unit_with_a_super_call_over_a_callee_of_another_shape_then_returns_deferred()
-     {
-        let supered = parser::parse("class A{A(){a.super(b);}}").unwrap();
-        let called = parser::parse("class A{A(){a(b);}}").unwrap();
-        let source = "class A{A(){a(b);}}";
-        let parsed = Node::from(&called);
-        let input = input::build(source, &parsed.tokens());
-        let tree = significant(&parsed);
-        let mut visitor = Visitor {
-            builder: Builder::from(&input),
-            source,
-            decoded: &called.text,
-            hug_points: HashMap::new(),
-            not_huggable: std::collections::HashSet::new(),
-            type_annotations: std::collections::HashSet::new(),
-            markdown_positions: HashMap::new(),
-        };
-
-        let visited = visitor.compilation_unit(&supered.unit, &tree);
-
-        assert_eq!(visited, Err(Unformatted::Deferred));
-    }
-
-    #[test]
-    fn when_compilation_unit_with_a_generic_qualifier_over_a_type_without_arguments_then_returns_deferred()
-     {
-        let typed = parser::parse("class A{void f(){x=A<B>::m;}}").unwrap();
-        let plain = parser::parse("class A{void f(){x=A::m;}}").unwrap();
-        let source = "class A{void f(){x=A::m;}}";
-        let parsed = Node::from(&plain);
-        let input = input::build(source, &parsed.tokens());
-        let tree = significant(&parsed);
-        let mut visitor = Visitor {
-            builder: Builder::from(&input),
-            source,
-            decoded: &plain.text,
-            hug_points: HashMap::new(),
-            not_huggable: std::collections::HashSet::new(),
-            type_annotations: std::collections::HashSet::new(),
-            markdown_positions: HashMap::new(),
-        };
-
-        let visited = visitor.compilation_unit(&typed.unit, &tree);
-
-        assert_eq!(visited, Err(Unformatted::Deferred));
-    }
-
-    #[test]
-    fn when_compilation_unit_with_a_generic_member_qualifier_over_a_member_without_arguments_then_returns_deferred()
-     {
-        let typed = parser::parse("class A{void f(){x=A<B>.C<D>::m;}}").unwrap();
-        let plain = parser::parse("class A{void f(){x=A<B>.C::m;}}").unwrap();
-        let source = "class A{void f(){x=A<B>.C::m;}}";
-        let parsed = Node::from(&plain);
-        let input = input::build(source, &parsed.tokens());
-        let tree = significant(&parsed);
-        let mut visitor = Visitor {
-            builder: Builder::from(&input),
-            source,
-            decoded: &plain.text,
-            hug_points: HashMap::new(),
-            not_huggable: std::collections::HashSet::new(),
-            type_annotations: std::collections::HashSet::new(),
-            markdown_positions: HashMap::new(),
-        };
-
-        let visited = visitor.compilation_unit(&typed.unit, &tree);
-
-        assert_eq!(visited, Err(Unformatted::Deferred));
-    }
-
-    #[test]
-    fn when_compilation_unit_with_a_generic_declared_type_over_a_type_without_arguments_then_returns_deferred()
-     {
-        let typed = parser::parse("class A{B<C> x;}").unwrap();
-        let plain = parser::parse("class A{B x;}").unwrap();
-        let source = "class A{B x;}";
-        let parsed = Node::from(&plain);
-        let input = input::build(source, &parsed.tokens());
-        let tree = significant(&parsed);
-        let mut visitor = Visitor {
-            builder: Builder::from(&input),
-            source,
-            decoded: &plain.text,
-            hug_points: HashMap::new(),
-            not_huggable: std::collections::HashSet::new(),
-            type_annotations: std::collections::HashSet::new(),
-            markdown_positions: HashMap::new(),
-        };
-
-        let visited = visitor.compilation_unit(&typed.unit, &tree);
-
-        assert_eq!(visited, Err(Unformatted::Deferred));
-    }
-
-    #[test]
     fn when_compilation_unit_with_qualified_names_without_their_reference_then_returns_deferred() {
         let source = "class A{int x=a.b::m;}";
         let mut referenced = parser::parse(source).unwrap();
@@ -6270,9 +6104,7 @@ mod tests {
                 }
             }
         }
-        let parsed = Node::from(&referenced);
-        let input = input::build(source, &parsed.tokens());
-        let tree = significant(&parsed);
+        let input = input::build(source, &referenced.tokens());
         let mut visitor = Visitor {
             builder: Builder::from(&input),
             source,
@@ -6283,7 +6115,7 @@ mod tests {
             markdown_positions: HashMap::new(),
         };
 
-        let visited = visitor.compilation_unit(&referenced.unit, &tree);
+        let visited = visitor.compilation_unit(&referenced.unit);
 
         assert_eq!(visited, Err(Unformatted::Deferred));
     }
@@ -6335,9 +6167,7 @@ mod tests {
                     }
                 }
             }
-            let parsed = Node::from(&annotated);
-            let input = input::build(source, &parsed.tokens());
-            let tree = significant(&parsed);
+            let input = input::build(source, &annotated.tokens());
             let mut visitor = Visitor {
                 builder: Builder::from(&input),
                 source,
@@ -6348,7 +6178,7 @@ mod tests {
                 markdown_positions: HashMap::new(),
             };
 
-            let visited = visitor.compilation_unit(&annotated.unit, &tree);
+            let visited = visitor.compilation_unit(&annotated.unit);
 
             assert_eq!(visited, Err(Unformatted::Deferred), "{source}");
         }
@@ -6377,28 +6207,6 @@ mod tests {
         ];
         for (member_source, expected) in cases {
             let mut top_level = parser::parse(member_source).unwrap();
-            let parsed = Node::from(&top_level);
-            let member_node = parsed
-                .children
-                .iter()
-                .flat_map(|class| match class {
-                    Element::Node(class) => class.children.iter(),
-                    Element::Token(_) => [].iter(),
-                })
-                .filter_map(|child| match child {
-                    Element::Node(body) if body.kind == parser::syntax::NodeKind::ClassBody => {
-                        Some(body)
-                    }
-                    _ => None,
-                })
-                .flat_map(|body| body.children.iter())
-                .filter_map(|member| match member {
-                    Element::Node(member) => Some(member),
-                    Element::Token(_) => None,
-                })
-                .next()
-                .unwrap()
-                .clone();
             let members = top_level
                 .unit
                 .items
@@ -6417,17 +6225,17 @@ mod tests {
                 .flatten()
                 .map(|member| parser::compilation_unit::Item::Member(Box::new(member)));
             top_level.unit.items = members.collect();
-            let unit = Node {
-                kind: parser::syntax::NodeKind::CompilationUnit,
-                children: vec![Element::Node(member_node)],
-            };
             let source = format!(
                 "{}{} ",
                 " ".repeat("class A{".len()),
                 &member_source["class A{".len()..member_source.len() - 1]
             );
-            let input = input::build(&source, &unit.tokens());
-            let tree = significant(&unit);
+            let member: Vec<_> = top_level
+                .tokens()
+                .into_iter()
+                .filter(|token| token.start >= "class A{".len() && token.end < member_source.len())
+                .collect();
+            let input = input::build(&source, &member);
             let mut visitor = Visitor {
                 builder: Builder::from(&input),
                 source: &source,
@@ -6438,7 +6246,7 @@ mod tests {
                 markdown_positions: HashMap::new(),
             };
 
-            let visited = visitor.compilation_unit(&top_level.unit, &tree);
+            let visited = visitor.compilation_unit(&top_level.unit);
 
             assert!(
                 matches!(&visited, Err(Unformatted::Rejected { message, .. }) if message == expected),
@@ -6457,54 +6265,7 @@ mod tests {
         ];
         for member_source in cases {
             let mut top_level = parser::parse(member_source).unwrap();
-            let parsed = Node::from(&top_level);
             let void = member_source.find("void").unwrap();
-            let member_node = parsed
-                .children
-                .iter()
-                .flat_map(|class| match class {
-                    Element::Node(class) => class.children.iter(),
-                    Element::Token(_) => [].iter(),
-                })
-                .filter_map(|child| match child {
-                    Element::Node(body) if body.kind == parser::syntax::NodeKind::ClassBody => {
-                        Some(body)
-                    }
-                    _ => None,
-                })
-                .flat_map(|body| body.children.iter())
-                .filter_map(|member| match member {
-                    Element::Node(member) => Some(member),
-                    Element::Token(_) => None,
-                })
-                .next()
-                .unwrap()
-                .clone();
-            let without_void = |element: &Element| -> Option<Element> {
-                match element {
-                    Element::Token(token) if token.start == void => None,
-                    Element::Token(_) => Some(element.clone()),
-                    Element::Node(node) => Some(Element::Node(Node {
-                        kind: node.kind,
-                        children: node
-                            .children
-                            .iter()
-                            .filter(|child| {
-                                !matches!(child, Element::Token(token) if token.start == void)
-                            })
-                            .cloned()
-                            .collect(),
-                    })),
-                }
-            };
-            let member_node = Node {
-                kind: member_node.kind,
-                children: member_node
-                    .children
-                    .iter()
-                    .filter_map(without_void)
-                    .collect(),
-            };
             let members = top_level
                 .unit
                 .items
@@ -6553,10 +6314,6 @@ mod tests {
                 })
                 .map(|member| parser::compilation_unit::Item::Member(Box::new(member)));
             top_level.unit.items = members.collect();
-            let unit = Node {
-                kind: parser::syntax::NodeKind::CompilationUnit,
-                children: vec![Element::Node(member_node)],
-            };
             let source = format!(
                 "{}{}{}{} ",
                 " ".repeat("class A{".len()),
@@ -6564,8 +6321,16 @@ mod tests {
                 " ".repeat("void".len()),
                 &member_source[void + "void".len()..member_source.len() - 1]
             );
-            let input = input::build(&source, &unit.tokens());
-            let tree = significant(&unit);
+            let member: Vec<_> = top_level
+                .tokens()
+                .into_iter()
+                .filter(|token| {
+                    token.start >= "class A{".len()
+                        && token.end < member_source.len()
+                        && token.start != void
+                })
+                .collect();
+            let input = input::build(&source, &member);
             let mut visitor = Visitor {
                 builder: Builder::from(&input),
                 source: &source,
@@ -6576,104 +6341,12 @@ mod tests {
                 markdown_positions: HashMap::new(),
             };
 
-            let visited = visitor.compilation_unit(&top_level.unit, &tree);
+            let visited = visitor.compilation_unit(&top_level.unit);
 
             assert!(
                 matches!(&visited, Err(Unformatted::Rejected { message, .. }) if message == "expected token: 'Q'; generated ( instead"),
                 "{member_source}: {visited:?}"
             );
-        }
-    }
-
-    #[test]
-    fn when_compilation_unit_with_call_arguments_over_nodes_of_another_count_then_returns_deferred()
-    {
-        let cases = [
-            ("class A{void f(){x=f(a);}}", "class A{void f(){x=f(a,b);}}"),
-            ("class A{void f(){x=f(a,b);}}", "class A{void f(){x=f(a);}}"),
-        ];
-        for (typed, source) in cases {
-            let called = parser::parse(typed).unwrap();
-            let other = parser::parse(source).unwrap();
-            let parsed = Node::from(&other);
-            let input = input::build(source, &parsed.tokens());
-            let tree = significant(&parsed);
-            let mut visitor = Visitor {
-                builder: Builder::from(&input),
-                source,
-                decoded: &other.text,
-                hug_points: HashMap::new(),
-                not_huggable: std::collections::HashSet::new(),
-                type_annotations: std::collections::HashSet::new(),
-                markdown_positions: HashMap::new(),
-            };
-
-            let visited = visitor.compilation_unit(&called.unit, &tree);
-
-            assert_eq!(visited, Err(Unformatted::Deferred), "{typed}");
-        }
-    }
-
-    #[test]
-    fn when_compilation_unit_with_modifiers_over_nodes_of_another_shape_then_returns_deferred() {
-        let cases = [
-            ("class A{@B int x;}", "class A{public int x;}"),
-            ("class A{public static int x;}", "class A{public int x;}"),
-        ];
-        for (typed, source) in cases {
-            let declared = parser::parse(typed).unwrap();
-            let other = parser::parse(source).unwrap();
-            let parsed = Node::from(&other);
-            let input = input::build(source, &parsed.tokens());
-            let tree = significant(&parsed);
-            let mut visitor = Visitor {
-                builder: Builder::from(&input),
-                source,
-                decoded: &other.text,
-                hug_points: HashMap::new(),
-                not_huggable: std::collections::HashSet::new(),
-                type_annotations: std::collections::HashSet::new(),
-                markdown_positions: HashMap::new(),
-            };
-
-            let visited = visitor.compilation_unit(&declared.unit, &tree);
-
-            assert_eq!(visited, Err(Unformatted::Deferred), "{typed}");
-        }
-    }
-
-    #[test]
-    fn when_compilation_unit_with_type_arguments_over_nodes_of_another_count_then_returns_deferred()
-    {
-        let cases = [
-            (
-                "class A{void f(){x=a.<T>f();}}",
-                "class A{void f(){x=a.<T,U>f();}}",
-            ),
-            (
-                "class A{void f(){x=a.<T,U>f();}}",
-                "class A{void f(){x=a.<T>f();}}",
-            ),
-        ];
-        for (typed, source) in cases {
-            let called = parser::parse(typed).unwrap();
-            let other = parser::parse(source).unwrap();
-            let parsed = Node::from(&other);
-            let input = input::build(source, &parsed.tokens());
-            let tree = significant(&parsed);
-            let mut visitor = Visitor {
-                builder: Builder::from(&input),
-                source,
-                decoded: &other.text,
-                hug_points: HashMap::new(),
-                not_huggable: std::collections::HashSet::new(),
-                type_annotations: std::collections::HashSet::new(),
-                markdown_positions: HashMap::new(),
-            };
-
-            let visited = visitor.compilation_unit(&called.unit, &tree);
-
-            assert_eq!(visited, Err(Unformatted::Deferred), "{typed}");
         }
     }
 }

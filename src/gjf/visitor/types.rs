@@ -1,5 +1,4 @@
 use super::super::builder::{Op, Unformatted};
-use super::declarations::NODE;
 use super::declared::{DeclaredHead, DeclaredType};
 use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
@@ -8,19 +7,8 @@ use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::TypeRest;
 use crate::parser::modifiers::{Annotation, Modifier};
-use crate::parser::syntax::{Element, Node, NodeKind};
 use crate::parser::types::{
     Argument, ArgumentType, Base, BaseKind, CreatorArguments, Type, TypeArguments,
-};
-
-pub(super) const TYPE_ARGUMENTS: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
-    Element::Node(
-        node @ Node {
-            kind: NodeKind::TypeArguments,
-            ..
-        },
-    ) => Some(node),
-    Element::Node(_) | Element::Token(_) => None,
 };
 
 pub(super) const ANNOTATION: for<'m> fn(&'m Modifier) -> Option<&'m Annotation> =
@@ -29,77 +17,52 @@ pub(super) const ANNOTATION: for<'m> fn(&'m Modifier) -> Option<&'m Annotation> 
         Modifier::Keyword(_) => None,
     };
 
-pub(super) enum TypeAnnotations<'a> {
-    Own(&'a [Annotation]),
-    Paired(Vec<(&'a Annotation, &'a Node)>),
-}
-
 pub(super) trait TypedArgument<'a> {
-    fn typed(&'a self, visitor: &mut Visitor<'a>, node: &'a Node) -> Result<(), Unformatted>;
+    fn typed(&'a self, visitor: &mut Visitor<'a>) -> Result<(), Unformatted>;
 }
 
 impl<'a> TypedArgument<'a> for Argument {
-    fn typed(&'a self, visitor: &mut Visitor<'a>, node: &'a Node) -> Result<(), Unformatted> {
-        visitor.typed_argument(self, node)
+    fn typed(&'a self, visitor: &mut Visitor<'a>) -> Result<(), Unformatted> {
+        visitor.typed_argument(self)
     }
 }
 
 impl<'a> TypedArgument<'a> for ArgumentType {
-    fn typed(&'a self, visitor: &mut Visitor<'a>, node: &'a Node) -> Result<(), Unformatted> {
-        visitor.typed_argument_type(self, node)
+    fn typed(&'a self, visitor: &mut Visitor<'a>) -> Result<(), Unformatted> {
+        visitor.typed_argument_type(self)
     }
 }
 
 pub(super) enum Parameters<'a> {
-    Listed(&'a dyn TypedArguments<'a>, &'a Node),
+    Listed(&'a dyn TypedArguments<'a>),
     Diamond(&'a Lexeme, &'a Lexeme),
 }
 
 pub(super) trait TypedArguments<'a> {
-    fn typed_arguments(
-        &'a self,
-        visitor: &mut Visitor<'a>,
-        arguments_node: &'a Node,
-    ) -> Result<(), Unformatted>;
+    fn typed_arguments(&'a self, visitor: &mut Visitor<'a>) -> Result<(), Unformatted>;
 }
 
 impl<'a, X: TypedArgument<'a>> TypedArguments<'a> for TypeArguments<X> {
-    fn typed_arguments(
-        &'a self,
-        visitor: &mut Visitor<'a>,
-        arguments_node: &'a Node,
-    ) -> Result<(), Unformatted> {
-        visitor.typed_type_arguments(self, arguments_node)
+    fn typed_arguments(&'a self, visitor: &mut Visitor<'a>) -> Result<(), Unformatted> {
+        visitor.typed_type_arguments(self)
     }
 }
 
 pub(super) trait ClassArguments<'a> {
-    fn parameters(
-        &'a self,
-        arguments_node: impl FnOnce() -> Option<&'a Node>,
-    ) -> Result<Parameters<'a>, Unformatted>;
+    fn parameters(&'a self) -> Parameters<'a>;
 }
 
 impl<'a, X: TypedArgument<'a> + 'a> ClassArguments<'a> for TypeArguments<X> {
-    fn parameters(
-        &'a self,
-        arguments_node: impl FnOnce() -> Option<&'a Node>,
-    ) -> Result<Parameters<'a>, Unformatted> {
-        Ok(Parameters::Listed(
-            self,
-            arguments_node().ok_or(Unformatted::Deferred)?,
-        ))
+    fn parameters(&'a self) -> Parameters<'a> {
+        Parameters::Listed(self)
     }
 }
 
 impl<'a, X: TypedArgument<'a> + 'a> ClassArguments<'a> for CreatorArguments<X> {
-    fn parameters(
-        &'a self,
-        arguments_node: impl FnOnce() -> Option<&'a Node>,
-    ) -> Result<Parameters<'a>, Unformatted> {
+    fn parameters(&'a self) -> Parameters<'a> {
         match self {
-            CreatorArguments::Diamond { open, close } => Ok(Parameters::Diamond(open, close)),
-            CreatorArguments::Arguments(arguments) => arguments.parameters(arguments_node),
+            CreatorArguments::Diamond { open, close } => Parameters::Diamond(open, close),
+            CreatorArguments::Arguments(arguments) => arguments.parameters(),
         }
     }
 }
@@ -119,25 +82,22 @@ pub(super) fn base_start<A>(base: &Base<A>) -> &Token {
 }
 
 impl<'a> Visitor<'a> {
-    pub(super) fn typed_type(&mut self, ty: &'a Type, node: &'a Node) -> Result<(), Unformatted> {
+    pub(super) fn typed_type(&mut self, ty: &'a Type) -> Result<(), Unformatted> {
         self.builder.add(Op::Sync(base_start(&ty.base).start))?;
-        self.typed_type_annotated_by(TypeAnnotations::Own(&ty.base.annotations), ty, node)
+        self.typed_type_annotated_by(ty.base.annotations.iter().collect(), ty)
     }
 
     pub(super) fn typed_type_annotated_by(
         &mut self,
-        annotations: TypeAnnotations<'a>,
+        annotations: Vec<&'a Annotation>,
         ty: &'a Type,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         match ty.dimensions.is_empty() {
-            true => self.typed_base_annotated_by(annotations, &ty.base.kind, node),
+            true => self.typed_base_annotated_by(annotations, &ty.base.kind),
             false => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                if let Some(base) = node.children.iter().find_map(NODE) {
-                    self.typed_base_annotated_by(annotations, &ty.base.kind, base)?;
-                }
-                self.typed_dimensions(&ty.dimensions, node)?;
+                self.typed_base_annotated_by(annotations, &ty.base.kind)?;
+                self.typed_dimensions(&ty.dimensions)?;
                 self.builder.add(CLOSE)
             }
         }
@@ -146,46 +106,31 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_base<A: ClassArguments<'a>>(
         &mut self,
         base: &'a Base<A>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         self.builder.add(Op::Sync(base_start(base).start))?;
-        self.typed_base_annotated_by(TypeAnnotations::Own(&base.annotations), &base.kind, node)
+        self.typed_base_annotated_by(base.annotations.iter().collect(), &base.kind)
     }
 
     fn typed_base_annotated_by<A: ClassArguments<'a>>(
         &mut self,
-        annotations: TypeAnnotations<'a>,
+        annotations: Vec<&'a Annotation>,
         kind: &'a BaseKind<A>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         match kind {
             BaseKind::Primitive(keyword) => {
-                self.type_annotations(annotations, node)?;
+                self.type_annotations(annotations)?;
                 self.token(&keyword.token, ZERO, None)
             }
-            BaseKind::Class(class) => self.typed_class(annotations, class, node),
+            BaseKind::Class(class) => self.typed_class(annotations, class),
         }
     }
 
     pub(super) fn type_annotations(
         &mut self,
-        annotations: TypeAnnotations<'a>,
-        node: &'a Node,
+        annotations: impl IntoIterator<Item = &'a Annotation>,
     ) -> Result<(), Unformatted> {
-        let annotations: Vec<(&'a Annotation, &'a Node)> = match annotations {
-            TypeAnnotations::Own(annotations) => annotations
-                .iter()
-                .zip(
-                    node.children
-                        .iter()
-                        .filter_map(NODE)
-                        .filter(|child| child.kind == NodeKind::Annotation),
-                )
-                .collect(),
-            TypeAnnotations::Paired(annotations) => annotations,
-        };
-        for (annotation, annotation_node) in annotations {
-            self.typed_annotation(annotation, annotation_node)?;
+        for annotation in annotations {
+            self.typed_annotation(annotation)?;
             self.builder.add(FILL_SPACE)?;
         }
         Ok(())
@@ -194,7 +139,6 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_type_arguments<X: TypedArgument<'a>>(
         &mut self,
         arguments: &'a TypeArguments<X>,
-        arguments_node: &'a Node,
     ) -> Result<(), Unformatted> {
         let listed = std::iter::once((None, arguments.first.as_ref())).chain(
             arguments
@@ -205,14 +149,12 @@ impl<'a> Visitor<'a> {
         self.token(&arguments.open.token, ZERO, None)?;
         self.builder.add(BREAK)?;
         self.builder.add(OPEN_ZERO)?;
-        for ((comma, argument), argument_node) in
-            listed.zip(arguments_node.children.iter().filter_map(NODE))
-        {
+        for (comma, argument) in listed {
             if let Some(comma) = comma {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
             }
-            argument.typed(self, argument_node)?;
+            argument.typed(self)?;
         }
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
@@ -221,13 +163,9 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_argument(
-        &mut self,
-        argument: &'a Argument,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
+    fn typed_argument(&mut self, argument: &'a Argument) -> Result<(), Unformatted> {
         match argument {
-            Argument::Type(argument) => self.typed_argument_type(argument, node),
+            Argument::Type(argument) => self.typed_argument_type(argument),
             Argument::Wildcard {
                 annotations,
                 question,
@@ -235,20 +173,15 @@ impl<'a> Visitor<'a> {
             } => {
                 self.builder
                     .add(Op::Sync(annotated_start(annotations, question).start))?;
-                self.type_annotations(TypeAnnotations::Own(annotations), node)?;
+                self.type_annotations(annotations)?;
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&question.token, ZERO, None)?;
-                for ((keyword, bound), bound_node) in bound.iter().zip(
-                    node.children
-                        .iter()
-                        .filter_map(NODE)
-                        .skip(annotations.len()),
-                ) {
+                if let Some((keyword, bound)) = bound {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.builder.add(SPACE)?;
                     self.token(&keyword.token, ZERO, None)?;
                     self.builder.add(SPACE_BREAK)?;
-                    self.typed_argument_type(bound, bound_node)?;
+                    self.typed_argument_type(bound)?;
                     self.builder.add(CLOSE)?;
                 }
                 self.builder.add(CLOSE)
@@ -259,33 +192,25 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_argument_type(
         &mut self,
         argument: &'a ArgumentType,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         let ArgumentType { ty, rest } = argument;
-        self.typed_type_or_void(DeclaredType::selected(ty, rest), node)
+        self.typed_type_or_void(DeclaredType::selected(ty, rest))
     }
 
     pub(super) fn typed_tested_type(
         &mut self,
-        annotations: Vec<(&'a Annotation, &'a Node)>,
+        annotations: Vec<&'a Annotation>,
         ty: &'a Type,
         arguments: Option<&'a TypeArguments>,
         rest: &'a TypeRest,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         match &rest.bracketed {
-            None => self.typed_selected_type(annotations, ty, arguments, &rest.selected, node),
+            None => self.typed_selected_type(annotations, ty, arguments, &rest.selected),
             Some(bracketed) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
-                let base = node
-                    .children
-                    .iter()
-                    .find_map(NODE)
-                    .ok_or(Unformatted::Deferred)?;
-                self.typed_selected_type(annotations, ty, arguments, &rest.selected, base)?;
+                self.typed_selected_type(annotations, ty, arguments, &rest.selected)?;
                 self.typed_dimensions(
                     std::iter::once(&bracketed.first).chain(&bracketed.dimensions),
-                    node,
                 )?;
                 self.builder.add(CLOSE)
             }
@@ -295,26 +220,25 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_type_or_void(
         &mut self,
         ty: impl Into<DeclaredType<'a>>,
-        node: &'a Node,
     ) -> Result<(), Unformatted> {
         match ty.into() {
-            DeclaredType::Selected(DeclaredHead::Type(ty)) => self.typed_type(ty, node),
+            DeclaredType::Selected(DeclaredHead::Type(ty)) => self.typed_type(ty),
             DeclaredType::Void {
                 annotations,
                 keyword,
             } => {
                 self.builder
                     .add(Op::Sync(annotated_start(annotations, keyword).start))?;
-                self.type_annotations(TypeAnnotations::Own(annotations), node)?;
+                self.type_annotations(annotations)?;
                 self.token(&keyword.token, ZERO, None)
             }
             DeclaredType::Selected(DeclaredHead::Tested {
                 ty,
                 arguments,
                 rest,
-            }) => self.typed_tested_type(Vec::new(), ty, arguments, rest, node),
+            }) => self.typed_tested_type(Vec::new(), ty, arguments, rest),
             DeclaredType::Referenced { head, referenced } => {
-                self.typed_expression((head, referenced), node)
+                self.typed_expression((head, referenced))
             }
         }
     }
