@@ -6,7 +6,7 @@ use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType};
 use super::expressions::{Argued, operation_start};
 use super::primaries::Class;
 use super::statements::Collapse;
-use super::types::{ANNOTATION, TypeAnnotations, annotated_start};
+use super::types::{ANNOTATION, TypeAnnotations, annotated_start, base_start};
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
     OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor,
@@ -226,10 +226,10 @@ fn initializer_start<'t>(static_: Option<&'t Lexeme>, block: &'t Block) -> &'t T
     }
 }
 
-fn compact_start<'t>(
+fn headed_start<'t>(
     modifiers: &'t [Modifier],
     parameters: Option<&'t TypeParameters>,
-    name: &'t Lexeme,
+    rest: &'t Token,
 ) -> &'t Token {
     match (modifiers.first(), parameters) {
         (Some(Modifier::Keyword(keyword)), _) => &keyword.token,
@@ -240,8 +240,73 @@ fn compact_start<'t>(
             &annotation.at.token
         }
         (_, Some(parameters)) => &parameters.open.token,
-        (None, None) => &name.token,
+        (None, None) => rest,
     }
+}
+
+fn type_declaration_start(declaration: &TypeDeclaration) -> &Token {
+    let keyword = match &declaration.form {
+        Form::Interface { at: Some(at), .. } => at,
+        Form::Class { .. }
+        | Form::Interface { at: None, .. }
+        | Form::Enum { .. }
+        | Form::Record { .. } => &declaration.keyword,
+    };
+    headed_start(&declaration.modifiers.modifiers, None, &keyword.token)
+}
+
+fn module_start(module: &Module) -> &Token {
+    let keyword = module.open.as_ref().unwrap_or(&module.keyword);
+    headed_start(&module.modifiers.modifiers, None, &keyword.token)
+}
+
+fn method_start(method: &Method) -> &Token {
+    let returned = match &method.returns {
+        Returns::Constructor => &method.name.token,
+        Returns::Void {
+            annotations,
+            keyword,
+        } => annotated_start(annotations, keyword),
+        Returns::Value(ty) => base_start(&ty.base),
+    };
+    headed_start(
+        &method.modifiers.modifiers,
+        method.parameters.as_ref(),
+        returned,
+    )
+}
+
+fn member_start(member: &Member) -> &Token {
+    match member {
+        Member::Empty(semicolon) => &semicolon.token,
+        Member::Type(declaration) => type_declaration_start(declaration),
+        Member::Initializer { static_, block } => initializer_start(static_.as_ref(), block),
+        Member::Compact {
+            modifiers,
+            parameters,
+            name,
+            ..
+        } => headed_start(&modifiers.modifiers, parameters.as_deref(), &name.token),
+        Member::Method(method) => method_start(method),
+        Member::Field(field) => {
+            headed_start(&field.modifiers.modifiers, None, base_start(&field.ty.base))
+        }
+    }
+}
+
+fn unit_start(unit: &CompilationUnit) -> Option<&Token> {
+    let package = unit
+        .package
+        .iter()
+        .map(|package| headed_start(&package.modifiers.modifiers, None, &package.keyword.token));
+    let items = unit.items.iter().map(|item| match item {
+        Item::Import { keyword, .. } => &keyword.token,
+        Item::Empty(semicolon) => &semicolon.token,
+        Item::Module(module) => module_start(module),
+        Item::Declaration(declaration) => type_declaration_start(declaration),
+        Item::Member(member) => member_start(member),
+    });
+    package.chain(items).next()
 }
 
 fn leading_modifiers<'t>(
@@ -340,7 +405,9 @@ impl<'a> Visitor<'a> {
         typed: &'a CompilationUnit,
         unit: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(unit)?;
+        unit_start(typed)
+            .map(|start| self.markdown_javadoc(start))
+            .transpose()?;
         let nodes: Vec<&'a Node> = unit.children.iter().filter_map(NODE).collect();
         let packaged = typed.package.iter().count();
         let implicit = typed
@@ -500,23 +567,12 @@ impl<'a> Visitor<'a> {
         self.token(&semicolon.token, ZERO, None)
     }
 
-    fn markdown_javadoc(&mut self, node: &Node) -> Result<(), Unformatted> {
-        let mut pending: Vec<&Element> = node.children.iter().rev().collect();
-        let mut start = None;
-        while let (None, Some(element)) = (start, pending.pop()) {
-            match element {
-                Element::Token(token) => start = Some(token.start),
-                Element::Node(child) => pending.extend(child.children.iter().rev()),
-            }
-        }
+    fn markdown_javadoc(&mut self, start: &Token) -> Result<(), Unformatted> {
         let tokens = &self.builder.input.tokens;
-        let javadoc = start
-            .and_then(|start| {
-                let index = tokens.partition_point(|token| token.tok.position < start);
-                tokens
-                    .get(index)
-                    .filter(|token| token.tok.position == start)
-            })
+        let index = tokens.partition_point(|token| token.tok.position < start.start);
+        let javadoc = tokens
+            .get(index)
+            .filter(|token| token.tok.position == start.start)
             .and_then(|token| {
                 token
                     .before
@@ -706,7 +762,7 @@ impl<'a> Visitor<'a> {
         typed: &'a TypeDeclaration,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
+        self.markdown_javadoc(type_declaration_start(typed))?;
         let children: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let of = |kind: NodeKind| {
             children
@@ -975,7 +1031,7 @@ impl<'a> Visitor<'a> {
         constant: &'a EnumConstant,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
+        self.markdown_javadoc(annotated_start(&constant.annotations, &constant.name))?;
         let children: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         for (annotation, annotation_node) in constant.annotations.iter().zip(
             children
@@ -1263,8 +1319,9 @@ impl<'a> Visitor<'a> {
                 }
                 BodyMember::Compact(modifiers, parameters, name, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.builder
-                        .add(Op::Sync(compact_start(modifiers, parameters, name).start))?;
+                    let start = headed_start(modifiers, parameters, &name.token);
+                    self.builder.add(Op::Sync(start.start))?;
+                    self.markdown_javadoc(start)?;
                     self.typed_compact(modifiers, parameters, block, node)?;
                     Ok(Some(gets_blank))
                 }
@@ -1279,7 +1336,7 @@ impl<'a> Visitor<'a> {
         module: &'a Module,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
+        self.markdown_javadoc(module_start(module))?;
         let [Element::Node(modifiers), rest @ ..] = node.children.as_slice() else {
             return Err(Unformatted::Deferred);
         };
@@ -1612,7 +1669,11 @@ impl<'a> Visitor<'a> {
             .map(|((comma, declarator), fragment)| (comma, declarator, fragment))
             .collect();
         if field.declarators.rest.is_empty() {
-            self.markdown_javadoc(node)?;
+            self.markdown_javadoc(headed_start(
+                &field.modifiers.modifiers,
+                None,
+                base_start(&field.ty.base),
+            ))?;
         }
         for (modifiers, ty) in nodes
             .iter()
@@ -3114,7 +3175,6 @@ impl<'a> Visitor<'a> {
         block: &'a Block,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         for modifiers in nodes.iter().take(1) {
             let annotations = self.typed_modifiers(
@@ -3199,7 +3259,7 @@ impl<'a> Visitor<'a> {
         appended: Appended,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
+        self.markdown_javadoc(method_start(method))?;
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let of = |kind: NodeKind| {
             nodes
@@ -3514,14 +3574,86 @@ impl<'a> Visitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        compact_start, declared_start, field_annotation_direction, initializer_start,
-        leading_modifiers, unit_item,
+        declared_start, field_annotation_direction, headed_start, initializer_start,
+        leading_modifiers, member_start, unit_item, unit_start,
     };
     use crate::gjf::visitor::Direction;
     use crate::parser::compilation_unit::Item;
     use crate::parser::declarations::{Member, Parameter};
     use crate::parser::modifiers::Modifier;
     use crate::parser::type_declarations::Form;
+
+    #[test]
+    fn when_unit_start_with_each_first_item_then_returns_its_first_token() {
+        let cases = [
+            ("", None),
+            ("// c\n", None),
+            ("package a;", Some("package")),
+            ("@A package a;", Some("@")),
+            ("import a.B;", Some("import")),
+            (";", Some(";")),
+            ("module m {}", Some("module")),
+            ("open module m {}", Some("open")),
+            ("@A module m {}", Some("@")),
+            ("class A {}", Some("class")),
+            ("public class A {}", Some("public")),
+            ("@interface A {}", Some("@")),
+            ("@A @interface B {}", Some("@")),
+            ("enum E {}", Some("enum")),
+            ("record R() {}", Some("record")),
+            ("interface I {}", Some("interface")),
+            ("void m() {}", Some("void")),
+            ("int x;", Some("int")),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+
+            let start = unit_start(&unit.unit);
+
+            assert_eq!(
+                start.map(|start| &source[start.start..start.end]),
+                expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_member_start_with_each_member_shape_then_returns_its_first_token() {
+        let cases = [
+            ("class A { ; }", ";"),
+            ("class A { class B {} }", "class"),
+            ("class A { @interface B {} }", "@"),
+            ("class A { {} }", "{"),
+            ("class A { static {} }", "static"),
+            ("record R() { R {} }", "R"),
+            ("record R() { <T> R {} }", "<"),
+            ("class A { A() {} }", "A"),
+            ("class A { void m() {} }", "void"),
+            ("class A { @B void m() {} }", "@"),
+            ("class A { <T> void m() {} }", "<"),
+            ("class A { java.util.List<String> m() {} }", "java"),
+            ("class A { int x; }", "int"),
+            ("class A { private int x; }", "private"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let members = match &declaration.form {
+                Form::Class { body, .. } | Form::Record { body, .. } => &body.members,
+                Form::Interface { .. } | Form::Enum { .. } => panic!("{source}"),
+            };
+            let [member] = members.as_slice() else {
+                panic!("{source}");
+            };
+
+            let start = member_start(member);
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
 
     #[test]
     fn when_field_annotation_direction_with_each_annotation_shape_then_returns_its_direction() {
@@ -3635,7 +3767,7 @@ mod tests {
     }
 
     #[test]
-    fn when_compact_start_with_each_head_shape_then_returns_its_first_token() {
+    fn when_headed_start_with_each_compact_head_shape_then_returns_its_first_token() {
         let cases = [
             ("record R() { R {} }", "R {"),
             ("record R() { public R {} }", "public"),
@@ -3665,7 +3797,7 @@ mod tests {
                 panic!("{source}");
             };
 
-            let start = compact_start(&modifiers.modifiers, parameters.as_deref(), name);
+            let start = headed_start(&modifiers.modifiers, parameters.as_deref(), &name.token);
 
             assert_eq!(
                 &source[start.start..start.start + expected.len()],
