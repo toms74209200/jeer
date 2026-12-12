@@ -990,6 +990,35 @@ mod tests {
     );
 
     #[test]
+    fn when_pending_with_each_position_and_split_then_returns_the_rest_split_there() {
+        let (scanned, _) = Scanned::new(">>> x").expect("the source lexes");
+        let input = Input {
+            scan: Parser::from(&scanned).scan,
+            pos: 0,
+            severed: None,
+            overflow: Overflow::Failing,
+        };
+        let Ok((_, split)) = Close.run(input) else {
+            panic!("the closing splits");
+        };
+        let rest = Token {
+            kind: TokenKind::Punct(Punct::GtGt),
+            start: 1,
+            end: 3,
+        };
+        let cases = [
+            (0, None, None),
+            (0, split.severed, Some(rest)),
+            (1, split.severed, None),
+        ];
+        for (pos, severed, expected) in cases {
+            let pending = input.scan.pending(pos, severed);
+
+            assert_eq!(pending, expected, "{pos} {severed:?}");
+        }
+    }
+
+    #[test]
     fn when_run_with_each_combinator_then_returns_its_output_or_javac_s_error() {
         let text =
             |source: &str, lexeme: Lexeme| source[lexeme.token.start..lexeme.token.end].to_owned();
