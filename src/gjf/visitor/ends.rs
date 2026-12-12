@@ -249,6 +249,7 @@ mod tests {
             "() -> {}",
             "x -> x",
             "x -> x ? y : z",
+            "x -> {}.toString()",
             "(T) x",
             "a",
             "a.b",
