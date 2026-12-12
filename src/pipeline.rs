@@ -51,6 +51,24 @@ impl Located {
     }
 }
 
+impl std::fmt::Display for Located {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+impl From<Located> for Rejection {
+    fn from(located: Located) -> Self {
+        Rejection {
+            position: Position::LineColumn {
+                line: located.line,
+                column: located.column,
+            },
+            message: located.message,
+        }
+    }
+}
+
 pub fn compose(steps: Vec<Step>) -> impl Fn(&str) -> Result<String, Located> {
     move |source| {
         steps.iter().try_fold(source.to_owned(), |text, step| {
@@ -178,10 +196,7 @@ impl Profile {
                             .map(|t| &source[t.start..t.end])
                             .collect()
                     })
-                    .map_err(|e| Rejection {
-                        position: Position::Offset(e.offset),
-                        message: e.message,
-                    })
+                    .map_err(Rejection::from)
             })],
             Profile::Gjf => vec![
                 Box::new(steps::line_endings::apply),
@@ -231,6 +246,71 @@ mod tests {
                 Located {
                     line: expected.0,
                     column: expected.1,
+                    message,
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn when_to_string_with_any_located_rejection_then_returns_its_line_column_and_message() {
+        let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
+            Some(
+                s.wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407),
+            )
+        });
+        let cases = seeds.take(64).map(|seed| {
+            let line = (seed >> 48) as usize + 1;
+            let column = (seed >> 32 & 0xffff) as usize + 1;
+            let message: String = (0..seed % 24)
+                .filter_map(|i| char::from_u32((seed >> (i % 40) & 0x7ff) as u32 + 0x20))
+                .collect();
+            (line, column, message)
+        });
+        for (line, column, message) in cases {
+            let located = Located {
+                line,
+                column,
+                message: message.clone(),
+            };
+
+            let displayed = located.to_string();
+
+            assert_eq!(displayed, format!("{line}:{column}: {message}"));
+        }
+    }
+
+    #[test]
+    fn when_rejection_from_with_any_located_rejection_then_returns_its_line_and_column_with_its_message()
+     {
+        let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
+            Some(
+                s.wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407),
+            )
+        });
+        let cases = seeds.take(64).map(|seed| {
+            let line = (seed >> 48) as usize + 1;
+            let column = (seed >> 32 & 0xffff) as usize + 1;
+            let message: String = (0..seed % 24)
+                .filter_map(|i| char::from_u32((seed >> (i % 40) & 0x7ff) as u32 + 0x20))
+                .collect();
+            (line, column, message)
+        });
+        for (line, column, message) in cases {
+            let located = Located {
+                line,
+                column,
+                message: message.clone(),
+            };
+
+            let rejection = Rejection::from(located);
+
+            assert_eq!(
+                rejection,
+                Rejection {
+                    position: Position::LineColumn { line, column },
                     message,
                 },
             );
