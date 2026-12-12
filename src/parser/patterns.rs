@@ -1,4 +1,3 @@
-use super::ParseError;
 use super::grammar::{
     Accept, Alt, Any, COMMA, Failure, Grammar, Here, Input, Is, Lexeme, Many, Map, Message, Name,
     OneOf, Peek, Proposition, Ran, Reason, Rule, Seq,
@@ -8,6 +7,7 @@ use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
 use super::types::{
     Annotated, ArgumentType, Restriction, SELECTED_TYPE_OR_VOID, Selection, TypeOrVoid,
 };
+use super::{Diagnostic, ParseError};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone, Copy)]
@@ -122,10 +122,10 @@ pub(super) fn patterned<'a>(
                     let (components, rest) = ComponentsGrammar.run(after)?;
                     match (classified, ty.annotations().into_iter().next()) {
                         (PatternModifiers::Annotated(offset, _), _) => Err(Failure {
-                            reason: Reason::Reported(ParseError {
+                            reason: Reason::Reported(ParseError::Diagnostic(Diagnostic {
                                 offset,
                                 message: RECORD_ANNOTATIONS.to_owned(),
-                            }),
+                            })),
                             committed: true,
                         }),
                         (PatternModifiers::Final, _) => {

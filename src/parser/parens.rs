@@ -355,6 +355,7 @@ mod tests {
     use crate::parser::Scanned;
     use crate::parser::operators::{Expression, NO_LAMBDA_UNARY};
     use crate::parser::projection::Tree;
+    use crate::parser::{Diagnostic, ParseError};
 
     use crate::parser::syntax::Element;
 
@@ -570,14 +571,18 @@ mod tests {
 
             let result = parser
                 .read(Expression)
-                .map(|read| parser.weave(Tree::from(read)).to_string())
-                .map_err(|error| (error.offset, error.message));
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source}"
             );
         }
@@ -593,10 +598,15 @@ mod tests {
             .map(|read| {
                 let tree = Tree::from(read);
                 Element::Node(parser.weave(tree))
-            })
-            .map_err(|error| (error.offset, error.message));
+            });
 
-        assert_eq!(result.err(), Some((7, "']' expected".to_owned())));
+        assert_eq!(
+            result.err(),
+            Some(ParseError::Diagnostic(Diagnostic {
+                offset: 7,
+                message: "']' expected".to_owned()
+            }))
+        );
     }
 
     #[test]
@@ -614,7 +624,6 @@ mod tests {
                 Element::Node(node) => node.to_string(),
                 Element::Token(_) => String::new(),
             })
-            .map_err(|error| (error.offset, error.message))
             .map(|tree| (tree, parser.kind(0)));
 
         assert_eq!(

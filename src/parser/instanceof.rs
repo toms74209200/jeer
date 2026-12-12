@@ -1,4 +1,3 @@
-use super::ParseError;
 use super::continued::{Continued, ContinuedGrammar, Operated, OperatedGrammar};
 use super::grammar::{
     Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
@@ -18,6 +17,7 @@ use super::types::{
     ANNOTATIONS, Annotated, BaseKind, DIMENSIONS, Dimension, Ending, Restriction, TYPE_ARGUMENTS,
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, Unrestricted,
 };
+use super::{Diagnostic, ParseError};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone)]
@@ -343,17 +343,12 @@ impl Grammar for TypeTestTarget {
                 }
             }) {
                 Ok(printed) => Failure {
-                    reason: Reason::Reported(ParseError {
-                        offset: rest
-                            .current()
-                            .map_or(rest.scan.source.len(), |lexeme| lexeme.token.start),
-                        message: format!(
-                            "Unexpected type tree: {} (...)",
-                            printed
-                                .split_once('\n')
-                                .map_or(printed.as_str(), |(line, _)| line)
-                        ),
-                    }),
+                    reason: Reason::Reported(ParseError::Crash(format!(
+                        "Unexpected type tree: {} (...)",
+                        printed
+                            .split_once('\n')
+                            .map_or(printed.as_str(), |(line, _)| line)
+                    ))),
                     committed: true,
                 },
                 Err(Unprinted) => failed(
@@ -476,10 +471,10 @@ impl Grammar for TypeTestTarget {
                 };
                 match (modified, annotated.into_iter().next()) {
                     (PatternModifiers::Annotated(offset, _), _) => Err(Failure {
-                        reason: Reason::Reported(ParseError {
+                        reason: Reason::Reported(ParseError::Diagnostic(Diagnostic {
                             offset,
                             message: RECORD_ANNOTATIONS.to_owned(),
-                        }),
+                        })),
                         committed: true,
                     }),
                     (PatternModifiers::Final, _) => Err(failed(
@@ -549,6 +544,7 @@ mod tests {
     use crate::parser::operators::Expression;
     use crate::parser::pretty;
     use crate::parser::projection::Tree;
+    use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
     #[test]
@@ -638,7 +634,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 241] = [
+        let cases: [Case; 114] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -740,209 +736,8 @@ mod tests {
                 ),
             ),
             (
-                "a instanceof @A B<T>[]::m",
-                Err((25, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A final B<T>[]::m",
-                Err((31, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof final @A B[].x[]::m.n",
-                Err((34, "Unexpected type tree: B[].x[]::m (...)")),
-            ),
-            (
                 "a instanceof @A final B[]",
                 Err((22, "modifier final not allowed here")),
-            ),
-            (
-                "a instanceof @A B[].x[]::m;",
-                Err((26, "Unexpected type tree: B[].x[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T,U>[]::<V>m",
-                Err((30, "Unexpected type tree: B<T, U>[]::<V>m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(a+b)[0]",
-                Err((35, "Unexpected type tree: B<T>[]::m.n(a + b)[0] (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m++",
-                Err((27, "Unexpected type tree: B<T>[]::m++ (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[] @C []::m",
-                Err((31, "Unexpected type tree: B<T>[] @C []::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>.@C D[]::m",
-                Err((30, "Unexpected type tree: B<T>.@C D[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B[]<T>[]::m",
-                Err((27, "Unexpected type tree: B[]<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.x<T>",
-                Err((30, "Unexpected type tree: B<T>[]::m.x < T > (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c",
-                Err((29, "Unexpected type tree: B<T>[]::m + c (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.x < c",
-                Err((31, "Unexpected type tree: B<T>[]::m.x < c (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m ? c : d",
-                Err((33, "Unexpected type tree: B<T>[]::m ? c : d (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.+c",
-                Err((28, "Unexpected type tree: B<T>[]::m.<error> + c (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m +",
-                Err((27, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + -",
-                Err((29, "Unexpected type tree: B<T>[]::m + -(ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + !",
-                Err((29, "Unexpected type tree: B<T>[]::m + !(ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m = ++",
-                Err((30, "Unexpected type tree: B<T>[]::m = ++(ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m ? c : ~",
-                Err((33, "Unexpected type tree: B<T>[]::m ? c : ~(ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m[-]",
-                Err((28, "Unexpected type tree: B<T>[]::m[-(ERROR)] (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + - -",
-                Err((31, "Unexpected type tree: B<T>[]::m + --(ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + - c",
-                Err((31, "Unexpected type tree: B<T>[]::m + -c (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + -1",
-                Err((30, "Unexpected type tree: B<T>[]::m + -1 (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + -2147483648",
-                Err((39, "Unexpected type tree: B<T>[]::m + -2147483648 (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + -99999999999",
-                Err((40, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + -2147483649",
-                Err((39, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + 2147483648",
-                Err((38, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + - 2147483649",
-                Err((40, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + -0x100000000",
-                Err((40, "Unexpected type tree: B<T>[]::m + -(ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + 1e999",
-                Err((33, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + 1e-999",
-                Err((34, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + 2147483648++",
-                Err((40, "Unexpected type tree: B<T>[]::m + (ERROR)++ (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + 2147483648 .a",
-                Err((41, "Unexpected type tree: B<T>[]::m + (ERROR).a (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + 2147483648[0]",
-                Err((41, "Unexpected type tree: B<T>[]::m + (ERROR)[0] (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (2147483648)",
-                Err((40, "Unexpected type tree: B<T>[]::m + ((ERROR)) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (c)",
-                Err((31, "Unexpected type tree: B<T>[]::m + (c) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (c).d++",
-                Err((35, "Unexpected type tree: B<T>[]::m + (c).d++ (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (2147483648).a[0]--",
-                Err((
-                    47,
-                    "Unexpected type tree: B<T>[]::m + ((ERROR)).a[0]-- (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + -(2147483648)",
-                Err((41, "Unexpected type tree: B<T>[]::m + -((ERROR)) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + ((c + 2147483648) * d)",
-                Err((
-                    50,
-                    "Unexpected type tree: B<T>[]::m + ((c + (ERROR)) * d) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (int) c",
-                Err((35, "Unexpected type tree: B<T>[]::m + (int)c (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (c) -> d",
-                Err((36, "Unexpected type tree: B<T>[]::m + (c)->d (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (c = 2147483648)",
-                Err((44, "Unexpected type tree: B<T>[]::m + (c = (ERROR)) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + m(2147483648)",
-                Err((41, "Unexpected type tree: B<T>[]::m + m((ERROR)) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (int) 2147483648",
-                Err((44, "Unexpected type tree: B<T>[]::m + (int)(ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + new int[2147483648]",
-                Err((
-                    47,
-                    "Unexpected type tree: B<T>[]::m + new int[(ERROR)] (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + (int) -2147483649",
-                Err((45, "Unexpected type tree: B<T>[]::m + (int)(ERROR) (...)")),
             ),
             (
                 "a instanceof @A B<T>[]::m + m(2147483648 c)",
@@ -951,14 +746,6 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m + m(1e999) + m(2147483648 c)",
                 Err((30, "floating-point number too large")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(2147483648)",
-                Err((39, "Unexpected type tree: B<T>[]::m.n((ERROR)) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m[m(2147483648)]",
-                Err((40, "Unexpected type tree: B<T>[]::m[m((ERROR))] (...)")),
             ),
             (
                 "a instanceof @A B<T>[]::m.n(2147483648) c",
@@ -981,103 +768,11 @@ mod tests {
                 Err((28, "integer number too large")),
             ),
             (
-                "a instanceof @A B<T>[]::m.n(2147483648).<T>x",
-                Err((
-                    44,
-                    "Unexpected type tree: B<T>[]::m.n((ERROR)).<T>x() (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this.n(2147483648)",
-                Err((
-                    44,
-                    "Unexpected type tree: B<T>[]::m.<error>.n((ERROR)) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(2147483648) + c",
-                Err((43, "Unexpected type tree: B<T>[]::m.n((ERROR)) + c (...)")),
-            ),
-            (
                 "a instanceof @A B<T>[]::m.this.n(2147483648) c",
                 Err((
                     26,
                     "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
                 )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + this(c)",
-                Err((35, "Unexpected type tree: B<T>[]::m + this(c) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + this(2147483648)",
-                Err((44, "Unexpected type tree: B<T>[]::m + this((ERROR)) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + yield(c)",
-                Err((36, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + yield(2147483648)",
-                Err((45, "Unexpected type tree: B<T>[]::m + (ERROR) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m += c = d",
-                Err((34, "Unexpected type tree: B<T>[]::m += (c = d) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m ? c : d = e",
-                Err((37, "Unexpected type tree: B<T>[]::m ? c : d = e (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c instanceof D",
-                Err((42, "Unexpected type tree: B<T>[]::m + c instanceof D (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c instanceof D + d",
-                Err((
-                    46,
-                    "Unexpected type tree: (B<T>[]::m + c instanceof D) + d (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m == c instanceof D + d",
-                Err((
-                    47,
-                    "Unexpected type tree: B<T>[]::m == (c instanceof D) + d (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m * c instanceof D << d instanceof E - e * f",
-                Err((
-                    68,
-                    "Unexpected type tree: ((B<T>[]::m * c instanceof D) << d instanceof E) - e * f (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + f(c instanceof D + d)",
-                Err((
-                    49,
-                    "Unexpected type tree: B<T>[]::m + f((c instanceof D) + d) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + f(c == d instanceof D + d, e instanceof E * g instanceof G - h)",
-                Err((
-                    91,
-                    "Unexpected type tree: B<T>[]::m + f(c == (d instanceof D) + d, ((e instanceof E) * g instanceof G) - h) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + f(c instanceof D ? d instanceof E + e : g)",
-                Err((
-                    70,
-                    "Unexpected type tree: B<T>[]::m + f(c instanceof D ? (d instanceof E) + e : g) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m ? c d",
-                Err((31, "Unexpected type tree: B<T>[]::m ? c : d (...)")),
             ),
             (
                 "a instanceof @A B<T>[]::m + c d",
@@ -1198,186 +893,6 @@ mod tests {
                 Err((25, "illegal start of expression")),
             ),
             (
-                "a instanceof @A final B<T>[]::m.x + c",
-                Err((37, "Unexpected type tree: B<T>[]::m.x + c (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c instanceof final E<T>[]::n - f g",
-                Err((
-                    62,
-                    "Unexpected type tree: B<T>[]::m + c instanceof final E<T>[]::n - f g (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n - f g",
-                Err((
-                    59,
-                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n instanceof F f g",
-                Err((
-                    70,
-                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n ? f : h g",
-                Err((
-                    63,
-                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n = f g",
-                Err((
-                    59,
-                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n += f g",
-                Err((
-                    60,
-                    "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m[)",
-                Err((26, "Unexpected type tree: B<T>[]::m[(ERROR)] (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m[*]",
-                Err((
-                    28,
-                    "Unexpected type tree: B<T>[]::m[(ERROR) * (ERROR)] (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m[c + ]",
-                Err((31, "Unexpected type tree: B<T>[]::m[c + (ERROR)] (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.x.y",
-                Err((29, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m[0].x",
-                Err((30, "Unexpected type tree: B<T>[]::m[0] (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.x()",
-                Err((29, "Unexpected type tree: B<T>[]::m.x() (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.x++",
-                Err((29, "Unexpected type tree: B<T>[]::m.x++ (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this",
-                Err((30, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.class",
-                Err((31, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.<T>x",
-                Err((30, "Unexpected type tree: B<T>[]::m.<T>x() (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.super.x",
-                Err((33, "Unexpected type tree: B<T>[]::m.super() (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.x[]::n",
-                Err((32, "Unexpected type tree: B<T>[]::m.x[(ERROR)]::n (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this()",
-                Err((32, "Unexpected type tree: B<T>[]::m.<error>() (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.<T>this",
-                Err((33, "Unexpected type tree: B<T>[]::m.<T><error>() (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.<T>super",
-                Err((34, "Unexpected type tree: B<T>[]::m.<T>super() (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m._",
-                Err((27, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.enum(c)",
-                Err((33, "Unexpected type tree: B<T>[]::m.<error>(c) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.",
-                Err((26, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.;",
-                Err((26, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.@X.y",
-                Err((26, "Unexpected type tree: B<T>[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.(b)",
-                Err((29, "Unexpected type tree: B<T>[]::m.<error>(b) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m[].y",
-                Err((29, "Unexpected type tree: B<T>[]::m[(ERROR)] (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this++",
-                Err((32, "Unexpected type tree: B<T>[]::m.<error>++ (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this.<T>x(c)",
-                Err((38, "Unexpected type tree: B<T>[]::m.<error>.<T>x(c) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this.<T>super(c)",
-                Err((
-                    42,
-                    "Unexpected type tree: B<T>[]::m.<error>.<T>super(c) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this.new C()",
-                Err((38, "Unexpected type tree: B<T>[]::m.<error>.new C() (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.<T>x[]",
-                Err((32, "Unexpected type tree: B<T>[]::m.<T>x()[(ERROR)] (...)")),
-            ),
-            (
-                "a instanceof @A B[].x[]::m.this",
-                Err((31, "Unexpected type tree: B[].x[]::m (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this[0]",
-                Err((33, "Unexpected type tree: B<T>[]::m.<error>[0] (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this::n",
-                Err((33, "Unexpected type tree: B<T>[]::m.<error>::n (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.super(c)",
-                Err((34, "Unexpected type tree: B<T>[]::m.super(c) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this.super(c)",
-                Err((39, "Unexpected type tree: B<T>[]::m.<error>.super(c) (...)")),
-            ),
-            (
                 "a instanceof @A B<T>[]::m.this.<T>new C()",
                 Err((
                     26,
@@ -1413,122 +928,8 @@ mod tests {
                 )),
             ),
             (
-                "a instanceof @A B<T>[]::m.n(b instanceof @X C c)",
-                Err((
-                    48,
-                    "Unexpected type tree: B<T>[]::m.n(b instanceof @X (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.)",
-                Err((31, "Unexpected type tree: B<T>[]::m.n(c.<error>) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.enum)",
-                Err((35, "Unexpected type tree: B<T>[]::m.n(c.<error>) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.this(c.)",
-                Err((
-                    34,
-                    "Unexpected type tree: B<T>[]::m.<error>(c.<error>) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.super)",
-                Err((
-                    36,
-                    "Unexpected type tree: B<T>[]::m.n(c.super.<error>) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.super.)",
-                Err((
-                    37,
-                    "Unexpected type tree: B<T>[]::m.n(c.super.<error>) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.<T>d)",
-                Err((35, "Unexpected type tree: B<T>[]::m.n(c.d) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.d(e.))",
-                Err((
-                    36,
-                    "Unexpected type tree: B<T>[]::m.n(c.d(e.<error>)) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.<T>d(e.))",
-                Err((
-                    39,
-                    "Unexpected type tree: B<T>[]::m.n(c.<T>d(e.<error>)) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.super.d(e.))",
-                Err((
-                    42,
-                    "Unexpected type tree: B<T>[]::m.n(c.super.d(e.<error>)) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.d.f(e.))",
-                Err((
-                    38,
-                    "Unexpected type tree: B<T>[]::m.n(c.d.f(e.<error>)) (...)",
-                )),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c(e.))",
-                Err((34, "Unexpected type tree: B<T>[]::m.n(c(e.<error>)) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(c.super(e.))",
-                Err((
-                    40,
-                    "Unexpected type tree: B<T>[]::m.n(c.super(e.<error>)) (...)",
-                )),
-            ),
-            (
                 "a instanceof @A B<T>[]::m.n(this.) c",
                 Err((33, "<identifier> expected")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(x -> x)",
-                Err((35, "Unexpected type tree: B<T>[]::m.n((x)->x) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(() -> 1)",
-                Err((36, "Unexpected type tree: B<T>[]::m.n(()->1) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(switch (x) { default -> 1; })",
-                Err((57, "Unexpected type tree: B<T>[]::m.n(switch (x) { (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(new C() { void g() {} })",
-                Err((52, "Unexpected type tree: B<T>[]::m.n(new C(){ (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n(new int[0])",
-                Err((39, "Unexpected type tree: B<T>[]::m.n(new int[0]) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n((int x) -> x)",
-                Err((41, "Unexpected type tree: B<T>[]::m.n((int x)->x) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n((var x) -> x)",
-                Err((41, "Unexpected type tree: B<T>[]::m.n((x)->x) (...)")),
-            ),
-            (
-                "a instanceof @A B<T>[]::m.n((final int x, String... y) -> x)",
-                Err((
-                    60,
-                    "Unexpected type tree: B<T>[]::m.n((final int x, String... y)->x) (...)",
-                )),
             ),
             (
                 "a instanceof B[]::m",
@@ -1794,14 +1195,547 @@ mod tests {
 
             let result = parser
                 .read(Expression)
-                .map(|read| parser.weave(Tree::from(read)).to_string())
-                .map_err(|error| (error.offset, error.message));
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_expression_with_an_annotated_type_test_ending_in_a_method_reference_then_returns_javac_s_crash()
+     {
+        let cases = [
+            (
+                "a instanceof @A B<T>[]::m",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A final B<T>[]::m",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof final @A B[].x[]::m.n",
+                "Unexpected type tree: B[].x[]::m (...)",
+            ),
+            (
+                "a instanceof @A B[].x[]::m;",
+                "Unexpected type tree: B[].x[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T,U>[]::<V>m",
+                "Unexpected type tree: B<T, U>[]::<V>m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(a+b)[0]",
+                "Unexpected type tree: B<T>[]::m.n(a + b)[0] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m++",
+                "Unexpected type tree: B<T>[]::m++ (...)",
+            ),
+            (
+                "a instanceof @A B<T>[] @C []::m",
+                "Unexpected type tree: B<T>[] @C []::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>.@C D[]::m",
+                "Unexpected type tree: B<T>.@C D[]::m (...)",
+            ),
+            (
+                "a instanceof @A B[]<T>[]::m",
+                "Unexpected type tree: B[]<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x<T>",
+                "Unexpected type tree: B<T>[]::m.x < T > (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c",
+                "Unexpected type tree: B<T>[]::m + c (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x < c",
+                "Unexpected type tree: B<T>[]::m.x < c (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m ? c : d",
+                "Unexpected type tree: B<T>[]::m ? c : d (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.+c",
+                "Unexpected type tree: B<T>[]::m.<error> + c (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m +",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -",
+                "Unexpected type tree: B<T>[]::m + -(ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + !",
+                "Unexpected type tree: B<T>[]::m + !(ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m = ++",
+                "Unexpected type tree: B<T>[]::m = ++(ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m ? c : ~",
+                "Unexpected type tree: B<T>[]::m ? c : ~(ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m[-]",
+                "Unexpected type tree: B<T>[]::m[-(ERROR)] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + - -",
+                "Unexpected type tree: B<T>[]::m + --(ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + - c",
+                "Unexpected type tree: B<T>[]::m + -c (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -1",
+                "Unexpected type tree: B<T>[]::m + -1 (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -2147483648",
+                "Unexpected type tree: B<T>[]::m + -2147483648 (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -99999999999",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -2147483649",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + 2147483648",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + - 2147483649",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -0x100000000",
+                "Unexpected type tree: B<T>[]::m + -(ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + 1e999",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + 1e-999",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + 2147483648++",
+                "Unexpected type tree: B<T>[]::m + (ERROR)++ (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + 2147483648 .a",
+                "Unexpected type tree: B<T>[]::m + (ERROR).a (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + 2147483648[0]",
+                "Unexpected type tree: B<T>[]::m + (ERROR)[0] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (2147483648)",
+                "Unexpected type tree: B<T>[]::m + ((ERROR)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (c)",
+                "Unexpected type tree: B<T>[]::m + (c) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (c).d++",
+                "Unexpected type tree: B<T>[]::m + (c).d++ (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (2147483648).a[0]--",
+                "Unexpected type tree: B<T>[]::m + ((ERROR)).a[0]-- (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + -(2147483648)",
+                "Unexpected type tree: B<T>[]::m + -((ERROR)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + ((c + 2147483648) * d)",
+                "Unexpected type tree: B<T>[]::m + ((c + (ERROR)) * d) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (int) c",
+                "Unexpected type tree: B<T>[]::m + (int)c (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (c) -> d",
+                "Unexpected type tree: B<T>[]::m + (c)->d (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (c = 2147483648)",
+                "Unexpected type tree: B<T>[]::m + (c = (ERROR)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + m(2147483648)",
+                "Unexpected type tree: B<T>[]::m + m((ERROR)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (int) 2147483648",
+                "Unexpected type tree: B<T>[]::m + (int)(ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + new int[2147483648]",
+                "Unexpected type tree: B<T>[]::m + new int[(ERROR)] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + (int) -2147483649",
+                "Unexpected type tree: B<T>[]::m + (int)(ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648)",
+                "Unexpected type tree: B<T>[]::m.n((ERROR)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m[m(2147483648)]",
+                "Unexpected type tree: B<T>[]::m[m((ERROR))] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648).<T>x",
+                "Unexpected type tree: B<T>[]::m.n((ERROR)).<T>x() (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.n(2147483648)",
+                "Unexpected type tree: B<T>[]::m.<error>.n((ERROR)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(2147483648) + c",
+                "Unexpected type tree: B<T>[]::m.n((ERROR)) + c (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + this(c)",
+                "Unexpected type tree: B<T>[]::m + this(c) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + this(2147483648)",
+                "Unexpected type tree: B<T>[]::m + this((ERROR)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + yield(c)",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + yield(2147483648)",
+                "Unexpected type tree: B<T>[]::m + (ERROR) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m += c = d",
+                "Unexpected type tree: B<T>[]::m += (c = d) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m ? c : d = e",
+                "Unexpected type tree: B<T>[]::m ? c : d = e (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof D",
+                "Unexpected type tree: B<T>[]::m + c instanceof D (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof D + d",
+                "Unexpected type tree: (B<T>[]::m + c instanceof D) + d (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m == c instanceof D + d",
+                "Unexpected type tree: B<T>[]::m == (c instanceof D) + d (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m * c instanceof D << d instanceof E - e * f",
+                "Unexpected type tree: ((B<T>[]::m * c instanceof D) << d instanceof E) - e * f (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + f(c instanceof D + d)",
+                "Unexpected type tree: B<T>[]::m + f((c instanceof D) + d) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + f(c == d instanceof D + d, e instanceof E * g instanceof G - h)",
+                "Unexpected type tree: B<T>[]::m + f(c == (d instanceof D) + d, ((e instanceof E) * g instanceof G) - h) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + f(c instanceof D ? d instanceof E + e : g)",
+                "Unexpected type tree: B<T>[]::m + f(c instanceof D ? (d instanceof E) + e : g) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m ? c d",
+                "Unexpected type tree: B<T>[]::m ? c : d (...)",
+            ),
+            (
+                "a instanceof @A final B<T>[]::m.x + c",
+                "Unexpected type tree: B<T>[]::m.x + c (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof final E<T>[]::n - f g",
+                "Unexpected type tree: B<T>[]::m + c instanceof final E<T>[]::n - f g (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n - f g",
+                "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n instanceof F f g",
+                "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n ? f : h g",
+                "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n = f g",
+                "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + c instanceof @D E<T>[]::n += f g",
+                "Unexpected type tree: B<T>[]::m + c instanceof @D (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m[)",
+                "Unexpected type tree: B<T>[]::m[(ERROR)] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m[*]",
+                "Unexpected type tree: B<T>[]::m[(ERROR) * (ERROR)] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m[c + ]",
+                "Unexpected type tree: B<T>[]::m[c + (ERROR)] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x.y",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m[0].x",
+                "Unexpected type tree: B<T>[]::m[0] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x()",
+                "Unexpected type tree: B<T>[]::m.x() (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x++",
+                "Unexpected type tree: B<T>[]::m.x++ (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.class",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.<T>x",
+                "Unexpected type tree: B<T>[]::m.<T>x() (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.super.x",
+                "Unexpected type tree: B<T>[]::m.super() (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.x[]::n",
+                "Unexpected type tree: B<T>[]::m.x[(ERROR)]::n (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this()",
+                "Unexpected type tree: B<T>[]::m.<error>() (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.<T>this",
+                "Unexpected type tree: B<T>[]::m.<T><error>() (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.<T>super",
+                "Unexpected type tree: B<T>[]::m.<T>super() (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m._",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.enum(c)",
+                "Unexpected type tree: B<T>[]::m.<error>(c) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.;",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.@X.y",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.(b)",
+                "Unexpected type tree: B<T>[]::m.<error>(b) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m[].y",
+                "Unexpected type tree: B<T>[]::m[(ERROR)] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this++",
+                "Unexpected type tree: B<T>[]::m.<error>++ (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.<T>x(c)",
+                "Unexpected type tree: B<T>[]::m.<error>.<T>x(c) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.<T>super(c)",
+                "Unexpected type tree: B<T>[]::m.<error>.<T>super(c) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.new C()",
+                "Unexpected type tree: B<T>[]::m.<error>.new C() (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.<T>x[]",
+                "Unexpected type tree: B<T>[]::m.<T>x()[(ERROR)] (...)",
+            ),
+            (
+                "a instanceof @A B[].x[]::m.this",
+                "Unexpected type tree: B[].x[]::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this[0]",
+                "Unexpected type tree: B<T>[]::m.<error>[0] (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this::n",
+                "Unexpected type tree: B<T>[]::m.<error>::n (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.super(c)",
+                "Unexpected type tree: B<T>[]::m.super(c) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this.super(c)",
+                "Unexpected type tree: B<T>[]::m.<error>.super(c) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(b instanceof @X C c)",
+                "Unexpected type tree: B<T>[]::m.n(b instanceof @X (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.)",
+                "Unexpected type tree: B<T>[]::m.n(c.<error>) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.enum)",
+                "Unexpected type tree: B<T>[]::m.n(c.<error>) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.this(c.)",
+                "Unexpected type tree: B<T>[]::m.<error>(c.<error>) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.super)",
+                "Unexpected type tree: B<T>[]::m.n(c.super.<error>) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.super.)",
+                "Unexpected type tree: B<T>[]::m.n(c.super.<error>) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.<T>d)",
+                "Unexpected type tree: B<T>[]::m.n(c.d) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.d(e.))",
+                "Unexpected type tree: B<T>[]::m.n(c.d(e.<error>)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.<T>d(e.))",
+                "Unexpected type tree: B<T>[]::m.n(c.<T>d(e.<error>)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.super.d(e.))",
+                "Unexpected type tree: B<T>[]::m.n(c.super.d(e.<error>)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.d.f(e.))",
+                "Unexpected type tree: B<T>[]::m.n(c.d.f(e.<error>)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c(e.))",
+                "Unexpected type tree: B<T>[]::m.n(c(e.<error>)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(c.super(e.))",
+                "Unexpected type tree: B<T>[]::m.n(c.super(e.<error>)) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(x -> x)",
+                "Unexpected type tree: B<T>[]::m.n((x)->x) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(() -> 1)",
+                "Unexpected type tree: B<T>[]::m.n(()->1) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(switch (x) { default -> 1; })",
+                "Unexpected type tree: B<T>[]::m.n(switch (x) { (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(new C() { void g() {} })",
+                "Unexpected type tree: B<T>[]::m.n(new C(){ (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n(new int[0])",
+                "Unexpected type tree: B<T>[]::m.n(new int[0]) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n((int x) -> x)",
+                "Unexpected type tree: B<T>[]::m.n((int x)->x) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n((var x) -> x)",
+                "Unexpected type tree: B<T>[]::m.n((x)->x) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n((final int x, String... y) -> x)",
+                "Unexpected type tree: B<T>[]::m.n((final int x, String... y)->x) (...)",
+            ),
+        ];
+        for (source, message) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser
+                .read(Expression)
+                .map(|read| parser.weave(Tree::from(read)).to_string());
+
+            assert_eq!(
+                result,
+                Err(ParseError::Crash(message.to_owned())),
                 "{source}"
             );
         }

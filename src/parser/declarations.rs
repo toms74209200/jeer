@@ -22,16 +22,16 @@ use super::types::{
     Dimensions, NameKind, THROWN_TYPE, Type, TypeName, TypeOrVoid,
     UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE, Unrestricted, shape,
 };
-use super::{ParseError, Parser, TypeContext};
+use super::{Diagnostic, ParseError, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
 
 pub(super) enum VariableType {
     Explicit,
-    Var(ParseError),
-    VarArray(ParseError),
-    Restricted(ParseError),
+    Var(Diagnostic),
+    VarArray(Diagnostic),
+    Restricted(Diagnostic),
 }
 
 impl From<&TypeOrVoid> for VariableType {
@@ -48,7 +48,7 @@ impl From<&TypeOrVoid> for VariableType {
             }),
             TypeOrVoid::Void { .. } => None,
         };
-        let error = |name: TypeName, message: String| ParseError {
+        let error = |name: TypeName, message: String| Diagnostic {
             offset: name.lexeme.token.start,
             message,
         };
@@ -871,10 +871,10 @@ pub(super) fn declarators(
     let (second, after) = Opt(Seq(COMMA, DeclaratorGrammar(scope))).run(after)?;
     match (second, compound) {
         (Some(_), Compound::Var(offset)) => Err(Failure {
-            reason: Reason::Reported(ParseError {
+            reason: Reason::Reported(ParseError::Diagnostic(Diagnostic {
                 offset,
                 message: "'var' is not allowed in a compound declaration".to_owned(),
-            }),
+            })),
             committed: true,
         }),
         (Some(second), Compound::Other) => {
@@ -1316,6 +1316,7 @@ mod tests {
     use super::{ParameterGrammar, VarargsAnnotations};
     use crate::parser::grammar::{Grammar, Input};
     use crate::parser::literals::Overflow;
+    use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -1781,14 +1782,18 @@ mod tests {
         ];
         for (source, expected) in cases {
             let result = crate::parser::parse(source)
-                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string())
-                .map_err(|error| (error.offset, error.message));
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string());
 
             assert_eq!(
                 result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source:?}"
             );
         }

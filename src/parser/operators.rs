@@ -447,6 +447,7 @@ impl Grammar for Expression {
 mod tests {
     use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
+    use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
@@ -575,10 +576,15 @@ mod tests {
                 .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
-                result.map_err(|error| (error.offset, error.message)),
+                result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source}"
             );
         }

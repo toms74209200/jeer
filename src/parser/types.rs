@@ -26,7 +26,9 @@ impl DeclaratorShape {
         match (ty, self.0) {
             (VariableType::Restricted(error), _)
             | (VariableType::Var(error), Dimensions::Plain)
-            | (VariableType::VarArray(error), Dimensions::Absent | Dimensions::Plain) => Err(error),
+            | (VariableType::VarArray(error), Dimensions::Absent | Dimensions::Plain) => {
+                Err(ParseError::Diagnostic(error))
+            }
             (VariableType::Var(error), Dimensions::Absent | Dimensions::Annotated)
             | (VariableType::VarArray(error), Dimensions::Annotated) => {
                 Ok(Compound::Var(error.offset))
@@ -1060,6 +1062,7 @@ impl From<Unrestricted<TypeOrVoid>> for Construct {
 mod tests {
     use super::Dimensions;
     use crate::parser::syntax::Element;
+    use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
     #[test]
@@ -1315,10 +1318,15 @@ mod tests {
             });
 
             assert_eq!(
-                result.map_err(|error| (error.offset, error.message)),
+                result,
                 expected
                     .map(|(tree, text)| (tree.to_owned(), text.to_owned()))
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source}"
             );
         }
@@ -1422,19 +1430,22 @@ mod tests {
                 })
             });
 
-            let shown = taken
-                .map(|element| {
-                    element.map(|element| match element {
-                        Element::Node(node) => node.to_string(),
-                        Element::Token(_) => String::new(),
-                    })
+            let shown = taken.map(|element| {
+                element.map(|element| match element {
+                    Element::Node(node) => node.to_string(),
+                    Element::Token(_) => String::new(),
                 })
-                .map_err(|error| (error.offset, error.message));
+            });
             assert_eq!(
                 shown,
-                expected
-                    .map(|tree| tree.map(str::to_owned))
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                expected.map(|tree| tree.map(str::to_owned)).map_err(
+                    |(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }
+                ),
                 "{source}"
             );
         }

@@ -420,6 +420,7 @@ mod tests {
     use crate::parser::operators::{Assignment, Expression, Operand, STATEMENT_OPERAND, UNARY};
     use crate::parser::projection::Tree;
     use crate::parser::selectors::Segment;
+    use crate::parser::{Diagnostic, ParseError};
 
     use crate::parser::{Parser, Scanned};
 
@@ -580,14 +581,18 @@ mod tests {
 
             let result = parser
                 .read(Expression)
-                .map(|read| parser.weave(Tree::from(read)).to_string())
-                .map_err(|error| (error.offset, error.message));
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source}"
             );
         }
@@ -641,14 +646,18 @@ mod tests {
 
             let result = parser
                 .read(Assignment(STATEMENT_OPERAND, UNARY))
-                .map(|read| parser.weave(Tree::from(read)).to_string())
-                .map_err(|error| (error.offset, error.message));
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(offset, message)| (offset, message.to_owned())),
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
                 "{source}"
             );
         }

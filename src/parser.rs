@@ -35,16 +35,28 @@ use literals::Overflow;
 use projection::{Piece, Tree};
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct ParseError {
+pub struct Diagnostic {
     pub offset: usize,
     pub message: String,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum ParseError {
+    Diagnostic(Diagnostic),
+    Crash(String),
+}
+
 impl From<ParseError> for pipeline::Rejection {
     fn from(error: ParseError) -> Self {
-        pipeline::Rejection {
-            position: pipeline::Position::Offset(error.offset),
-            message: error.message,
+        match error {
+            ParseError::Diagnostic(Diagnostic { offset, message }) => pipeline::Rejection {
+                position: pipeline::Position::Offset(offset),
+                message,
+            },
+            ParseError::Crash(message) => pipeline::Rejection {
+                position: pipeline::Position::Placed(None),
+                message,
+            },
         }
     }
 }
@@ -132,9 +144,11 @@ impl<'a> From<&'a Scanned> for Parser<'a> {
 
 impl Scanned {
     fn new(source: &str) -> Result<(Self, Translated), ParseError> {
-        let lexer::Lexed { tokens, text } = lexer::scan(source).map_err(|e| ParseError {
-            offset: e.offset,
-            message: e.kind.to_string(),
+        let lexer::Lexed { tokens, text } = lexer::scan(source).map_err(|e| {
+            ParseError::Diagnostic(Diagnostic {
+                offset: e.offset,
+                message: e.kind.to_string(),
+            })
         })?;
         let significant = tokens
             .iter()
@@ -710,7 +724,9 @@ mod tests {
             ),
         ];
         for (source, message) in cases {
-            let error = parse(source).map(|_| ()).map_err(|e| e.message);
+            let error = parse(source)
+                .map(|_| ())
+                .map_err(|e| pipeline::Rejection::from(e).message);
 
             assert_eq!(error, Err(message.to_owned()), "{source}");
         }
@@ -2603,9 +2619,13 @@ import a.B;"#,
             ),
         ];
         for (source, offset) in cases {
-            let error = parse(source).map_err(|e| e.offset);
+            let error = parse(source).map_err(|e| pipeline::Rejection::from(e).position);
 
-            assert_eq!(error.map(|_| ()), Err(offset), "{source}");
+            assert_eq!(
+                error.map(|_| ()),
+                Err(pipeline::Position::Offset(offset)),
+                "{source}"
+            );
         }
     }
 
@@ -2637,9 +2657,16 @@ import a.B;"#,
             ),
         ];
         for (source, offset, message) in cases {
-            let error = parse(source).map(|_| ()).map_err(|e| (e.offset, e.message));
+            let error = parse(source).map(|_| ());
 
-            assert_eq!(error, Err((offset, message.to_owned())), "{source}");
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
         }
     }
 
@@ -2653,11 +2680,14 @@ import a.B;"#,
             ("class A { void f() { switch (x) { case 1 -> {}", 46),
         ];
         for (source, offset) in cases {
-            let error = parse(source).map_err(|e| (e.offset, e.message));
+            let error = parse(source).map(|_| ());
 
             assert_eq!(
-                error.map(|_| ()),
-                Err((offset, "reached end of file while parsing".to_owned())),
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "reached end of file while parsing".to_owned()
+                })),
                 "{source}"
             );
         }
@@ -10663,16 +10693,16 @@ import a.B;"#,
         ];
         for (source, error) in cases {
             let reported = parse(source).map_err(|e| {
+                let located = pipeline::Located::at(source, pipeline::Rejection::from(e));
                 (
-                    format!("L{}", source[..e.offset].matches('\n').count() + 1),
-                    e.message,
+                    located.line_column.map(|at| format!("L{}", at.line)),
+                    located.message,
                 )
             });
 
-            let expected = error
-                .split_once(' ')
-                .zip(error.split_once(" error: "))
-                .map(|((line, _), (_, message))| (line.to_owned(), message.trim_end().to_owned()));
+            let expected = error.split_once(' ').zip(error.split_once(" error: ")).map(
+                |((line, _), (_, message))| (Some(line.to_owned()), message.trim_end().to_owned()),
+            );
             assert_eq!(reported.err(), expected, "{source}");
         }
     }
@@ -10778,7 +10808,7 @@ import a.B;"#,
         for (statement, reported) in cases {
             let source = format!("class A {{ void f(Object o) {{ {statement} }} }}");
 
-            let message = parse(&source).map_err(|e| e.message);
+            let message = parse(&source).map_err(|e| pipeline::Rejection::from(e).message);
 
             assert_eq!(
                 message.err(),
