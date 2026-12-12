@@ -221,13 +221,11 @@ impl<'a> Visitor<'a> {
         {
             let type_break = self.builder.tag();
             let annotation_break = self.builder.tag();
-            let annotated = declared.modifiers.is_some_and(|(_, modifiers, _)| {
-                self.split_modifiers(modifiers)
+            let annotated = declared.modifiers.is_some_and(|(typed, _, _)| {
+                self.split_modifiers(typed)
                     .0
                     .iter()
-                    .filter_map(NODE)
-                    .next()
-                    .is_some()
+                    .any(|modifier| matches!(modifier, Modifier::Annotation(_)))
             });
             match (declared.kind, annotated) {
                 (Declaration::Parameter, true) => self.builder.add(OPEN_PLUS_FOUR)?,

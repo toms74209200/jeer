@@ -6,7 +6,7 @@ use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType};
 use super::expressions::{Argued, operation_start};
 use super::primaries::Class;
 use super::statements::Collapse;
-use super::types::{ANNOTATION, TypeAnnotations, annotated_start};
+use super::types::{ANNOTATION, TypeAnnotations, annotated_start, base_start};
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
     OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor,
@@ -26,7 +26,9 @@ use crate::parser::declarations::{
     Parameter, Returns,
 };
 use crate::parser::grammar::Lexeme;
-use crate::parser::modifiers::{Annotation, ElementValue, Modifier};
+use crate::parser::modifiers::{
+    Annotation, AnnotationArguments, Arguments, ElementValue, Modifier,
+};
 use crate::parser::operators::Assigned as Expression;
 use crate::parser::switch::{Entry, Label, RuleBody, Switch};
 use crate::parser::syntax::{Element, Node, NodeKind};
@@ -51,23 +53,22 @@ enum ReturnType<'a> {
     Value(&'a Type),
 }
 
-#[derive(Clone, Copy)]
-enum ModifierItem<'a> {
-    Token(&'a Token),
-    Annotation(&'a Annotation, &'a Node),
-}
-
 pub(super) const NODE: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
     Element::Node(node) => Some(node),
     Element::Token(_) => None,
 };
 
-pub(super) fn field_annotation_direction(modifiers: &Node) -> Direction {
-    let vertical = modifiers.children.iter().any(|modifier| {
-        matches!(modifier, Element::Node(annotation) if annotation.children.iter().any(|child| {
-                matches!(child, Element::Node(arguments) if arguments.kind == NodeKind::AnnotationArguments
-                    && arguments.children.iter().any(|value| matches!(value, Element::Node(_))))
-            }))
+pub(super) fn field_annotation_direction(modifiers: &[Modifier]) -> Direction {
+    let vertical = modifiers.iter().any(|modifier| match modifier {
+        Modifier::Keyword(_) => false,
+        Modifier::Annotation(annotation) => match &annotation.arguments {
+            AnnotationArguments::Bare
+            | AnnotationArguments::Closed(Arguments { listed: None, .. }) => false,
+            AnnotationArguments::Closed(Arguments {
+                listed: Some(_), ..
+            })
+            | AnnotationArguments::Unclosed(_) => true,
+        },
     });
     match vertical {
         true => Direction::Vertical,
@@ -225,10 +226,10 @@ fn initializer_start<'t>(static_: Option<&'t Lexeme>, block: &'t Block) -> &'t T
     }
 }
 
-fn compact_start<'t>(
+fn headed_start<'t>(
     modifiers: &'t [Modifier],
     parameters: Option<&'t TypeParameters>,
-    name: &'t Lexeme,
+    rest: &'t Token,
 ) -> &'t Token {
     match (modifiers.first(), parameters) {
         (Some(Modifier::Keyword(keyword)), _) => &keyword.token,
@@ -239,8 +240,90 @@ fn compact_start<'t>(
             &annotation.at.token
         }
         (_, Some(parameters)) => &parameters.open.token,
-        (None, None) => &name.token,
+        (None, None) => rest,
     }
+}
+
+fn type_declaration_start(declaration: &TypeDeclaration) -> &Token {
+    let keyword = match &declaration.form {
+        Form::Interface { at: Some(at), .. } => at,
+        Form::Class { .. }
+        | Form::Interface { at: None, .. }
+        | Form::Enum { .. }
+        | Form::Record { .. } => &declaration.keyword,
+    };
+    headed_start(&declaration.modifiers.modifiers, None, &keyword.token)
+}
+
+fn module_start(module: &Module) -> &Token {
+    let keyword = module.open.as_ref().unwrap_or(&module.keyword);
+    headed_start(&module.modifiers.modifiers, None, &keyword.token)
+}
+
+fn method_start(method: &Method) -> &Token {
+    let returned = match &method.returns {
+        Returns::Constructor => &method.name.token,
+        Returns::Void {
+            annotations,
+            keyword,
+        } => annotated_start(annotations, keyword),
+        Returns::Value(ty) => base_start(&ty.base),
+    };
+    headed_start(
+        &method.modifiers.modifiers,
+        method.parameters.as_ref(),
+        returned,
+    )
+}
+
+fn member_start(member: &Member) -> &Token {
+    match member {
+        Member::Empty(semicolon) => &semicolon.token,
+        Member::Type(declaration) => type_declaration_start(declaration),
+        Member::Initializer { static_, block } => initializer_start(static_.as_ref(), block),
+        Member::Compact {
+            modifiers,
+            parameters,
+            name,
+            ..
+        } => headed_start(&modifiers.modifiers, parameters.as_deref(), &name.token),
+        Member::Method(method) => method_start(method),
+        Member::Field(field) => {
+            headed_start(&field.modifiers.modifiers, None, base_start(&field.ty.base))
+        }
+    }
+}
+
+fn unit_start(unit: &CompilationUnit) -> Option<&Token> {
+    let package = unit
+        .package
+        .iter()
+        .map(|package| headed_start(&package.modifiers.modifiers, None, &package.keyword.token));
+    let items = unit.items.iter().map(|item| match item {
+        Item::Import { keyword, .. } => &keyword.token,
+        Item::Empty(semicolon) => &semicolon.token,
+        Item::Module(module) => module_start(module),
+        Item::Declaration(declaration) => type_declaration_start(declaration),
+        Item::Member(member) => member_start(member),
+    });
+    package.chain(items).next()
+}
+
+fn leading_modifiers<'t>(
+    modifiers: &'t [Modifier],
+    parameters: Option<&TypeParameters>,
+) -> &'t [Modifier] {
+    let leading = match parameters {
+        Some(parameters) => modifiers.partition_point(|modifier| {
+            let start = match modifier {
+                Modifier::Keyword(keyword) => keyword.token.start,
+                Modifier::Annotation(annotation) => annotation.at.token.start,
+            };
+            start < parameters.open.token.start
+        }),
+        None => modifiers.len(),
+    };
+    &modifiers[..leading]
 }
 
 #[derive(Clone, Copy)]
@@ -322,7 +405,9 @@ impl<'a> Visitor<'a> {
         typed: &'a CompilationUnit,
         unit: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(unit)?;
+        unit_start(typed)
+            .map(|start| self.markdown_javadoc(start))
+            .transpose()?;
         let nodes: Vec<&'a Node> = unit.children.iter().filter_map(NODE).collect();
         let packaged = typed.package.iter().count();
         let implicit = typed
@@ -482,23 +567,12 @@ impl<'a> Visitor<'a> {
         self.token(&semicolon.token, ZERO, None)
     }
 
-    fn markdown_javadoc(&mut self, node: &Node) -> Result<(), Unformatted> {
-        let mut pending: Vec<&Element> = node.children.iter().rev().collect();
-        let mut start = None;
-        while let (None, Some(element)) = (start, pending.pop()) {
-            match element {
-                Element::Token(token) => start = Some(token.start),
-                Element::Node(child) => pending.extend(child.children.iter().rev()),
-            }
-        }
+    fn markdown_javadoc(&mut self, start: &Token) -> Result<(), Unformatted> {
         let tokens = &self.builder.input.tokens;
-        let javadoc = start
-            .and_then(|start| {
-                let index = tokens.partition_point(|token| token.tok.position < start);
-                tokens
-                    .get(index)
-                    .filter(|token| token.tok.position == start)
-            })
+        let index = tokens.partition_point(|token| token.tok.position < start.start);
+        let javadoc = tokens
+            .get(index)
+            .filter(|token| token.tok.position == start.start)
             .and_then(|token| {
                 token
                     .before
@@ -527,27 +601,28 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    pub(super) fn split_modifiers(&self, modifiers: &'a Node) -> (&'a [Element], Vec<&'a Node>) {
-        let items = modifiers.children.as_slice();
-        let suffix = items
+    pub(super) fn split_modifiers(
+        &self,
+        modifiers: &'a [Modifier],
+    ) -> (&'a [Modifier], Vec<&'a Annotation>) {
+        let suffix: Vec<&'a Annotation> = modifiers
             .iter()
             .rev()
-            .take_while(|item| {
-                if let Element::Node(annotation) = item
-                    && annotation.kind == NodeKind::Annotation
-                    && let Some(Element::Node(name)) = annotation.children.get(1)
-                    && let [Element::Token(simple)] = name.children.as_slice()
+            .map_while(|modifier| match modifier {
+                Modifier::Annotation(annotation)
+                    if annotation.name.rest.is_empty()
+                        && self.type_annotations.contains(
+                            &self.source[annotation.name.first.token.start
+                                ..annotation.name.first.token.end],
+                        ) =>
                 {
-                    self.type_annotations
-                        .contains(&self.source[simple.start..simple.end])
-                } else {
-                    false
+                    Some(annotation.as_ref())
                 }
+                Modifier::Annotation(_) | Modifier::Keyword(_) => None,
             })
-            .count();
-        let (declaration, annotations) = items.split_at(items.len() - suffix);
-        let annotations = annotations.iter().filter_map(NODE).collect();
-        (declaration, annotations)
+            .collect();
+        let (declaration, _) = modifiers.split_at(modifiers.len() - suffix.len());
+        (declaration, suffix.into_iter().rev().collect())
     }
 
     pub(super) fn inline_annotations(
@@ -582,39 +657,23 @@ impl<'a> Visitor<'a> {
         direction: Direction,
         tag: Option<super::super::doc::BreakTag>,
     ) -> Result<Vec<(&'a Annotation, &'a Node)>, Unformatted> {
-        let (declaration, annotations) = self.split_modifiers(modifiers);
-        let (typed_declaration, typed_annotations) = typed
-            .get(..modifiers.children.len())
-            .ok_or(Unformatted::Deferred)?
-            .split_at(declaration.len());
-        let items: Vec<ModifierItem<'a>> = typed_declaration
-            .iter()
-            .zip(declaration)
-            .map(|pair| match pair {
-                (Modifier::Keyword(keyword), Element::Token(_)) => {
-                    Ok(ModifierItem::Token(&keyword.token))
-                }
-                (Modifier::Annotation(annotation), Element::Node(node)) => {
-                    Ok(ModifierItem::Annotation(annotation.as_ref(), node))
-                }
-                _ => Err(Unformatted::Deferred),
-            })
-            .collect::<Result<_, _>>()?;
-        let paired: Vec<(&'a Annotation, &'a Node)> = typed_annotations
-            .iter()
-            .zip(annotations)
-            .map(|pair| match pair {
-                (Modifier::Annotation(annotation), node) => Ok((annotation.as_ref(), node)),
-                (Modifier::Keyword(_), _) => Err(Unformatted::Deferred),
-            })
-            .collect::<Result<_, _>>()?;
-        self.declaration_modifiers(&items, direction, tag)?;
+        let (declaration, annotations) = self.split_modifiers(typed);
+        let (elements, annotation_elements) = modifiers
+            .children
+            .split_at_checked(declaration.len())
+            .ok_or(Unformatted::Deferred)?;
+        let paired: Vec<(&'a Annotation, &'a Node)> = annotations
+            .into_iter()
+            .zip(annotation_elements.iter().filter_map(NODE))
+            .collect();
+        self.declaration_modifiers(declaration, elements, direction, tag)?;
         Ok(paired)
     }
 
     fn declaration_modifiers(
         &mut self,
-        items: &[ModifierItem<'a>],
+        items: &'a [Modifier],
+        elements: &'a [Element],
         direction: Direction,
         tag: Option<super::super::doc::BreakTag>,
     ) -> Result<(), Unformatted> {
@@ -637,10 +696,14 @@ impl<'a> Visitor<'a> {
         };
         self.builder.add(OPEN_ZERO)?;
         let mut index = 0;
-        while let Some(&ModifierItem::Annotation(annotation, node)) = items.get(index) {
+        while let Some(Modifier::Annotation(annotation)) = items.get(index) {
             if index > 0 {
                 self.builder.add(separator.clone())?;
             }
+            let node = elements
+                .get(index)
+                .and_then(NODE)
+                .ok_or(Unformatted::Deferred)?;
             self.typed_annotation(annotation, node)?;
             index += 1;
         }
@@ -661,20 +724,26 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)?;
             }
             match item {
-                ModifierItem::Token(token) if &self.source[token.start..token.end] == "non" => {
+                Modifier::Keyword(keyword)
+                    if &self.source[keyword.token.start..keyword.token.end] == "non" =>
+                {
                     for part in items.get(index..index + 3).ok_or(Unformatted::Deferred)? {
-                        let ModifierItem::Token(part) = part else {
+                        let Modifier::Keyword(part) = part else {
                             return Err(Unformatted::Deferred);
                         };
-                        self.token(part, ZERO, None)?;
+                        self.token(&part.token, ZERO, None)?;
                     }
                     index += 3;
                 }
-                ModifierItem::Token(token) => {
-                    self.token(token, ZERO, None)?;
+                Modifier::Keyword(keyword) => {
+                    self.token(&keyword.token, ZERO, None)?;
                     index += 1;
                 }
-                ModifierItem::Annotation(annotation, node) => {
+                Modifier::Annotation(annotation) => {
+                    let node = elements
+                        .get(index)
+                        .and_then(NODE)
+                        .ok_or(Unformatted::Deferred)?;
                     self.typed_annotation(annotation, node)?;
                     index += 1;
                 }
@@ -693,7 +762,7 @@ impl<'a> Visitor<'a> {
         typed: &'a TypeDeclaration,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
+        self.markdown_javadoc(type_declaration_start(typed))?;
         let children: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let of = |kind: NodeKind| {
             children
@@ -962,7 +1031,7 @@ impl<'a> Visitor<'a> {
         constant: &'a EnumConstant,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
+        self.markdown_javadoc(annotated_start(&constant.annotations, &constant.name))?;
         let children: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         for (annotation, annotation_node) in constant.annotations.iter().zip(
             children
@@ -1250,8 +1319,9 @@ impl<'a> Visitor<'a> {
                 }
                 BodyMember::Compact(modifiers, parameters, name, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.builder
-                        .add(Op::Sync(compact_start(modifiers, parameters, name).start))?;
+                    let start = headed_start(modifiers, parameters, &name.token);
+                    self.builder.add(Op::Sync(start.start))?;
+                    self.markdown_javadoc(start)?;
                     self.typed_compact(modifiers, parameters, block, node)?;
                     Ok(Some(gets_blank))
                 }
@@ -1266,7 +1336,7 @@ impl<'a> Visitor<'a> {
         module: &'a Module,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
+        self.markdown_javadoc(module_start(module))?;
         let [Element::Node(modifiers), rest @ ..] = node.children.as_slice() else {
             return Err(Unformatted::Deferred);
         };
@@ -1425,10 +1495,10 @@ impl<'a> Visitor<'a> {
             let type_break = self.builder.tag();
             let annotation_break = self.builder.tag();
             match self
-                .split_modifiers(modifiers)
+                .split_modifiers(formal.modifiers)
                 .0
                 .iter()
-                .filter_map(NODE)
+                .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
                 .count()
             {
                 0 => self.builder.add(OPEN_ZERO)?,
@@ -1599,7 +1669,11 @@ impl<'a> Visitor<'a> {
             .map(|((comma, declarator), fragment)| (comma, declarator, fragment))
             .collect();
         if field.declarators.rest.is_empty() {
-            self.markdown_javadoc(node)?;
+            self.markdown_javadoc(headed_start(
+                &field.modifiers.modifiers,
+                None,
+                base_start(&field.ty.base),
+            ))?;
         }
         for (modifiers, ty) in nodes
             .iter()
@@ -1607,7 +1681,7 @@ impl<'a> Visitor<'a> {
             .zip(nodes.iter().copied().skip(1))
             .take(1)
         {
-            let direction = field_annotation_direction(modifiers);
+            let direction = field_annotation_direction(&field.modifiers.modifiers);
             match fragments.as_slice() {
                 [(_, declarator, fragment)] => {
                     let type_break = self.builder.tag();
@@ -2442,7 +2516,7 @@ impl<'a> Visitor<'a> {
                             modifiers: Some((
                                 &catch.modifiers.modifiers,
                                 modifiers,
-                                field_annotation_direction(modifiers),
+                                field_annotation_direction(&catch.modifiers.modifiers),
                             )),
                             ty: DeclaredTree::Kept(catch.first.as_ref().into()),
                             ty_node: ty,
@@ -2772,10 +2846,10 @@ impl<'a> Visitor<'a> {
             let type_break = self.builder.tag();
             let annotation_break = self.builder.tag();
             let annotated = self
-                .split_modifiers(modifiers)
+                .split_modifiers(typed_modifiers)
                 .0
                 .iter()
-                .filter_map(NODE)
+                .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
                 .count()
                 > 0;
             match (declaration, annotated) {
@@ -2928,7 +3002,11 @@ impl<'a> Visitor<'a> {
             }
             match resource {
                 Resource::Variable(variable) => {
-                    for (modifiers, fragment) in resource_node
+                    let modifiers: &[Modifier] = match &variable.modifiers {
+                        LocalModifiers::Absent => &[],
+                        LocalModifiers::Read(modifiers) => &modifiers.modifiers,
+                    };
+                    for (_, fragment) in resource_node
                         .children
                         .iter()
                         .filter_map(NODE)
@@ -3097,11 +3175,14 @@ impl<'a> Visitor<'a> {
         block: &'a Block,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         for modifiers in nodes.iter().take(1) {
-            let annotations =
-                self.typed_modifiers(typed_modifiers, modifiers, Direction::Vertical, None)?;
+            let annotations = self.typed_modifiers(
+                leading_modifiers(typed_modifiers, parameters),
+                modifiers,
+                Direction::Vertical,
+                None,
+            )?;
             self.vertical_annotations(&annotations)?;
         }
         self.builder.add(OPEN_PLUS_FOUR)?;
@@ -3178,7 +3259,7 @@ impl<'a> Visitor<'a> {
         appended: Appended,
         node: &'a Node,
     ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(node)?;
+        self.markdown_javadoc(method_start(method))?;
         let nodes: Vec<&'a Node> = node.children.iter().filter_map(NODE).collect();
         let of = |kind: NodeKind| {
             nodes
@@ -3211,7 +3292,7 @@ impl<'a> Visitor<'a> {
             .take(1)
             .map(|modifiers| {
                 self.typed_modifiers(
-                    &method.modifiers.modifiers,
+                    leading_modifiers(&method.modifiers.modifiers, method.parameters.as_ref()),
                     modifiers,
                     Direction::Vertical,
                     None,
@@ -3492,10 +3573,146 @@ impl<'a> Visitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compact_start, declared_start, initializer_start, unit_item};
+    use super::{
+        declared_start, field_annotation_direction, headed_start, initializer_start,
+        leading_modifiers, member_start, unit_item, unit_start,
+    };
+    use crate::gjf::visitor::Direction;
     use crate::parser::compilation_unit::Item;
     use crate::parser::declarations::{Member, Parameter};
+    use crate::parser::modifiers::Modifier;
     use crate::parser::type_declarations::Form;
+
+    #[test]
+    fn when_unit_start_with_each_first_item_then_returns_its_first_token() {
+        let cases = [
+            ("", None),
+            ("// c\n", None),
+            ("package a;", Some("package")),
+            ("@A package a;", Some("@")),
+            ("import a.B;", Some("import")),
+            (";", Some(";")),
+            ("module m {}", Some("module")),
+            ("open module m {}", Some("open")),
+            ("@A module m {}", Some("@")),
+            ("class A {}", Some("class")),
+            ("public class A {}", Some("public")),
+            ("@interface A {}", Some("@")),
+            ("@A @interface B {}", Some("@")),
+            ("enum E {}", Some("enum")),
+            ("record R() {}", Some("record")),
+            ("interface I {}", Some("interface")),
+            ("void m() {}", Some("void")),
+            ("int x;", Some("int")),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+
+            let start = unit_start(&unit.unit);
+
+            assert_eq!(
+                start.map(|start| &source[start.start..start.end]),
+                expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_member_start_with_each_member_shape_then_returns_its_first_token() {
+        let cases = [
+            ("class A { ; }", ";"),
+            ("class A { class B {} }", "class"),
+            ("class A { @interface B {} }", "@"),
+            ("class A { {} }", "{"),
+            ("class A { static {} }", "static"),
+            ("record R() { R {} }", "R"),
+            ("record R() { <T> R {} }", "<"),
+            ("class A { A() {} }", "A"),
+            ("class A { void m() {} }", "void"),
+            ("class A { @B void m() {} }", "@"),
+            ("class A { <T> void m() {} }", "<"),
+            ("class A { java.util.List<String> m() {} }", "java"),
+            ("class A { int x; }", "int"),
+            ("class A { private int x; }", "private"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let members = match &declaration.form {
+                Form::Class { body, .. } | Form::Record { body, .. } => &body.members,
+                Form::Interface { .. } | Form::Enum { .. } => panic!("{source}"),
+            };
+            let [member] = members.as_slice() else {
+                panic!("{source}");
+            };
+
+            let start = member_start(member);
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_field_annotation_direction_with_each_annotation_shape_then_returns_its_direction() {
+        let cases = [
+            ("int x;", Direction::Horizontal),
+            ("public int x;", Direction::Horizontal),
+            ("@A int x;", Direction::Horizontal),
+            ("@A() int x;", Direction::Horizontal),
+            ("@A(1) int x;", Direction::Vertical),
+            ("public @A(b = 1) int x;", Direction::Vertical),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{source}");
+            };
+
+            let direction = field_annotation_direction(&field.modifiers.modifiers);
+
+            assert_eq!(direction, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_leading_modifiers_with_and_without_type_parameters_then_returns_those_before_them() {
+        let cases: [(&str, &[&str]); 5] = [
+            ("void m() {}", &[]),
+            ("public @A void m() {}", &["public", "@"]),
+            ("public <T> void m() {}", &["public"]),
+            ("@A <T> B() {}", &["@"]),
+            ("<T>\n@Q B() {}", &[]),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Method(method) = member.as_ref() else {
+                panic!("{source}");
+            };
+
+            let leading =
+                leading_modifiers(&method.modifiers.modifiers, method.parameters.as_ref());
+
+            let starts: Vec<&str> = leading
+                .iter()
+                .map(|modifier| match modifier {
+                    Modifier::Keyword(keyword) => &source[keyword.token.start..keyword.token.end],
+                    Modifier::Annotation(annotation) => {
+                        &source[annotation.at.token.start..annotation.at.token.end]
+                    }
+                })
+                .collect();
+            assert_eq!(starts, expected, "{source}");
+        }
+    }
 
     #[test]
     fn when_declared_start_with_each_parameter_shape_then_returns_its_first_token() {
@@ -3550,7 +3767,7 @@ mod tests {
     }
 
     #[test]
-    fn when_compact_start_with_each_head_shape_then_returns_its_first_token() {
+    fn when_headed_start_with_each_compact_head_shape_then_returns_its_first_token() {
         let cases = [
             ("record R() { R {} }", "R {"),
             ("record R() { public R {} }", "public"),
@@ -3580,7 +3797,7 @@ mod tests {
                 panic!("{source}");
             };
 
-            let start = compact_start(&modifiers.modifiers, parameters.as_deref(), name);
+            let start = headed_start(&modifiers.modifiers, parameters.as_deref(), &name.token);
 
             assert_eq!(
                 &source[start.start..start.start + expected.len()],
