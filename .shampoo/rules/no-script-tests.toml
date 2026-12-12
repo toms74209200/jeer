@@ -1,4 +1,4 @@
-rule = "No commit adds a test for a script: scripts under scripts/ get no tests; a script is checked by the rule that runs it."
+rule = "No commit adds a new test for a script, a file named scripts/test-check-*.sh or scripts/test-judge-*.sh: scripts under scripts/ get no tests; a script is checked by the rule that runs it. The existing ones stay; the formatter's test runners such as scripts/test-io.sh are not tests of scripts."
 check = "no-script-tests"
 transitions = ["edit", "task", "pr"]
 judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }
