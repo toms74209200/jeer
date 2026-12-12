@@ -489,11 +489,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.read(BlockGrammar).map(|block| {
-                parser
-                    .weave(project(Construct::Block(block)), parser.scan.tokens)
-                    .to_string()
-            });
+            let result = parser
+                .read(BlockGrammar)
+                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
 
             assert_eq!(
                 result,

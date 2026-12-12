@@ -569,11 +569,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.read(Expression).map(|read| {
-                parser
-                    .weave(Tree::from(read), parser.scan.tokens)
-                    .to_string()
-            });
+            let result = parser
+                .read(Expression)
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result,
@@ -599,7 +597,7 @@ mod tests {
             .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
             .map(|read| {
                 let tree = Tree::from(read);
-                Element::Node(parser.weave(tree, parser.scan.tokens))
+                Element::Node(parser.weave(tree))
             });
 
         assert_eq!(
@@ -620,7 +618,7 @@ mod tests {
             .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
             .map(|read| {
                 let tree = Tree::from(read);
-                Element::Node(parser.weave(tree, parser.scan.tokens))
+                Element::Node(parser.weave(tree))
             })
             .map(|element| match element {
                 Element::Node(node) => node.to_string(),

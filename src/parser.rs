@@ -101,41 +101,54 @@ pub struct Unit {
     pub text: Translated,
 }
 
-impl Unit {
-    pub fn tokens(&self) -> Vec<Token> {
-        let log = self.scanned.severed.borrow();
-        let severed: Vec<&Severed> = std::iter::successors(self.severed, |&at| log[at].earlier)
+struct Split(Vec<Token>);
+
+impl Scan<'_> {
+    fn split(&self, last: Option<usize>) -> Split {
+        let log = self.severed.borrow();
+        let severed: Vec<&Severed> = std::iter::successors(last, |&at| log[at].earlier)
             .map(|at| &log[at])
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
             .collect();
-        let raw = |cut: &&Severed| self.scanned.significant[cut.piece.at];
-        self.scanned
-            .tokens
-            .iter()
-            .enumerate()
-            .flat_map(|(index, token)| {
-                let start = severed.partition_point(|cut| raw(cut) < index);
-                let end = severed.partition_point(|cut| raw(cut) <= index);
-                match &severed[start..end] {
-                    [] => vec![*token],
-                    cuts @ [.., last] => cuts
-                        .iter()
-                        .map(|cut| cut.piece.token)
-                        .chain([last.rest])
-                        .collect(),
-                }
-            })
-            .collect()
+        let raw = |cut: &&Severed| self.significant[cut.piece.at];
+        Split(
+            self.tokens
+                .iter()
+                .enumerate()
+                .flat_map(|(index, token)| {
+                    let start = severed.partition_point(|cut| raw(cut) < index);
+                    let end = severed.partition_point(|cut| raw(cut) <= index);
+                    match &severed[start..end] {
+                        [] => vec![*token],
+                        cuts @ [.., last] => cuts
+                            .iter()
+                            .map(|cut| cut.piece.token)
+                            .chain([last.rest])
+                            .collect(),
+                    }
+                })
+                .collect(),
+        )
+    }
+}
+
+impl Unit {
+    pub fn tokens(&self) -> Vec<Token> {
+        let Split(tokens) = Parser::from(&self.scanned).scan.split(self.severed);
+        tokens
     }
 }
 
 impl From<&Unit> for Node {
     fn from(unit: &Unit) -> Self {
+        let mut parser = Parser {
+            severed: unit.severed,
+            ..Parser::from(&unit.scanned)
+        };
+        let Node { kind, children } = parser.weave(Tree::from(unit.unit.clone()));
         let tokens = unit.tokens();
-        let mut parser = Parser::from(&unit.scanned);
-        let Node { kind, children } = parser.weave(Tree::from(unit.unit.clone()), &tokens);
         let rest = tokens.get(parser.raw..).unwrap_or_default();
         Node {
             kind,
@@ -273,11 +286,16 @@ impl Parser<'_> {
         }
     }
 
-    fn weave(&mut self, tree: Tree, tokens: &[Token]) -> Node {
+    fn weave(&mut self, tree: Tree) -> Node {
+        let split = self.scan.split(self.severed);
+        self.woven(tree, &split)
+    }
+
+    fn woven(&mut self, tree: Tree, split: &Split) -> Node {
         let children = tree
             .children
             .into_iter()
-            .flat_map(|piece| self.thread(piece, tokens))
+            .flat_map(|piece| self.thread(piece, split))
             .collect();
         Node {
             kind: tree.kind,
@@ -285,9 +303,10 @@ impl Parser<'_> {
         }
     }
 
-    fn thread(&mut self, piece: Piece, tokens: &[Token]) -> Vec<Element> {
+    fn thread(&mut self, piece: Piece, split: &Split) -> Vec<Element> {
         match piece {
             Piece::Token(lexeme) => {
+                let Split(tokens) = split;
                 let end = tokens.partition_point(|token| token.start <= lexeme.token.start);
                 let woven = tokens[self.raw..end]
                     .iter()
@@ -297,7 +316,7 @@ impl Parser<'_> {
                 self.raw = end;
                 woven
             }
-            Piece::Tree(tree) => vec![Element::Node(self.weave(tree, tokens))],
+            Piece::Tree(tree) => vec![Element::Node(self.woven(tree, split))],
         }
     }
 }
@@ -778,7 +797,7 @@ mod tests {
         let mut parser = Parser::from(&scanned);
         parser.raw = 1;
 
-        let woven = Element::Node(parser.weave(tree, &tokens));
+        let woven = Element::Node(parser.weave(tree));
 
         assert_eq!(
             (woven, parser.raw),

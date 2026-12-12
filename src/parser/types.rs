@@ -1080,15 +1080,14 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let annotations: Vec<Element> = parser
+            let read = parser
                 .read(super::ANNOTATIONS)
-                .expect("the annotations read")
+                .expect("the annotations read");
+            let split = parser.scan.split(parser.severed);
+            let annotations: Vec<Element> = read
                 .into_iter()
                 .flat_map(|annotation| {
-                    parser.thread(
-                        super::super::projection::Piece::from(annotation),
-                        parser.scan.tokens,
-                    )
+                    parser.thread(super::super::projection::Piece::from(annotation), &split)
                 })
                 .collect();
 
@@ -1134,12 +1133,9 @@ mod tests {
             let read = parser.read(super::DIMENSIONS).expect("the dimensions read");
             let read_shape = super::shape(&read);
             dimensions.extend(read.into_iter().map(|dimension| {
-                Element::Node(parser.weave(
-                    super::super::projection::project(
-                        super::super::projection::Construct::Dimension(dimension),
-                    ),
-                    parser.scan.tokens,
-                ))
+                Element::Node(parser.weave(super::super::projection::project(
+                    super::super::projection::Construct::Dimension(dimension),
+                )))
             }));
 
             let shown: String = dimensions
@@ -1174,52 +1170,37 @@ mod tests {
     fn when_take_with_each_type_construct_then_returns_its_tree_or_javac_s_error() {
         let ty: Take = &|p| {
             p.read(super::TYPE).map(|output| {
-                Element::Node(p.weave(
-                    super::super::projection::project(super::super::projection::Construct::Type(
-                        output,
-                    )),
-                    p.scan.tokens,
-                ))
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
             })
         };
         let unchecked: Take = &|p| {
             p.read(super::UNCHECKED_TYPE).map(|output| {
-                Element::Node(p.weave(
-                    super::super::projection::project(super::super::projection::Construct::Type(
-                        output,
-                    )),
-                    p.scan.tokens,
-                ))
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
             })
         };
         let type_or_void: Take = &|p| {
             p.read(super::TYPE_OR_VOID).map(|output| {
-                Element::Node(p.weave(
-                    super::super::projection::project(
-                        super::super::projection::Construct::TypeOrVoid(output),
-                    ),
-                    p.scan.tokens,
-                ))
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::TypeOrVoid(output),
+                )))
             })
         };
         let unrestricted: Take = &|p| {
             p.read(super::UNRESTRICTED_TYPE).map(|output| {
-                Element::Node(p.weave(
-                    super::super::projection::project(super::super::projection::Construct::Type(
-                        output.as_ref().clone(),
-                    )),
-                    p.scan.tokens,
-                ))
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output.as_ref().clone()),
+                )))
             })
         };
         let thrown: Take = &|p| {
             p.read(super::THROWN_TYPE).map(|output| {
-                Element::Node(p.weave(
-                    super::super::projection::project(super::super::projection::Construct::Type(
-                        output,
-                    )),
-                    p.scan.tokens,
-                ))
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
             })
         };
         let base: Take = &|p| {
@@ -1228,12 +1209,9 @@ mod tests {
                 dimensions: Vec::new(),
             }))
             .map(|output| {
-                Element::Node(p.weave(
-                    super::super::projection::project(super::super::projection::Construct::Type(
-                        output,
-                    )),
-                    p.scan.tokens,
-                ))
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
             })
         };
         let class: Take = &|p| {
@@ -1245,12 +1223,9 @@ mod tests {
                 dimensions: Vec::new(),
             }))
             .map(|output| {
-                Element::Node(p.weave(
-                    super::super::projection::project(super::super::projection::Construct::Type(
-                        output,
-                    )),
-                    p.scan.tokens,
-                ))
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::Type(output),
+                )))
             })
         };
         let cases: [Case; 23] = [
@@ -1451,10 +1426,9 @@ mod tests {
 
             let taken = parser.read(super::Opt(super::TYPE_ARGUMENTS)).map(|read| {
                 read.map(|arguments| {
-                    Element::Node(parser.weave(
-                        super::super::projection::Projected::tree(arguments),
-                        parser.scan.tokens,
-                    ))
+                    Element::Node(
+                        parser.weave(super::super::projection::Projected::tree(arguments)),
+                    )
                 })
             });
 

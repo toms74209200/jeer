@@ -578,11 +578,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.read(Expression).map(|read| {
-                parser
-                    .weave(Tree::from(read), parser.scan.tokens)
-                    .to_string()
-            });
+            let result = parser
+                .read(Expression)
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result,
@@ -647,11 +645,7 @@ mod tests {
 
             let result = parser
                 .read(Assignment(STATEMENT_OPERAND, UNARY))
-                .map(|read| {
-                    parser
-                        .weave(Tree::from(read), parser.scan.tokens)
-                        .to_string()
-                });
+                .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
                 result,
