@@ -67,7 +67,10 @@ impl<'a, X: TypedArgument<'a> + 'a> ClassArguments<'a> for CreatorArguments<X> {
     }
 }
 
-pub(super) fn annotated_start<'t>(annotations: &'t [Annotation], first: &'t Lexeme) -> &'t Token {
+pub(in crate::gjf) fn annotated_start<'t>(
+    annotations: &'t [Annotation],
+    first: &'t Lexeme,
+) -> &'t Token {
     match annotations.first() {
         Some(annotation) => &annotation.at.token,
         None => &first.token,

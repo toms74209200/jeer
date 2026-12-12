@@ -5,6 +5,9 @@ use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
 use crate::lexer::{self};
 use crate::parser::Unit;
 use crate::parser::syntax::{Element, Node, NodeKind};
+use requested::Requested;
+
+mod requested;
 
 #[derive(Debug, Clone, Copy)]
 enum Request {
@@ -13,7 +16,6 @@ enum Request {
 }
 
 struct Context<'a> {
-    length: usize,
     semicolons: &'a [usize],
     comments: &'a [usize],
 }
@@ -28,85 +30,6 @@ fn span(node: &Node) -> Option<(usize, usize)> {
     Some((first.start, last.end))
 }
 
-fn semicolons_outside<'n>(
-    context: &Context,
-    (start, end): (usize, usize),
-    members: impl Iterator<Item = &'n Node>,
-    separator: Option<(usize, usize)>,
-) -> Vec<Request> {
-    let spans: Vec<(usize, usize)> = members
-        .filter(|member| member.kind != NodeKind::EmptyDecl)
-        .filter_map(span)
-        .chain(separator)
-        .collect();
-    context
-        .semicolons
-        .iter()
-        .filter(|&&semicolon| {
-            (start..end).contains(&semicolon)
-                && !spans
-                    .iter()
-                    .any(|&(low, high)| (low..high).contains(&semicolon))
-        })
-        .map(|&semicolon| Request::Semicolon(semicolon))
-        .collect()
-}
-
-fn body_semicolons(
-    context: &Context,
-    (class_start, class_end): (usize, usize),
-    body: &Node,
-    owner: &Node,
-) -> Vec<Request> {
-    let Some((owner_start, _)) = span(owner) else {
-        return Vec::new();
-    };
-    let members: Vec<(NodeKind, (usize, usize))> = body
-        .children
-        .iter()
-        .filter_map(|child| match child {
-            Element::Node(member) if member.kind != NodeKind::EmptyDecl => {
-                span(member).map(|member_span| (member.kind, member_span))
-            }
-            Element::Node(_) | Element::Token(_) => None,
-        })
-        .collect();
-    let arguments = owner
-        .children
-        .iter()
-        .filter_map(|child| match child {
-            Element::Node(arguments) if arguments.kind == NodeKind::Arguments => Some(arguments),
-            Element::Node(_) | Element::Token(_) => None,
-        })
-        .flat_map(|arguments| &arguments.children)
-        .filter(|argument| matches!(argument, Element::Node(_)))
-        .count();
-    let last_constant_end = members
-        .iter()
-        .filter(|(kind, _)| *kind == NodeKind::EnumConstant)
-        .map(|(_, (_, high))| *high)
-        .fold(owner_start, usize::max);
-    let first_member_start = members
-        .iter()
-        .filter(|(kind, _)| *kind != NodeKind::EnumConstant)
-        .map(|(_, (low, _))| *low)
-        .fold(class_end, usize::min);
-    let separator = context
-        .semicolons
-        .iter()
-        .find(|semicolon| (last_constant_end..first_member_start).contains(semicolon))
-        .filter(|_| {
-            matches!(owner.kind, NodeKind::EnumDecl | NodeKind::EnumConstant)
-                && (!members.is_empty() || arguments > 0)
-        })
-        .map(|&semicolon| (semicolon, semicolon + 1));
-    let nodes = body.children.iter().filter_map(|child| match child {
-        Element::Node(member) => Some(member),
-        Element::Token(_) => None,
-    });
-    semicolons_outside(context, (class_start, class_end), nodes, separator)
-}
-
 fn requests(context: &Context, node: &Node) -> Vec<Request> {
     let nodes: Vec<&Node> = node
         .children
@@ -116,26 +39,6 @@ fn requests(context: &Context, node: &Node) -> Vec<Request> {
             Element::Token(_) => None,
         })
         .collect();
-    let body = nodes
-        .iter()
-        .copied()
-        .into_iter()
-        .find(|child| matches!(child.kind, NodeKind::ClassBody | NodeKind::EnumBody));
-    let before = match (node.kind, body, span(node)) {
-        (NodeKind::CompilationUnit, _, _) => {
-            semicolons_outside(context, (0, context.length), nodes.iter().copied(), None)
-        }
-        (
-            NodeKind::ClassDecl
-            | NodeKind::InterfaceDecl
-            | NodeKind::EnumDecl
-            | NodeKind::RecordDecl
-            | NodeKind::AnnotationTypeDecl,
-            Some(body),
-            Some(class),
-        ) => body_semicolons(context, class, body, node),
-        (_, _, _) => Vec::new(),
-    };
     let dropped: Vec<&Node> = match node.kind {
         NodeKind::ClassType => node
             .children
@@ -159,28 +62,7 @@ fn requests(context: &Context, node: &Node) -> Vec<Request> {
             .iter()
             .any(|annotation| std::ptr::eq(*annotation, *child))
     });
-    let children = javac.flat_map(|child| {
-        let anonymous = match (node.kind, child.kind, span(child)) {
-            (NodeKind::NewClass | NodeKind::EnumConstant, NodeKind::ClassBody, Some(class)) => {
-                body_semicolons(context, class, child, node)
-            }
-            (_, _, _) => Vec::new(),
-        };
-        let empty = match (node.kind, child.kind, span(child)) {
-            (
-                NodeKind::Block | NodeKind::SwitchGroup,
-                NodeKind::EmptyStmt,
-                Some((semicolon, _)),
-            ) => {
-                vec![Request::Semicolon(semicolon)]
-            }
-            (_, _, _) => Vec::new(),
-        };
-        anonymous
-            .into_iter()
-            .chain(empty)
-            .chain(requests(context, child))
-    });
+    let children = javac.flat_map(|child| requests(context, child));
     let commented = |start: usize, end: usize| {
         context
             .comments
@@ -238,7 +120,7 @@ fn requests(context: &Context, node: &Node) -> Vec<Request> {
         }
         _ => Vec::new(),
     };
-    before.into_iter().chain(children).chain(after).collect()
+    children.chain(after).collect()
 }
 
 fn merge(deletions: Vec<(usize, usize)>, range: (usize, usize)) -> Vec<(usize, usize)> {
@@ -291,7 +173,7 @@ fn semicolon_range(source: &str, deletions: &[(usize, usize)], semicolon: usize)
 
 pub fn ast_cleanups(source: &str, unit: &Unit) -> String {
     let tree = Node::from(unit);
-    let tokens = tree.tokens();
+    let tokens = unit.tokens();
     let positions = |kinds: &[TokenKind]| -> Vec<usize> {
         tokens
             .iter()
@@ -306,12 +188,14 @@ pub fn ast_cleanups(source: &str, unit: &Unit) -> String {
         TokenKind::JavadocComment,
     ]);
     let context = Context {
-        length: source.len(),
         semicolons: &semicolons,
         comments: &comments,
     };
-    let deletions = requests(&context, &tree)
+    let deletions = unit
+        .unit
+        .requests(&context)
         .into_iter()
+        .chain(requests(&context, &tree))
         .fold(Vec::new(), |deletions, request| {
             let range = match request {
                 Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),

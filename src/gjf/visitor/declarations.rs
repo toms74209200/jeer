@@ -220,7 +220,7 @@ fn headed_start<'t>(
     }
 }
 
-fn type_declaration_start(declaration: &TypeDeclaration) -> &Token {
+pub(in crate::gjf) fn type_declaration_start(declaration: &TypeDeclaration) -> &Token {
     let keyword = match &declaration.form {
         Form::Interface { at: Some(at), .. } => at,
         Form::Class { .. }
