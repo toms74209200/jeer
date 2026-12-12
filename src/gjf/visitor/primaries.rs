@@ -806,3 +806,131 @@ impl<'a> Visitor<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{AnnotatedType, Primary, based};
+    use crate::gjf::visitor::declared::DeclaredHead;
+    use crate::gjf::visitor::selectors::Base;
+    use crate::parser::blocks::{BlockStatement, Executable, Statement};
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Body, Initializer, Member};
+    use crate::parser::operators::Operation;
+
+    #[test]
+    fn when_base_start_with_each_base_shape_then_returns_its_first_token() {
+        let cases = [
+            ("<T>this(1);", "<"),
+            ("x = b.c;", "b"),
+            ("b.@C D.e();", "b"),
+            ("x = b.C.class;", "b"),
+            ("x = b.c::d;", "b"),
+            ("x = int.class;", "int"),
+            ("x = (b).c;", "("),
+        ];
+        for (statement, expected) in cases {
+            let source = format!("void m() {{ {statement} }}");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{statement}");
+            };
+            let Member::Method(method) = member.as_ref() else {
+                panic!("{statement}");
+            };
+            let Body::Block(block) = &method.body else {
+                panic!("{statement}");
+            };
+            let [
+                BlockStatement::Read(Statement::Executable(Executable::Expression {
+                    expression,
+                    ..
+                })),
+            ] = block.statements.as_slice()
+            else {
+                panic!("{statement}");
+            };
+            let argument = match &expression.0.value {
+                Some((_, value)) => value.as_ref(),
+                None => expression.0.as_ref(),
+            };
+            let Operation::Operand(operand) = &argument.target.condition else {
+                panic!("{statement}");
+            };
+            let Ok((_, base)) = based(operand) else {
+                panic!("{statement}");
+            };
+
+            let start = base.start();
+
+            assert_eq!(&source[start.start..start.end], expected, "{statement}");
+        }
+    }
+
+    #[test]
+    fn when_primary_start_with_each_operand_primary_then_returns_its_first_token() {
+        let cases = [
+            ("Object a = 1;", "1"),
+            ("Object a = -1;", "-"),
+            ("Object a = super::m;", "super"),
+            ("Object a = int[]::new;", "int"),
+            ("Object a = b.C[]::new;", "b"),
+            ("Object a = b.C<D>::new;", "b"),
+            ("Object a = new B();", "new"),
+            ("Object a = switch (b) { default -> 1; };", "switch"),
+            ("Object a = (b);", "("),
+            ("Object a = b -> b;", "b"),
+            ("Object a = (b) -> b;", "("),
+            ("Object a = (B b) -> b;", "("),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{source}");
+            };
+            let Operation::Operand(operand) = &assigned.target.condition else {
+                panic!("{source}");
+            };
+            let Ok((_, Base::Primary(primary))) = based(operand) else {
+                panic!("{source}");
+            };
+
+            let start = primary.start();
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_primary_start_with_a_declared_or_annotated_type_then_returns_its_first_token() {
+        let source = "java.util.List a;";
+        let unit = crate::parser::parse(source).expect("the source parses");
+        let [Item::Member(member)] = unit.unit.items.as_slice() else {
+            panic!("{source}");
+        };
+        let Member::Field(field) = member.as_ref() else {
+            panic!("{source}");
+        };
+        let primaries = [
+            Primary::Declared(DeclaredHead::Type(&field.ty)),
+            Primary::Annotated(AnnotatedType {
+                name: &field.declarators.first.name.token,
+                class: &[],
+            }),
+        ];
+
+        let starts: Vec<&str> = primaries
+            .into_iter()
+            .map(|primary| primary.start())
+            .map(|start| &source[start.start..start.end])
+            .collect();
+
+        assert_eq!(starts, ["java", "a"]);
+    }
+}

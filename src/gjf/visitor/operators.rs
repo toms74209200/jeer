@@ -459,3 +459,45 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Side, side_start};
+    use crate::gjf::visitor::declared::DeclaredHead;
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Initializer, Member};
+    use crate::parser::instanceof::Referenced;
+
+    #[test]
+    fn when_side_start_with_an_operation_or_a_referenced_head_then_returns_its_first_token() {
+        let source = "java.util.List a = b + c;";
+        let unit = crate::parser::parse(source).expect("the source parses");
+        let [Item::Member(member)] = unit.unit.items.as_slice() else {
+            panic!("{source}");
+        };
+        let Member::Field(field) = member.as_ref() else {
+            panic!("{source}");
+        };
+        let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+        else {
+            panic!("{source}");
+        };
+        let referenced = Referenced {
+            rest: Vec::new(),
+            postfixes: Vec::new(),
+            continued: None,
+        };
+        let sides = [
+            Side::Operation(&assigned.target.condition),
+            Side::Referenced(DeclaredHead::Type(&field.ty), &referenced),
+        ];
+
+        let starts: Vec<&str> = sides
+            .into_iter()
+            .map(side_start)
+            .map(|start| &source[start.start..start.end])
+            .collect();
+
+        assert_eq!(starts, ["b", "java"]);
+    }
+}

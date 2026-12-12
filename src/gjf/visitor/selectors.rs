@@ -1002,3 +1002,57 @@ impl<'a> Visitor<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Base, Qualifying};
+    use crate::gjf::visitor::primaries::Primary;
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Initializer, Member};
+    use crate::parser::names::Read;
+    use crate::parser::operators::{Operand, Operation};
+
+    #[test]
+    fn when_qualifying_start_with_names_or_a_selected_base_then_returns_its_first_token() {
+        let cases = ["Object x = b.c::d;", "Object x = (b).c::d;"];
+        let starts: Vec<&str> = cases
+            .iter()
+            .map(|source| {
+                let unit = crate::parser::parse(source).expect("the source parses");
+                let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                    panic!("{source}");
+                };
+                let Member::Field(field) = member.as_ref() else {
+                    panic!("{source}");
+                };
+                let Some((_, Initializer::Expression(assigned))) =
+                    &field.declarators.first.initializer
+                else {
+                    panic!("{source}");
+                };
+
+                let start = match &assigned.target.condition {
+                    Operation::Operand(Operand::Named(named)) => match &named.read {
+                        Read::Referenced { fields } => {
+                            Qualifying::Names(&named.name.token, fields).start().start
+                        }
+                        _ => panic!("{source}"),
+                    },
+                    Operation::Operand(Operand::Parenthesized(parenthesized, _)) => {
+                        Qualifying::Selected(
+                            &[],
+                            Base::Primary(Primary::Parenthesized(parenthesized)),
+                        )
+                        .start()
+                        .start
+                    }
+                    _ => panic!("{source}"),
+                };
+
+                &source[start..start + 1]
+            })
+            .collect();
+
+        assert_eq!(starts, ["b", "("]);
+    }
+}
