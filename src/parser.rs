@@ -29,6 +29,7 @@ use crate::lexer;
 use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node};
+use crate::pipeline;
 use grammar::{Failure, Grammar, Input, Lexeme};
 use literals::Overflow;
 use projection::{Piece, Tree};
@@ -37,6 +38,15 @@ use projection::{Piece, Tree};
 pub struct ParseError {
     pub offset: usize,
     pub message: String,
+}
+
+impl From<ParseError> for pipeline::Rejection {
+    fn from(error: ParseError) -> Self {
+        pipeline::Rejection {
+            position: pipeline::Position::Offset(error.offset),
+            message: error.message,
+        }
+    }
 }
 
 const PREMATURE_EOF: &str = "reached end of file while parsing";
@@ -10664,6 +10674,41 @@ import a.B;"#,
                 .zip(error.split_once(" error: "))
                 .map(|((line, _), (_, message))| (line.to_owned(), message.trim_end().to_owned()));
             assert_eq!(reported.err(), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_rejection_from_with_oracle_rejected_fixtures_then_returns_the_oracle_line() {
+        let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/reject-illegal-character-ascii/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-illegal-character-ascii/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-bad-annotation/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-bad-annotation/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-case-without-switch/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-case-without-switch/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-class-member-throws/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-class-member-throws/expected.error"),
+            ),
+        ];
+        for (source, error) in cases {
+            let rejection = parse(source).map(|_| ()).map_err(pipeline::Rejection::from);
+
+            let located = rejection.map_err(|r| {
+                let pipeline::Located { line, message, .. } = pipeline::Located::at(source, r);
+                (format!("L{line}"), message)
+            });
+            let expected = error
+                .split_once(' ')
+                .zip(error.split_once(" error: "))
+                .map(|((line, _), (_, message))| (line.to_owned(), message.trim_end().to_owned()));
+            assert_eq!(located.err(), expected, "{source}");
         }
     }
 
