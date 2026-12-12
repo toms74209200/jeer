@@ -39,7 +39,7 @@ use crate::parser::type_declarations::{
 use crate::parser::types::{
     Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeName, TypeOrVoid,
 };
-use crate::parser::units::{Import, ImportTail};
+use crate::parser::units::{Directive, Import, ImportTail, QualifiedName};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Declaration {
@@ -458,7 +458,23 @@ impl<'a> Visitor<'a> {
                     if after_first {
                         self.builder.add(Op::BlankLine(BlankLine::Yes))?;
                     }
-                    self.module_declaration(module, node)?;
+                    self.markdown_javadoc(module_start(module))?;
+                    for (annotation, annotation_node) in
+                        module
+                            .modifiers
+                            .modifiers
+                            .iter()
+                            .filter_map(ANNOTATION)
+                            .zip(
+                                node.children.iter().filter_map(NODE).take(1).flat_map(
+                                    |modifiers| modifiers.children.iter().filter_map(NODE),
+                                ),
+                            )
+                    {
+                        self.typed_annotation(annotation, annotation_node)?;
+                        self.builder.add(FORCED)?;
+                    }
+                    self.module_declaration(module)?;
                 }
             }
             self.builder.add(FORCED)?;
@@ -1331,117 +1347,120 @@ impl<'a> Visitor<'a> {
         self.builder.add(FORCED)
     }
 
-    fn module_declaration(
-        &mut self,
-        module: &'a Module,
-        node: &'a Node,
-    ) -> Result<(), Unformatted> {
-        self.markdown_javadoc(module_start(module))?;
-        let [Element::Node(modifiers), rest @ ..] = node.children.as_slice() else {
-            return Err(Unformatted::Deferred);
-        };
-        let (open, rest) = match rest {
-            [Element::Token(open), rest @ ..] if &self.source[open.start..open.end] == "open" => {
-                (Some(open), rest)
-            }
-            rest => (None, rest),
-        };
-        let [
-            Element::Token(keyword),
-            Element::Node(name),
-            Element::Token(left),
-            directives @ ..,
-            Element::Token(right),
-        ] = rest
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        for (annotation, annotation_node) in module
-            .modifiers
-            .modifiers
-            .iter()
-            .filter_map(ANNOTATION)
-            .zip(modifiers.children.iter().filter_map(NODE))
-        {
-            self.typed_annotation(annotation, annotation_node)?;
-            self.builder.add(FORCED)?;
-        }
-        if let Some(open) = open {
-            self.token(open, ZERO, None)?;
+    fn module_declaration(&mut self, module: &'a Module) -> Result<(), Unformatted> {
+        if let Some(open) = &module.open {
+            self.token(&open.token, ZERO, None)?;
             self.builder.add(SPACE)?;
         }
-        self.token(keyword, ZERO, None)?;
+        self.token(&module.keyword.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        self.qualified_name(name)?;
+        let body = &module.body;
+        self.typed_names(
+            &body.name.first.token,
+            body.name.rest.iter().map(|(dot, part)| (dot, part)),
+        )?;
         self.builder.add(SPACE)?;
-        if directives.is_empty() {
-            self.token(left, ZERO, Some(PLUS_TWO))?;
+        if body.directives.is_empty() {
+            self.token(&body.left.token, ZERO, Some(PLUS_TWO))?;
             self.builder.add(Op::BlankLine(BlankLine::No))?;
-            return self.token(right, PLUS_TWO, None);
+            return self.token(&body.right.token, PLUS_TWO, None);
         }
         self.builder.add(OPEN_PLUS_TWO)?;
-        self.token(left, ZERO, None)?;
+        self.token(&body.left.token, ZERO, None)?;
         self.builder.add(FORCED)?;
-        let mut previous: Option<&str> = None;
-        for directive in directives.iter().filter_map(NODE) {
-            let Some(Element::Token(word)) = directive.children.first() else {
-                return Err(Unformatted::Deferred);
-            };
-            let kind = &self.source[word.start..word.end];
-            let blank = match previous {
-                Some(previous) if previous != kind => BlankLine::Yes,
-                Some(_) | None => BlankLine::No,
-            };
-            self.builder.add(Op::BlankLine(blank))?;
-            self.builder.add(FORCED)?;
-            self.directive(directive)?;
-            previous = Some(kind);
-        }
+        body.directives
+            .iter()
+            .try_fold(None, |previous, directive| {
+                self.directive(directive, previous).map(Some)
+            })?;
         self.builder.add(CLOSE)?;
         self.builder.add(FORCED)?;
-        self.token(right, ZERO, None)
+        self.token(&body.right.token, ZERO, None)
     }
 
-    fn directive(&mut self, directive: &'a Node) -> Result<(), Unformatted> {
-        let [Element::Token(word), middle @ .., Element::Token(semicolon)] =
-            directive.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
+    fn directive(
+        &mut self,
+        directive: &'a Directive,
+        previous: Option<&'a str>,
+    ) -> Result<&'a str, Unformatted> {
+        type Listed<'l> = Option<(&'l Lexeme, &'l QualifiedName, &'l [(Lexeme, QualifiedName)])>;
+        let (word, modifiers, name, listed, semicolon): (_, &'a [Lexeme], _, Listed<'a>, _) =
+            match directive {
+                Directive::Requires {
+                    word,
+                    modifiers,
+                    name,
+                    semicolon,
+                } => (word, modifiers, name, None, semicolon),
+                Directive::Exports {
+                    word,
+                    name,
+                    targets,
+                    semicolon,
+                } => (
+                    word,
+                    &[],
+                    name,
+                    targets
+                        .as_ref()
+                        .map(|targets| (&targets.to, &targets.first, targets.rest.as_slice())),
+                    semicolon,
+                ),
+                Directive::Provides {
+                    word,
+                    name,
+                    with,
+                    first,
+                    rest,
+                    semicolon,
+                } => (word, &[], name, Some((with, first, rest)), semicolon),
+                Directive::Uses {
+                    word,
+                    name,
+                    semicolon,
+                } => (word, &[], name, None, semicolon),
+            };
+        let source: &'a str = self.source;
+        let kind = &source[word.token.start..word.token.end];
+        let blank = match previous {
+            Some(previous) if previous != kind => BlankLine::Yes,
+            Some(_) | None => BlankLine::No,
         };
-        self.token(word, ZERO, None)?;
+        self.builder.add(Op::BlankLine(blank))?;
+        self.builder.add(FORCED)?;
+        self.token(&word.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        let separator = middle.iter().position(|element| match element {
-            Element::Token(token) => matches!(&self.source[token.start..token.end], "to" | "with"),
-            Element::Node(_) => false,
-        });
-        let (head, items) = middle.split_at(separator.unwrap_or(middle.len()));
-        for element in head {
-            match element {
-                Element::Token(modifier) => {
-                    self.token(modifier, ZERO, None)?;
-                    self.builder.add(SPACE)?;
-                }
-                Element::Node(name) => self.qualified_name(name)?,
-            }
+        for modifier in modifiers {
+            self.token(&modifier.token, ZERO, None)?;
+            self.builder.add(SPACE)?;
         }
-        let Some((Element::Token(separator), items)) = items.split_first() else {
-            return self.token(semicolon, ZERO, None);
+        self.typed_names(
+            &name.first.token,
+            name.rest.iter().map(|(dot, part)| (dot, part)),
+        )?;
+        let Some((separator, first, rest)) = listed else {
+            self.token(&semicolon.token, ZERO, None)?;
+            return Ok(kind);
         };
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.builder.add(SPACE)?;
-        self.token(separator, ZERO, None)?;
+        self.token(&separator.token, ZERO, None)?;
         self.builder.add(FORCED)?;
-        for item in items {
-            match item {
-                Element::Token(comma) => {
-                    self.token(comma, ZERO, None)?;
-                    self.builder.add(FORCED)?;
-                }
-                Element::Node(name) => self.qualified_name(name)?,
-            }
+        self.typed_names(
+            &first.first.token,
+            first.rest.iter().map(|(dot, part)| (dot, part)),
+        )?;
+        for (comma, name) in rest {
+            self.token(&comma.token, ZERO, None)?;
+            self.builder.add(FORCED)?;
+            self.typed_names(
+                &name.first.token,
+                name.rest.iter().map(|(dot, part)| (dot, part)),
+            )?;
         }
-        self.token(semicolon, ZERO, None)?;
-        self.builder.add(CLOSE)
+        self.token(&semicolon.token, ZERO, None)?;
+        self.builder.add(CLOSE)?;
+        Ok(kind)
     }
 
     fn typed_formals<P>(
