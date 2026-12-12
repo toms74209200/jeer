@@ -3,13 +3,10 @@ use std::collections::HashSet;
 use crate::lexer::token::{Keyword, Punct, Token, TokenClass, TokenKind};
 use crate::parser;
 use crate::parser::syntax::{Element, Node, NodeKind};
-use crate::pipeline::{Position, Rejection};
+use crate::pipeline::Rejection;
 
 pub fn apply(text: &str) -> Result<String, Rejection> {
-    let tree = Node::from(&parser::parse(text).map_err(|e| Rejection {
-        position: Position::Offset(e.offset),
-        message: e.message,
-    })?);
+    let tree = Node::from(&parser::parse(text).map_err(Rejection::from)?);
     let mut used: HashSet<String> = HashSet::new();
     let mut package = String::new();
     let mut imports: Vec<&Node> = Vec::new();
