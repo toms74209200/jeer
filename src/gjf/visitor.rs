@@ -1,6 +1,6 @@
 mod annotations;
 mod arrays;
-mod declarations;
+pub(super) mod declarations;
 mod declared;
 mod ends;
 mod expressions;
@@ -10,7 +10,7 @@ mod patterns;
 mod primaries;
 mod selectors;
 mod statements;
-mod types;
+pub(super) mod types;
 
 use super::builder::{Builder, Op, Unformatted};
 use super::doc::{BreakMode, Indent};
