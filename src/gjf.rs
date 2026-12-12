@@ -3737,9 +3737,13 @@ mod tests {
         ];
         for (input, (line, message)) in cases {
             let rejection = crate::pipeline::Profile::Gjf.pipeline()(input)
-                .map_err(|rejection| (rejection.line, rejection.message));
+                .map_err(|rejection| (rejection.line_column.map(|at| at.line), rejection.message));
 
-            assert_eq!(rejection.err(), Some((line, message.to_owned())), "{input}");
+            assert_eq!(
+                rejection.err(),
+                Some((Some(line), message.to_owned())),
+                "{input}"
+            );
         }
     }
 
@@ -5564,13 +5568,14 @@ mod tests {
             ),
         ];
         for (profile, input, error) in cases {
-            let line = profile.pipeline()(input).map_err(|rejection| rejection.line);
+            let line = profile.pipeline()(input)
+                .map_err(|rejection| rejection.line_column.map(|at| at.line));
             let expected = error
                 .strip_prefix('L')
                 .and_then(|rest| rest.split(' ').next())
                 .and_then(|line| line.parse::<usize>().ok());
 
-            assert_eq!(line.err(), expected, "{input}");
+            assert_eq!(line.err(), Some(expected), "{input}");
         }
     }
 
@@ -5591,14 +5596,14 @@ mod tests {
             ),
         ];
         for (input, error) in cases {
-            let line =
-                crate::pipeline::Profile::Gjf.pipeline()(input).map_err(|rejection| rejection.line);
+            let line = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .map_err(|rejection| rejection.line_column.map(|at| at.line));
             let expected = error
                 .strip_prefix('L')
                 .and_then(|rest| rest.split(' ').next())
                 .and_then(|line| line.parse::<usize>().ok());
 
-            assert_eq!(line.err(), expected, "{input}");
+            assert_eq!(line.err(), Some(expected), "{input}");
         }
     }
 

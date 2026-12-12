@@ -6,9 +6,15 @@ use crate::parser;
 use crate::steps;
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct LineColumn {
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum Position {
     Offset(usize),
-    LineColumn { line: usize, column: usize },
+    Placed(Option<LineColumn>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -21,17 +27,15 @@ pub type Step = Box<dyn Fn(&str) -> Result<String, Rejection>>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Located {
-    pub line: usize,
-    pub column: usize,
+    pub line_column: Option<LineColumn>,
     pub message: String,
 }
 
 impl Located {
     pub fn at(text: &str, rejection: Rejection) -> Located {
         match rejection.position {
-            Position::LineColumn { line, column } => Located {
-                line,
-                column,
+            Position::Placed(line_column) => Located {
+                line_column,
                 message: rejection.message,
             },
             Position::Offset(offset) => {
@@ -42,8 +46,7 @@ impl Located {
                     .map_or(before.chars().count(), |n| before[n + 1..].chars().count())
                     + 1;
                 Located {
-                    line,
-                    column,
+                    line_column: Some(LineColumn { line, column }),
                     message: rejection.message,
                 }
             }
@@ -53,17 +56,17 @@ impl Located {
 
 impl std::fmt::Display for Located {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+        match &self.line_column {
+            Some(LineColumn { line, column }) => write!(f, "{line}:{column}: {}", self.message),
+            None => write!(f, "{}", self.message),
+        }
     }
 }
 
 impl From<Located> for Rejection {
     fn from(located: Located) -> Self {
         Rejection {
-            position: Position::LineColumn {
-                line: located.line,
-                column: located.column,
-            },
+            position: Position::Placed(located.line_column),
             message: located.message,
         }
     }
@@ -244,8 +247,10 @@ mod tests {
             assert_eq!(
                 located,
                 Located {
-                    line: expected.0,
-                    column: expected.1,
+                    line_column: Some(LineColumn {
+                        line: expected.0,
+                        column: expected.1,
+                    }),
                     message,
                 },
             );
@@ -270,8 +275,7 @@ mod tests {
         });
         for (line, column, message) in cases {
             let located = Located {
-                line,
-                column,
+                line_column: Some(LineColumn { line, column }),
                 message: message.clone(),
             };
 
@@ -282,7 +286,99 @@ mod tests {
     }
 
     #[test]
-    fn when_rejection_from_with_any_located_rejection_then_returns_its_line_and_column_with_its_message()
+    fn when_to_string_with_any_line_less_located_rejection_then_returns_its_message_alone() {
+        let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
+            Some(
+                s.wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407),
+            )
+        });
+        let messages = seeds.take(64).map(|seed| {
+            (0..seed % 24)
+                .filter_map(|i| char::from_u32((seed >> (i % 40) & 0x7ff) as u32 + 0x20))
+                .collect::<String>()
+        });
+        for message in messages {
+            let located = Located {
+                line_column: None,
+                message: message.clone(),
+            };
+
+            let displayed = located.to_string();
+
+            assert_eq!(displayed, message);
+        }
+    }
+
+    #[test]
+    fn when_located_at_with_any_placed_rejection_then_returns_its_place_and_message() {
+        let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
+            Some(
+                s.wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407),
+            )
+        });
+        let cases = seeds.take(64).map(|seed| {
+            let text: String = (0..seed % 32)
+                .filter_map(|i| char::from_u32((seed >> (i % 40) & 0x7f) as u32 % 0x60 + 0x0a))
+                .collect();
+            let place = (seed % 3 != 0).then_some((
+                (seed >> 48) as usize + 1,
+                (seed >> 32 & 0xffff) as usize + 1,
+            ));
+            let message = format!("{seed:x}");
+            (text, place, message)
+        });
+        for (text, place, message) in cases {
+            let rejection = Rejection {
+                position: Position::Placed(place.map(|(line, column)| LineColumn { line, column })),
+                message: message.clone(),
+            };
+
+            let located = Located::at(&text, rejection);
+
+            assert_eq!(
+                located,
+                Located {
+                    line_column: place.map(|(line, column)| LineColumn { line, column }),
+                    message,
+                },
+                "{text:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn when_compose_with_a_step_rejecting_at_a_placed_position_then_returns_the_place_unchanged() {
+        let cases = [Some((7, 3)), None];
+        for place in cases {
+            let steps: Vec<Step> = vec![
+                Box::new(|text: &str| Ok(format!("{text}\n\n"))),
+                Box::new(move |_: &str| {
+                    Err(Rejection {
+                        position: Position::Placed(
+                            place.map(|(line, column)| LineColumn { line, column }),
+                        ),
+                        message: "bad".to_owned(),
+                    })
+                }),
+            ];
+
+            let composed = compose(steps)("a");
+
+            assert_eq!(
+                composed,
+                Err(Located {
+                    line_column: place.map(|(line, column)| LineColumn { line, column }),
+                    message: "bad".to_owned(),
+                }),
+                "{place:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn when_rejection_from_with_any_located_rejection_then_returns_its_placed_position_with_its_message()
      {
         let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
             Some(
@@ -291,29 +387,31 @@ mod tests {
             )
         });
         let cases = seeds.take(64).map(|seed| {
-            let line = (seed >> 48) as usize + 1;
-            let column = (seed >> 32 & 0xffff) as usize + 1;
+            let line_column = (seed % 3 != 0).then(|| LineColumn {
+                line: (seed >> 48) as usize + 1,
+                column: (seed >> 32 & 0xffff) as usize + 1,
+            });
             let message: String = (0..seed % 24)
                 .filter_map(|i| char::from_u32((seed >> (i % 40) & 0x7ff) as u32 + 0x20))
                 .collect();
-            (line, column, message)
+            (line_column, message)
         });
-        for (line, column, message) in cases {
-            let located = Located {
-                line,
-                column,
+        for (line_column, message) in cases {
+            let expected = Rejection {
+                position: Position::Placed(line_column.as_ref().map(|at| LineColumn {
+                    line: at.line,
+                    column: at.column,
+                })),
                 message: message.clone(),
+            };
+            let located = Located {
+                line_column,
+                message,
             };
 
             let rejection = Rejection::from(located);
 
-            assert_eq!(
-                rejection,
-                Rejection {
-                    position: Position::LineColumn { line, column },
-                    message,
-                },
-            );
+            assert_eq!(rejection, expected);
         }
     }
 
@@ -343,8 +441,10 @@ mod tests {
             (
                 "class A { /* open",
                 Err(Located {
-                    line: 1,
-                    column: 11,
+                    line_column: Some(LineColumn {
+                        line: 1,
+                        column: 11,
+                    }),
                     message: "unclosed comment".to_owned(),
                 }),
             ),
@@ -363,11 +463,11 @@ mod tests {
                 "class A {\r\n  int x; // c\r\n}",
                 Ok("class A {\r\n  int x; // c\r\n}".to_owned()),
             ),
-            ("class A { int x = 1 }", Err((1, 20))),
+            ("class A { int x = 1 }", Err(Some((1, 20)))),
         ];
         for (source, expected) in cases {
-            let formatted =
-                Profile::CstRoundtrip.pipeline()(source).map_err(|r| (r.line, r.column));
+            let formatted = Profile::CstRoundtrip.pipeline()(source)
+                .map_err(|r| r.line_column.map(|at| (at.line, at.column)));
 
             assert_eq!(formatted, expected, "{source:?}");
         }
@@ -385,36 +485,40 @@ mod tests {
                 "import a.B;\r\nclass A{B b;}\r\n",
                 Ok("import a.B;\n\nclass A {\n  B b;\n}\n".to_owned()),
             ),
-            ("class A { int \\u0061b; }\n", Err((1, 11))),
+            ("class A { int \\u0061b; }\n", Err(Some((1, 11)))),
             (
                 "class A {\n  @Deprecated\n  void\n      \\u006d() {}\n}\n",
-                Err((3, 3)),
+                Err(Some((3, 3))),
             ),
-            ("class A {\n  int x;\n  st\\u0061tic {}\n}\n", Err((3, 3))),
+            (
+                "class A {\n  int x;\n  st\\u0061tic {}\n}\n",
+                Err(Some((3, 3))),
+            ),
             (
                 "class A {\n  @Deprecated\n  @Ov\\u0065rride\n  void m() {}\n}\n",
-                Err((3, 3)),
+                Err(Some((3, 3))),
             ),
             (
                 "import a.B;\nimport \\u0063.D;\n\nclass A {\n  B b;\n  D d;\n}\n",
-                Err((2, 1)),
+                Err(Some((2, 1))),
             ),
             (
                 "class A {\n  @S(x = 1,\n      \\u0079 = 2)\n  int a;\n}\n",
-                Err((3, 7)),
+                Err(Some((3, 7))),
             ),
-            ("class A<T,\n    \\u0055> {}\n", Err((2, 5))),
+            ("class A<T,\n    \\u0055> {}\n", Err(Some((2, 5)))),
             (
                 "class A {\n  void m(int a,\n      fin\\u0061l int b) {}\n}\n",
-                Err((3, 7)),
+                Err(Some((3, 7))),
             ),
             ("class A {}\r", Ok("class A {}\n".to_owned())),
-            ("class A {", Err((1, 10))),
-            ("class A {\r\nvoid é;\r\n}\r\n", Err((2, 7))),
-            ("class A {\r\n\r\n\r\n  int x = 1 }", Err((4, 12))),
+            ("class A {", Err(Some((1, 10)))),
+            ("class A {\r\nvoid é;\r\n}\r\n", Err(Some((2, 7)))),
+            ("class A {\r\n\r\n\r\n  int x = 1 }", Err(Some((4, 12)))),
         ];
         for (source, expected) in cases {
-            let formatted = Profile::Gjf.pipeline()(source).map_err(|r| (r.line, r.column));
+            let formatted = Profile::Gjf.pipeline()(source)
+                .map_err(|r| r.line_column.map(|at| (at.line, at.column)));
 
             assert_eq!(formatted, expected, "{source:?}");
         }
@@ -428,7 +532,7 @@ mod tests {
                 "import b.B;\r\nimport a.A;\r\nclass A {}\r\n",
                 Ok("import a.A;\nimport b.B;\nclass A {}\n".to_owned()),
             ),
-            (Profile::ImportOrder, "  ", Err((1, 1))),
+            (Profile::ImportOrder, "  ", Err(Some((1, 1)))),
             (
                 Profile::UnusedImports,
                 "import a.B;\r\nclass A {}\r\n",
@@ -437,7 +541,7 @@ mod tests {
             (
                 Profile::UnusedImports,
                 "import a.B;\nclass A {",
-                Err((2, 10)),
+                Err(Some((2, 10))),
             ),
             (
                 Profile::Toggle,
@@ -452,7 +556,7 @@ mod tests {
                         .to_owned(),
                 ),
             ),
-            (Profile::GjfReflow, "class A {", Err((1, 10))),
+            (Profile::GjfReflow, "class A {", Err(Some((1, 10)))),
             (
                 Profile::Gjf,
                 include_str!("../tests/fixtures/gjf/expr-tabular-array-creation-rows/input.java"),
@@ -463,7 +567,8 @@ mod tests {
             ),
         ];
         for (profile, source, expected) in cases {
-            let formatted = profile.pipeline()(source).map_err(|r| (r.line, r.column));
+            let formatted = profile.pipeline()(source)
+                .map_err(|r| r.line_column.map(|at| (at.line, at.column)));
 
             assert_eq!(formatted, expected, "{source:?}");
         }
@@ -518,22 +623,23 @@ mod tests {
 
     #[test]
     fn when_padded_cell_with_a_rejecting_pass_then_returns_the_rejection() {
-        let rejected = Located {
-            line: 1,
-            column: 1,
-            message: "bad".to_owned(),
-        };
-        let format = |text: &str| match text {
-            "a" => Ok("b".to_owned()),
-            _ => Err(Located {
-                line: 1,
-                column: 1,
+        let cases = [Some((1, 1)), None];
+        for place in cases {
+            let rejected = Located {
+                line_column: place.map(|(line, column)| LineColumn { line, column }),
                 message: "bad".to_owned(),
-            }),
-        };
+            };
+            let format = |text: &str| match text {
+                "a" => Ok("b".to_owned()),
+                _ => Err(Located {
+                    line_column: place.map(|(line, column)| LineColumn { line, column }),
+                    message: "bad".to_owned(),
+                }),
+            };
 
-        let canonical = padded_cell(format)("a");
+            let canonical = padded_cell(format)("a");
 
-        assert_eq!(canonical, Err(rejected));
+            assert_eq!(canonical, Err(rejected), "{place:?}");
+        }
     }
 }
