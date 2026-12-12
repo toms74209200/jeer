@@ -20,7 +20,7 @@ use crate::parser::operators::{
     resolve,
 };
 use crate::parser::patterns::{Components, Pattern};
-use crate::parser::recovered::{Applied, Looped, Named, Recovered, Selector, Tail};
+use crate::parser::recovered::{Applied, Looped, Named, Recovered, Selector, Supered, Tail};
 use crate::parser::selectors::{
     Call, Dotted, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest, Segment,
     Select, SuperSuffix,
@@ -134,14 +134,38 @@ fn term(term: &Term, decoded: &Translated) -> Result<String, Unprinted> {
         }),
         Term::Logged(tail) => String::try_from(Tailed("(ERROR)".to_owned(), tail, decoded)),
         Term::Qualified(qualified, tail) => {
-            let printed = qualified.segments.iter().fold(
-                decoded.decoded(qualified.name.token.start, qualified.name.token.end),
-                |printed, segment| format!("{printed}.{}", named(segment, decoded)),
-            );
-            let printed = match &qualified.looped {
-                Looped::Open => printed,
-                Looped::Super(suffix) => format!("{printed}.super.{}", named(suffix, decoded)),
+            let name = decoded.decoded(qualified.name.token.start, qualified.name.token.end);
+            let printed = match qualified.segments.split_last() {
+                None => name,
+                Some((last, segments)) => format!(
+                    "{}.{}{}",
+                    segments.iter().fold(name, |printed, segment| format!(
+                        "{printed}.{}",
+                        named(segment, decoded)
+                    )),
+                    match &qualified.looped {
+                        Looped::Called(arguments, _) => explicit(arguments.as_ref(), decoded)?,
+                        Looped::Open | Looped::Super(_) => String::new(),
+                    },
+                    named(last, decoded)
+                ),
             };
+            let printed = match &qualified.looped {
+                Looped::Open => Ok(printed),
+                Looped::Called(_, call) => applied(printed, call, recovered, decoded),
+                Looped::Super(Supered::Called(call)) => {
+                    applied(format!("{printed}.super"), call, recovered, decoded)
+                }
+                Looped::Super(Supered::Selected(suffix, None)) => {
+                    Ok(format!("{printed}.super.{}", named(suffix, decoded)))
+                }
+                Looped::Super(Supered::Selected(suffix, Some(call))) => applied(
+                    format!("{printed}.super.{}", named(suffix, decoded)),
+                    call,
+                    recovered,
+                    decoded,
+                ),
+            }?;
             String::try_from(Tailed(printed, tail, decoded))
         }
         Term::Parenthesized(expression, tail) => recovered(expression, NO_PREC, decoded)

@@ -18,7 +18,7 @@ pub(super) enum Term {
     Read(Operand),
     Prefixed(Lexeme, Box<Term>),
     Logged(Tail),
-    Qualified(IdentLoop, Tail),
+    Qualified(Box<IdentLoop>, Tail),
     Parenthesized(Box<Expression>, Tail),
     Erroneous,
 }
@@ -183,7 +183,9 @@ impl Grammar for ReadGrammar {
         match UNARY.run(input) {
             Ok((operand, rest)) => Ok((Term::Read(operand), rest)),
             Err(failure) => match Seq(RecoveredQualident, Recovering).run(input) {
-                Ok(((qualified, tail), rest)) => Ok((Term::Qualified(qualified, tail), rest)),
+                Ok(((qualified, tail), rest)) => {
+                    Ok((Term::Qualified(Box::new(qualified), tail), rest))
+                }
                 Err(_) => Err(failure),
             },
         }
