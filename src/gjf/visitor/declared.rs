@@ -1,12 +1,13 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
 use super::declarations::{Declaration, NODE};
+use super::ends::{named_end, type_end};
 use super::types::{annotated_start, base_start};
 use super::{
     CLOSE, Direction, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO,
 };
 use crate::lexer::token::Token;
-use crate::parser::grammar::Lexeme;
+use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::{Referenced, TestedType, TypeRest};
 use crate::parser::modifiers::{Annotation, Modifier};
 use crate::parser::syntax::{Node, NodeKind};
@@ -100,6 +101,37 @@ impl<'a> DeclaredHead<'a> {
     pub(super) fn start(self) -> &'a Token {
         match self {
             DeclaredHead::Type(ty) | DeclaredHead::Tested { ty, .. } => base_start(&ty.base),
+        }
+    }
+
+    pub(super) fn end(self) -> &'a Token {
+        let (ty, arguments, selected, bracketed) = match self {
+            DeclaredHead::Type(ty) => (ty, None, None, None),
+            DeclaredHead::Tested {
+                ty,
+                arguments,
+                rest,
+            } => (ty, arguments, rest.selected.last(), rest.bracketed.as_ref()),
+        };
+        match (bracketed, selected, arguments) {
+            (Some(bracketed), ..) => {
+                &bracketed
+                    .dimensions
+                    .last()
+                    .unwrap_or(&bracketed.first)
+                    .close
+                    .token
+            }
+            (None, Some(selected), _) => named_end(&selected.name, selected.arguments.as_ref()),
+            (
+                None,
+                None,
+                Some(TypeArguments {
+                    close: Closing::Whole(close) | Closing::Split(close),
+                    ..
+                }),
+            ) => &close.token,
+            (None, None, None) => type_end(ty),
         }
     }
 

@@ -2,6 +2,7 @@ mod annotations;
 mod arrays;
 mod declarations;
 mod declared;
+mod ends;
 mod expressions;
 mod lambdas;
 mod operators;
@@ -196,8 +197,7 @@ impl<'a> Visitor<'a> {
         Ok((start, end))
     }
 
-    fn actual_size(&self, node: &Node) -> Result<usize, Unformatted> {
-        let (start, end) = self.span(node)?;
+    fn actual_size(&self, (start, end): (usize, usize)) -> Result<usize, Unformatted> {
         let tokens = &self.builder.input.tokens;
         let first = tokens.partition_point(|token| token.tok.position <= start);
         let last = tokens.partition_point(|token| token.tok.position < end);
