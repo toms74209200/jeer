@@ -1610,43 +1610,48 @@ impl<'a> Visitor<'a> {
         &mut self,
         dimensions: impl IntoIterator<Item = &'a Dimension>,
     ) -> Result<(), Unformatted> {
-        let mut annotated = dimensions
+        let annotated = dimensions
             .into_iter()
             .filter(|dimension| !dimension.annotations.is_empty());
-        let mut bracket_break = FILL;
-        loop {
-            let input = self.builder.input;
-            match input
-                .tokens
-                .get(self.builder.next)
-                .map(|next| next.tok.text.as_str())
-            {
-                Some("@") => match annotated.next() {
-                    Some(dimension) => {
-                        self.builder.add(FILL_SPACE)?;
-                        for (index, annotation) in dimension.annotations.iter().enumerate() {
-                            if index > 0 {
-                                self.builder.add(FILL_SPACE)?;
-                            }
-                            self.typed_annotation(annotation)?;
+        self.dimension_tokens(FILL, annotated)
+    }
+
+    fn dimension_tokens(
+        &mut self,
+        bracket_break: Op<'static>,
+        mut annotated: impl Iterator<Item = &'a Dimension>,
+    ) -> Result<(), Unformatted> {
+        let input = self.builder.input;
+        match input
+            .tokens
+            .get(self.builder.next)
+            .map(|next| next.tok.text.as_str())
+        {
+            Some("@") => match annotated.next() {
+                Some(dimension) => {
+                    self.builder.add(FILL_SPACE)?;
+                    for (index, annotation) in dimension.annotations.iter().enumerate() {
+                        if index > 0 {
+                            self.builder.add(FILL_SPACE)?;
                         }
-                        bracket_break = FILL_SPACE;
+                        self.typed_annotation(annotation)?;
                     }
-                    None => return Ok(()),
-                },
-                Some("[") => {
-                    self.builder
-                        .add(std::mem::replace(&mut bracket_break, FILL))?;
-                    for bracket in ["[", "]"] {
-                        self.builder.add(Op::Token {
-                            text: bracket,
-                            comments_indent: ZERO,
-                            trailing: None,
-                        })?;
-                    }
+                    self.dimension_tokens(FILL_SPACE, annotated)
                 }
-                _ => return Ok(()),
+                None => Ok(()),
+            },
+            Some("[") => {
+                self.builder.add(bracket_break)?;
+                for bracket in ["[", "]"] {
+                    self.builder.add(Op::Token {
+                        text: bracket,
+                        comments_indent: ZERO,
+                        trailing: None,
+                    })?;
+                }
+                self.dimension_tokens(FILL, annotated)
             }
+            _ => Ok(()),
         }
     }
 
