@@ -250,18 +250,33 @@ impl<'a> From<&'a Member> for BodyMember<'a> {
 
 enum UnitItem<'a> {
     Member(BodyMember<'a>),
-    Emitted(&'a Item),
+    Emitted(Emitted<'a>),
 }
 
-fn unit_item(implicit: bool, item: &Item) -> UnitItem<'_> {
+enum Emitted<'a> {
+    Import(&'a Lexeme, &'a Import),
+    Declaration(&'a TypeDeclaration),
+    Module(&'a Module),
+}
+
+fn unit_item(implicit: bool, item: &Item) -> Option<UnitItem<'_>> {
     match (implicit, item) {
-        (true, Item::Empty(semicolon)) => UnitItem::Member(BodyMember::Empty(semicolon)),
-        (true, Item::Declaration(declaration)) => UnitItem::Member(BodyMember::Type(declaration)),
-        (_, Item::Member(member)) => UnitItem::Member(match &**member {
+        (true, Item::Empty(semicolon)) => Some(UnitItem::Member(BodyMember::Empty(semicolon))),
+        (false, Item::Empty(_)) => None,
+        (true, Item::Declaration(declaration)) => {
+            Some(UnitItem::Member(BodyMember::Type(declaration)))
+        }
+        (false, Item::Declaration(declaration)) => {
+            Some(UnitItem::Emitted(Emitted::Declaration(declaration)))
+        }
+        (_, Item::Member(member)) => Some(UnitItem::Member(match &**member {
             Member::Method(method) => BodyMember::Method(method, Appended::Twice),
             member => BodyMember::from(member),
-        }),
-        (_, _) => UnitItem::Emitted(item),
+        })),
+        (_, Item::Import { keyword, body }) => {
+            Some(UnitItem::Emitted(Emitted::Import(keyword, body)))
+        }
+        (_, Item::Module(module)) => Some(UnitItem::Emitted(Emitted::Module(module))),
     }
 }
 
@@ -290,9 +305,12 @@ impl<'a> Visitor<'a> {
             .map(|(index, (item, node))| (index, item, node))
             .collect();
         let mut members: Vec<(BodyMember<'a>, &'a Node)> = Vec::new();
-        let mut emitted: Vec<(usize, &'a Item, &'a Node)> = Vec::new();
-        for &(index, item, node) in &items {
-            match unit_item(implicit, item) {
+        let mut emitted: Vec<(usize, Emitted<'a>, &'a Node)> = Vec::new();
+        let classified = items.iter().filter_map(|&(index, item, node)| {
+            unit_item(implicit, item).map(|classified| (index, classified, node))
+        });
+        for (index, classified, node) in classified {
+            match classified {
                 UnitItem::Member(member) => members.push((member, node)),
                 UnitItem::Emitted(item) => emitted.push((index, item, node)),
             }
@@ -300,7 +318,7 @@ impl<'a> Visitor<'a> {
         for (index, item, node) in emitted {
             let after_first = packaged > 0 || index > 0;
             match item {
-                Item::Import { keyword, body } => {
+                Emitted::Import(keyword, body) => {
                     let after_import =
                         index > 0 && matches!(typed.items[index - 1], Item::Import { .. });
                     if after_first && !after_import {
@@ -309,19 +327,18 @@ impl<'a> Visitor<'a> {
                     self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                     self.import(keyword, body)?;
                 }
-                Item::Declaration(declaration) => {
+                Emitted::Declaration(declaration) => {
                     if after_first {
                         self.builder.add(Op::BlankLine(BlankLine::Yes))?;
                     }
                     self.type_declaration(declaration, node)?;
                 }
-                Item::Module(module) => {
+                Emitted::Module(module) => {
                     if after_first {
                         self.builder.add(Op::BlankLine(BlankLine::Yes))?;
                     }
                     self.module_declaration(module, node)?;
                 }
-                _ => return Err(Unformatted::Deferred),
             }
             self.builder.add(FORCED)?;
         }
@@ -3400,5 +3417,33 @@ impl<'a> Visitor<'a> {
             self.token(close, ZERO, None)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unit_item;
+    use crate::parser::compilation_unit::Item;
+
+    #[test]
+    fn when_unit_item_with_a_semicolon_beside_declarations_then_returns_nothing() {
+        let sources = [
+            "class A {}\n;\n",
+            ";\nclass A {}\n",
+            "import a.B;\n;\nclass A {}\n",
+        ];
+        for source in sources {
+            let unit = crate::parser::parse(source).expect("the source parses");
+
+            let classified: Vec<&str> = unit
+                .unit
+                .items
+                .iter()
+                .filter(|item| matches!(item, Item::Empty(_)))
+                .map(|item| unit_item(false, item).map_or("dropped", |_| "kept"))
+                .collect();
+
+            assert_eq!(classified, ["dropped"], "{source}");
+        }
     }
 }
