@@ -564,6 +564,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
             let Ok((Target::Type(tested), _)) = TypeTestTarget.run(input) else {
@@ -618,6 +619,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
             let Ok((Target::Binding(tested, _), _)) = TypeTestTarget.run(input) else {
@@ -1193,9 +1195,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(Expression)
-                .map(|read| parser.weave(Tree::from(read)).to_string());
+            let result = parser.read(Expression).map(|read| {
+                parser
+                    .weave(Tree::from(read), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,
@@ -1729,9 +1733,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(Expression)
-                .map(|read| parser.weave(Tree::from(read)).to_string());
+            let result = parser.read(Expression).map(|read| {
+                parser
+                    .weave(Tree::from(read), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,

@@ -23,6 +23,7 @@ pub(super) fn yielding(input: Input) -> Yielding {
         pos: input.pos,
         raw: 0,
         split: input.split,
+        severed: input.severed,
     };
     match parser.kind(1) {
         TokenKind::Punct(
@@ -518,9 +519,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(BlockGrammar)
-                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+            let result = parser.read(BlockGrammar).map(|block| {
+                parser
+                    .weave(project(Construct::Block(block)), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,

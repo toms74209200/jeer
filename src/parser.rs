@@ -30,9 +30,10 @@ use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node};
 use crate::pipeline;
-use grammar::{Failure, Grammar, Input, Lexeme};
+use grammar::{Failure, Grammar, Input, Lexeme, Severed};
 use literals::Overflow;
 use projection::{Piece, Tree};
+use std::cell::RefCell;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Diagnostic {
@@ -70,6 +71,7 @@ struct Scanned {
     significant: Vec<usize>,
     lexemes: Vec<Lexeme>,
     closing: Vec<Option<usize>>,
+    severed: RefCell<Vec<Severed>>,
 }
 
 #[derive(Clone, Copy)]
@@ -80,6 +82,7 @@ struct Scan<'a> {
     significant: &'a [usize],
     lexemes: &'a [Lexeme],
     closing: &'a [Option<usize>],
+    severed: &'a RefCell<Vec<Severed>>,
     pushback: grammar::PushBack,
     pushed: Option<usize>,
 }
@@ -89,19 +92,52 @@ struct Parser<'a> {
     pos: usize,
     raw: usize,
     split: Option<Token>,
+    severed: Option<usize>,
 }
 
 pub struct Unit {
     pub(crate) unit: compilation_unit::CompilationUnit,
     scanned: Scanned,
+    severed: Option<usize>,
     pub text: Translated,
+}
+
+impl Unit {
+    pub fn tokens(&self) -> Vec<Token> {
+        let log = self.scanned.severed.borrow();
+        let severed: Vec<&Severed> = std::iter::successors(self.severed, |&at| log[at].earlier)
+            .map(|at| &log[at])
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let raw = |cut: &&Severed| self.scanned.significant[cut.piece.at];
+        self.scanned
+            .tokens
+            .iter()
+            .enumerate()
+            .flat_map(|(index, token)| {
+                let start = severed.partition_point(|cut| raw(cut) < index);
+                let end = severed.partition_point(|cut| raw(cut) <= index);
+                match &severed[start..end] {
+                    [] => vec![*token],
+                    cuts @ [.., last] => cuts
+                        .iter()
+                        .map(|cut| cut.piece.token)
+                        .chain([last.rest])
+                        .collect(),
+                }
+            })
+            .collect()
+    }
 }
 
 impl From<&Unit> for Node {
     fn from(unit: &Unit) -> Self {
+        let tokens = unit.tokens();
         let mut parser = Parser::from(&unit.scanned);
-        let Node { kind, children } = parser.weave(Tree::from(unit.unit.clone()));
-        let rest = unit.scanned.tokens.get(parser.raw..).unwrap_or_default();
+        let Node { kind, children } = parser.weave(Tree::from(unit.unit.clone()), &tokens);
+        let rest = tokens.get(parser.raw..).unwrap_or_default();
         Node {
             kind,
             children: children
@@ -114,10 +150,13 @@ impl From<&Unit> for Node {
 
 pub fn parse(source: &str) -> Result<Unit, ParseError> {
     let (scanned, text) = Scanned::new(source)?;
-    let unit = Parser::from(&scanned).read(compilation_unit::CompilationUnitGrammar)?;
+    let mut parser = Parser::from(&scanned);
+    let unit = parser.read(compilation_unit::CompilationUnitGrammar)?;
+    let severed = parser.severed;
     Ok(Unit {
         unit,
         scanned,
+        severed,
         text,
     })
 }
@@ -132,12 +171,14 @@ impl<'a> From<&'a Scanned> for Parser<'a> {
                 significant: &scanned.significant,
                 lexemes: &scanned.lexemes,
                 closing: &scanned.closing,
+                severed: &scanned.severed,
                 pushback: grammar::PushBack::Refused,
                 pushed: None,
             },
             pos: 0,
             raw: 0,
             split: None,
+            severed: None,
         }
     }
 }
@@ -184,6 +225,7 @@ impl Scanned {
             significant,
             lexemes,
             closing,
+            severed: RefCell::new(Vec::new()),
         };
         Ok((scanned, text))
     }
@@ -220,6 +262,7 @@ impl Parser<'_> {
             scan: self.scan,
             pos: self.pos,
             split: self.split,
+            severed: self.severed,
             overflow: Overflow::Failing,
         };
         match grammar.run(input) {
@@ -227,17 +270,18 @@ impl Parser<'_> {
                 self.scan = rest.scan;
                 self.pos = rest.pos;
                 self.split = rest.split;
+                self.severed = rest.severed;
                 Ok(output)
             }
             Err(failure) => Err(self.scan.error(failure)),
         }
     }
 
-    fn weave(&mut self, tree: Tree) -> Node {
+    fn weave(&mut self, tree: Tree, tokens: &[Token]) -> Node {
         let children = tree
             .children
             .into_iter()
-            .flat_map(|piece| self.thread(piece))
+            .flat_map(|piece| self.thread(piece, tokens))
             .collect();
         Node {
             kind: tree.kind,
@@ -245,31 +289,19 @@ impl Parser<'_> {
         }
     }
 
-    fn thread(&mut self, piece: Piece) -> Vec<Element> {
+    fn thread(&mut self, piece: Piece, tokens: &[Token]) -> Vec<Element> {
         match piece {
             Piece::Token(lexeme) => {
-                let index = self.scan.significant[lexeme.at];
-                let woven = self.scan.tokens[self.raw..index]
+                let end = tokens.partition_point(|token| token.start <= lexeme.token.start);
+                let woven = tokens[self.raw..end]
                     .iter()
                     .copied()
-                    .chain([lexeme.token])
                     .map(Element::Token)
                     .collect();
-                self.raw = index + 1;
+                self.raw = end;
                 woven
             }
-            Piece::Split(lexeme) => {
-                let index = self.scan.significant[lexeme.at];
-                let woven = self.scan.tokens[self.raw..index]
-                    .iter()
-                    .copied()
-                    .chain([lexeme.token])
-                    .map(Element::Token)
-                    .collect();
-                self.raw = index;
-                woven
-            }
-            Piece::Tree(tree) => vec![Element::Node(self.weave(tree))],
+            Piece::Tree(tree) => vec![Element::Node(self.weave(tree, tokens))],
         }
     }
 }
@@ -750,7 +782,7 @@ mod tests {
         let mut parser = Parser::from(&scanned);
         parser.raw = 1;
 
-        let woven = Element::Node(parser.weave(tree));
+        let woven = Element::Node(parser.weave(tree, &tokens));
 
         assert_eq!(
             (woven, parser.raw),
@@ -773,6 +805,104 @@ mod tests {
                 6,
             )
         );
+    }
+
+    #[test]
+    fn when_tokens_with_nested_type_arguments_then_returns_each_closing_greater_than_alone() {
+        let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
+            Some(
+                s.wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407),
+            )
+        });
+        let shapes: [&[&str]; 9] = [
+            &["T", "f", ";"],
+            &[
+                "T", "f", ";", "int", "g", "=", "a", ">>", "b", ">>>", "c", ";",
+            ],
+            &["Object", "o", "=", "(", "T", ")", "y", ";"],
+            &["Object", "m", "=", "T", "::", "new", ";"],
+            &[
+                "T", "f", ";", "{", "a", ">>=", "1", ";", "a", ">>>=", "2", ";", "}",
+            ],
+            &[
+                "{", "a", ".", "@", "B", "(", "c", "=", "(", "T", ")", "d", ")", "C", ".", "e",
+                "(", ")", ";", "}",
+            ],
+            &[
+                "Object", "v", "=", "this", ".", "<", "T", ">", "m", "(", ")", ";",
+            ],
+            &["void", "m", "(", "T", "...", "x", ")", "{", "}"],
+            &[
+                "<", "U", "extends", "T", ">", "void", "m", "(", ")", "{", "}",
+            ],
+        ];
+        for seed in seeds.take(256) {
+            let depth = (seed % 4) as usize + 1;
+            let ty = std::iter::repeat_n(["List", "<"], depth)
+                .flatten()
+                .chain(["X"])
+                .chain(std::iter::repeat_n(">", depth));
+            let shape = shapes[(seed >> 8) as usize % shapes.len()];
+            let expected: Vec<&str> = ["class", "A", "{"]
+                .into_iter()
+                .chain(shape.iter().flat_map(|&text| match text {
+                    "T" => ty.clone().collect::<Vec<_>>(),
+                    _ => vec![text],
+                }))
+                .chain(["}"])
+                .collect();
+            let source = expected
+                .iter()
+                .enumerate()
+                .fold(String::new(), |text, (at, &token)| {
+                    let glued = at > 0 && token == ">" && expected[at - 1] == ">";
+                    let separator = match (glued, seed >> (16 + at % 40) & 1) {
+                        (true, 1) => "",
+                        (_, 1) => " ",
+                        _ => " /* c */ ",
+                    };
+                    text + separator + token
+                });
+            let unit = parse(&source).expect("the source parses");
+
+            let tokens = unit.tokens();
+
+            let texts: Vec<&str> = tokens
+                .iter()
+                .filter(|token| matches!(token.kind.class(), TokenClass::Significant))
+                .map(|token| &source[token.start..token.end])
+                .collect();
+            assert_eq!(texts, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_tokens_with_nested_type_arguments_then_returns_the_tokens_of_its_node() {
+        let seeds = std::iter::successors(Some(0x2545_f491_4f6c_dd1du64), |s| {
+            Some(
+                s.wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407),
+            )
+        });
+        for seed in seeds.take(64) {
+            let depth = (seed % 5) as usize + 1;
+            let closers: String = (0..depth)
+                .map(|at| match seed >> (8 + at) & 1 {
+                    1 => ">",
+                    _ => " >",
+                })
+                .collect();
+            let source = format!(
+                "class A {{ {}X{closers} f = a >> b; Object g = (List<List<X>>) c; }}",
+                "List<".repeat(depth)
+            );
+            let unit = parse(&source).expect("the source parses");
+
+            let tokens = unit.tokens();
+
+            assert_eq!(tokens, Node::from(&unit).tokens(), "{source}");
+        }
     }
 
     #[test]

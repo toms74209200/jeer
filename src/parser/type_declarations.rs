@@ -177,6 +177,7 @@ impl Grammar for TypeDeclarationGrammar {
             pos: after.pos,
             raw: 0,
             split: after.split,
+            severed: after.severed,
         };
         match (view.kind(0), view.text(0), view.kind(1)) {
             (TokenKind::Keyword(Keyword::Class), _, _) => {
@@ -280,6 +281,7 @@ fn permits(sealing: Sealing, input: Input<'_>) -> Ran<'_, Option<Clause<Qualifie
         pos: input.pos,
         raw: 0,
         split: input.split,
+        severed: input.severed,
     };
     match (view.kind(0), view.text(0), sealing) {
         (TokenKind::Identifier, "permits", Sealing::Unsealed) => {
@@ -640,6 +642,7 @@ fn placement(name: Lexeme, input: Input<'_>) -> Placement {
         pos: input.pos,
         raw: 0,
         split: input.split,
+        severed: input.severed,
     };
     let spelled = |lexeme: Lexeme| &input.scan.source[lexeme.token.start..lexeme.token.end];
     let record = matches!(
@@ -1393,6 +1396,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
 

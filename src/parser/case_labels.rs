@@ -57,6 +57,7 @@ pub(super) fn labels<'a>(allowing: Allowing, input: Input<'a>) -> Ran<'a, CaseLa
                 pos: after.pos,
                 raw: 0,
                 split: after.split,
+                severed: after.severed,
             };
             match (
                 &modified.1.0,
@@ -489,9 +490,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(BlockGrammar)
-                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+            let result = parser.read(BlockGrammar).map(|block| {
+                parser
+                    .weave(project(Construct::Block(block)), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,

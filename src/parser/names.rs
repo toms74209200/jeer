@@ -159,6 +159,7 @@ impl Grammar for UnboundMemberRef {
             pos: input.pos,
             raw: 0,
             split: input.split,
+            severed: input.severed,
         };
         match (parser.kind(0), unbound(&parser, 0, 0)) {
             (TokenKind::Punct(Punct::Lt), Unbound::Member) => Ok(((), input)),
@@ -655,9 +656,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(Expression)
-                .map(|read| parser.weave(Tree::from(read)).to_string());
+            let result = parser.read(Expression).map(|read| {
+                parser
+                    .weave(Tree::from(read), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,
@@ -683,7 +686,7 @@ mod tests {
             .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
             .map(|read| {
                 let tree = Tree::from(read);
-                Element::Node(parser.weave(tree))
+                Element::Node(parser.weave(tree, parser.scan.tokens))
             });
 
         assert_eq!(

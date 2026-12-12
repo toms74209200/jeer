@@ -365,7 +365,7 @@ impl Grammar for AnnotatedHead {
             true => Miss::Failed(failure),
             false => Miss::Declined,
         };
-        let ((name, mut class), _): ((Lexeme, Vec<Ended>), _) = Seq(
+        let ((name, mut class), read): ((Lexeme, Vec<Ended>), _) = Seq(
             Name,
             Many(Map(
                 Seq(
@@ -383,6 +383,11 @@ impl Grammar for AnnotatedHead {
             .ok_or(Miss::Declined)?;
         class.truncate(last + 1);
         let (pos, split) = class[last].1;
+        let severed = {
+            let log = input.scan.severed.borrow();
+            std::iter::successors(read.severed, |&at| log[at].earlier)
+                .find(|&at| log[at].piece.at < pos)
+        };
         let commit = |failure: Failure| {
             Miss::Failed(Failure {
                 committed: true,
@@ -393,6 +398,7 @@ impl Grammar for AnnotatedHead {
             .run(Input {
                 pos,
                 split,
+                severed,
                 ..input
             })
             .map_err(commit)?;
@@ -579,9 +585,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(Expression)
-                .map(|read| parser.weave(Tree::from(read)).to_string());
+            let result = parser.read(Expression).map(|read| {
+                parser
+                    .weave(Tree::from(read), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,
@@ -646,7 +654,11 @@ mod tests {
 
             let result = parser
                 .read(Assignment(STATEMENT_OPERAND, UNARY))
-                .map(|read| parser.weave(Tree::from(read)).to_string());
+                .map(|read| {
+                    parser
+                        .weave(Tree::from(read), parser.scan.tokens)
+                        .to_string()
+                });
 
             assert_eq!(
                 result,

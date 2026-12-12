@@ -9,7 +9,15 @@ pub(super) struct Input<'a> {
     pub(super) scan: Scan<'a>,
     pub(super) pos: usize,
     pub(super) split: Option<Token>,
+    pub(super) severed: Option<usize>,
     pub(super) overflow: Overflow<'a>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Severed {
+    pub(super) piece: Lexeme,
+    pub(super) rest: Token,
+    pub(super) earlier: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -295,6 +303,7 @@ impl Scan<'_> {
             scan: *self,
             pos: proposition.at,
             split: proposition.split,
+            severed: None,
             overflow: Overflow::Failing,
         }
         .current();
@@ -890,21 +899,33 @@ impl Grammar for Close {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Closing> {
         let greater = TokenKind::Punct(Punct::Gt);
         let rest = |kind: TokenKind, lexeme: Lexeme| {
+            let piece = Lexeme {
+                token: Token {
+                    kind: greater,
+                    start: lexeme.token.start,
+                    end: lexeme.token.start + 1,
+                },
+                at: lexeme.at,
+            };
+            let rest = Token {
+                kind,
+                start: lexeme.token.start + 1,
+                end: lexeme.token.end,
+            };
+            let severed = {
+                let mut log = input.scan.severed.borrow_mut();
+                log.push(Severed {
+                    piece,
+                    rest,
+                    earlier: input.severed,
+                });
+                log.len() - 1
+            };
             Ok((
-                Closing::Split(Lexeme {
-                    token: Token {
-                        kind: greater,
-                        start: lexeme.token.start,
-                        end: lexeme.token.start + 1,
-                    },
-                    at: lexeme.at,
-                }),
+                Closing::Split(piece),
                 Input {
-                    split: Some(Token {
-                        kind,
-                        start: lexeme.token.start + 1,
-                        end: lexeme.token.end,
-                    }),
+                    split: Some(rest),
+                    severed: Some(severed),
                     ..input
                 },
             ))
@@ -1661,6 +1682,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
 

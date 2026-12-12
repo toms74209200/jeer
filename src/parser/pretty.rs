@@ -1766,6 +1766,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
             let Ok((annotation, _)) = AnnotationGrammar.run(input) else {

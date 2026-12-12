@@ -1461,6 +1461,7 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
         pos: input.pos,
         raw: 0,
         split: input.split,
+        severed: input.severed,
     };
     let (flag, lexemes, rest) = match (parser.kind(0), parser.kind(1), sealing(&parser)) {
         (TokenKind::Punct(Punct::At), TokenKind::Keyword(Keyword::Interface), _) => {
@@ -1839,9 +1840,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(BlockGrammar)
-                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+            let result = parser.read(BlockGrammar).map(|block| {
+                parser
+                    .weave(project(Construct::Block(block)), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,
@@ -1871,6 +1874,7 @@ mod tests {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
                 split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
             let Ok((annotations, _)) = TopLevelAnnotations.run(input) else {

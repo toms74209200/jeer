@@ -187,6 +187,7 @@ fn sealing(input: Input) -> Sealing {
         pos: input.pos,
         raw: 0,
         split: input.split,
+        severed: input.severed,
     };
     let sealed = sealed_modifier(&parser)
         .map(|(sealed, next)| (parser.kind(next), parser.kind(next + 1), sealed));
@@ -368,7 +369,7 @@ fn tree_position(tree: &Tree, start: usize) -> usize {
                         kind: NodeKind::Arguments,
                         ..
                     }) => tree_position(arguments, start),
-                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => at,
+                Piece::Token(_) | Piece::Tree(_) => at,
             }),
         Tree {
             kind: NodeKind::ClassType,
@@ -384,14 +385,14 @@ fn tree_position(tree: &Tree, start: usize) -> usize {
                         kind: NodeKind::Annotation,
                         ..
                     }) => Some(tree_position(annotation, start)),
-                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => None,
+                Piece::Token(_) | Piece::Tree(_) => None,
             })
             .last()
             .unwrap_or(start),
         Tree { children, .. } => children
             .iter()
             .find_map(|piece| match piece {
-                Piece::Token(lexeme) | Piece::Split(lexeme) => Some(lexeme.at),
+                Piece::Token(lexeme) => Some(lexeme.at),
                 Piece::Tree(_) => None,
             })
             .unwrap_or(start),
@@ -525,6 +526,7 @@ impl Grammar for LocalStatement {
             pos: input.pos,
             raw: 0,
             split: input.split,
+            severed: input.severed,
         };
         let here = (input.pos, input.split);
         let refused = |message: Message, (at, split): Spot| Failure {
@@ -1130,9 +1132,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(BlockGrammar)
-                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+            let result = parser.read(BlockGrammar).map(|block| {
+                parser
+                    .weave(project(Construct::Block(block)), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,
@@ -1301,9 +1305,11 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(BlockGrammar)
-                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+            let result = parser.read(BlockGrammar).map(|block| {
+                parser
+                    .weave(project(Construct::Block(block)), parser.scan.tokens)
+                    .to_string()
+            });
 
             assert_eq!(
                 result,
