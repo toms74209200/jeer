@@ -25,11 +25,12 @@ use crate::parser::instanceof::{
     Bracketed, Referenced, Selected as TypeSelected, Target, Tested, TestedType, TypeRest,
 };
 use crate::parser::lambdas::{
-    Body as LambdaBody, Explicit as ExplicitParameter, Lambda, Parameters as LambdaParameters,
+    Body as LambdaBody, Enclosed, Explicit as ExplicitParameter, Implicit, Lambda,
+    Parameters as LambdaParameters,
 };
 use crate::parser::modifiers::{
-    Annotation, AnnotationArguments, Argument as AnnotationArgument, ElementValue,
-    Elements as ElementValues, Modifier, Modifiers,
+    Annotation, AnnotationArguments, Argument as AnnotationArgument, Arguments as AnnotationList,
+    ElementValue, Elements as ElementValues, Modifier, Modifiers,
 };
 use crate::parser::names::{BasicTerm, Named, Read, Typed};
 use crate::parser::operators::{Assigned, Conditioned, Operand, Operation};
@@ -116,12 +117,32 @@ impl Requested for Annotation {
     fn requests(&self, context: &Context) -> Vec<Request> {
         match &self.arguments {
             AnnotationArguments::Bare => Vec::new(),
-            AnnotationArguments::Closed(arguments) => arguments
-                .listed
-                .iter()
-                .flat_map(|(first, rest)| {
-                    std::iter::once(first).chain(rest.iter().map(|(_, argument)| argument))
-                })
+            AnnotationArguments::Closed(AnnotationList {
+                listed: None,
+                close,
+                ..
+            }) => {
+                let start = self
+                    .name
+                    .rest
+                    .last()
+                    .map_or(&self.name.first, |(_, name)| name)
+                    .token
+                    .end;
+                match context
+                    .comments
+                    .iter()
+                    .any(|comment| (start..close.token.end).contains(comment))
+                {
+                    true => Vec::new(),
+                    false => vec![Request::Range(start, close.token.end)],
+                }
+            }
+            AnnotationArguments::Closed(AnnotationList {
+                listed: Some((first, rest)),
+                ..
+            }) => std::iter::once(first)
+                .chain(rest.iter().map(|(_, argument)| argument))
                 .flat_map(|argument| argument.requests(context))
                 .collect(),
             AnnotationArguments::Unclosed(arguments) => arguments
@@ -1126,7 +1147,27 @@ impl Requested for Lambda {
             LambdaBody::Block(block) => block.requests(context),
             LambdaBody::Expression(expression) => expression.requests(context),
         };
-        [parameters, body].concat()
+        let parentheses = match &self.parameters {
+            LambdaParameters::Implicit(Enclosed {
+                open,
+                listed: (Implicit { name: Some(_) }, rest),
+                close,
+            }) if rest.is_empty()
+                && !context
+                    .comments
+                    .iter()
+                    .any(|comment| (open.token.start..close.token.end).contains(comment)) =>
+            {
+                vec![
+                    Request::Range(open.token.start, open.token.end),
+                    Request::Range(close.token.start, close.token.end),
+                ]
+            }
+            LambdaParameters::Single(_)
+            | LambdaParameters::Implicit(_)
+            | LambdaParameters::Explicit(_) => Vec::new(),
+        };
+        [parameters, body, parentheses].concat()
     }
 }
 
@@ -1572,9 +1613,8 @@ impl Requested for TypeRest {
 
 impl Requested for TypeSelected {
     fn requests(&self, context: &Context) -> Vec<Request> {
-        self.annotations
+        self.type_annotations
             .iter()
-            .chain(&self.type_annotations)
             .flat_map(|annotation| annotation.requests(context))
             .chain(
                 self.arguments
@@ -2005,6 +2045,72 @@ mod tests {
             "class C { List<@B(g(() -> { ; })) ? extends @B(g(() -> { ; })) D> a; List<?> b; List<D<E>.@B(g(() -> { ; })) F<@B(g(() -> { ; })) G>> c; List<D @B(g(() -> { ; })) []> d; @B(g(() -> { ; })) int e; }\n",
             "class C { List<@B(g(() -> {})) ? extends @B(g(() -> {})) D> a; List<?> b; List<D<E>.@B(g(() -> {})) F<@B(g(() -> {})) G>> c; List<D @B(g(() -> {})) []> d; @B(g(() -> {})) int e; }\n",
         )];
+        for (source, expected) in cases {
+            let unit = parser::parse(source).ok();
+
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+
+            assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_ast_cleanups_with_annotation_arguments_then_returns_only_uncommented_empty_ones_dropped()
+     {
+        let cases = [
+            ("@B class A {}\n", "@B class A {}\n"),
+            ("@B() class A {}\n", "@B class A {}\n"),
+            ("@a.B() class A {}\n", "@a.B class A {}\n"),
+            ("@a.B(/* c */) class A {}\n", "@a.B(/* c */) class A {}\n"),
+            ("@B(1) class A {}\n", "@B(1) class A {}\n"),
+            ("@B(v = @C()) class A {}\n", "@B(v = @C) class A {}\n"),
+            (
+                "class A { List<int[].x @B(g(() -> { ; })) .y> v; }\n",
+                "class A { List<int[].x @B(g(() -> { ; })) .y> v; }\n",
+            ),
+            (
+                "class A { List<int[].x . @B() y> v; }\n",
+                "class A { List<int[].x . @B y> v; }\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let unit = parser::parse(source).ok();
+
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+
+            assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_ast_cleanups_with_lambda_parameters_then_returns_one_implicit_parameter_unparenthesized()
+     {
+        let cases = [
+            (
+                "class A { Object o = f((x) -> x); }\n",
+                "class A { Object o = f(x -> x); }\n",
+            ),
+            (
+                "class A { Object o = f((_) -> 1); }\n",
+                "class A { Object o = f(_ -> 1); }\n",
+            ),
+            (
+                "class A { Object o = f(x -> x); }\n",
+                "class A { Object o = f(x -> x); }\n",
+            ),
+            (
+                "class A { Object o = f((a, b) -> a); }\n",
+                "class A { Object o = f((a, b) -> a); }\n",
+            ),
+            (
+                "class A { Object o = f((x /* c */) -> x); }\n",
+                "class A { Object o = f((x /* c */) -> x); }\n",
+            ),
+            (
+                "class A { Object o = f((int x) -> x); }\n",
+                "class A { Object o = f((int x) -> x); }\n",
+            ),
+        ];
         for (source, expected) in cases {
             let unit = parser::parse(source).ok();
 

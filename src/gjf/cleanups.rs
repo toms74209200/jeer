@@ -1,10 +1,9 @@
 use super::builder::Unformatted;
 use super::input;
 use crate::lexer::identifier::{self, CharClass};
-use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
+use crate::lexer::token::{Punct, TokenKind};
 use crate::lexer::{self};
 use crate::parser::Unit;
-use crate::parser::syntax::{Element, Node, NodeKind};
 use requested::Requested;
 
 mod requested;
@@ -18,109 +17,6 @@ enum Request {
 struct Context<'a> {
     semicolons: &'a [usize],
     comments: &'a [usize],
-}
-
-fn span(node: &Node) -> Option<(usize, usize)> {
-    let tokens = node.tokens();
-    let mut significant = tokens
-        .iter()
-        .filter(|token| matches!(token.kind.class(), TokenClass::Significant));
-    let first = significant.next()?;
-    let last = significant.next_back().unwrap_or(first);
-    Some((first.start, last.end))
-}
-
-fn requests(context: &Context, node: &Node) -> Vec<Request> {
-    let nodes: Vec<&Node> = node
-        .children
-        .iter()
-        .filter_map(|child| match child {
-            Element::Node(child) => Some(child),
-            Element::Token(_) => None,
-        })
-        .collect();
-    let dropped: Vec<&Node> = match node.kind {
-        NodeKind::ClassType => node
-            .children
-            .iter()
-            .filter(|child| match child {
-                Element::Token(token) => matches!(token.kind.class(), TokenClass::Significant),
-                Element::Node(_) => true,
-            })
-            .skip_while(|child| matches!(child, Element::Node(child) if child.kind == NodeKind::Annotation))
-            .skip(1)
-            .take_while(|child| !matches!(child, Element::Token(token) if token.kind == TokenKind::Punct(Punct::Dot)))
-            .filter_map(|child| match child {
-                Element::Node(child) if child.kind == NodeKind::Annotation => Some(child),
-                Element::Node(_) | Element::Token(_) => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    let javac = nodes.iter().copied().filter(|child| {
-        !dropped
-            .iter()
-            .any(|annotation| std::ptr::eq(*annotation, *child))
-    });
-    let children = javac.flat_map(|child| requests(context, child));
-    let commented = |start: usize, end: usize| {
-        context
-            .comments
-            .iter()
-            .any(|comment| (start..end).contains(comment))
-    };
-    let after = match node.kind {
-        NodeKind::Annotation => {
-            let name_end = nodes
-                .iter()
-                .copied()
-                .into_iter()
-                .find(|child| child.kind == NodeKind::QualifiedName)
-                .and_then(span)
-                .map(|(_, end)| end);
-            let arguments = nodes
-                .iter()
-                .copied()
-                .into_iter()
-                .find(|child| child.kind == NodeKind::AnnotationArguments)
-                .filter(|arguments| {
-                    arguments
-                        .children
-                        .iter()
-                        .all(|child| matches!(child, Element::Token(_)))
-                })
-                .and_then(span);
-            match (name_end, arguments) {
-                (Some(start), Some((_, end))) if !commented(start, end) => {
-                    vec![Request::Range(start, end)]
-                }
-                (_, _) => Vec::new(),
-            }
-        }
-        NodeKind::Lambda => {
-            let significant: Vec<Token> = node
-                .tokens()
-                .into_iter()
-                .filter(|token| matches!(token.kind.class(), TokenClass::Significant))
-                .take(3)
-                .collect();
-            match significant.as_slice() {
-                [open, _, close]
-                    if open.kind == TokenKind::Punct(Punct::LParen)
-                        && close.kind == TokenKind::Punct(Punct::RParen)
-                        && !commented(open.start, close.end) =>
-                {
-                    vec![
-                        Request::Range(open.start, open.end),
-                        Request::Range(close.start, close.end),
-                    ]
-                }
-                _ => Vec::new(),
-            }
-        }
-        _ => Vec::new(),
-    };
-    children.chain(after).collect()
 }
 
 fn merge(deletions: Vec<(usize, usize)>, range: (usize, usize)) -> Vec<(usize, usize)> {
@@ -172,7 +68,6 @@ fn semicolon_range(source: &str, deletions: &[(usize, usize)], semicolon: usize)
 }
 
 pub fn ast_cleanups(source: &str, unit: &Unit) -> String {
-    let tree = Node::from(unit);
     let tokens = unit.tokens();
     let positions = |kinds: &[TokenKind]| -> Vec<usize> {
         tokens
@@ -191,18 +86,17 @@ pub fn ast_cleanups(source: &str, unit: &Unit) -> String {
         semicolons: &semicolons,
         comments: &comments,
     };
-    let deletions = unit
-        .unit
-        .requests(&context)
-        .into_iter()
-        .chain(requests(&context, &tree))
-        .fold(Vec::new(), |deletions, request| {
-            let range = match request {
-                Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
-                Request::Range(start, end) => (start, end),
-            };
-            merge(deletions, range)
-        });
+    let deletions =
+        unit.unit
+            .requests(&context)
+            .into_iter()
+            .fold(Vec::new(), |deletions, request| {
+                let range = match request {
+                    Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
+                    Request::Range(start, end) => (start, end),
+                };
+                merge(deletions, range)
+            });
     let identifier_part = |c: Option<char>| {
         c.filter(|c| c.len_utf16() == 1)
             .is_some_and(|c| identifier::class(c) != CharClass::Other)
