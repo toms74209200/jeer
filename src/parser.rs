@@ -10701,13 +10701,15 @@ import a.B;"#,
             let rejection = parse(source).map(|_| ()).map_err(pipeline::Rejection::from);
 
             let located = rejection.map_err(|r| {
-                let pipeline::Located { line, message, .. } = pipeline::Located::at(source, r);
-                (format!("L{line}"), message)
+                let pipeline::Located {
+                    line_column,
+                    message,
+                } = pipeline::Located::at(source, r);
+                (line_column.map(|at| format!("L{}", at.line)), message)
             });
-            let expected = error
-                .split_once(' ')
-                .zip(error.split_once(" error: "))
-                .map(|((line, _), (_, message))| (line.to_owned(), message.trim_end().to_owned()));
+            let expected = error.split_once(' ').zip(error.split_once(" error: ")).map(
+                |((line, _), (_, message))| (Some(line.to_owned()), message.trim_end().to_owned()),
+            );
             assert_eq!(located.err(), expected, "{source}");
         }
     }
