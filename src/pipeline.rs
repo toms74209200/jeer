@@ -51,6 +51,24 @@ impl Located {
     }
 }
 
+impl std::fmt::Display for Located {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}: {}", self.line, self.column, self.message)
+    }
+}
+
+impl From<Located> for Rejection {
+    fn from(located: Located) -> Self {
+        Rejection {
+            position: Position::LineColumn {
+                line: located.line,
+                column: located.column,
+            },
+            message: located.message,
+        }
+    }
+}
+
 pub fn compose(steps: Vec<Step>) -> impl Fn(&str) -> Result<String, Located> {
     move |source| {
         steps.iter().try_fold(source.to_owned(), |text, step| {
@@ -178,10 +196,7 @@ impl Profile {
                             .map(|t| &source[t.start..t.end])
                             .collect()
                     })
-                    .map_err(|e| Rejection {
-                        position: Position::Offset(e.offset),
-                        message: e.message,
-                    })
+                    .map_err(Rejection::from)
             })],
             Profile::Gjf => vec![
                 Box::new(steps::line_endings::apply),
@@ -232,6 +247,45 @@ mod tests {
                     line: expected.0,
                     column: expected.1,
                     message,
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn when_to_string_with_a_located_rejection_then_returns_its_line_column_and_message() {
+        let cases = [(1, 1, "a"), (2, 13, "expected ';'"), (40, 7, "")];
+        for (line, column, message) in cases {
+            let located = Located {
+                line,
+                column,
+                message: message.to_owned(),
+            };
+
+            let displayed = located.to_string();
+
+            assert_eq!(displayed, format!("{line}:{column}: {message}"));
+        }
+    }
+
+    #[test]
+    fn when_rejection_from_with_a_located_rejection_then_returns_its_line_and_column_with_its_message()
+     {
+        let cases = [(1, 1, "a"), (2, 13, "expected ';'"), (40, 7, "")];
+        for (line, column, message) in cases {
+            let located = Located {
+                line,
+                column,
+                message: message.to_owned(),
+            };
+
+            let rejection = Rejection::from(located);
+
+            assert_eq!(
+                rejection,
+                Rejection {
+                    position: Position::LineColumn { line, column },
+                    message: message.to_owned(),
                 },
             );
         }
