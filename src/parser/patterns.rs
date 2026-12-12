@@ -8,7 +8,7 @@ use super::types::{
     Annotated, ArgumentType, Restriction, SELECTED_TYPE_OR_VOID, Selection, TypeOrVoid,
 };
 use super::{Diagnostic, ParseError};
-use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone, Copy)]
 pub(crate) enum PatternPosition {
@@ -44,7 +44,7 @@ pub(crate) enum Pattern {
 
 pub(super) type Modified = (Spot, (PatternModifiers, Modifiers));
 
-type Spot = (usize, Option<Token>);
+type Spot = (usize, Option<usize>);
 
 pub(super) const BINDING: Alt<OneOf, Name> =
     Alt(OneOf(&[TokenKind::Keyword(Keyword::Underscore)]), Name);
@@ -96,7 +96,7 @@ pub(super) fn patterned<'a>(
             message,
             rule,
             at: pattern_at,
-            split: pattern_split,
+            severed: pattern_split,
         }),
         committed: true,
     };

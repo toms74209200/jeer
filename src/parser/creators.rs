@@ -18,7 +18,7 @@ use super::types::{
     ExpressionArgumentsGrammar, INNER_ARGUMENTS, InnerArgumentsGrammar, Member, NameKind,
     PRIMITIVE, Type, TypeName, TypeOrVoid,
 };
-use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
 pub(crate) struct Creator {
@@ -196,7 +196,7 @@ pub(super) const ARRAY_INITIALIZER: ArrayInitializerGrammar = Map(
     },
 );
 
-type Position = (usize, Option<Token>);
+type Position = (usize, Option<usize>);
 
 #[derive(Clone, Copy)]
 pub(super) struct Brackets;
@@ -245,7 +245,7 @@ fn brackets(mut read: Vec<Dimension>, input: Input<'_>) -> Ran<'_, Vec<Dimension
                         message: Message::IllegalStartOfExpression,
                         rule: Rule::Earlier(start),
                         at,
-                        split,
+                        severed: split,
                     }),
                     committed: true,
                 }),
@@ -399,7 +399,7 @@ const SEGMENT_ARGUMENTS: SegmentArgumentsGrammar = Check(
                 message: Message::IllegalStartOfType,
                 rule: Rule::Current,
                 at: close.at + 1,
-                split: None,
+                severed: None,
             }),
             committed: true,
         }),
@@ -563,7 +563,7 @@ fn create((new, ((arguments, (annotations, raw)), (at, split))): Read) -> Result
             message,
             rule: Rule::Earlier(earlier),
             at,
-            split,
+            severed: split,
         }),
         committed: true,
     };

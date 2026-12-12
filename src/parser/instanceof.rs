@@ -18,7 +18,7 @@ use super::types::{
     TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, Unrestricted,
 };
 use super::{Diagnostic, ParseError};
-use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
+use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
 pub(crate) struct Selected {
@@ -101,7 +101,7 @@ impl TypeRestGrammar {
                 message,
                 rule,
                 at: at.pos,
-                split: at.split,
+                severed: at.severed,
             }),
             committed: true,
         };
@@ -318,12 +318,12 @@ impl Grammar for TypeTestTarget {
             }
             _ => Ok(((first, Tailing::None), rest)),
         };
-        let failed = |message: Message, rule: Rule, (at, split): (usize, Option<Token>)| Failure {
+        let failed = |message: Message, rule: Rule, (at, split): (usize, Option<usize>)| Failure {
             reason: Reason::Failed(Proposition {
                 message,
                 rule,
                 at,
-                split,
+                severed: split,
             }),
             committed: true,
         };
@@ -563,7 +563,7 @@ mod tests {
             let input = Input {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
-                split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
             let Ok((Target::Type(tested), _)) = TypeTestTarget.run(input) else {
@@ -617,7 +617,7 @@ mod tests {
             let input = Input {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
-                split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
             let Ok((Target::Binding(tested, _), _)) = TypeTestTarget.run(input) else {

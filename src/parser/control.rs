@@ -323,7 +323,7 @@ impl Grammar for TryStatement {
                 message: Message::TryWithoutCatch,
                 rule: Rule::Earlier(keyword.at),
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: true,
         };
@@ -426,7 +426,7 @@ impl Grammar for SimpleStatement {
                 message,
                 rule: Rule::Earlier(at.at),
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: true,
         };

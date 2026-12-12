@@ -8,8 +8,15 @@ use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 pub(super) struct Input<'a> {
     pub(super) scan: Scan<'a>,
     pub(super) pos: usize,
-    pub(super) split: Option<Token>,
+    pub(super) severed: Option<usize>,
     pub(super) overflow: Overflow<'a>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Severed {
+    pub(super) piece: Lexeme,
+    pub(super) rest: Token,
+    pub(super) earlier: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -224,7 +231,7 @@ pub(super) struct Proposition {
     pub(super) message: Message,
     pub(super) rule: Rule,
     pub(super) at: usize,
-    pub(super) split: Option<Token>,
+    pub(super) severed: Option<usize>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -272,7 +279,7 @@ impl Fails for Miss {
 
 impl Input<'_> {
     pub(super) fn current(&self) -> Option<Lexeme> {
-        match self.split {
+        match self.scan.pending(self.pos, self.severed) {
             Some(token) => Some(Lexeme {
                 token,
                 at: self.pos,
@@ -283,6 +290,14 @@ impl Input<'_> {
 }
 
 impl Scan<'_> {
+    pub(super) fn pending(&self, pos: usize, severed: Option<usize>) -> Option<Token> {
+        let log = self.severed.borrow();
+        severed
+            .map(|at| log[at])
+            .filter(|cut| cut.piece.at == pos)
+            .map(|cut| cut.rest)
+    }
+
     pub(super) fn error(&self, failure: Failure) -> ParseError {
         match failure.reason {
             Reason::Failed(proposition) | Reason::Logged(proposition) => self.diagnose(proposition),
@@ -294,13 +309,13 @@ impl Scan<'_> {
         let found = Input {
             scan: *self,
             pos: proposition.at,
-            split: proposition.split,
+            severed: proposition.severed,
             overflow: Overflow::Failing,
         }
         .current();
         let offset = match (
             proposition.rule,
-            proposition.split,
+            self.pending(proposition.at, proposition.severed),
             proposition.at.checked_sub(1),
         ) {
             (Rule::Current, _, _) => found.map_or(self.source.len(), |lexeme| lexeme.token.start),
@@ -461,7 +476,6 @@ impl Grammar for Is {
                 lexeme,
                 Input {
                     pos: input.pos + 1,
-                    split: None,
                     ..input
                 },
             )),
@@ -470,7 +484,7 @@ impl Grammar for Is {
                     message: Message::Expected(self.0),
                     rule: Rule::PreviousEnd,
                     at: input.pos,
-                    split: input.split,
+                    severed: input.severed,
                 }),
                 committed: false,
             }),
@@ -494,7 +508,6 @@ impl Grammar for Word {
                     lexeme,
                     Input {
                         pos: input.pos + 1,
-                        split: None,
                         ..input
                     },
                 ))
@@ -516,7 +529,7 @@ impl Grammar for Expect {
                 message: Message::ExpectedWord(self.0.0),
                 rule: Rule::Current,
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: false,
         })
@@ -535,7 +548,7 @@ impl Grammar for Name {
                 message,
                 rule,
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: false,
         };
@@ -544,7 +557,6 @@ impl Grammar for Name {
                 lexeme,
                 Input {
                     pos: input.pos + 1,
-                    split: None,
                     ..input
                 },
             )),
@@ -572,10 +584,10 @@ impl Grammar for Name {
 pub(super) struct Here;
 
 impl Grammar for Here {
-    type Output = (usize, Option<Token>);
+    type Output = (usize, Option<usize>);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (usize, Option<Token>)> {
-        Ok(((input.pos, input.split), input))
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (usize, Option<usize>)> {
+        Ok(((input.pos, input.severed), input))
     }
 }
 
@@ -591,7 +603,6 @@ impl Grammar for Any {
                 lexeme,
                 Input {
                     pos: input.pos + 1,
-                    split: None,
                     ..input
                 },
             )),
@@ -600,7 +611,7 @@ impl Grammar for Any {
                     message: Message::IllegalStartOfExpression,
                     rule: Rule::Current,
                     at: input.pos,
-                    split: input.split,
+                    severed: input.severed,
                 }),
                 committed: false,
             }),
@@ -622,7 +633,7 @@ impl Grammar for End {
                     message: Message::EndOfInput,
                     rule: Rule::PreviousEnd,
                     at: input.pos,
-                    split: input.split,
+                    severed: input.severed,
                 }),
                 committed: false,
             }),
@@ -648,7 +659,7 @@ impl<T> Grammar for Refuse<T> {
                     message: self.1,
                     rule: self.2,
                     at: input.pos,
-                    split: input.split,
+                    severed: input.severed,
                 }),
                 committed: true,
             })),
@@ -829,7 +840,6 @@ impl Grammar for OneOf {
                 lexeme,
                 Input {
                     pos: input.pos + 1,
-                    split: None,
                     ..input
                 },
             )),
@@ -868,7 +878,7 @@ impl<T> Grammar for Fail<T> {
                 message: self.0,
                 rule: self.1,
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: false,
         })
@@ -890,21 +900,32 @@ impl Grammar for Close {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Closing> {
         let greater = TokenKind::Punct(Punct::Gt);
         let rest = |kind: TokenKind, lexeme: Lexeme| {
+            let piece = Lexeme {
+                token: Token {
+                    kind: greater,
+                    start: lexeme.token.start,
+                    end: lexeme.token.start + 1,
+                },
+                at: lexeme.at,
+            };
+            let rest = Token {
+                kind,
+                start: lexeme.token.start + 1,
+                end: lexeme.token.end,
+            };
+            let severed = {
+                let mut log = input.scan.severed.borrow_mut();
+                log.push(Severed {
+                    piece,
+                    rest,
+                    earlier: input.severed,
+                });
+                log.len() - 1
+            };
             Ok((
-                Closing::Split(Lexeme {
-                    token: Token {
-                        kind: greater,
-                        start: lexeme.token.start,
-                        end: lexeme.token.start + 1,
-                    },
-                    at: lexeme.at,
-                }),
+                Closing::Split(piece),
                 Input {
-                    split: Some(Token {
-                        kind,
-                        start: lexeme.token.start + 1,
-                        end: lexeme.token.end,
-                    }),
+                    severed: Some(severed),
                     ..input
                 },
             ))
@@ -914,7 +935,6 @@ impl Grammar for Close {
                 Closing::Whole(lexeme),
                 Input {
                     pos: input.pos + 1,
-                    split: None,
                     ..input
                 },
             )),
@@ -936,7 +956,7 @@ impl Grammar for Close {
                     message: Message::ExpectedGreaterOrComma,
                     rule: Rule::Current,
                     at: input.pos,
-                    split: input.split,
+                    severed: input.severed,
                 }),
                 committed: false,
             }),
@@ -970,6 +990,35 @@ mod tests {
     );
 
     #[test]
+    fn when_pending_with_each_position_and_split_then_returns_the_rest_split_there() {
+        let (scanned, _) = Scanned::new(">>> x").expect("the source lexes");
+        let input = Input {
+            scan: Parser::from(&scanned).scan,
+            pos: 0,
+            severed: None,
+            overflow: Overflow::Failing,
+        };
+        let Ok((_, split)) = Close.run(input) else {
+            panic!("the closing splits");
+        };
+        let rest = Token {
+            kind: TokenKind::Punct(Punct::GtGt),
+            start: 1,
+            end: 3,
+        };
+        let cases = [
+            (0, None, None),
+            (0, split.severed, Some(rest)),
+            (1, split.severed, None),
+        ];
+        for (pos, severed, expected) in cases {
+            let pending = input.scan.pending(pos, severed);
+
+            assert_eq!(pending, expected, "{pos} {severed:?}");
+        }
+    }
+
+    #[test]
     fn when_run_with_each_combinator_then_returns_its_output_or_javac_s_error() {
         let text =
             |source: &str, lexeme: Lexeme| source[lexeme.token.start..lexeme.token.end].to_owned();
@@ -979,7 +1028,7 @@ mod tests {
                     message: Message::RepeatedModifier,
                     rule: Rule::Current,
                     at: second.at,
-                    split: None,
+                    severed: None,
                 }),
                 committed: false,
             }),
@@ -991,7 +1040,11 @@ mod tests {
                 Closing::Whole(close) | Closing::Split(close) => close.token,
             };
             std::iter::once(&source[close.start..close.end])
-                .chain(rest.split.map(|split| &source[split.start..split.end]))
+                .chain(
+                    rest.scan
+                        .pending(rest.pos, rest.severed)
+                        .map(|split| &source[split.start..split.end]),
+                )
                 .collect::<Vec<_>>()
                 .join("|")
         };
@@ -1485,16 +1538,9 @@ mod tests {
             (
                 ">> x",
                 &|i| {
-                    let split = Token {
-                        kind: TokenKind::Punct(Punct::Gt),
-                        start: 1,
-                        end: 2,
-                    };
-                    SEMICOLON
-                        .run(Input {
-                            split: Some(split),
-                            ..i
-                        })
+                    Close
+                        .run(i)
+                        .and_then(|(_, r)| SEMICOLON.run(r))
                         .map(|(_, r)| (String::new(), r.pos))
                         .map_err(Into::into)
                 },
@@ -1660,7 +1706,7 @@ mod tests {
             let input = Input {
                 scan: Parser::from(&scanned).scan,
                 pos: 0,
-                split: None,
+                severed: None,
                 overflow: Overflow::Failing,
             };
 

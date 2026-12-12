@@ -350,7 +350,7 @@ fn checked<'a, T>(rest: Input<'a>, literal: Lexeme, fit: Fit<T>, logged: T) -> R
         message,
         rule: Rule::Current,
         at: literal.at,
-        split: None,
+        severed: None,
     };
     match (fit, rest.overflow) {
         (Fit::Fits(output), _) => Ok((output, rest)),
@@ -450,7 +450,7 @@ impl<G: Grammar> Grammar for LoggingOverflow<G> {
                         ..input.scan
                     },
                     pos: rest.pos,
-                    split: rest.split,
+                    severed: rest.severed,
                     overflow: input.overflow,
                 },
             )),

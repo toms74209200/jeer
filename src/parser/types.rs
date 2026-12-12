@@ -343,7 +343,7 @@ impl Type {
                 message: Message::NotAllowedHere(word),
                 rule: Rule::Current,
                 at: at(name),
-                split: None,
+                severed: None,
             }),
             committed: true,
         };
@@ -631,7 +631,7 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                     message: Message::Expected(Accept::RightBracket),
                     rule: Rule::PreviousEnd,
                     at: rest.pos + 1,
-                    split: None,
+                    severed: None,
                 }),
                 committed: true,
             }),
@@ -1080,12 +1080,14 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let annotations: Vec<Element> = parser
+            let read = parser
                 .read(super::ANNOTATIONS)
-                .expect("the annotations read")
+                .expect("the annotations read");
+            let split = parser.scan.split(parser.severed);
+            let annotations: Vec<Element> = read
                 .into_iter()
                 .flat_map(|annotation| {
-                    parser.thread(super::super::projection::Piece::from(annotation))
+                    parser.thread(super::super::projection::Piece::from(annotation), &split)
                 })
                 .collect();
 

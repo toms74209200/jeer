@@ -20,7 +20,7 @@ use super::types::{
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
-type Spot = (usize, Option<Token>);
+type Spot = (usize, Option<usize>);
 
 type Segment = (Lexeme, (Vec<Annotation>, Lexeme));
 
@@ -186,7 +186,7 @@ fn sealing(input: Input) -> Sealing {
         scan: input.scan,
         pos: input.pos,
         raw: 0,
-        split: input.split,
+        severed: input.severed,
     };
     let sealed = sealed_modifier(&parser)
         .map(|(sealed, next)| (parser.kind(next), parser.kind(next + 1), sealed));
@@ -368,7 +368,7 @@ fn tree_position(tree: &Tree, start: usize) -> usize {
                         kind: NodeKind::Arguments,
                         ..
                     }) => tree_position(arguments, start),
-                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => at,
+                Piece::Token(_) | Piece::Tree(_) => at,
             }),
         Tree {
             kind: NodeKind::ClassType,
@@ -384,14 +384,14 @@ fn tree_position(tree: &Tree, start: usize) -> usize {
                         kind: NodeKind::Annotation,
                         ..
                     }) => Some(tree_position(annotation, start)),
-                Piece::Token(_) | Piece::Split(_) | Piece::Tree(_) => None,
+                Piece::Token(_) | Piece::Tree(_) => None,
             })
             .last()
             .unwrap_or(start),
         Tree { children, .. } => children
             .iter()
             .find_map(|piece| match piece {
-                Piece::Token(lexeme) | Piece::Split(lexeme) => Some(lexeme.at),
+                Piece::Token(lexeme) => Some(lexeme.at),
                 Piece::Tree(_) => None,
             })
             .unwrap_or(start),
@@ -433,7 +433,7 @@ fn statement_expression(
                 message: Message::NotAStatement,
                 rule: Rule::Earlier(term_position(&tree, start)),
                 at: start,
-                split,
+                severed: split,
             }),
             committed: true,
         }),
@@ -449,7 +449,7 @@ impl Grammar for CheckedExpression {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, StatementExpression> {
         let (assigned, rest) = Expression.run(input)?;
         Ok((
-            statement_expression(assigned, (input.pos, input.split))?,
+            statement_expression(assigned, (input.pos, input.severed))?,
             rest,
         ))
     }
@@ -463,7 +463,7 @@ impl Grammar for ExpressionStatement {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Statement> {
         let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-        let expression = statement_expression(assigned, (input.pos, input.split))?;
+        let expression = statement_expression(assigned, (input.pos, input.severed))?;
         let (semicolon, rest) = SEMICOLON.run(rest)?;
         Ok((
             Statement::Executable(Executable::Expression {
@@ -495,7 +495,7 @@ fn variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, S
         Statement::Variable {
             variable: Box::new(variable),
             semicolon,
-            at: (input.pos, input.split),
+            at: (input.pos, input.severed),
         },
         rest,
     ))
@@ -507,7 +507,7 @@ fn class(input: Input<'_>) -> Ran<'_, Statement> {
     Ok((
         Statement::Class {
             declaration: Box::new(declaration),
-            at: (after.pos, after.split),
+            at: (after.pos, after.severed),
         },
         rest,
     ))
@@ -524,15 +524,15 @@ impl Grammar for LocalStatement {
             scan: input.scan,
             pos: input.pos,
             raw: 0,
-            split: input.split,
+            severed: input.severed,
         };
-        let here = (input.pos, input.split);
+        let here = (input.pos, input.severed);
         let refused = |message: Message, (at, split): Spot| Failure {
             reason: Reason::Failed(Proposition {
                 message,
                 rule: Rule::Current,
                 at,
-                split,
+                severed: split,
             }),
             committed: true,
         };
@@ -591,7 +591,7 @@ impl Grammar for LocalStatement {
                                 message: Message::NotAStatement,
                                 rule: Rule::Earlier(tree),
                                 at: input.pos,
-                                split: input.split,
+                                severed: input.severed,
                             }),
                             committed: true,
                         }),
@@ -648,7 +648,7 @@ impl Grammar for ForInitGrammar {
                 message: Message::BadForInitializer,
                 rule: Rule::Current,
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: true,
         };
@@ -669,7 +669,7 @@ impl Grammar for ForInitGrammar {
                                 message: Message::NotAStatement,
                                 rule: Rule::Earlier(type_position(&ty)),
                                 at: input.pos,
-                                split: input.split,
+                                severed: input.severed,
                             }),
                             committed: true,
                         }),
@@ -678,7 +678,7 @@ impl Grammar for ForInitGrammar {
                 Decision::Label | Decision::Select => Err(bad),
                 Decision::Expression => {
                     let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-                    let first = statement_expression(assigned, (input.pos, input.split))?;
+                    let first = statement_expression(assigned, (input.pos, input.severed))?;
                     let (rest_expressions, rest) = Many(Seq(COMMA, CheckedExpression)).run(rest)?;
                     Ok((
                         ForStart::Init(ForInit::Expressions(Box::new(StatementExpressions {
@@ -738,7 +738,7 @@ impl Grammar for ResourceGrammar {
                 message: Message::ResourceNeedsVariable,
                 rule: Rule::Earlier(at),
                 at: input.pos,
-                split: input.split,
+                severed: input.severed,
             }),
             committed: true,
         };
@@ -842,7 +842,7 @@ fn embeddable(statement: Statement) -> Result<Executable, Failure> {
             message,
             rule: Rule::Current,
             at,
-            split,
+            severed: split,
         }),
         committed: true,
     };
@@ -867,7 +867,7 @@ impl Grammar for Embedded {
                         message: Message::IllegalStartOfStatement,
                         rule: Rule::Current,
                         at: input.pos,
-                        split: input.split,
+                        severed: input.severed,
                     }),
                     committed: true,
                 });
@@ -910,7 +910,7 @@ impl Grammar for Orphaned {
                     message: Message::Orphaned(keyword),
                     rule: Rule::Current,
                     at: input.pos,
-                    split: input.split,
+                    severed: input.severed,
                 }),
                 committed: true,
             })

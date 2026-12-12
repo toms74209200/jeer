@@ -38,7 +38,6 @@ pub(crate) struct Tree {
 #[derive(Clone)]
 pub(crate) enum Piece {
     Token(Lexeme),
-    Split(Lexeme),
     Tree(Tree),
 }
 
@@ -900,8 +899,7 @@ impl Projected for TypeOrVoid {
 impl<A: Projected> Projected for TypeArguments<A> {
     fn tree(self) -> Tree {
         let close = match self.close {
-            Closing::Whole(close) => Piece::Token(close),
-            Closing::Split(close) => Piece::Split(close),
+            Closing::Whole(close) | Closing::Split(close) => Piece::Token(close),
         };
         Tree {
             kind: NodeKind::TypeArguments,

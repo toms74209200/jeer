@@ -156,7 +156,6 @@ impl Grammar for InvalidYield {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
         let called = Input {
             pos: input.pos + 1,
-            split: None,
             ..input
         };
         match (

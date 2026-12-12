@@ -103,7 +103,6 @@ impl Tail {
 fn identified(input: Input<'_>) -> (Named, Input<'_>) {
     let next = Input {
         pos: input.pos + 1,
-        split: None,
         ..input
     };
     match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
@@ -131,7 +130,6 @@ impl Grammar for RecoveredQualident {
                 Vec::new(),
                 Input {
                     pos: input.pos + 1,
-                    split: None,
                     ..input
                 },
             ),
@@ -154,7 +152,6 @@ impl RecoveredQualident {
                     Some(TokenKind::Keyword(Keyword::Super)) => {
                         let after = Input {
                             pos: named.pos + 1,
-                            split: None,
                             ..named
                         };
                         match Opt(CallGrammar(ExpressionGrammar)).run(after)? {
@@ -216,7 +213,6 @@ impl Grammar for RecoveredSelector {
         let kind = |at: Input<'a>| at.current().map(|lexeme| lexeme.token.kind);
         let next = |at: Input<'a>| Input {
             pos: at.pos + 1,
-            split: None,
             ..at
         };
         let applied = |named: Named, arguments: Option<Explicit>, at: Input<'a>| match kind(at) {

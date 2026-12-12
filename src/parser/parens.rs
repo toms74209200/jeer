@@ -321,9 +321,9 @@ impl Grammar for Analyzed {
             scan: input.scan,
             pos: input.pos,
             raw: 0,
-            split: input.split,
+            severed: input.severed,
         };
-        match (parser.kind(0), input.split) {
+        match (parser.kind(0), input.scan.pending(input.pos, input.severed)) {
             (TokenKind::Punct(Punct::LParen), None) => Ok((
                 analyze(&parser, 0, 0, false, Parens::Parenthesized, self.0),
                 input,
