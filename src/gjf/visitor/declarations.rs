@@ -46,17 +46,6 @@ pub(super) enum Declaration {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Annotated<'a> {
-    Typed(&'a Annotation, &'a Node),
-}
-
-impl<'a> From<(&'a Annotation, &'a Node)> for Annotated<'a> {
-    fn from((annotation, node): (&'a Annotation, &'a Node)) -> Self {
-        Annotated::Typed(annotation, node)
-    }
-}
-
-#[derive(Clone, Copy)]
 enum ReturnType<'a> {
     Void(&'a Lexeme),
     Value(&'a Type),
@@ -65,7 +54,7 @@ enum ReturnType<'a> {
 #[derive(Clone, Copy)]
 enum ModifierItem<'a> {
     Token(&'a Token),
-    Annotation(Annotated<'a>),
+    Annotation(&'a Annotation, &'a Node),
 }
 
 pub(super) const NODE: for<'n> fn(&'n Element) -> Option<&'n Node> = |item| match item {
@@ -520,35 +509,29 @@ impl<'a> Visitor<'a> {
         (declaration, annotations)
     }
 
-    pub(super) fn inline_annotations<A>(&mut self, annotations: &[A]) -> Result<(), Unformatted>
-    where
-        A: Copy + Into<Annotated<'a>>,
-    {
-        for (index, annotation) in annotations.iter().enumerate() {
+    pub(super) fn inline_annotations(
+        &mut self,
+        annotations: &[(&'a Annotation, &'a Node)],
+    ) -> Result<(), Unformatted> {
+        for (index, &(annotation, node)) in annotations.iter().enumerate() {
             if index > 0 {
                 self.builder.add(FILL_SPACE)?;
             }
-            self.annotated((*annotation).into())?;
+            self.typed_annotation(annotation, node)?;
         }
         Ok(())
     }
 
-    fn vertical_annotations<A>(&mut self, annotations: &[A]) -> Result<(), Unformatted>
-    where
-        A: Copy + Into<Annotated<'a>>,
-    {
-        for annotation in annotations {
+    fn vertical_annotations(
+        &mut self,
+        annotations: &[(&'a Annotation, &'a Node)],
+    ) -> Result<(), Unformatted> {
+        for &(annotation, node) in annotations {
             self.builder.add(FORCED)?;
-            self.annotated((*annotation).into())?;
+            self.typed_annotation(annotation, node)?;
             self.builder.add(FORCED)?;
         }
         Ok(())
-    }
-
-    fn annotated(&mut self, annotation: Annotated<'a>) -> Result<(), Unformatted> {
-        match annotation {
-            Annotated::Typed(annotation, node) => self.typed_annotation(annotation, node),
-        }
     }
 
     pub(super) fn typed_modifiers(
@@ -571,7 +554,7 @@ impl<'a> Visitor<'a> {
                     Ok(ModifierItem::Token(&keyword.token))
                 }
                 (Modifier::Annotation(annotation), Element::Node(node)) => {
-                    Ok(ModifierItem::Annotation((annotation.as_ref(), node).into()))
+                    Ok(ModifierItem::Annotation(annotation.as_ref(), node))
                 }
                 _ => Err(Unformatted::Deferred),
             })
@@ -613,11 +596,11 @@ impl<'a> Visitor<'a> {
         };
         self.builder.add(OPEN_ZERO)?;
         let mut index = 0;
-        while let Some(ModifierItem::Annotation(annotation)) = items.get(index) {
+        while let Some(&ModifierItem::Annotation(annotation, node)) = items.get(index) {
             if index > 0 {
                 self.builder.add(separator.clone())?;
             }
-            self.annotated(*annotation)?;
+            self.typed_annotation(annotation, node)?;
             index += 1;
         }
         self.builder.add(CLOSE)?;
@@ -650,8 +633,8 @@ impl<'a> Visitor<'a> {
                     self.token(token, ZERO, None)?;
                     index += 1;
                 }
-                ModifierItem::Annotation(annotation) => {
-                    self.annotated(*annotation)?;
+                ModifierItem::Annotation(annotation, node) => {
+                    self.typed_annotation(annotation, node)?;
                     index += 1;
                 }
             }
