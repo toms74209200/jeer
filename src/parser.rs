@@ -878,30 +878,44 @@ mod tests {
     }
 
     #[test]
-    fn when_tokens_with_nested_type_arguments_then_returns_the_tokens_of_its_node() {
-        let seeds = std::iter::successors(Some(0x2545_f491_4f6c_dd1du64), |s| {
-            Some(
-                s.wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1_442_695_040_888_963_407),
-            )
-        });
-        for seed in seeds.take(64) {
-            let depth = (seed % 5) as usize + 1;
-            let closers: String = (0..depth)
-                .map(|at| match seed >> (8 + at) & 1 {
-                    1 => ">",
-                    _ => " >",
-                })
+    fn when_from_unit_with_split_closings_then_returns_each_greater_than_in_its_type_arguments() {
+        let cases = [
+            "class A { List<List<X>> f; }",
+            "class A { List<List<List<X>>> f; }",
+            "class A { Object o = (List<List<X>>) y; }",
+            "class A { List<List<X> /* c */ > f; }",
+        ];
+        for source in cases {
+            let unit = parse(source).expect("the source parses");
+            let expected: Vec<(usize, usize)> = source
+                .match_indices('>')
+                .map(|(at, _)| (at, at + 1))
+                .rev()
                 .collect();
-            let source = format!(
-                "class A {{ {}X{closers} f = a >> b; Object g = (List<List<X>>) c; }}",
-                "List<".repeat(depth)
-            );
-            let unit = parse(&source).expect("the source parses");
 
-            let tokens = unit.tokens();
+            let node = Node::from(&unit);
 
-            assert_eq!(tokens, Node::from(&unit).tokens(), "{source}");
+            let mut pending = vec![&node];
+            let mut closes = Vec::new();
+            while let Some(visited) = pending.pop() {
+                if visited.kind == NodeKind::TypeArguments {
+                    closes.extend(visited.children.iter().rev().find_map(|child| match child {
+                        Element::Token(token) => Some((token.start, token.end)),
+                        Element::Node(_) => None,
+                    }));
+                }
+                pending.extend(
+                    visited
+                        .children
+                        .iter()
+                        .rev()
+                        .filter_map(|child| match child {
+                            Element::Node(inner) => Some(inner),
+                            Element::Token(_) => None,
+                        }),
+                );
+            }
+            assert_eq!(closes, expected, "{source}");
         }
     }
 
