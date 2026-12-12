@@ -607,6 +607,18 @@ impl<'a> Visitor<'a> {
                 node,
             )),
         };
+        let (start, _) = self.span(node)?;
+        self.class_members(head, class, nodes, node, start)
+    }
+
+    pub(super) fn class_members<A: ClassArguments<'a>>(
+        &mut self,
+        head: Class<'a>,
+        class: &'a ClassType<A>,
+        mut nodes: impl Iterator<Item = &'a Node>,
+        node: &'a Node,
+        start: usize,
+    ) -> Result<(), Unformatted> {
         let first = match &class.arguments {
             None => Ended::Class(head),
             Some(arguments) => Ended::Parameterized(Parameterized {
@@ -626,7 +638,6 @@ impl<'a> Visitor<'a> {
                 || nodes.next(),
             )
         })?;
-        let (start, _) = self.span(node)?;
         self.parameterized_type(ended, start)
     }
 

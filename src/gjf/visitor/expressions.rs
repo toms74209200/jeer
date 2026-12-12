@@ -1,13 +1,11 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
-use super::super::output::BlankLine;
-use super::declarations::{Declaration, NODE, field_annotation_direction};
+use super::declarations::NODE;
 use super::primaries::{Class, Ended, Innermost, Parameterized, Primary};
 use super::selectors::{Enclosed, Referenced};
-use super::statements::Collapse;
 use super::{
-    BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO,
-    OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor, ZERO,
+    BREAK, CLOSE, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO,
+    PLUS_FOUR, PLUS_TWO, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance};
@@ -69,12 +67,10 @@ struct Cell {
 }
 
 pub(super) enum Argued<'n> {
-    Node(&'n Node),
     Typed(&'n selectors::Call, &'n Node),
 }
 
 pub(super) enum TypeArgued<'n> {
-    Node(&'n Node),
     Typed(&'n TypeArguments<ArgumentType>, &'n Node),
 }
 
@@ -85,7 +81,6 @@ pub(super) struct Call<'n> {
 
 #[derive(Clone, Copy)]
 pub(super) enum Indexed<'n> {
-    Node(&'n Node),
     Typed(&'n Assigned, &'n Node),
 }
 
@@ -103,11 +98,7 @@ pub(super) struct Link<'n> {
     pub(super) end: usize,
 }
 
-pub(super) type Segment<'n> = (Option<&'n Token>, &'n Token, Option<&'n Node>);
-
 pub(super) enum Head<'n> {
-    Node(&'n Node, Vec<Index<'n>>),
-    Type(Vec<Segment<'n>>),
     Declared(Innermost<'n>),
     Parameterized(Parameterized<'n>),
     Primary(Primary<'n>, &'n Node, Vec<Index<'n>>),
@@ -124,29 +115,6 @@ struct Listed<'n> {
 
 fn listed<'n>(arguments: &Argued<'n>) -> Result<Listed<'n>, Unformatted> {
     match *arguments {
-        Argued::Node(node) => {
-            let tokens: Vec<&'n Token> = node
-                .children
-                .iter()
-                .filter_map(|child| match child {
-                    Element::Token(token) => Some(token),
-                    Element::Node(_) => None,
-                })
-                .collect();
-            let (open, after) = tokens.split_first().ok_or(Unformatted::Deferred)?;
-            let (close, commas) = after.split_last().ok_or(Unformatted::Deferred)?;
-            Ok(Listed {
-                open,
-                items: node
-                    .children
-                    .iter()
-                    .filter_map(NODE)
-                    .map(Indexed::Node)
-                    .collect(),
-                commas: commas.to_vec(),
-                close,
-            })
-        }
         Argued::Typed(call, node) => {
             let listed: Vec<(Option<&'n Token>, &'n Assigned)> = call
                 .listed
@@ -196,17 +164,6 @@ enum Lone<'n> {
 
 fn lone<'n>(items: &[Indexed<'n>]) -> Lone<'n> {
     match items {
-        [Indexed::Node(only)] => match (only.kind, only.children.last()) {
-            (
-                NodeKind::Lambda,
-                Some(Element::Node(Node {
-                    kind: NodeKind::Block,
-                    ..
-                })),
-            ) => Lone::Lambda(only, Bodied::Block),
-            (NodeKind::Lambda, _) => Lone::Lambda(only, Bodied::Expression),
-            (_, _) => Lone::Other,
-        },
         [
             Indexed::Typed(
                 Assigned {
@@ -240,7 +197,6 @@ enum Concatenation<'n> {
 
 fn concatenation<'n>(expressed: &Indexed<'n>) -> Concatenation<'n> {
     match *expressed {
-        Indexed::Node(node) => node_concatenation(node),
         Indexed::Typed(
             Assigned {
                 target:
@@ -545,133 +501,6 @@ fn select_kind(select: &Select) -> ExpressionKind {
     }
 }
 
-fn node_concatenation(node: &Node) -> Concatenation<'_> {
-    match (node.kind, node.children.as_slice()) {
-        (NodeKind::Literal, [Element::Token(token)])
-            if matches!(token.kind, TokenKind::StringLiteral | TokenKind::TextBlock) =>
-        {
-            Concatenation::Strings(vec![token])
-        }
-        (
-            NodeKind::Binary,
-            [
-                Element::Node(left),
-                Element::Token(operator),
-                Element::Node(right),
-            ],
-        ) if operator.kind == TokenKind::Punct(Punct::Plus) => {
-            joined(node_concatenation(left), node_concatenation(right))
-        }
-        (NodeKind::Literal | NodeKind::Binary, _)
-        | (
-            NodeKind::CompilationUnit
-            | NodeKind::PackageDecl
-            | NodeKind::ImportDecl
-            | NodeKind::ModuleDecl
-            | NodeKind::ModuleDirective
-            | NodeKind::QualifiedName
-            | NodeKind::Modifiers
-            | NodeKind::Annotation
-            | NodeKind::AnnotationArguments
-            | NodeKind::ElementValuePair
-            | NodeKind::ElementValueArray
-            | NodeKind::ClassDecl
-            | NodeKind::InterfaceDecl
-            | NodeKind::EnumDecl
-            | NodeKind::RecordDecl
-            | NodeKind::AnnotationTypeDecl
-            | NodeKind::TypeParameters
-            | NodeKind::TypeParameter
-            | NodeKind::TypeBound
-            | NodeKind::ExtendsClause
-            | NodeKind::ImplementsClause
-            | NodeKind::PermitsClause
-            | NodeKind::ClassBody
-            | NodeKind::EnumBody
-            | NodeKind::EnumConstant
-            | NodeKind::RecordHeader
-            | NodeKind::RecordComponent
-            | NodeKind::FieldDecl
-            | NodeKind::VariableDeclarator
-            | NodeKind::MethodDecl
-            | NodeKind::ConstructorDecl
-            | NodeKind::CompactConstructorDecl
-            | NodeKind::FormalParameters
-            | NodeKind::FormalParameter
-            | NodeKind::ReceiverParameter
-            | NodeKind::ThrowsClause
-            | NodeKind::DefaultValue
-            | NodeKind::Initializer
-            | NodeKind::EmptyDecl
-            | NodeKind::PrimitiveType
-            | NodeKind::ClassType
-            | NodeKind::ArrayType
-            | NodeKind::Dimension
-            | NodeKind::TypeArguments
-            | NodeKind::Wildcard
-            | NodeKind::VoidType
-            | NodeKind::Block
-            | NodeKind::LocalVariableDecl
-            | NodeKind::LocalClassDecl
-            | NodeKind::ExpressionStmt
-            | NodeKind::IfStmt
-            | NodeKind::WhileStmt
-            | NodeKind::DoStmt
-            | NodeKind::ForStmt
-            | NodeKind::ForInit
-            | NodeKind::ForUpdate
-            | NodeKind::ForEachStmt
-            | NodeKind::TryStmt
-            | NodeKind::ResourceSpecification
-            | NodeKind::Resource
-            | NodeKind::CatchClause
-            | NodeKind::CatchType
-            | NodeKind::FinallyClause
-            | NodeKind::SwitchStmt
-            | NodeKind::SwitchBlock
-            | NodeKind::SwitchRule
-            | NodeKind::SwitchGroup
-            | NodeKind::SwitchLabel
-            | NodeKind::Guard
-            | NodeKind::ReturnStmt
-            | NodeKind::BreakStmt
-            | NodeKind::ContinueStmt
-            | NodeKind::ThrowStmt
-            | NodeKind::YieldStmt
-            | NodeKind::SynchronizedStmt
-            | NodeKind::LabeledStmt
-            | NodeKind::AssertStmt
-            | NodeKind::EmptyStmt
-            | NodeKind::Name
-            | NodeKind::FieldAccess
-            | NodeKind::MethodCall
-            | NodeKind::Arguments
-            | NodeKind::NewClass
-            | NodeKind::NewArray
-            | NodeKind::ArrayInitializer
-            | NodeKind::ArrayAccess
-            | NodeKind::Unary
-            | NodeKind::Postfix
-            | NodeKind::InstanceOf
-            | NodeKind::Conditional
-            | NodeKind::Assignment
-            | NodeKind::Lambda
-            | NodeKind::LambdaParameters
-            | NodeKind::MethodReference
-            | NodeKind::Cast
-            | NodeKind::Parenthesized
-            | NodeKind::ClassLiteral
-            | NodeKind::This
-            | NodeKind::Super
-            | NodeKind::SwitchExpr
-            | NodeKind::TypePattern
-            | NodeKind::RecordPattern
-            | NodeKind::MatchAllPattern,
-            _,
-        ) => Concatenation::Other,
-    }
-}
-
 impl<'a> Visitor<'a> {
     pub(super) fn qualified_name(&mut self, name: &'a Node) -> Result<(), Unformatted> {
         let mut links = Vec::new();
@@ -712,397 +541,6 @@ impl<'a> Visitor<'a> {
                 self.chain(None, links, start)
             }
         }
-    }
-
-    pub(super) fn segments(
-        &self,
-        children: &'a [Element],
-    ) -> Result<Vec<Segment<'a>>, Unformatted> {
-        let mut segments: Vec<Segment<'a>> = Vec::new();
-        let mut dot = None;
-        for child in children {
-            match child {
-                Element::Token(token) if matches!(token.kind, TokenKind::Punct(_)) => {
-                    dot = Some(token);
-                }
-                Element::Token(token) => segments.push((dot.take(), token, None)),
-                Element::Node(arguments) if arguments.kind == NodeKind::TypeArguments => {
-                    let last = segments.last_mut().ok_or(Unformatted::Deferred)?;
-                    last.2 = Some(arguments);
-                }
-                Element::Node(_) => return Err(Unformatted::Deferred),
-            }
-        }
-        Ok(segments)
-    }
-
-    pub(super) fn parameterized(&mut self, segments: &[Segment<'a>]) -> Result<(), Unformatted> {
-        let Some(&(_, _, arguments)) = segments.last() else {
-            return Err(Unformatted::Deferred);
-        };
-        let Some(arguments) = arguments else {
-            return self.selected(segments);
-        };
-        let [Element::Token(open), inner @ .., Element::Token(close)] =
-            arguments.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        match inner.is_empty() {
-            true => {
-                self.selected(segments)?;
-                self.token(open, ZERO, None)?;
-                self.token(close, ZERO, None)
-            }
-            false => {
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                self.selected(segments)?;
-                self.token(open, ZERO, None)?;
-                self.builder.add(BREAK)?;
-                self.builder.add(OPEN_ZERO)?;
-                for child in inner {
-                    match child {
-                        Element::Token(comma) => {
-                            self.token(comma, ZERO, None)?;
-                            self.builder.add(SPACE_BREAK)?;
-                        }
-                        Element::Node(argument) => self.scan(argument)?,
-                    }
-                }
-                self.builder.add(CLOSE)?;
-                self.builder.add(CLOSE)?;
-                self.token(close, ZERO, None)
-            }
-        }
-    }
-
-    pub(super) fn selected(&mut self, segments: &[Segment<'a>]) -> Result<(), Unformatted> {
-        let [(_, first, _), ..] = segments else {
-            return Err(Unformatted::Deferred);
-        };
-        if segments.len() == 1 {
-            return self.token(first, ZERO, None);
-        }
-        let last = segments.len() - 1;
-        let split = segments[..last]
-            .iter()
-            .rposition(|segment| segment.2.is_some());
-        let (head, from) = match split {
-            Some(index) => (Some(Head::Type(segments[..=index].to_vec())), index + 1),
-            None => (None, 0),
-        };
-        let links = segments[from..]
-            .iter()
-            .map(|&(dot, name, _)| Link {
-                dot,
-                name,
-                call: None,
-                indices: Vec::new(),
-                end: name.end,
-            })
-            .collect();
-        self.chain(head, links, first.start)
-    }
-
-    pub(super) fn dot(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let (start, _) = self.span(node)?;
-        let mut links = Vec::new();
-        let mut current = node;
-        let head = loop {
-            let (_, end) = self.span(current)?;
-            let mut indices = Vec::new();
-            while current.kind == NodeKind::ArrayAccess {
-                let [
-                    Element::Node(base),
-                    ..,
-                    Element::Token(open),
-                    Element::Node(index),
-                    Element::Token(close),
-                ] = current.children.as_slice()
-                else {
-                    return Err(Unformatted::Deferred);
-                };
-                indices.push(Index {
-                    open,
-                    index: Indexed::Node(index),
-                    close,
-                });
-                current = base;
-            }
-            indices.reverse();
-            match (current.kind, current.children.as_slice()) {
-                (
-                    NodeKind::FieldAccess
-                    | NodeKind::This
-                    | NodeKind::Super
-                    | NodeKind::ClassLiteral,
-                    [
-                        Element::Node(receiver),
-                        ..,
-                        Element::Token(dot),
-                        Element::Token(name),
-                    ],
-                )
-                | (
-                    NodeKind::FieldAccess,
-                    [
-                        Element::Node(receiver),
-                        ..,
-                        Element::Token(dot),
-                        Element::Node(_),
-                        Element::Token(name),
-                    ],
-                ) => {
-                    links.push(Link {
-                        dot: Some(dot),
-                        name,
-                        call: None,
-                        indices,
-                        end,
-                    });
-                    current = receiver;
-                }
-                (
-                    NodeKind::MethodCall,
-                    [
-                        Element::Node(receiver),
-                        ..,
-                        Element::Token(dot),
-                        Element::Node(type_arguments),
-                        Element::Token(name),
-                        Element::Node(arguments),
-                    ],
-                ) => {
-                    links.push(Link {
-                        dot: Some(dot),
-                        name,
-                        call: Some(Call {
-                            type_arguments: Some(TypeArgued::Node(type_arguments)),
-                            arguments: Argued::Node(arguments),
-                        }),
-                        indices,
-                        end,
-                    });
-                    current = receiver;
-                }
-                (
-                    NodeKind::MethodCall,
-                    [
-                        Element::Node(receiver),
-                        ..,
-                        Element::Token(dot),
-                        Element::Token(name),
-                        Element::Node(arguments),
-                    ],
-                ) => {
-                    links.push(Link {
-                        dot: Some(dot),
-                        name,
-                        call: Some(Call {
-                            type_arguments: None,
-                            arguments: Argued::Node(arguments),
-                        }),
-                        indices,
-                        end,
-                    });
-                    current = receiver;
-                }
-                (NodeKind::MethodCall, [Element::Node(callee), Element::Node(arguments)]) => {
-                    match callee.children.as_slice() {
-                        [Element::Token(name)] => {
-                            links.push(Link {
-                                dot: None,
-                                name,
-                                call: Some(Call {
-                                    type_arguments: None,
-                                    arguments: Argued::Node(arguments),
-                                }),
-                                indices,
-                                end,
-                            });
-                            break None;
-                        }
-                        [
-                            Element::Node(receiver),
-                            ..,
-                            Element::Token(dot),
-                            Element::Token(name),
-                        ] => {
-                            links.push(Link {
-                                dot: Some(dot),
-                                name,
-                                call: Some(Call {
-                                    type_arguments: None,
-                                    arguments: Argued::Node(arguments),
-                                }),
-                                indices,
-                                end,
-                            });
-                            current = receiver;
-                        }
-                        _ => return Err(Unformatted::Deferred),
-                    }
-                }
-                (
-                    NodeKind::MethodCall,
-                    [
-                        Element::Node(type_arguments),
-                        Element::Token(name),
-                        Element::Node(arguments),
-                    ],
-                ) => {
-                    links.push(Link {
-                        dot: None,
-                        name,
-                        call: Some(Call {
-                            type_arguments: Some(TypeArgued::Node(type_arguments)),
-                            arguments: Argued::Node(arguments),
-                        }),
-                        indices,
-                        end,
-                    });
-                    break None;
-                }
-                (NodeKind::Name | NodeKind::This | NodeKind::Super, [Element::Token(name)]) => {
-                    links.push(Link {
-                        dot: None,
-                        name,
-                        call: None,
-                        indices,
-                        end,
-                    });
-                    break None;
-                }
-                (NodeKind::ClassType, _) if indices.is_empty() => {
-                    let segments = self.segments(&current.children)?;
-                    let split = segments.iter().rposition(|segment| segment.2.is_some());
-                    let from = split.map_or(0, |index| index + 1);
-                    for &(dot, name, _) in segments[from..].iter().rev() {
-                        links.push(Link {
-                            dot,
-                            name,
-                            call: None,
-                            indices: Vec::new(),
-                            end: name.end,
-                        });
-                    }
-                    break split.map(|index| Head::Type(segments[..=index].to_vec()));
-                }
-                (
-                    NodeKind::FieldAccess
-                    | NodeKind::This
-                    | NodeKind::Super
-                    | NodeKind::ClassLiteral
-                    | NodeKind::MethodCall
-                    | NodeKind::Name
-                    | NodeKind::ClassType,
-                    _,
-                )
-                | (
-                    NodeKind::CompilationUnit
-                    | NodeKind::PackageDecl
-                    | NodeKind::ImportDecl
-                    | NodeKind::ModuleDecl
-                    | NodeKind::ModuleDirective
-                    | NodeKind::QualifiedName
-                    | NodeKind::Modifiers
-                    | NodeKind::Annotation
-                    | NodeKind::AnnotationArguments
-                    | NodeKind::ElementValuePair
-                    | NodeKind::ElementValueArray
-                    | NodeKind::ClassDecl
-                    | NodeKind::InterfaceDecl
-                    | NodeKind::EnumDecl
-                    | NodeKind::RecordDecl
-                    | NodeKind::AnnotationTypeDecl
-                    | NodeKind::TypeParameters
-                    | NodeKind::TypeParameter
-                    | NodeKind::TypeBound
-                    | NodeKind::ExtendsClause
-                    | NodeKind::ImplementsClause
-                    | NodeKind::PermitsClause
-                    | NodeKind::ClassBody
-                    | NodeKind::EnumBody
-                    | NodeKind::EnumConstant
-                    | NodeKind::RecordHeader
-                    | NodeKind::RecordComponent
-                    | NodeKind::FieldDecl
-                    | NodeKind::VariableDeclarator
-                    | NodeKind::MethodDecl
-                    | NodeKind::ConstructorDecl
-                    | NodeKind::CompactConstructorDecl
-                    | NodeKind::FormalParameters
-                    | NodeKind::FormalParameter
-                    | NodeKind::ReceiverParameter
-                    | NodeKind::ThrowsClause
-                    | NodeKind::DefaultValue
-                    | NodeKind::Initializer
-                    | NodeKind::EmptyDecl
-                    | NodeKind::PrimitiveType
-                    | NodeKind::ArrayType
-                    | NodeKind::Dimension
-                    | NodeKind::TypeArguments
-                    | NodeKind::Wildcard
-                    | NodeKind::VoidType
-                    | NodeKind::Block
-                    | NodeKind::LocalVariableDecl
-                    | NodeKind::LocalClassDecl
-                    | NodeKind::ExpressionStmt
-                    | NodeKind::IfStmt
-                    | NodeKind::WhileStmt
-                    | NodeKind::DoStmt
-                    | NodeKind::ForStmt
-                    | NodeKind::ForInit
-                    | NodeKind::ForUpdate
-                    | NodeKind::ForEachStmt
-                    | NodeKind::TryStmt
-                    | NodeKind::ResourceSpecification
-                    | NodeKind::Resource
-                    | NodeKind::CatchClause
-                    | NodeKind::CatchType
-                    | NodeKind::FinallyClause
-                    | NodeKind::SwitchStmt
-                    | NodeKind::SwitchBlock
-                    | NodeKind::SwitchRule
-                    | NodeKind::SwitchGroup
-                    | NodeKind::SwitchLabel
-                    | NodeKind::Guard
-                    | NodeKind::ReturnStmt
-                    | NodeKind::BreakStmt
-                    | NodeKind::ContinueStmt
-                    | NodeKind::ThrowStmt
-                    | NodeKind::YieldStmt
-                    | NodeKind::SynchronizedStmt
-                    | NodeKind::LabeledStmt
-                    | NodeKind::AssertStmt
-                    | NodeKind::EmptyStmt
-                    | NodeKind::Literal
-                    | NodeKind::Arguments
-                    | NodeKind::NewClass
-                    | NodeKind::NewArray
-                    | NodeKind::ArrayInitializer
-                    | NodeKind::ArrayAccess
-                    | NodeKind::Unary
-                    | NodeKind::Postfix
-                    | NodeKind::Binary
-                    | NodeKind::InstanceOf
-                    | NodeKind::Conditional
-                    | NodeKind::Assignment
-                    | NodeKind::Lambda
-                    | NodeKind::LambdaParameters
-                    | NodeKind::MethodReference
-                    | NodeKind::Cast
-                    | NodeKind::Parenthesized
-                    | NodeKind::SwitchExpr
-                    | NodeKind::TypePattern
-                    | NodeKind::RecordPattern
-                    | NodeKind::MatchAllPattern,
-                    _,
-                ) => break Some(Head::Node(current, indices)),
-            }
-        };
-        links.reverse();
-        self.dotted(head, links, start)
     }
 
     pub(super) fn dotted(
@@ -1165,17 +603,6 @@ impl<'a> Visitor<'a> {
                 Plain,
             }
             let opening = match &head {
-                Head::Node(node, _) => match node.kind == NodeKind::NewClass
-                    && matches!(
-                        node.children.last(),
-                        Some(Element::Node(Node {
-                            kind: NodeKind::ClassBody,
-                            ..
-                        }))
-                    ) {
-                    true => Opening::Anonymous,
-                    false => Opening::Plain,
-                },
                 Head::Primary(
                     Primary::Created(Creator {
                         created: Created::Class(Instance { body: Some(_), .. }),
@@ -1237,7 +664,6 @@ impl<'a> Visitor<'a> {
                     ..,
                 )
                 | Head::Reference(..)
-                | Head::Type(_)
                 | Head::Declared(..)
                 | Head::Parameterized(_) => Opening::Plain,
             };
@@ -1259,35 +685,6 @@ impl<'a> Visitor<'a> {
                 Opening::Plain => self.builder.add(OPEN_PLUS_FOUR)?,
             }
             let indices = match head {
-                Head::Node(node, indices) => {
-                    if let (
-                        Opening::Plain,
-                        false,
-                        NodeKind::NewClass,
-                        Some(Element::Node(arguments)),
-                    ) = (
-                        opening,
-                        links.is_empty(),
-                        node.kind,
-                        node.children.iter().find(|child| {
-                            matches!(
-                                child,
-                                Element::Node(Node {
-                                    kind: NodeKind::Arguments,
-                                    ..
-                                })
-                            )
-                        }),
-                    ) {
-                        self.do_not_hug(&Argued::Node(arguments))?;
-                    }
-                    self.scan(node)?;
-                    indices
-                }
-                Head::Type(segments) => {
-                    self.parameterized(&segments)?;
-                    Vec::new()
-                }
                 Head::Declared(innermost) => {
                     self.parameterized_type(Ended::Class(Class::Type(innermost)), start)?;
                     Vec::new()
@@ -1509,7 +906,7 @@ impl<'a> Visitor<'a> {
                         open, items, close, ..
                     } = listed(arguments)?;
                     match items.as_slice() {
-                        [argument @ (Indexed::Node(only) | Indexed::Typed(_, only))] => {
+                        [argument @ Indexed::Typed(_, only)] => {
                             (only.kind != NodeKind::Lambda).then_some((open, *argument, close))
                         }
                         _ => None,
@@ -1627,7 +1024,6 @@ impl<'a> Visitor<'a> {
         {
             self.builder.add(OPEN_PLUS_FOUR)?;
             match *type_arguments {
-                TypeArgued::Node(node) => self.type_argument_list(node, OPEN_ZERO)?,
                 TypeArgued::Typed(arguments, node) => {
                     self.typed_type_argument_list(arguments, node, OPEN_ZERO)?;
                 }
@@ -1674,7 +1070,6 @@ impl<'a> Visitor<'a> {
 
     fn expressed(&mut self, expressed: &Indexed<'a>) -> Result<(), Unformatted> {
         match *expressed {
-            Indexed::Node(node) => self.scan(node),
             Indexed::Typed(expression, node) => self.typed_expression(expression, node),
         }
     }
@@ -1704,7 +1099,6 @@ impl<'a> Visitor<'a> {
         let cells: Result<Vec<Cell>, Unformatted> = items
             .iter()
             .map(|item| match item {
-                Indexed::Node(node) => self.node_cell(node),
                 Indexed::Typed(assigned, _) => Ok(Cell {
                     column: self
                         .actual_column(operation_start(&assigned.target.condition).start)?,
@@ -1806,365 +1200,6 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    pub(super) fn new_class(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let (qualifier, rest) = match node.children.as_slice() {
-            [Element::Node(outer), Element::Token(dot), rest @ ..] => (Some((outer, dot)), rest),
-            rest => (None, rest),
-        };
-        let [Element::Token(keyword), rest @ ..] = rest else {
-            return Err(Unformatted::Deferred);
-        };
-        let (type_arguments, rest) = match rest {
-            [Element::Node(arguments), rest @ ..] if arguments.kind == NodeKind::TypeArguments => {
-                (Some(arguments), rest)
-            }
-            rest => (None, rest),
-        };
-        let (created, arguments, body) = match rest {
-            [Element::Node(created), Element::Node(arguments)] => (created, arguments, None),
-            [
-                Element::Node(created),
-                Element::Node(arguments),
-                Element::Node(body),
-            ] => (created, arguments, Some(body)),
-            _ => return Err(Unformatted::Deferred),
-        };
-        self.builder.add(OPEN_ZERO)?;
-        if let Some((outer, dot)) = qualifier {
-            self.scan(outer)?;
-            self.builder.add(BREAK)?;
-            self.token(dot, ZERO, None)?;
-        }
-        self.token(keyword, ZERO, None)?;
-        self.builder.add(SPACE)?;
-        if let Some(type_arguments) = type_arguments {
-            self.type_argument_list(type_arguments, OPEN_PLUS_FOUR)?;
-        }
-        if body.is_some() {
-            self.do_not_hug(&Argued::Node(arguments))?;
-        }
-        self.scan(created)?;
-        self.arguments(&Argued::Node(arguments), PLUS_FOUR, ZERO)?;
-        self.builder.add(CLOSE)?;
-        match body {
-            Some(body) => self.class_body(body),
-            None => Ok(()),
-        }
-    }
-
-    pub(super) fn new_array(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let [Element::Token(keyword), Element::Node(created), rest @ ..] = node.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        let (base, dims, initializer) = match (created, rest) {
-            (ty, [Element::Node(initializer)])
-                if ty.kind == NodeKind::ArrayType
-                    && initializer.kind == NodeKind::ArrayInitializer =>
-            {
-                match ty.children.as_slice() {
-                    [Element::Node(base), dims @ ..] => (base, dims, Some(initializer)),
-                    _ => return Err(Unformatted::Deferred),
-                }
-            }
-            (base, dims) => (base, dims, None),
-        };
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.token(keyword, ZERO, None)?;
-        self.builder.add(SPACE)?;
-        self.scan(base)?;
-        self.builder.add(OPEN_ZERO)?;
-        for dim in dims {
-            let Element::Node(dim) = dim else {
-                return Err(Unformatted::Deferred);
-            };
-            match dim.children.as_slice() {
-                [Element::Token(open), Element::Token(close)] => {
-                    self.builder.add(FILL)?;
-                    self.token(open, ZERO, None)?;
-                    self.token(close, ZERO, None)?;
-                }
-                [
-                    Element::Token(open),
-                    Element::Node(size),
-                    Element::Token(close),
-                ] => {
-                    self.builder.add(FILL)?;
-                    self.token(open, ZERO, None)?;
-                    self.scan(size)?;
-                    self.token(close, ZERO, None)?;
-                }
-                _ => return Err(Unformatted::Deferred),
-            }
-        }
-        self.builder.add(CLOSE)?;
-        self.builder.add(CLOSE)?;
-        match initializer {
-            Some(initializer) => {
-                self.builder.add(SPACE)?;
-                self.array_initializer(initializer, None)
-            }
-            None => Ok(()),
-        }
-    }
-
-    pub(super) fn cast(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let [Element::Token(open), rest @ ..] = node.children.as_slice() else {
-            return Err(Unformatted::Deferred);
-        };
-        let [types @ .., Element::Token(close), Element::Node(operand)] = rest else {
-            return Err(Unformatted::Deferred);
-        };
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.token(open, ZERO, None)?;
-        match types {
-            [Element::Node(only)] => self.scan(only)?,
-            bounds => {
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                for bound in bounds {
-                    match bound {
-                        Element::Token(amp) => {
-                            self.builder.add(FILL_SPACE)?;
-                            self.token(amp, ZERO, None)?;
-                            self.builder.add(SPACE)?;
-                        }
-                        Element::Node(ty) => self.scan(ty)?,
-                    }
-                }
-                self.builder.add(CLOSE)?;
-            }
-        }
-        self.token(close, ZERO, None)?;
-        self.builder.add(SPACE_BREAK)?;
-        self.scan(operand)?;
-        self.builder.add(CLOSE)
-    }
-
-    pub(super) fn instance_of(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let (expression, keyword, target) = match node.children.as_slice() {
-            [
-                Element::Node(expression),
-                Element::Token(keyword),
-                Element::Node(modifiers),
-                Element::Node(ty),
-            ] if modifiers.children.is_empty() => (expression, keyword, ty),
-            [
-                Element::Node(expression),
-                Element::Token(keyword),
-                Element::Node(pattern),
-            ] => (expression, keyword, pattern),
-            _ => return Err(Unformatted::Deferred),
-        };
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.scan(expression)?;
-        self.builder.add(SPACE_BREAK)?;
-        self.builder.add(OPEN_ZERO)?;
-        self.token(keyword, ZERO, None)?;
-        self.builder.add(SPACE_BREAK)?;
-        self.scan(target)?;
-        self.builder.add(CLOSE)?;
-        self.builder.add(CLOSE)
-    }
-
-    pub(super) fn type_pattern(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let [
-            Element::Node(modifiers),
-            Element::Node(ty),
-            Element::Token(name),
-        ] = node.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        self.declare_one(
-            Declaration::Parameter,
-            Direction::Horizontal,
-            Some(modifiers),
-            ty,
-            None,
-            name,
-            &[],
-            None,
-            None,
-        )
-    }
-
-    pub(super) fn record_pattern(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let [
-            Element::Node(_),
-            Element::Node(ty),
-            Element::Token(open),
-            patterns @ ..,
-            Element::Token(close),
-        ] = node.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        self.scan(ty)?;
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.token(open, ZERO, None)?;
-        self.builder.add(BREAK)?;
-        for pattern in patterns {
-            match pattern {
-                Element::Token(comma) => {
-                    self.token(comma, ZERO, None)?;
-                    self.builder.add(SPACE_BREAK)?;
-                }
-                Element::Node(pattern) => self.scan(pattern)?,
-            }
-        }
-        self.builder.add(CLOSE)?;
-        self.token(close, ZERO, None)
-    }
-
-    pub(super) fn conditional(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let [
-            Element::Node(condition),
-            Element::Token(question),
-            Element::Node(then),
-            Element::Token(colon),
-            Element::Node(otherwise),
-        ] = node.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.scan(condition)?;
-        self.builder.add(SPACE_BREAK)?;
-        self.token(question, ZERO, None)?;
-        self.builder.add(SPACE)?;
-        self.scan(then)?;
-        self.builder.add(SPACE_BREAK)?;
-        self.token(colon, ZERO, None)?;
-        self.builder.add(SPACE)?;
-        self.scan(otherwise)?;
-        self.builder.add(CLOSE)
-    }
-
-    pub(super) fn lambda(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let [
-            Element::Node(parameters),
-            Element::Token(arrow),
-            Element::Node(body),
-        ] = node.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        let parens = matches!(
-            parameters.children.first(),
-            Some(Element::Token(open)) if open.kind == TokenKind::Punct(Punct::LParen)
-        );
-        match parens {
-            true => self.builder.add(OPEN_PLUS_FOUR)?,
-            false => self.builder.add(OPEN_ZERO)?,
-        }
-        for child in &parameters.children {
-            match child {
-                Element::Token(comma) if comma.kind == TokenKind::Punct(Punct::Comma) => {
-                    self.token(comma, ZERO, None)?;
-                    self.builder.add(SPACE_BREAK)?;
-                }
-                Element::Token(token) => self.token(token, ZERO, None)?,
-                Element::Node(parameter) => {
-                    let (modifiers, ty, varargs, name, dims) = match parameter.children.as_slice() {
-                        [
-                            Element::Node(modifiers),
-                            Element::Node(ty),
-                            Element::Token(varargs),
-                            Element::Token(name),
-                            dims @ ..,
-                        ] if varargs.kind == TokenKind::Punct(Punct::Ellipsis) => {
-                            (modifiers, ty, Some(varargs), name, dims)
-                        }
-                        [
-                            Element::Node(modifiers),
-                            Element::Node(ty),
-                            Element::Token(name),
-                            dims @ ..,
-                        ] => (modifiers, ty, None, name, dims),
-                        _ => return Err(Unformatted::Deferred),
-                    };
-                    self.declare_one(
-                        Declaration::Local,
-                        field_annotation_direction(modifiers),
-                        Some(modifiers),
-                        ty,
-                        varargs,
-                        name,
-                        dims,
-                        None,
-                        None,
-                    )?;
-                }
-            }
-        }
-        self.builder.add(CLOSE)?;
-        self.builder.add(SPACE)?;
-        self.token(arrow, ZERO, None)?;
-        if let Some(point) = self.hug_points.remove(&std::ptr::from_ref(node).addr()) {
-            self.builder.add(Op::HugPoint(point))?;
-        }
-        match body.kind == NodeKind::Block {
-            true => {
-                self.builder.add(OPEN_ZERO)?;
-                self.builder.add(SPACE)?;
-                self.block(body, Collapse::Empty, BlankLine::No, BlankLine::No)?;
-            }
-            false => {
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                self.builder.add(SPACE_BREAK)?;
-                self.scan(body)?;
-            }
-        }
-        self.builder.add(CLOSE)
-    }
-
-    pub(super) fn type_argument_list(
-        &mut self,
-        type_arguments: &'a Node,
-        opener: Op<'static>,
-    ) -> Result<(), Unformatted> {
-        let [Element::Token(open), items @ .., Element::Token(close)] =
-            type_arguments.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        self.token(open, ZERO, None)?;
-        self.builder.add(opener)?;
-        self.builder.add(Op::Fence)?;
-        for item in items {
-            match item {
-                Element::Token(comma) => {
-                    self.token(comma, ZERO, None)?;
-                    self.builder.add(FILL_SPACE)?;
-                }
-                Element::Node(argument) => self.scan(argument)?,
-            }
-        }
-        self.builder.add(CLOSE)?;
-        self.token(close, ZERO, None)
-    }
-
-    pub(super) fn method_reference(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let [Element::Node(base), Element::Token(colons), rest @ ..] = node.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        let (type_arguments, name) = match rest {
-            [Element::Token(name)] => (None, name),
-            [Element::Node(type_arguments), Element::Token(name)] => (Some(type_arguments), name),
-            _ => return Err(Unformatted::Deferred),
-        };
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.scan(base)?;
-        self.builder.add(BREAK)?;
-        self.token(colons, ZERO, None)?;
-        if let Some(type_arguments) = type_arguments {
-            self.type_argument_list(type_arguments, OPEN_PLUS_FOUR)?;
-        }
-        self.token(name, ZERO, None)?;
-        self.builder.add(CLOSE)
-    }
-
     fn argument_list(
         &mut self,
         items: &[Indexed<'a>],
@@ -2175,7 +1210,7 @@ impl<'a> Visitor<'a> {
         let expressions: Vec<&'a Node> = items
             .iter()
             .map(|item| match item {
-                Indexed::Node(node) | Indexed::Typed(_, node) => *node,
+                Indexed::Typed(_, node) => *node,
             })
             .collect();
         let mode = match self.short_items(&expressions)? {
@@ -2208,118 +1243,6 @@ impl<'a> Visitor<'a> {
             }
         }
         Ok(Items::Short)
-    }
-
-    pub(super) fn binary(&mut self, node: &'a Node) -> Result<(), Unformatted> {
-        let precedence = |visitor: &Self, node: &Node| match node.children.as_slice() {
-            [Element::Node(_), operator @ .., Element::Node(_)]
-                if node.kind == NodeKind::Binary =>
-            {
-                let text: String = operator
-                    .iter()
-                    .filter_map(|element| match element {
-                        Element::Token(token) => {
-                            Some(visitor.decoded.decoded(token.start, token.end))
-                        }
-                        Element::Node(_) => None,
-                    })
-                    .collect();
-                match text.as_str() {
-                    "||" => Some(4),
-                    "&&" => Some(5),
-                    "|" => Some(6),
-                    "^" => Some(7),
-                    "&" => Some(8),
-                    "==" | "!=" => Some(9),
-                    "<" | ">" | "<=" | ">=" => Some(10),
-                    "<<" | ">>" | ">>>" => Some(11),
-                    "+" | "-" => Some(12),
-                    "*" | "/" | "%" => Some(13),
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
-        let level = precedence(self, node).ok_or(Unformatted::Deferred)?;
-        let mut operands: Vec<&Node> = Vec::new();
-        let mut operators: Vec<&[Element]> = Vec::new();
-        let mut pending: Vec<Result<&Node, &[Element]>> = vec![Ok(node)];
-        while let Some(work) = pending.pop() {
-            match work {
-                Err(operator) => operators.push(operator),
-                Ok(current) if precedence(self, current) == Some(level) => {
-                    let [Element::Node(left), operator @ .., Element::Node(right)] =
-                        current.children.as_slice()
-                    else {
-                        return Err(Unformatted::Deferred);
-                    };
-                    pending.push(Ok(right));
-                    pending.push(Err(operator));
-                    pending.push(Ok(left));
-                }
-                Ok(operand) => operands.push(operand),
-            }
-        }
-        let mode = match self.short_items(&operands)? {
-            Items::Short => BreakMode::Fill,
-            Items::Long => BreakMode::Unified,
-        };
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.scan(operands.first().ok_or(Unformatted::Deferred)?)?;
-        for (operator, operand) in operators.iter().zip(&operands[1..]) {
-            self.builder.add(Op::Break {
-                mode,
-                flat: " ",
-                plus_indent: ZERO,
-                tag: None,
-            })?;
-            for token in operator.iter() {
-                let Element::Token(token) = token else {
-                    return Err(Unformatted::Deferred);
-                };
-                self.token(token, ZERO, None)?;
-            }
-            self.builder.add(SPACE)?;
-            self.scan(operand)?;
-        }
-        self.builder.add(CLOSE)
-    }
-
-    pub(super) fn array_initializer(
-        &mut self,
-        node: &'a Node,
-        annotation_distance: Option<usize>,
-    ) -> Result<(), Unformatted> {
-        let [Element::Token(open), inner @ .., Element::Token(close)] = node.children.as_slice()
-        else {
-            return Err(Unformatted::Deferred);
-        };
-        let expressions: Vec<&'a Node> = inner
-            .iter()
-            .filter_map(|child| match child {
-                Element::Node(expression) => Some(expression),
-                Element::Token(_) => None,
-            })
-            .collect();
-        let commas: Vec<&'a Token> = inner
-            .iter()
-            .filter_map(|child| match child {
-                Element::Token(comma) => Some(comma),
-                Element::Node(_) => None,
-            })
-            .collect();
-        let braced = Braced {
-            open,
-            commas,
-            close,
-            expressions,
-            trailing_comma: matches!(inner.last(), Some(Element::Token(_))),
-        };
-        self.array_layout(
-            braced,
-            annotation_distance,
-            |visitor, _, element, nested| visitor.element(element, nested),
-        )
     }
 
     pub(super) fn array_layout<V>(
@@ -2452,20 +1375,6 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)?;
                 self.token(close, PLUS_TWO, None)
             }
-        }
-    }
-
-    pub(super) fn element(
-        &mut self,
-        element: &'a Node,
-        annotation_distance: Option<usize>,
-    ) -> Result<(), Unformatted> {
-        match matches!(
-            element.kind,
-            NodeKind::ArrayInitializer | NodeKind::ElementValueArray
-        ) {
-            true => self.array_initializer(element, annotation_distance),
-            false => self.scan(element),
         }
     }
 
@@ -2889,18 +1798,14 @@ mod tests {
             .find(|node| node.kind == NodeKind::Arguments)
             .unwrap();
             let typed = listed(&Argued::Typed(&instance.call, arguments)).unwrap();
-            let node = listed(&Argued::Node(arguments)).unwrap();
 
-            let read: Vec<&str> = [lone(&typed.items), lone(&node.items)]
-                .into_iter()
-                .map(|lone| match lone {
-                    Lone::Lambda(_, Bodied::Block) => "block",
-                    Lone::Lambda(_, Bodied::Expression) => "expression",
-                    Lone::Other => "other",
-                })
-                .collect();
+            let read = match lone(&typed.items) {
+                Lone::Lambda(_, Bodied::Block) => "block",
+                Lone::Lambda(_, Bodied::Expression) => "expression",
+                Lone::Other => "other",
+            };
 
-            assert_eq!(read, [expected, expected], "{source}");
+            assert_eq!(read, expected, "{source}");
         }
     }
 
