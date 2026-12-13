@@ -29,6 +29,10 @@ impl Reader for Context<'_> {
 
     fn read(&self, construct: Construct) -> Vec<Request> {
         match construct {
+            Construct::CompilationUnit(_)
+            | Construct::Module(_)
+            | Construct::Name(_)
+            | Construct::Member(_) => Vec::new(),
             Construct::EmptyItem(semicolon) => vec![Request::Semicolon(semicolon.token.start)],
             Construct::Annotation(annotation) => match &annotation.arguments {
                 AnnotationArguments::Closed(AnnotationList {

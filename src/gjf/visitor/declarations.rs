@@ -231,7 +231,7 @@ pub(in crate::gjf) fn type_declaration_start(declaration: &TypeDeclaration) -> &
     headed_start(&declaration.modifiers.modifiers, None, &keyword.token)
 }
 
-fn module_start(module: &Module) -> &Token {
+pub(in crate::gjf) fn module_start(module: &Module) -> &Token {
     let keyword = module.open.as_ref().unwrap_or(&module.keyword);
     headed_start(&module.modifiers.modifiers, None, &keyword.token)
 }
@@ -252,7 +252,7 @@ fn method_start(method: &Method) -> &Token {
     )
 }
 
-fn member_start(member: &Member) -> &Token {
+pub(in crate::gjf) fn member_start(member: &Member) -> &Token {
     match member {
         Member::Empty(semicolon) => &semicolon.token,
         Member::Type(declaration) => type_declaration_start(declaration),
@@ -270,7 +270,7 @@ fn member_start(member: &Member) -> &Token {
     }
 }
 
-fn unit_start(unit: &CompilationUnit) -> Option<&Token> {
+pub(in crate::gjf) fn unit_start(unit: &CompilationUnit) -> Option<&Token> {
     let package = unit
         .package
         .iter()
