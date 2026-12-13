@@ -16,23 +16,50 @@ const COLON: u16 = b':' as u16;
 const BACKSLASH: u16 = b'\\' as u16;
 const BACKTICK: u16 = b'`' as u16;
 const TILDE: u16 = b'~' as u16;
+const EQUALS: u16 = b'=' as u16;
+const QUOTE: u16 = b'"' as u16;
+const APOSTROPHE: u16 = b'\'' as u16;
+const LESS: u16 = b'<' as u16;
+const GREATER: u16 = b'>' as u16;
 
 enum Reader {
     Content,
+    Snippet,
+    SystemProperty,
     Unported,
 }
 
 const READERS: [(&str, Reader); 9] = [
     ("summary", Reader::Content),
     ("return", Reader::Content),
-    ("snippet", Reader::Unported),
-    ("systemProperty", Reader::Unported),
+    ("snippet", Reader::Snippet),
+    ("systemProperty", Reader::SystemProperty),
     ("index", Reader::Unported),
     ("link", Reader::Unported),
     ("linkplain", Reader::Unported),
     ("inheritDoc", Reader::Unported),
     ("value", Reader::Unported),
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Identifier {
+    Start,
+    Part,
+    Other,
+}
+
+fn identifier(c: u16) -> Identifier {
+    let within = |table: &[(u16, u16)]| {
+        table
+            .get(table.partition_point(|&(_, high)| high < c))
+            .is_some_and(|&(low, _)| low <= c)
+    };
+    match () {
+        () if within(START) => Identifier::Start,
+        () if within(PART) => Identifier::Part,
+        () => Identifier::Other,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -354,6 +381,95 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn skip_whitespace(&mut self) {
+        let rest = self.buf.get(self.bp..).unwrap_or_default();
+        self.advance(
+            rest.iter()
+                .take_while(|c| line_kind(std::slice::from_ref(c)) == Line::Blank)
+                .count(),
+        );
+    }
+
+    fn snippet(&mut self) {
+        while self
+            .buf
+            .get(self.bp)
+            .is_some_and(|&c| identifier(c) == Identifier::Start)
+        {
+            let name = self.buf.get(self.bp + 1..).unwrap_or_default();
+            self.advance(
+                1 + name
+                    .iter()
+                    .take_while(|&&c| identifier(c) != Identifier::Other || c == HYPHEN)
+                    .count(),
+            );
+            self.skip_whitespace();
+            if self.buf.get(self.bp) == Some(&EQUALS) {
+                self.advance(1);
+                self.skip_whitespace();
+                let rest = self.buf.get(self.bp..).unwrap_or_default();
+                match rest.split_first() {
+                    Some((&quote @ (QUOTE | APOSTROPHE), value)) => {
+                        self.newline = false;
+                        self.advance(2 + value.iter().take_while(|&&c| c != quote).count());
+                    }
+                    _ => self.advance(
+                        rest.iter()
+                            .take_while(|&&c| {
+                                !matches!(
+                                    c,
+                                    CLOSE_BRACE
+                                        | COLON
+                                        | FORM_FEED
+                                        | NEWLINE
+                                        | TAB
+                                        | SPACE
+                                        | QUOTE
+                                        | APOSTROPHE
+                                        | BACKTICK
+                                        | EQUALS
+                                        | LESS
+                                        | GREATER
+                                )
+                            })
+                            .count(),
+                    ),
+                }
+                self.skip_whitespace();
+            }
+        }
+        match self.buf.get(self.bp) {
+            Some(&CLOSE_BRACE) => self.advance(1),
+            Some(&COLON) => {
+                self.newline = false;
+                self.advance(1);
+                let rest = self.buf.get(self.bp..).unwrap_or_default();
+                self.advance(rest.iter().take_while(|&&c| c == SPACE || c == TAB).count());
+                if self.newline {
+                    self.inline_text();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn system_property(&mut self) {
+        match self.buf.get(self.bp) {
+            Some(&CLOSE_BRACE) => {}
+            _ => {
+                let name = self.buf.get(self.bp + 1..).unwrap_or_default();
+                self.advance(
+                    1 + name
+                        .iter()
+                        .take_while(|&&c| identifier(c) != Identifier::Other || c == DOT)
+                        .count(),
+                );
+                self.skip_whitespace();
+                self.advance(1);
+            }
+        }
+    }
+
     fn content(&mut self, phase: Phase) -> Result<(), Thrown> {
         self.line_start()?;
         std::iter::successors(Some(Ok(phase)), |state| match state {
@@ -379,21 +495,17 @@ impl<'a> Parser<'a> {
             }
             OPEN_BRACE => {
                 self.newline = false;
-                let within = |table: &[(u16, u16)], c: u16| {
-                    table
-                        .get(table.partition_point(|&(_, high)| high < c))
-                        .is_some_and(|&(low, _)| low <= c)
-                };
                 let buf = self.buf;
                 let unmatched = match buf.get(self.bp + 1..).unwrap_or_default() {
                     [AT, AT, ..] => {
                         self.advance(3);
                         true
                     }
-                    [AT, first, rest @ ..] if within(START, *first) => {
+                    [AT, first, rest @ ..] if identifier(*first) == Identifier::Start => {
                         let name: Vec<u16> = std::iter::once(*first)
                             .chain(rest.iter().copied().take_while(|&c| {
-                                within(PART, c) || matches!(c, DOT | HYPHEN | COLON)
+                                identifier(c) != Identifier::Other
+                                    || matches!(c, DOT | HYPHEN | COLON)
                             }))
                             .collect();
                         self.advance(2 + name.len());
@@ -401,17 +513,16 @@ impl<'a> Parser<'a> {
                             .iter()
                             .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
                         {
-                            Some((_, Reader::Unported)) => self.bp = self.buf.len(),
-                            Some((_, Reader::Content)) => {
-                                let rest = self.buf.get(self.bp..).unwrap_or_default();
-                                self.advance(
-                                    rest.iter()
-                                        .take_while(|c| {
-                                            line_kind(std::slice::from_ref(c)) == Line::Blank
-                                        })
-                                        .count(),
-                                );
-                                self.content(Phase::Inline(NonZeroUsize::MIN))?;
+                            Some((_, reader)) => {
+                                self.skip_whitespace();
+                                match reader {
+                                    Reader::Content => {
+                                        self.content(Phase::Inline(NonZeroUsize::MIN))?
+                                    }
+                                    Reader::Snippet => self.snippet(),
+                                    Reader::SystemProperty => self.system_property(),
+                                    Reader::Unported => self.bp = self.buf.len(),
+                                }
                             }
                             None => self.inline_text(),
                         }
@@ -515,7 +626,27 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, Thrown, line_kind, parse};
+    use super::{Identifier, Line, Thrown, identifier, line_kind, parse};
+
+    #[test]
+    fn when_identifier_with_each_class_boundary_then_returns_its_class() {
+        let cases = [
+            ('a', Identifier::Start),
+            ('\u{2118}', Identifier::Start),
+            ('\u{e9}', Identifier::Start),
+            ('_', Identifier::Part),
+            ('0', Identifier::Part),
+            ('\u{b7}', Identifier::Part),
+            ('$', Identifier::Other),
+            ('-', Identifier::Other),
+            (' ', Identifier::Other),
+        ];
+        for (c, expected) in cases {
+            let class = identifier(c as u16);
+
+            assert_eq!(class, expected, "{c:?}");
+        }
+    }
 
     #[test]
     fn when_line_kind_with_each_pattern_boundary_then_returns_its_kind() {
@@ -761,8 +892,8 @@ mod tests {
         let cases: [(&[&str], Result<(), Thrown>); 18] = [
             (&["{@summary}", "-\ta"], thrown.clone()),
             (&["{@return}", "-\ta"], thrown.clone()),
-            (&["{@snippet}", "-\ta"], Ok(())),
-            (&["{@systemProperty}", "-\ta"], Ok(())),
+            (&["{@snippet}", "-\ta"], thrown.clone()),
+            (&["{@systemProperty}", "-\ta"], thrown.clone()),
             (&["{@index}", "-\ta"], Ok(())),
             (&["{@link}", "-\ta"], Ok(())),
             (&["{@linkplain}", "-\ta"], Ok(())),
@@ -836,6 +967,101 @@ mod tests {
             (&["{@summary {@code", "-\t}", "}"], Ok(())),
             (&["a", "@summary}", "-\ta"], Ok(())),
             (&["{a", "@summary", "-\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_snippet_attribute_or_body_then_returns_where_the_body_resumes() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 20] = [
+            (&["{@snippet :", "-\t}"], Ok(())),
+            (&["{@snippet : \t", "-\t}"], Ok(())),
+            (&["{@snippet :", "a}", "-\ta"], thrown.clone()),
+            (&["{@snippet :", "-\ta"], Ok(())),
+            (&["{@snippet :", "}@x", "-\ta"], Ok(())),
+            (&["{@snippet : a", "-\t}"], thrown.clone()),
+            (&["{@snippet : a}", "-\ta"], thrown.clone()),
+            (&["{@snippet", "-\t}"], Ok(())),
+            (&["{@summary {@snippet}", "@x", "-\ta"], thrown.clone()),
+            (&["{@snippet a=\"", "-\t\"", "}"], Ok(())),
+            (&["{@snippet a='", "-\t'", "}"], Ok(())),
+            (&["{@snippet a = \"", "-\t\"", "}"], Ok(())),
+            (&["{@snippet", "a=\"x\"}@x", "-\ta"], thrown.clone()),
+            (&["{@snippet a-b=\"", "-\t\"", "}"], Ok(())),
+            (&["{@snippet a b=\"", "-\t\"", "}"], Ok(())),
+            (&["{@snippet a=-b c=\"", "-\t\"", "}"], Ok(())),
+            (&["{@snippet a=b}", "-\ta"], thrown.clone()),
+            (&["{@snippet a=b: x", "-\ta"], thrown.clone()),
+            (&["{@snippet a=b:", "-\t}"], Ok(())),
+            (&["{@snippet a=b", "-\t}"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_unquoted_snippet_value_stop_then_returns_the_body_resumed_at_it() {
+        let stops = ['\u{c}', '\t', '"', '\'', '`', '=', '<', '>'];
+        for stop in stops {
+            let first = format!("{{@snippet a=b{stop}-");
+
+            let parsed = parse(&[&first, "-\ta"]);
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{stop:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_an_unquoted_snippet_value_to_its_line_end_then_returns_the_next_line_unexamined()
+     {
+        let parsed = parse(&["{@snippet a=b-", "-\ta"]);
+
+        assert_eq!(parsed, Ok(()));
+    }
+
+    #[test]
+    fn when_parse_with_each_system_property_name_then_returns_where_the_body_resumes() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 9] = [
+            (&["{@systemProperty a}", "-\ta"], thrown.clone()),
+            (&["{@systemProperty", "-\t}"], Ok(())),
+            (&["{@systemProperty a", "-\t}"], Ok(())),
+            (&["{@systemProperty a b}", "-\ta"], thrown.clone()),
+            (
+                &["{@summary {@systemProperty a}", "@x", "-\ta"],
+                thrown.clone(),
+            ),
+            (
+                &["{@summary {@systemProperty a.b}", "@x", "-\ta"],
+                thrown.clone(),
+            ),
+            (
+                &["{@summary {@systemProperty -}", "@x", "-\ta"],
+                thrown.clone(),
+            ),
+            (&["{@summary {@systemProperty a b}", "@x", "-\ta"], Ok(())),
+            (&["{@summary {@systemProperty }", "@x", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);
