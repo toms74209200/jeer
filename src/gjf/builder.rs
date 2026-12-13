@@ -181,7 +181,9 @@ impl<'a> Builder<'a> {
                 let token = self
                     .input
                     .tokens
-                    .get(self.next)
+                    .iter()
+                    .chain([&self.input.eof])
+                    .nth(self.next)
                     .ok_or(Unformatted::Rejected {
                         offset: self.input_position,
                         message: "blank line requested after the end of the input".to_owned(),
@@ -208,7 +210,13 @@ impl<'a> Builder<'a> {
         trailing: Option<Indent>,
         lines: Option<Vec<String>>,
     ) -> Result<(), Unformatted> {
-        match self.input.tokens.get(self.next) {
+        match self
+            .input
+            .tokens
+            .iter()
+            .chain([&self.input.eof])
+            .nth(self.next)
+        {
             Some(token) if token.tok.text == text => {
                 self.next += 1;
                 self.events.push(Event::Token {
@@ -235,7 +243,13 @@ impl<'a> Builder<'a> {
     }
 
     pub fn build(mut self) -> Result<(Doc, HashMap<usize, BlankLine>), Unformatted> {
-        for token in &self.input.tokens[self.next..] {
+        for token in self
+            .input
+            .tokens
+            .iter()
+            .chain([&self.input.eof])
+            .skip(self.next)
+        {
             self.events.push(Event::Token {
                 token,
                 reality: Reality::Imaginary,

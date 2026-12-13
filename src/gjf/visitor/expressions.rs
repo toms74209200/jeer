@@ -1311,7 +1311,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn actual_column(&self, start: &Token) -> usize {
-        let token = &self.builder.input.pieces(start)[0];
+        let (token, _) = self.builder.input.pieces(start);
         token
             .before
             .iter()

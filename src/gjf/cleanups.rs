@@ -123,7 +123,7 @@ pub fn reorder_modifiers(source: &str) -> Result<String, Unformatted> {
         message: error.kind.to_string(),
     })?;
     let input = input::build(source, &lexed.tokens);
-    let tokens = &input.tokens;
+    let tokens: Vec<&input::Token> = input.tokens.iter().chain([&input.eof]).collect();
     let text = |index: usize| {
         let tok = &tokens[index].tok;
         lexed

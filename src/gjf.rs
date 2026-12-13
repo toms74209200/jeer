@@ -124,6 +124,7 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
     let comments = input
         .tokens
         .iter()
+        .chain([&input.eof])
         .flat_map(|token| token.before.iter().chain(&token.after));
     let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = comments
         .clone()

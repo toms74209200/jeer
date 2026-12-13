@@ -145,7 +145,8 @@ pub fn reorder(text: &str) -> Result<String, Rejection> {
         position: Position::Offset(e.offset),
         message: e.kind.to_string(),
     })?;
-    let all = input::toks(text, &lexed.tokens);
+    let (toks, eof, _) = input::toks(text, &lexed.tokens);
+    let all: Vec<Tok> = toks.into_iter().chain([eof]).collect();
     let at = |i: usize| all.get(i).map_or("", |tok| tok.text.as_str());
     let find = |start: usize| {
         (start..all.len()).find(|&i| {

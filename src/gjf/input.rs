@@ -27,6 +27,7 @@ pub struct Token {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     pub tokens: Vec<Token>,
+    pub eof: Token,
     pub line_ranges: Vec<Option<(usize, usize)>>,
 }
 
@@ -48,14 +49,15 @@ impl Tok {
 }
 
 impl Input {
-    pub fn pieces(&self, token: &LexToken) -> &[Token] {
+    pub fn pieces(&self, token: &LexToken) -> (&Token, &[Token]) {
         let from = self
             .tokens
             .partition_point(|piece| piece.tok.position < token.start);
         let to = self
             .tokens
             .partition_point(|piece| piece.tok.position < token.end);
-        &self.tokens[from..to]
+        let first = self.tokens.get(from).unwrap_or(&self.eof);
+        (first, &self.tokens[(from + 1).min(to)..to])
     }
 }
 
@@ -100,7 +102,7 @@ fn markdown_lines(text: &str, tokens: &[LexToken]) -> Vec<LexToken> {
     merged
 }
 
-pub fn toks(text: &str, tokens: &[LexToken]) -> Vec<Tok> {
+pub fn toks(text: &str, tokens: &[LexToken]) -> (Vec<Tok>, Tok, usize) {
     let tokens = &markdown_lines(text, tokens);
     let utf16 = |s: &str| s.encode_utf16().count();
     let characters = |original: &str, start: usize| -> Vec<(String, usize, Piece)> {
@@ -181,13 +183,13 @@ pub fn toks(text: &str, tokens: &[LexToken]) -> Vec<Tok> {
             };
         }
     }
-    toks.push(Tok {
+    let eof = Tok {
         text: String::new(),
         position: text.len(),
         column,
         kind: TokKind::Token(numbered),
-    });
-    toks
+    };
+    (toks, eof, numbered)
 }
 
 pub fn build(text: &str, tokens: &[LexToken]) -> Input {
@@ -207,7 +209,7 @@ pub fn build(text: &str, tokens: &[LexToken]) -> Input {
                     })
             })
     };
-    let toks = toks(text, tokens);
+    let (toks, eof, eof_index) = toks(text, tokens);
 
     let line_count = match (text.is_empty(), text.ends_with('\n')) {
         (true, _) => 0,
@@ -216,7 +218,7 @@ pub fn build(text: &str, tokens: &[LexToken]) -> Input {
     };
     let mut line_ranges: Vec<Option<(usize, usize)>> = vec![None; line_count];
     let mut line = 0;
-    for tok in &toks {
+    for tok in toks.iter().chain([&eof]) {
         let first = line;
         line += tok.text.matches('\n').count();
         if let Some(index) = tok.index() {
@@ -301,6 +303,12 @@ pub fn build(text: &str, tokens: &[LexToken]) -> Input {
     }
     Input {
         tokens: built,
+        eof: Token {
+            before,
+            tok: eof,
+            index: eof_index,
+            after: Vec::new(),
+        },
         line_ranges,
     }
 }
@@ -409,6 +417,7 @@ mod tests {
             let actual: Vec<(Vec<String>, String, Vec<String>)> = input
                 .tokens
                 .iter()
+                .chain([&input.eof])
                 .map(|token| {
                     (
                         texts(&token.before),
@@ -433,43 +442,30 @@ mod tests {
 
     #[test]
     fn when_pieces_with_a_lexer_token_then_returns_the_input_tokens_it_is_split_into() {
-        let cases: [(&str, usize, &[&str]); 4] = [
-            ("a /* c */ b // d", 1, &["b"]),
-            ("a == b", 1, &["=", "="]),
-            ("\\u0061 b", 0, &["\\", "u", "0", "0", "6", "1"]),
-            ("a ->", 1, &["-", ">"]),
+        let cases: [(&str, usize, usize, &[&str]); 5] = [
+            ("a /* c */ b // d", 10, 11, &["b"]),
+            ("a == b", 2, 4, &["=", "="]),
+            ("\\u0061 b", 0, 6, &["\\", "u", "0", "0", "6", "1"]),
+            ("a ->", 2, 4, &["-", ">"]),
+            ("a /* c */", 9, 9, &[""]),
         ];
-        for (source, nth, expected) in cases {
+        for (source, start, end, expected) in cases {
             let tokens = lexer::scan(source)
                 .map(|lexed| lexed.tokens)
                 .unwrap_or_default();
-            let token = tokens
-                .iter()
-                .filter(|token| {
-                    !matches!(
-                        token.kind,
-                        TokenKind::Whitespace
-                            | TokenKind::Newline
-                            | TokenKind::LineComment
-                            | TokenKind::BlockComment
-                            | TokenKind::JavadocComment
-                    )
-                })
-                .nth(nth)
-                .copied()
-                .unwrap_or(LexToken {
-                    kind: TokenKind::Eof,
-                    start: 0,
-                    end: 0,
-                });
             let input = build(source, &tokens);
+            let token = LexToken {
+                kind: TokenKind::Identifier,
+                start,
+                end,
+            };
 
-            let pieces: Vec<&str> = input
-                .pieces(&token)
-                .iter()
+            let (first, rest) = input.pieces(&token);
+
+            let pieces: Vec<&str> = std::iter::once(first)
+                .chain(rest)
                 .map(|piece| piece.tok.text.as_str())
                 .collect();
-
             assert_eq!(pieces, expected, "{source:?}");
         }
     }

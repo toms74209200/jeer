@@ -182,15 +182,18 @@ impl<'a> Visitor<'a> {
             |tok: &&super::input::Tok| matches!(tok.kind, super::input::TokKind::Comment(..));
         let from = input
             .pieces(first)
+            .0
+            .before
             .iter()
-            .flat_map(|piece| &piece.before)
             .filter(comment)
             .map(|tok| tok.position)
             .fold(first.start, usize::min);
-        let to = input
-            .pieces(last)
+        let (head, rest) = input.pieces(last);
+        let to = rest
+            .last()
+            .unwrap_or(head)
+            .after
             .iter()
-            .flat_map(|piece| &piece.after)
             .filter(comment)
             .map(|tok| tok.position + tok.text.len())
             .fold(last.end, usize::max);
