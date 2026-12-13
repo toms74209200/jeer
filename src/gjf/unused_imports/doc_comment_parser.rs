@@ -422,7 +422,6 @@ impl<'a> Parser<'a> {
                                         | COLON
                                         | FORM_FEED
                                         | NEWLINE
-                                        | CARRIAGE_RETURN
                                         | TAB
                                         | SPACE
                                         | QUOTE
@@ -1009,6 +1008,33 @@ mod tests {
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
+    }
+
+    #[test]
+    fn when_parse_with_each_unquoted_snippet_value_stop_then_returns_the_body_resumed_at_it() {
+        let stops = ['\u{c}', '\t', '"', '\'', '`', '=', '<', '>'];
+        for stop in stops {
+            let first = format!("{{@snippet a=b{stop}-");
+
+            let parsed = parse(&[&first, "-\ta"]);
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{stop:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_an_unquoted_snippet_value_to_its_line_end_then_returns_the_next_line_unexamined()
+     {
+        let parsed = parse(&["{@snippet a=b-", "-\ta"]);
+
+        assert_eq!(parsed, Ok(()));
     }
 
     #[test]
