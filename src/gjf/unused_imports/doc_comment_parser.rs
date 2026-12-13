@@ -81,7 +81,7 @@ fn line_kind(line: &[u16]) -> Line {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Leaf {
     Absent,
     Paragraph,
@@ -89,13 +89,13 @@ enum Leaf {
     IndentedCode,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum ContainerKind {
     ListItem,
     Quote,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 struct Container {
     kind: ContainerKind,
     indent: usize,
@@ -124,11 +124,6 @@ impl<'a> Parser<'a> {
             .unwrap_or_default();
         self.newline = self.newline || entered.contains(&NEWLINE);
         self.bp = end;
-    }
-
-    fn character(&mut self) {
-        self.newline = false;
-        self.advance(1);
     }
 
     fn indent(&mut self, initial: usize) -> usize {
@@ -319,17 +314,25 @@ impl<'a> Parser<'a> {
                 AT => match (self.newline, self.buf.get(self.bp + 1)) {
                     (true, Some(&(AT | STAR))) => {
                         self.advance(1);
-                        self.character();
+                        self.newline = false;
+                        self.advance(1);
                     }
                     (true, _) => return Ok(()),
-                    (false, _) => self.character(),
+                    (false, _) => {
+                        self.newline = false;
+                        self.advance(1);
+                    }
                 },
                 BACKSLASH => {
-                    self.character();
+                    self.newline = false;
+                    self.advance(2);
+                    self.newline = false;
                     self.advance(1);
-                    self.character();
                 }
-                TILDE if self.leaf != Leaf::FencedCode => self.character(),
+                TILDE if self.leaf != Leaf::FencedCode => {
+                    self.newline = false;
+                    self.advance(1);
+                }
                 BACKTICK | TILDE => {
                     self.newline = false;
                     let fenced = self.leaf == Leaf::FencedCode;
@@ -337,12 +340,16 @@ impl<'a> Parser<'a> {
                     match (self.skip_code(c)?, fenced) {
                         (Code::Unclosed, false) => {
                             self.bp = start;
-                            self.character();
+                            self.newline = false;
+                            self.advance(1);
                         }
                         (Code::Closed, _) | (Code::Unclosed, true) => {}
                     }
                 }
-                _ => self.character(),
+                _ => {
+                    self.newline = false;
+                    self.advance(1);
+                }
             }
         }
         Ok(())
