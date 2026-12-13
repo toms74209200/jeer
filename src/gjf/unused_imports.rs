@@ -35,21 +35,25 @@ impl Used<'_> {
             .iter()
             .rev()
             .take_while(|token| matches!(token.kind.class(), TokenClass::Trivia))
+            .filter(|token| token.kind != TokenKind::Whitespace)
             .collect();
-        let (doc, markdown) = trivia.into_iter().rev().fold(
+        let previous =
+            std::iter::once(None).chain(trivia.iter().rev().map(|token| Some(token.kind)));
+        let (doc, markdown) = trivia.iter().rev().zip(previous).fold(
             (None, None),
-            |(doc, markdown): (Option<String>, Option<String>), token| {
+            |(doc, markdown): (Option<String>, Option<String>), (token, previous)| {
                 let content = &self.text[token.start..token.end];
-                match (token.kind, content.strip_prefix("///")) {
-                    (TokenKind::LineComment, Some(line)) => (
+                match (token.kind, content.strip_prefix("///"), previous) {
+                    (TokenKind::Newline, _, Some(TokenKind::Newline)) => (markdown.or(doc), None),
+                    (TokenKind::LineComment, Some(line), _) => (
                         doc,
                         Some(format!(
                             "{}{line}\n",
                             markdown.unwrap_or_else(|| "///".to_owned())
                         )),
                     ),
-                    (TokenKind::Whitespace | TokenKind::Newline, _) => (doc, markdown),
-                    (TokenKind::JavadocComment, _) => (Some(content.to_owned()), None),
+                    (TokenKind::Newline, _, _) => (doc, markdown),
+                    (TokenKind::JavadocComment, _, _) => (Some(content.to_owned()), None),
                     _ => (markdown.or(doc), None),
                 }
             },
@@ -342,6 +346,14 @@ mod tests {
             (
                 "import a.B;\n// {@link B}\nclass A {}\n",
                 "// {@link B}\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n/// [B]\n  \n/// x\nclass A {}\n",
+                "/// [B]\n  \n/// x\nclass A {}\n",
+            ),
+            (
+                "import a.B;\nimport a.C;\n/// [C]\n\n/// [B]\n///\n/// x\nclass A {}\n",
+                "import a.B;\n/// [C]\n\n/// [B]\n///\n/// x\nclass A {}\n",
             ),
         ];
         for (source, expected) in cases {
