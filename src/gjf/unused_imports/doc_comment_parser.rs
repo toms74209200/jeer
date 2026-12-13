@@ -128,6 +128,17 @@ fn identifier(c: u16) -> Identifier {
     }
 }
 
+fn tag_name(text: &[u16]) -> &[u16] {
+    let length = text
+        .iter()
+        .take_while(|&&c| identifier(c) != Identifier::Other || matches!(c, DOT | HYPHEN | COLON))
+        .count();
+    match text.first().copied().map(identifier) {
+        Some(Identifier::Start) => text.split_at(length).0,
+        Some(Identifier::Part | Identifier::Other) | None => &[],
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Body,
@@ -679,13 +690,8 @@ impl<'a> Parser<'a> {
                         self.advance(3);
                         true
                     }
-                    [AT, first, rest @ ..] if identifier(*first) == Identifier::Start => {
-                        let name: Vec<u16> = std::iter::once(*first)
-                            .chain(rest.iter().copied().take_while(|&c| {
-                                identifier(c) != Identifier::Other
-                                    || matches!(c, DOT | HYPHEN | COLON)
-                            }))
-                            .collect();
+                    [AT, rest @ ..] if !tag_name(rest).is_empty() => {
+                        let name = tag_name(rest);
                         self.advance(2 + name.len());
                         match READERS
                             .iter()
@@ -836,7 +842,9 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Identifier, Line, Member, Split, Thrown, identifier, line_kind, parse, split};
+    use super::{
+        Identifier, Line, Member, Split, Thrown, identifier, line_kind, parse, split, tag_name,
+    };
 
     #[test]
     fn when_identifier_with_each_class_boundary_then_returns_its_class() {
@@ -855,6 +863,28 @@ mod tests {
             let class = identifier(c as u16);
 
             assert_eq!(class, expected, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn when_tag_name_with_each_start_or_stop_then_returns_the_name_read() {
+        let cases = [
+            ("link}", "link"),
+            ("a.b-c:d e", "a.b-c:d"),
+            ("a\u{b7}$", "a\u{b7}"),
+            ("\u{2118}", "\u{2118}"),
+            ("_a", ""),
+            ("1a", ""),
+            ("$a", ""),
+            (" a", ""),
+            ("", ""),
+        ];
+        for (text, expected) in cases {
+            let units: Vec<u16> = text.encode_utf16().collect();
+
+            let name = tag_name(&units);
+
+            assert_eq!(String::from_utf16_lossy(name), expected, "{text:?}");
         }
     }
 
