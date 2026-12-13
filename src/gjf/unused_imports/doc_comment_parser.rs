@@ -324,7 +324,6 @@ impl<'a> Parser<'a> {
                     }
                 },
                 BACKSLASH => {
-                    self.newline = false;
                     self.advance(2);
                     self.newline = false;
                     self.advance(1);
