@@ -155,14 +155,14 @@ fn identifier(c: u16) -> Identifier {
     }
 }
 
-fn tag_name(text: &[u16]) -> &[u16] {
+fn tag_name(text: &[u16]) -> Option<&[u16]> {
     let length = text
         .iter()
         .take_while(|&&c| identifier(c) != Identifier::Other || matches!(c, DOT | HYPHEN | COLON))
         .count();
     match text.first().copied().map(identifier) {
-        Some(Identifier::Start) => text.split_at(length).0,
-        Some(Identifier::Part | Identifier::Other) | None => &[],
+        Some(Identifier::Start) => Some(text.split_at(length).0),
+        Some(Identifier::Part | Identifier::Other) | None => None,
     }
 }
 
@@ -691,12 +691,13 @@ impl<'a> Parser<'a> {
             self.newline = false;
             self.advance(1);
             let buf = self.buf;
-            let name = tag_name(buf.get(self.bp..).unwrap_or_default());
-            self.advance(name.len());
-            match BLOCKS
-                .iter()
-                .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
-            {
+            let block = tag_name(buf.get(self.bp..).unwrap_or_default()).and_then(|name| {
+                self.advance(name.len());
+                BLOCKS
+                    .iter()
+                    .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+            });
+            match block {
                 Some((_, Block::Arguments)) => self.bp = self.buf.len(),
                 Some((_, Block::InlineOnly)) => {}
                 None => {
@@ -739,64 +740,66 @@ impl<'a> Parser<'a> {
                         self.advance(3);
                         true
                     }
-                    [AT, rest @ ..] if !tag_name(rest).is_empty() => {
-                        let name = tag_name(rest);
-                        self.advance(2 + name.len());
-                        match READERS
-                            .iter()
-                            .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
-                        {
-                            Some((_, reader)) => {
-                                self.skip_whitespace();
-                                match reader {
-                                    Reader::Content => {
-                                        self.content(Phase::Inline(NonZeroUsize::MIN))?
-                                    }
-                                    Reader::Snippet => self.snippet(),
-                                    Reader::SystemProperty => self.system_property(),
-                                    Reader::Index => self.index()?,
-                                    Reader::Link => {
-                                        if let Reference::Absent | Reference::Signature =
-                                            self.reference(Member::Optional)
-                                        {
-                                            self.skip_whitespace();
+                    [AT, rest @ ..] => match tag_name(rest) {
+                        Some(name) => {
+                            self.advance(2 + name.len());
+                            match READERS
+                                .iter()
+                                .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+                            {
+                                Some((_, reader)) => {
+                                    self.skip_whitespace();
+                                    match reader {
+                                        Reader::Content => {
                                             self.content(Phase::Inline(NonZeroUsize::MIN))?
                                         }
-                                    }
-                                    Reader::InheritDoc => {
-                                        if let Reference::Absent =
-                                            self.reference(Member::Disallowed)
-                                        {
-                                            self.advance(1)
-                                        }
-                                    }
-                                    Reader::Value => {
-                                        match self.buf.get(self.bp) {
-                                            Some(&PERCENT) => {
-                                                self.inline_word();
+                                        Reader::Snippet => self.snippet(),
+                                        Reader::SystemProperty => self.system_property(),
+                                        Reader::Index => self.index()?,
+                                        Reader::Link => {
+                                            if let Reference::Absent | Reference::Signature =
+                                                self.reference(Member::Optional)
+                                            {
                                                 self.skip_whitespace();
+                                                self.content(Phase::Inline(NonZeroUsize::MIN))?
                                             }
-                                            Some(&QUOTE) => {
-                                                self.quoted_string();
-                                                self.skip_whitespace();
-                                            }
-                                            _ => {}
                                         }
-                                        if let Reference::Absent = self.reference(Member::Required)
-                                        {
-                                            self.advance(1)
+                                        Reader::InheritDoc => {
+                                            if let Reference::Absent =
+                                                self.reference(Member::Disallowed)
+                                            {
+                                                self.advance(1)
+                                            }
+                                        }
+                                        Reader::Value => {
+                                            match self.buf.get(self.bp) {
+                                                Some(&PERCENT) => {
+                                                    self.inline_word();
+                                                    self.skip_whitespace();
+                                                }
+                                                Some(&QUOTE) => {
+                                                    self.quoted_string();
+                                                    self.skip_whitespace();
+                                                }
+                                                _ => {}
+                                            }
+                                            if let Reference::Absent =
+                                                self.reference(Member::Required)
+                                            {
+                                                self.advance(1)
+                                            }
                                         }
                                     }
                                 }
+                                None => self.inline_text(),
                             }
-                            None => self.inline_text(),
+                            false
                         }
-                        false
-                    }
-                    [AT, ..] => {
-                        self.advance(2);
-                        false
-                    }
+                        None => {
+                            self.advance(2);
+                            false
+                        }
+                    },
                     _ => {
                         self.advance(1);
                         true
@@ -919,22 +922,26 @@ mod tests {
     #[test]
     fn when_tag_name_with_each_start_or_stop_then_returns_the_name_read() {
         let cases = [
-            ("link}", "link"),
-            ("a.b-c:d e", "a.b-c:d"),
-            ("a\u{b7}$", "a\u{b7}"),
-            ("\u{2118}", "\u{2118}"),
-            ("_a", ""),
-            ("1a", ""),
-            ("$a", ""),
-            (" a", ""),
-            ("", ""),
+            ("link}", Some("link")),
+            ("a.b-c:d e", Some("a.b-c:d")),
+            ("a\u{b7}$", Some("a\u{b7}")),
+            ("\u{2118}", Some("\u{2118}")),
+            ("_a", None),
+            ("1a", None),
+            ("$a", None),
+            (" a", None),
+            ("", None),
         ];
         for (text, expected) in cases {
             let units: Vec<u16> = text.encode_utf16().collect();
 
             let name = tag_name(&units);
 
-            assert_eq!(String::from_utf16_lossy(name), expected, "{text:?}");
+            assert_eq!(
+                name.map(String::from_utf16_lossy),
+                expected.map(String::from),
+                "{text:?}"
+            );
         }
     }
 
