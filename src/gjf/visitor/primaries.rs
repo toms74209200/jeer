@@ -5,8 +5,7 @@ use super::selectors::{Base, Leader, Named, Qualifying, Referenced};
 use super::types::{ClassArguments, Parameters};
 use super::types::{annotated_start, base_start};
 use super::{
-    CLOSE, Enclosing, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK,
-    Visitor, ZERO,
+    CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::Created;
@@ -447,9 +446,7 @@ impl<'a> Visitor<'a> {
         self.arguments(&instance.call, PLUS_FOUR, ZERO)?;
         self.builder.add(CLOSE)?;
         if let Some(body) = &instance.body {
-            let enclosing = std::mem::replace(&mut self.enclosing, Enclosing::Expression);
-            self.typed_class_body(body)?;
-            self.enclosing = enclosing;
+            self.in_expression(|visitor| visitor.typed_class_body(body))?;
         }
         Ok(())
     }
@@ -586,10 +583,7 @@ impl<'a> Visitor<'a> {
             }
             Primary::Switch(switch) => {
                 self.builder.add(Op::Sync(switch.keyword.token.start))?;
-                let enclosing = std::mem::replace(&mut self.enclosing, Enclosing::Expression);
-                self.typed_switch(switch)?;
-                self.enclosing = enclosing;
-                Ok(())
+                self.in_expression(|visitor| visitor.typed_switch(switch))
             }
             Primary::Created(creator) => match &creator.created {
                 Created::Class(instance) => {

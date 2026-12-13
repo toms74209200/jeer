@@ -98,6 +98,16 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    fn in_expression(
+        &mut self,
+        visit: impl FnOnce(&mut Self) -> Result<(), Unformatted>,
+    ) -> Result<(), Unformatted> {
+        let enclosing = std::mem::replace(&mut self.enclosing, Enclosing::Expression);
+        let visited = visit(self);
+        self.enclosing = enclosing;
+        visited
+    }
+
     fn token(
         &mut self,
         token: &Token,
