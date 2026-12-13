@@ -426,7 +426,7 @@ fn fence_info(info: &str, character: char) -> Result<String, Stop> {
                 .is_some_and(|next| next.is_err())
     });
     let backtick = character == '`' && passes.iter().any(|units| units.contains(&0x60));
-    let later = backtick || (lone && (ends_line(last) || passes.len() >= SPOTLESS_RUNS)) || escaped;
+    let later = backtick || (lone && passes.len() >= SPOTLESS_RUNS) || escaped;
     match later {
         true => Err(Stop::NotPorted),
         false => Ok(char::decode_utf16(written.iter().copied())
@@ -1683,8 +1683,6 @@ mod tests {
         let ten_runs = format!("```a&#xDE00;&{}b", "amp;".repeat(10));
         let cases = [
             "`a \u{2028}b`",
-            "```a&#xDE00;&amp;NewLine;b",
-            "```a&#xDE00;&amp;#13;b",
             "```a&#92;&#xDE00;b",
             ten_runs.as_str(),
             "```a &#96;a &#x2028;b&#96;",
@@ -2321,6 +2319,9 @@ mod tests {
             ("&amp;#32;&#xDE00;", "?"),
             (nine_runs.as_str(), "a?&b"),
             ("a&#10;int y; //&amp;#xDE00;", "a\nint y; //&#xDE00;"),
+            ("a&#xDE00;&amp;NewLine;b", "a?\nb"),
+            ("a&#xDE00;&amp;#13;b", "a?\rb"),
+            ("a&amp;NewLine;&#xDE00;b", "a\n?b"),
             ("a&frac12;b", "a\u{BD}b"),
             ("a\\&amp;b", "a&amp;b"),
             ("a\\\\&amp;b", "a\\&b"),
