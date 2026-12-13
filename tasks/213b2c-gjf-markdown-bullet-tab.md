@@ -1,0 +1,9 @@
+# Format the `///` bullets followed by a tab
+
+Bounded context: `gjf` (`src/gjf/javadoc/`). Depends on task 213b3.
+
+`markdown::parse` stops with `Stop::NotPorted` for a bullet followed by a tab, so `gjf::step` returns these files unchanged. GJF formats the ones javac does not throw on (`/// -\tab` as is, `///   -\ta` then `///   b` as `/// -\ta b`), and jeer's writer gives that output once the stop is gone. Where javac throws on GJF's output, tasks 213b2a, 213b2b and 213b3 have unused import removal reject it.
+
+## Done when
+- `markdown::parse` has no `Stop::NotPorted` outcome for a bullet followed by a tab
+- Oracle fixtures of our own in the gjf table cover a bullet followed by a tab that GJF formats and one whose output javac throws on, after a paragraph line, in a fenced code block, inside an inline tag and inside a block tag
