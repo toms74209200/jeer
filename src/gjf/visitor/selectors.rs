@@ -1,9 +1,9 @@
 use super::super::builder::{Op, Unformatted};
-use super::expressions::{Head, Link};
+use super::expressions::{Anonymous, Head, Link};
 use super::primaries::{AnnotatedType, Primary, TypeHead};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
-use crate::parser::creators::Inner;
+use crate::parser::creators::{Created, Inner, Instance};
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::modifiers::Annotation;
 use crate::parser::pretty::{Printing, Unprinted};
@@ -250,18 +250,24 @@ impl<'a> Visitor<'a> {
                     Selected::Enclosed(enclosed) => visitor.typed_qualified_creation(&enclosed),
                 },
                 ([_, ..], _) | (_, [_, ..]) => {
-                    let links = typed_links(later);
                     let start = match &selected {
                         Selected::Referenced(referenced) => referenced.qualifier.start(),
                         Selected::Enclosed(enclosed) => enclosed.qualifier.start(),
                     }
                     .start;
                     visitor.builder.add(Op::Sync(start))?;
-                    let head = match selected {
-                        Selected::Referenced(referenced) => Head::Reference(referenced, pending),
-                        Selected::Enclosed(enclosed) => Head::Enclosed(enclosed, pending),
+                    let head = match (selected, pending.as_slice(), later.as_slice()) {
+                        (Selected::Enclosed(enclosed), [], [first, ..])
+                            if enclosed.inner.instance.body.is_some() =>
+                        {
+                            Head::Anonymous(Anonymous::Enclosed(enclosed), first.dot)
+                        }
+                        (Selected::Referenced(referenced), _, _) => {
+                            Head::Reference(referenced, pending)
+                        }
+                        (Selected::Enclosed(enclosed), _, _) => Head::Enclosed(enclosed, pending),
                     };
-                    visitor.dotted(Some(head), links, start)
+                    visitor.dotted(Some(head), typed_links(later), start)
                 }
             }
         };
@@ -554,13 +560,20 @@ impl<'a> Visitor<'a> {
                         self.indices(&pending)?;
                         self.builder.add(CLOSE)
                     }
-                    (_, [_, ..]) => {
+                    (_, [first, ..]) => {
                         self.builder.add(Op::Sync(opening.start))?;
-                        self.dotted(
-                            Some(Head::Primary(*primary, pending)),
-                            typed_links(later),
-                            opening.start,
-                        )
+                        let head = match (primary, pending.as_slice()) {
+                            (Primary::Created(creator), [])
+                                if matches!(
+                                    creator.created,
+                                    Created::Class(Instance { body: Some(_), .. })
+                                ) =>
+                            {
+                                Head::Anonymous(Anonymous::Created(creator), first.dot)
+                            }
+                            _ => Head::Primary(*primary, pending),
+                        };
+                        self.dotted(Some(head), typed_links(later), opening.start)
                     }
                 }
             }

@@ -112,6 +112,12 @@ pub(super) enum Head<'n> {
     Primary(Primary<'n>, Vec<&'n selectors::Index>),
     Reference(Referenced<'n>, Vec<&'n selectors::Index>),
     Enclosed(Enclosed<'n>, Vec<&'n selectors::Index>),
+    Anonymous(Anonymous<'n>, &'n Token),
+}
+
+pub(super) enum Anonymous<'n> {
+    Created(&'n Creator),
+    Enclosed(Enclosed<'n>),
 }
 
 enum Bodied {
@@ -544,91 +550,65 @@ impl<'a> Visitor<'a> {
                 Bodyless(&'n selectors::Call),
                 Plain,
             }
-            let opening = match (&head, links.first()) {
-                (
-                    Head::Primary(
-                        Primary::Created(Creator {
-                            created: Created::Class(Instance { body: Some(_), .. }),
-                            ..
-                        }),
-                        indices,
-                    )
-                    | Head::Enclosed(
-                        Enclosed {
-                            inner:
-                                Inner {
-                                    instance: Instance { body: Some(_), .. },
-                                    ..
-                                },
-                            ..
-                        },
-                        indices,
-                    ),
-                    Some(Link { dot: Some(dot), .. }),
-                ) if indices.is_empty() => Opening::Anonymous(dot),
-                (
-                    Head::Primary(
-                        Primary::Created(Creator {
-                            created:
-                                Created::Class(Instance {
-                                    body: None, call, ..
-                                }),
-                            ..
-                        }),
-                        _,
-                    )
-                    | Head::Enclosed(
-                        Enclosed {
-                            inner:
-                                Inner {
-                                    instance:
-                                        Instance {
-                                            body: None, call, ..
-                                        },
-                                    ..
-                                },
-                            ..
-                        },
-                        _,
-                    ),
+            let opening = match &head {
+                Head::Anonymous(_, dot) => Opening::Anonymous(dot),
+                Head::Primary(
+                    Primary::Created(Creator {
+                        created:
+                            Created::Class(Instance {
+                                body: None, call, ..
+                            }),
+                        ..
+                    }),
+                    _,
+                )
+                | Head::Enclosed(
+                    Enclosed {
+                        inner:
+                            Inner {
+                                instance:
+                                    Instance {
+                                        body: None, call, ..
+                                    },
+                                ..
+                            },
+                        ..
+                    },
                     _,
                 ) => Opening::Bodyless(call),
-                (
-                    Head::Primary(
-                        Primary::Created(Creator {
-                            created:
-                                Created::Class(Instance { body: Some(_), .. })
-                                | Created::Initialized { .. }
-                                | Created::Sized { .. },
-                            ..
-                        })
-                        | Primary::Literal(_)
-                        | Primary::Negative(..)
-                        | Primary::Switch(_)
-                        | Primary::SuperReference(..)
-                        | Primary::Parenthesized(_)
-                        | Primary::Lambda(_)
-                        | Primary::Type(_)
-                        | Primary::Annotated(_)
-                        | Primary::Declared(_),
-                        ..,
-                    )
-                    | Head::Enclosed(
-                        Enclosed {
-                            inner:
-                                Inner {
-                                    instance: Instance { body: Some(_), .. },
-                                    ..
-                                },
-                            ..
-                        },
-                        _,
-                    )
-                    | Head::Reference(..)
-                    | Head::Declared(..)
-                    | Head::Parameterized(_),
+                Head::Primary(
+                    Primary::Created(Creator {
+                        created:
+                            Created::Class(Instance { body: Some(_), .. })
+                            | Created::Initialized { .. }
+                            | Created::Sized { .. },
+                        ..
+                    })
+                    | Primary::Literal(_)
+                    | Primary::Negative(..)
+                    | Primary::Switch(_)
+                    | Primary::SuperReference(..)
+                    | Primary::Parenthesized(_)
+                    | Primary::Lambda(_)
+                    | Primary::Type(_)
+                    | Primary::Annotated(_)
+                    | Primary::Declared(_),
                     _,
-                ) => Opening::Plain,
+                )
+                | Head::Enclosed(
+                    Enclosed {
+                        inner:
+                            Inner {
+                                instance: Instance { body: Some(_), .. },
+                                ..
+                            },
+                        ..
+                    },
+                    _,
+                )
+                | Head::Reference(..)
+                | Head::Declared(..)
+                | Head::Parameterized(_) => Opening::Plain,
             };
             match opening {
                 Opening::Anonymous(_) => self.builder.add(OPEN_ZERO)?,
@@ -662,6 +642,14 @@ impl<'a> Visitor<'a> {
                 Head::Enclosed(enclosed, indices) => {
                     self.typed_qualified_creation(&enclosed)?;
                     indices
+                }
+                Head::Anonymous(Anonymous::Created(creator), _) => {
+                    self.typed_head(&Primary::Created(creator))?;
+                    Vec::new()
+                }
+                Head::Anonymous(Anonymous::Enclosed(enclosed), _) => {
+                    self.typed_qualified_creation(&enclosed)?;
+                    Vec::new()
                 }
             };
             match opening {
