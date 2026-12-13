@@ -1,0 +1,2 @@
+/// @see "a"
+class A {}
