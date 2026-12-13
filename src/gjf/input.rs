@@ -47,6 +47,18 @@ impl Tok {
     }
 }
 
+impl Input {
+    pub fn pieces(&self, token: &LexToken) -> &[Token] {
+        let from = self
+            .tokens
+            .partition_point(|piece| piece.tok.position < token.start);
+        let to = self
+            .tokens
+            .partition_point(|piece| piece.tok.position < token.end);
+        &self.tokens[from..to]
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Piece {
     Token,
@@ -416,6 +428,49 @@ mod tests {
                 })
                 .collect();
             assert_eq!(actual, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_pieces_with_a_lexer_token_then_returns_the_input_tokens_it_is_split_into() {
+        let cases: [(&str, usize, &[&str]); 4] = [
+            ("a /* c */ b // d", 1, &["b"]),
+            ("a == b", 1, &["=", "="]),
+            ("\\u0061 b", 0, &["\\", "u", "0", "0", "6", "1"]),
+            ("a ->", 1, &["-", ">"]),
+        ];
+        for (source, nth, expected) in cases {
+            let tokens = lexer::scan(source)
+                .map(|lexed| lexed.tokens)
+                .unwrap_or_default();
+            let token = tokens
+                .iter()
+                .filter(|token| {
+                    !matches!(
+                        token.kind,
+                        TokenKind::Whitespace
+                            | TokenKind::Newline
+                            | TokenKind::LineComment
+                            | TokenKind::BlockComment
+                            | TokenKind::JavadocComment
+                    )
+                })
+                .nth(nth)
+                .copied()
+                .unwrap_or(LexToken {
+                    kind: TokenKind::Eof,
+                    start: 0,
+                    end: 0,
+                });
+            let input = build(source, &tokens);
+
+            let pieces: Vec<&str> = input
+                .pieces(&token)
+                .iter()
+                .map(|piece| piece.tok.text.as_str())
+                .collect();
+
+            assert_eq!(pieces, expected, "{source:?}");
         }
     }
 
