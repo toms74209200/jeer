@@ -1,0 +1,2 @@
+/// @serialField -	ab
+class A {}

@@ -1,0 +1,2 @@
+/// @param <-	ab
+class A {}
