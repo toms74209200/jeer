@@ -1023,16 +1023,15 @@ impl<'a> Visitor<'a> {
             .listed
             .as_ref()
             .map(|(first, rest)| (first.as_ref(), rest.as_slice()));
-        let elements: Vec<Arrayed<'a>> = items
-            .iter()
-            .flat_map(|(first, rest)| {
-                std::iter::once(*first).chain(rest.iter().map(|(_, item)| item))
-            })
-            .map(Arrayed::Expression)
-            .collect();
         let rows = match items {
             Some((first, [pair, tail @ ..])) => match tail.as_chunks::<2>() {
-                (rows, []) => match self.tabular(&elements) {
+                (rows, []) => match self.tabular(
+                    Arrayed::Expression(first),
+                    &std::iter::once(pair)
+                        .chain(tail)
+                        .map(|(_, item)| Arrayed::Expression(item))
+                        .collect::<Vec<Arrayed<'a>>>(),
+                ) {
                     Table::Rows(2) => Some((first, pair, rows)),
                     Table::Rows(_) | Table::No => None,
                 },
@@ -1204,8 +1203,9 @@ impl<'a> Visitor<'a> {
             Arrayed::Expression(expression) => visitor.typed_expression(expression),
             Arrayed::Value(value) => visitor.typed_element_value(value, nested),
         };
+        let elements: Vec<Arrayed<'a>> = rest.iter().map(|(_, element)| *element).collect();
         let expressions: Vec<Arrayed<'a>> = std::iter::once(first)
-            .chain(rest.iter().map(|(_, element)| *element))
+            .chain(elements.iter().copied())
             .collect();
         let followed: Vec<(Arrayed<'a>, Option<&'a Token>)> = expressions
             .iter()
@@ -1216,7 +1216,7 @@ impl<'a> Visitor<'a> {
                     .chain(std::iter::once(trailing)),
             )
             .collect();
-        match self.tabular(&expressions) {
+        match self.tabular(first, &elements) {
             Table::Rows(columns) => {
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, None)?;
@@ -1324,9 +1324,10 @@ impl<'a> Visitor<'a> {
             .map_or(token.tok.column, |tok| tok.column)
     }
 
-    fn tabular(&self, elements: &[Arrayed<'_>]) -> Table {
-        let collected: Vec<Cell> = elements
-            .iter()
+    fn tabular(&self, first: Arrayed<'_>, rest: &[Arrayed<'_>]) -> Table {
+        let start = self.actual_column(element_bounds(first).0);
+        let collected: Vec<Cell> = std::iter::once(&first)
+            .chain(rest)
             .map(|element| Cell {
                 column: self.actual_column(element_bounds(*element).0),
                 length: match counted(*element) {
@@ -1337,7 +1338,6 @@ impl<'a> Visitor<'a> {
             })
             .collect();
         let cells = &collected[..];
-        let start = cells[0].column;
         let mut rows: Vec<&[Cell]> = Vec::new();
         let mut index = 0;
         while index < cells.len() {
