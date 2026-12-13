@@ -50,6 +50,32 @@ const READERS: [(&str, Reader); 9] = [
     ("value", Reader::Value),
 ];
 
+enum Block {
+    Arguments,
+    InlineOnly,
+}
+
+const BLOCKS: [(&str, Block); 18] = [
+    ("exception", Block::Arguments),
+    ("throws", Block::Arguments),
+    ("uses", Block::Arguments),
+    ("provides", Block::Arguments),
+    ("see", Block::Arguments),
+    ("spec", Block::Arguments),
+    ("serialField", Block::Arguments),
+    ("code", Block::InlineOnly),
+    ("docRoot", Block::InlineOnly),
+    ("index", Block::InlineOnly),
+    ("inheritDoc", Block::InlineOnly),
+    ("link", Block::InlineOnly),
+    ("linkplain", Block::InlineOnly),
+    ("literal", Block::InlineOnly),
+    ("snippet", Block::InlineOnly),
+    ("summary", Block::InlineOnly),
+    ("systemProperty", Block::InlineOnly),
+    ("value", Block::InlineOnly),
+];
+
 #[derive(Debug, Clone, Copy)]
 enum Member {
     Disallowed,
@@ -125,6 +151,17 @@ fn identifier(c: u16) -> Identifier {
         () if within(START) => Identifier::Start,
         () if within(PART) => Identifier::Part,
         () => Identifier::Other,
+    }
+}
+
+fn tag_name(text: &[u16]) -> Option<&[u16]> {
+    let length = text
+        .iter()
+        .take_while(|&&c| identifier(c) != Identifier::Other || matches!(c, DOT | HYPHEN | COLON))
+        .count();
+    match text.first().copied().map(identifier) {
+        Some(Identifier::Start) => Some(text.split_at(length).0),
+        Some(Identifier::Part | Identifier::Other) | None => None,
     }
 }
 
@@ -648,6 +685,29 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn block_tags(&mut self) -> Result<(), Thrown> {
+        while self.buf.get(self.bp) == Some(&AT) {
+            self.newline = false;
+            self.advance(1);
+            let buf = self.buf;
+            let block = tag_name(buf.get(self.bp..).unwrap_or_default()).and_then(|name| {
+                self.advance(name.len());
+                BLOCKS
+                    .iter()
+                    .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+            });
+            match block {
+                Some((_, Block::Arguments)) => self.bp = self.buf.len(),
+                Some((_, Block::InlineOnly)) => {}
+                None => {
+                    self.indent(0);
+                    self.content(Phase::Body)?
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn content(&mut self, phase: Phase) -> Result<(), Thrown> {
         self.line_start()?;
         std::iter::successors(Some(Ok(phase)), |state| match state {
@@ -679,69 +739,66 @@ impl<'a> Parser<'a> {
                         self.advance(3);
                         true
                     }
-                    [AT, first, rest @ ..] if identifier(*first) == Identifier::Start => {
-                        let name: Vec<u16> = std::iter::once(*first)
-                            .chain(rest.iter().copied().take_while(|&c| {
-                                identifier(c) != Identifier::Other
-                                    || matches!(c, DOT | HYPHEN | COLON)
-                            }))
-                            .collect();
-                        self.advance(2 + name.len());
-                        match READERS
-                            .iter()
-                            .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
-                        {
-                            Some((_, reader)) => {
-                                self.skip_whitespace();
-                                match reader {
-                                    Reader::Content => {
-                                        self.content(Phase::Inline(NonZeroUsize::MIN))?
-                                    }
-                                    Reader::Snippet => self.snippet(),
-                                    Reader::SystemProperty => self.system_property(),
-                                    Reader::Index => self.index()?,
-                                    Reader::Link => {
-                                        if let Reference::Absent | Reference::Signature =
-                                            self.reference(Member::Optional)
-                                        {
-                                            self.skip_whitespace();
+                    [AT, rest @ ..] => match tag_name(rest) {
+                        Some(name) => {
+                            self.advance(2 + name.len());
+                            match READERS
+                                .iter()
+                                .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+                            {
+                                Some((_, reader)) => {
+                                    self.skip_whitespace();
+                                    match reader {
+                                        Reader::Content => {
                                             self.content(Phase::Inline(NonZeroUsize::MIN))?
                                         }
-                                    }
-                                    Reader::InheritDoc => {
-                                        if let Reference::Absent =
-                                            self.reference(Member::Disallowed)
-                                        {
-                                            self.advance(1)
-                                        }
-                                    }
-                                    Reader::Value => {
-                                        match self.buf.get(self.bp) {
-                                            Some(&PERCENT) => {
-                                                self.inline_word();
+                                        Reader::Snippet => self.snippet(),
+                                        Reader::SystemProperty => self.system_property(),
+                                        Reader::Index => self.index()?,
+                                        Reader::Link => {
+                                            if let Reference::Absent | Reference::Signature =
+                                                self.reference(Member::Optional)
+                                            {
                                                 self.skip_whitespace();
+                                                self.content(Phase::Inline(NonZeroUsize::MIN))?
                                             }
-                                            Some(&QUOTE) => {
-                                                self.quoted_string();
-                                                self.skip_whitespace();
-                                            }
-                                            _ => {}
                                         }
-                                        if let Reference::Absent = self.reference(Member::Required)
-                                        {
-                                            self.advance(1)
+                                        Reader::InheritDoc => {
+                                            if let Reference::Absent =
+                                                self.reference(Member::Disallowed)
+                                            {
+                                                self.advance(1)
+                                            }
+                                        }
+                                        Reader::Value => {
+                                            match self.buf.get(self.bp) {
+                                                Some(&PERCENT) => {
+                                                    self.inline_word();
+                                                    self.skip_whitespace();
+                                                }
+                                                Some(&QUOTE) => {
+                                                    self.quoted_string();
+                                                    self.skip_whitespace();
+                                                }
+                                                _ => {}
+                                            }
+                                            if let Reference::Absent =
+                                                self.reference(Member::Required)
+                                            {
+                                                self.advance(1)
+                                            }
                                         }
                                     }
                                 }
+                                None => self.inline_text(),
                             }
-                            None => self.inline_text(),
+                            false
                         }
-                        false
-                    }
-                    [AT, ..] => {
-                        self.advance(2);
-                        false
-                    }
+                        None => {
+                            self.advance(2);
+                            false
+                        }
+                    },
                     _ => {
                         self.advance(1);
                         true
@@ -823,20 +880,23 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
         .join("\n")
         .encode_utf16()
         .collect();
-    Parser {
+    let mut parser = Parser {
         buf: &body,
         bp: 0,
         newline: true,
         containers: Vec::new(),
         leaf: Leaf::Absent,
         block: 0,
-    }
-    .content(Phase::Body)
+    };
+    parser.content(Phase::Body)?;
+    parser.block_tags()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Identifier, Line, Member, Split, Thrown, identifier, line_kind, parse, split};
+    use super::{
+        Identifier, Line, Member, Split, Thrown, identifier, line_kind, parse, split, tag_name,
+    };
 
     #[test]
     fn when_identifier_with_each_class_boundary_then_returns_its_class() {
@@ -855,6 +915,32 @@ mod tests {
             let class = identifier(c as u16);
 
             assert_eq!(class, expected, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn when_tag_name_with_each_start_or_stop_then_returns_the_name_read() {
+        let cases = [
+            ("link}", Some("link")),
+            ("a.b-c:d e", Some("a.b-c:d")),
+            ("a\u{b7}$", Some("a\u{b7}")),
+            ("\u{2118}", Some("\u{2118}")),
+            ("_a", None),
+            ("1a", None),
+            ("$a", None),
+            (" a", None),
+            ("", None),
+        ];
+        for (text, expected) in cases {
+            let units: Vec<u16> = text.encode_utf16().collect();
+
+            let name = tag_name(&units);
+
+            assert_eq!(
+                name.map(String::from_utf16_lossy),
+                expected.map(String::from),
+                "{text:?}"
+            );
         }
     }
 
@@ -1044,9 +1130,9 @@ mod tests {
             (&["a\\bc", "-\ta"], thrown.clone()),
             (&["@@", "-\ta"], thrown.clone()),
             (&["@*", "-\ta"], thrown.clone()),
-            (&["@x", "-\ta"], Ok(())),
-            (&["a", " @x", "-\ta"], Ok(())),
-            (&["a@x", "-\ta"], thrown.clone()),
+            (&["@code", "-\ta"], Ok(())),
+            (&["a", " @code", "-\ta"], Ok(())),
+            (&["a@code", "-\ta"], thrown.clone()),
             (&["{ @x", "-\ta"], thrown.clone()),
             (&["{a", "-\ta"], thrown.clone()),
             (&["{@@", "-\ta"], thrown.clone()),
@@ -1077,11 +1163,11 @@ mod tests {
             (&["{@see x}", "-\ta"], thrown.clone()),
             (&["{@docRoot}", "-\ta"], thrown.clone()),
             (&["{@foo}", "-\ta"], thrown.clone()),
-            (&["{@code", "}@x", "-\ta"], Ok(())),
-            (&["{@code a", " \t}@x", "-\ta"], Ok(())),
-            (&["{@code a}", "@x", "-\ta"], Ok(())),
-            (&["{@code", "a}@x", "-\ta"], thrown.clone()),
-            (&["{@code a}@x", "-\ta"], thrown.clone()),
+            (&["{@code", "}@code", "-\ta"], Ok(())),
+            (&["{@code a", " \t}@code", "-\ta"], Ok(())),
+            (&["{@code a}", "@code", "-\ta"], Ok(())),
+            (&["{@code", "a}@code", "-\ta"], thrown.clone()),
+            (&["{@code a}@code", "-\ta"], thrown.clone()),
             (&["{@code a}@@", "-\ta"], thrown.clone()),
             (&["{@code", "}@@", "-\ta"], thrown.clone()),
             (&["{@code a}\\", "-\ta"], Ok(())),
@@ -1196,15 +1282,15 @@ mod tests {
             (&["{@snippet : \t", "-\t}"], Ok(())),
             (&["{@snippet :", "a}", "-\ta"], thrown.clone()),
             (&["{@snippet :", "-\ta"], Ok(())),
-            (&["{@snippet :", "}@x", "-\ta"], Ok(())),
+            (&["{@snippet :", "}@code", "-\ta"], Ok(())),
             (&["{@snippet : a", "-\t}"], thrown.clone()),
             (&["{@snippet : a}", "-\ta"], thrown.clone()),
             (&["{@snippet", "-\t}"], Ok(())),
-            (&["{@summary {@snippet}", "@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@snippet}", "@code", "-\ta"], thrown.clone()),
             (&["{@snippet a=\"", "-\t\"", "}"], Ok(())),
             (&["{@snippet a='", "-\t'", "}"], Ok(())),
             (&["{@snippet a = \"", "-\t\"", "}"], Ok(())),
-            (&["{@snippet", "a=\"x\"}@x", "-\ta"], thrown.clone()),
+            (&["{@snippet", "a=\"x\"}@code", "-\ta"], thrown.clone()),
             (&["{@snippet a-b=\"", "-\t\"", "}"], Ok(())),
             (&["{@snippet a b=\"", "-\t\"", "}"], Ok(())),
             (&["{@snippet a=-b c=\"", "-\t\"", "}"], Ok(())),
@@ -1259,10 +1345,10 @@ mod tests {
             (&["{@index a -\t}"], thrown.clone()),
             (&["{@index a}", "-\ta"], thrown.clone()),
             (&["{@index a} -\t}"], Ok(())),
-            (&["{@summary {@index a}", "@x", "-\ta"], thrown.clone()),
-            (&["{@index", "}@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@index a}", "@code", "-\ta"], thrown.clone()),
+            (&["{@index", "}@code", "-\ta"], thrown.clone()),
             (&["{@summary {@index", "@a -\t}"], Ok(())),
-            (&["{@index", "a}@x", "-\ta"], thrown.clone()),
+            (&["{@index", "a}@code", "-\ta"], thrown.clone()),
             (&["{@index a{b}c -\t}"], thrown.clone()),
             (&["{@index a{b}} -\t}"], Ok(())),
             (&["{@index \"a", "-\t\"", "}"], Ok(())),
@@ -1270,7 +1356,7 @@ mod tests {
             (&["{@index \"a@b\" -\t}"], thrown.clone()),
             (&["{@summary {@index \"a", "@b\" -\t}"], Ok(())),
             (&["{@summary {@index \"a", "-\t}", "@b\""], Ok(())),
-            (&["{@index", "\"a\"}@x", "-\ta"], thrown.clone()),
+            (&["{@index", "\"a\"}@code", "-\ta"], thrown.clone()),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);
@@ -1317,19 +1403,22 @@ mod tests {
             (&["{@systemProperty a", "-\t}"], Ok(())),
             (&["{@systemProperty a b}", "-\ta"], thrown.clone()),
             (
-                &["{@summary {@systemProperty a}", "@x", "-\ta"],
+                &["{@summary {@systemProperty a}", "@code", "-\ta"],
                 thrown.clone(),
             ),
             (
-                &["{@summary {@systemProperty a.b}", "@x", "-\ta"],
+                &["{@summary {@systemProperty a.b}", "@code", "-\ta"],
                 thrown.clone(),
             ),
             (
-                &["{@summary {@systemProperty -}", "@x", "-\ta"],
+                &["{@summary {@systemProperty -}", "@code", "-\ta"],
                 thrown.clone(),
             ),
-            (&["{@summary {@systemProperty a b}", "@x", "-\ta"], Ok(())),
-            (&["{@summary {@systemProperty }", "@x", "-\ta"], Ok(())),
+            (
+                &["{@summary {@systemProperty a b}", "@code", "-\ta"],
+                Ok(()),
+            ),
+            (&["{@summary {@systemProperty }", "@code", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);
@@ -1378,9 +1467,12 @@ mod tests {
             length: 3,
         });
         let cases: [(&[&str], Result<(), Thrown>); 21] = [
-            (&["{@summary {@link}", "@x", "-\ta"], thrown.clone()),
-            (&["{@summary {@inheritDoc}", "@x", "-\ta"], thrown.clone()),
-            (&["{@summary {@value}", "@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@link}", "@code", "-\ta"], thrown.clone()),
+            (
+                &["{@summary {@inheritDoc}", "@code", "-\ta"],
+                thrown.clone(),
+            ),
+            (&["{@summary {@value}", "@code", "-\ta"], thrown.clone()),
             (&["{@link ## -\t}"], thrown.clone()),
             (&["{@link ## -\tab}"], Ok(())),
             (&["{@linkplain ##a() -\t}"], thrown.clone()),
@@ -1397,7 +1489,7 @@ mod tests {
             (&["{@value %d }", "-\ta"], thrown.clone()),
             (&["{@value \"d\" }", "-\ta"], thrown.clone()),
             (&["{@value \"a", "-\t\"", "}"], Ok(())),
-            (&["{@summary {@link (a", "@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@link (a", "@code", "-\ta"], thrown.clone()),
             (&["{@link (a", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
@@ -1448,6 +1540,118 @@ mod tests {
                     length: 3
                 }),
                 "{stop:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_block_tag_then_returns_whether_its_content_is_examined() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 19] = [
+            (&["@foo -\ta"], thrown.clone()),
+            (&["@foo -\tab"], Ok(())),
+            (&["a", "@foo -\ta"], thrown.clone()),
+            (&["@since x", "-\ta"], thrown.clone()),
+            (&["@foo x", "@bar -\ta"], thrown.clone()),
+            (&["@foo x", "@code", "-\ta"], Ok(())),
+            (&["@foo    -\ta"], thrown.clone()),
+            (&["@foo\t-\ta"], thrown.clone()),
+            (&["@foo @bar -\ta"], Ok(())),
+            (&["@foo.a-b:c -\ta"], thrown.clone()),
+            (&["@ -\ta"], thrown.clone()),
+            (&["@", "-\ta"], thrown.clone()),
+            (&["@1 -\ta"], Ok(())),
+            (&["@code -\ta"], Ok(())),
+            (&["@code", "@bar -\ta"], Ok(())),
+            (&["@throws@a<", "-\ta"], Ok(())),
+            (&["@foo a<", "-\ta"], thrown.clone()),
+            (&["@spec", "-\ta"], Ok(())),
+            (&["@param a", "-\ta"], thrown.clone()),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_block_content_tag_then_returns_its_content_examined() {
+        let tags = [
+            "author",
+            "deprecated",
+            "hidden",
+            "return",
+            "serial",
+            "serialData",
+            "since",
+            "version",
+        ];
+        for tag in tags {
+            let line = format!("@{tag} -\ta");
+
+            let parsed = parse(&[&line]);
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{tag:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_tag_reading_a_reference_first_then_returns_the_scan_stopped_at_it() {
+        let tags = [
+            "exception",
+            "throws",
+            "uses",
+            "provides",
+            "see",
+            "serialField a",
+        ];
+        for tag in tags {
+            let line = format!("@{tag} b<");
+
+            let parsed = parse(&[&line, "-\ta"]);
+
+            assert_eq!(parsed, Ok(()), "{tag:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_inline_only_tag_before_a_block_tag_then_returns_the_block_tag_read() {
+        let tags = [
+            "code",
+            "docRoot",
+            "index",
+            "inheritDoc",
+            "link",
+            "linkplain",
+            "literal",
+            "snippet",
+            "summary",
+            "systemProperty",
+            "value",
+        ];
+        for tag in tags {
+            let line = format!("@{tag}@foo -\ta");
+
+            let parsed = parse(&[&line]);
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{tag:?}"
             );
         }
     }
