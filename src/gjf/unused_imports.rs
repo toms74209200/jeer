@@ -1,3 +1,4 @@
+mod doc_comment_parser;
 mod references;
 
 use std::collections::HashSet;
@@ -13,12 +14,18 @@ use crate::parser::compilation_unit::Item;
 use crate::parser::declarations::Member;
 use crate::parser::grammar::Lexeme;
 use crate::parser::units::{Import, ImportTail};
-use crate::pipeline::Rejection;
+use crate::pipeline::{Position, Rejection};
+use doc_comment_parser::Thrown;
 use references::references;
 
 enum Imported<'a> {
     OnDemand,
     Single(&'a str),
+}
+
+enum Comment<'a> {
+    Javadoc(&'a str),
+    Markdown(Vec<&'a str>),
 }
 
 struct Used<'a> {
@@ -27,7 +34,7 @@ struct Used<'a> {
 }
 
 impl Used<'_> {
-    fn documented(&self, start: &Token) -> Vec<String> {
+    fn documented(&self, start: &Token) -> Vec<Result<String, Thrown>> {
         let before = self
             .tokens
             .partition_point(|token| token.start < start.start);
@@ -41,35 +48,44 @@ impl Used<'_> {
             std::iter::once(None).chain(trivia.iter().rev().map(|token| Some(token.kind)));
         let (doc, markdown) = trivia.iter().rev().zip(previous).fold(
             (None, None),
-            |(doc, markdown): (Option<String>, Option<String>), (token, previous)| {
+            |(doc, markdown): (Option<Comment>, Option<Vec<&str>>), (token, previous)| {
                 let content = &self.text[token.start..token.end];
                 match (token.kind, content.strip_prefix("///"), previous) {
-                    (TokenKind::Newline, _, Some(TokenKind::Newline)) => (markdown.or(doc), None),
+                    (TokenKind::Newline, _, Some(TokenKind::Newline)) => {
+                        (markdown.map(Comment::Markdown).or(doc), None)
+                    }
                     (TokenKind::LineComment, Some(line), _) => (
                         doc,
-                        Some(format!(
-                            "{}{line}\n",
-                            markdown.unwrap_or_else(|| "///".to_owned())
-                        )),
+                        Some([markdown.unwrap_or_default(), vec![line]].concat()),
                     ),
                     (TokenKind::Newline, _, _) => (doc, markdown),
-                    (TokenKind::JavadocComment, _, _) => (Some(content.to_owned()), None),
-                    _ => (markdown.or(doc), None),
+                    (TokenKind::JavadocComment, _, _) => (Some(Comment::Javadoc(content)), None),
+                    _ => (markdown.map(Comment::Markdown).or(doc), None),
                 }
             },
         );
-        markdown
-            .or(doc)
-            .map_or_else(Vec::new, |comment| references(&comment))
+        let text = match markdown.map(Comment::Markdown).or(doc) {
+            None => Ok(String::new()),
+            Some(Comment::Javadoc(content)) => Ok(content.to_owned()),
+            Some(Comment::Markdown(lines)) => {
+                doc_comment_parser::parse(&lines).map(|()| format!("///{}\n", lines.join("\n")))
+            }
+        };
+        match text {
+            Ok(text) => references(&text).into_iter().map(Ok).collect(),
+            Err(thrown) => vec![Err(thrown)],
+        }
     }
 }
 
 impl Reader for Used<'_> {
-    type Found = String;
+    type Found = Result<String, Thrown>;
 
-    fn read(&self, construct: Construct) -> Vec<String> {
+    fn read(&self, construct: Construct) -> Vec<Result<String, Thrown>> {
         match construct {
-            Construct::Name(name) => vec![self.text[name.token.start..name.token.end].to_owned()],
+            Construct::Name(name) => {
+                vec![Ok(self.text[name.token.start..name.token.end].to_owned())]
+            }
             Construct::CompilationUnit(unit) => {
                 unit_start(unit).map_or_else(Vec::new, |start| self.documented(start))
             }
@@ -92,7 +108,7 @@ impl Reader for Used<'_> {
         }
     }
 
-    fn take(&self, taken: Taken) -> Vec<String> {
+    fn take(&self, taken: Taken) -> Vec<Result<String, Thrown>> {
         taken.walk(self)
     }
 }
@@ -107,7 +123,18 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
             tokens: &tokens,
         })
         .into_iter()
-        .collect();
+        .collect::<Result<HashSet<String>, Thrown>>()
+        .map_err(|thrown| Rejection {
+            position: Position::Placed(None),
+            message: match thrown {
+                Thrown::OutOfBounds { begin, length } => {
+                    format!("Range [{begin}, {length}) out of bounds for length {length} (...)")
+                }
+                Thrown::Endless => {
+                    "javac's doc comment parser does not terminate on this list marker".to_owned()
+                }
+            },
+        })?;
     let spelled = |lexeme: &Lexeme| &text[lexeme.token.start..lexeme.token.end];
     let dotted = |parts: Vec<&Lexeme>| {
         parts
@@ -176,6 +203,7 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
 #[cfg(test)]
 mod tests {
     use super::{Used, Walk, remove};
+    use crate::pipeline::{Position, Rejection};
 
     #[test]
     fn when_walk_with_each_named_shape_then_returns_the_first_identifier_of_each_name() {
@@ -208,16 +236,24 @@ mod tests {
             let unit = crate::parser::parse(source).expect("the source parses");
             let tokens = unit.tokens();
 
-            let names = {
-                let mut names = unit.unit.walk(&Used {
+            let names = unit
+                .unit
+                .walk(&Used {
                     text: source,
                     tokens: &tokens,
+                })
+                .into_iter()
+                .collect::<Result<Vec<String>, _>>()
+                .map(|mut names| {
+                    names.sort();
+                    names
                 });
-                names.sort();
-                names
-            };
 
-            assert_eq!(names, expected, "{source}");
+            assert_eq!(
+                names,
+                Ok(expected.iter().map(|name| name.to_string()).collect()),
+                "{source}"
+            );
         }
     }
 
@@ -311,6 +347,10 @@ mod tests {
                 "import a.B;\nclass A {\n  void f() {\n    /** {@link B} */\n    int x;\n  }\n}\n",
                 "class A {\n  void f() {\n    /** {@link B} */\n    int x;\n  }\n}\n",
             ),
+            (
+                "import a.B;\nclass A {\n  void f() {\n    /// -\ta\n    int x;\n  }\n}\n",
+                "class A {\n  void f() {\n    /// -\ta\n    int x;\n  }\n}\n",
+            ),
         ];
         for (source, expected) in cases {
             let removed = remove(source).ok();
@@ -360,6 +400,36 @@ mod tests {
             let removed = remove(source).ok();
 
             assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_javac_throws_on_then_returns_its_rejection_at_no_line() {
+        let cases = [
+            (
+                "import a.B;\n/// -\ta\nclass A {}\n",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "import a.B;\nclass A {\n  /// 1.\t\ta\n  void f() {}\n}\n",
+                "Range [8, 5) out of bounds for length 5 (...)",
+            ),
+            (
+                "import a.B;\n/// - - a\nclass A {}\n",
+                "javac's doc comment parser does not terminate on this list marker",
+            ),
+        ];
+        for (source, message) in cases {
+            let removed = remove(source);
+
+            assert_eq!(
+                removed,
+                Err(Rejection {
+                    position: Position::Placed(None),
+                    message: message.to_owned(),
+                }),
+                "{source:?}"
+            );
         }
     }
 

@@ -1,0 +1,589 @@
+const NEWLINE: u16 = b'\n' as u16;
+const SPACE: u16 = b' ' as u16;
+const TAB: u16 = b'\t' as u16;
+const AT: u16 = b'@' as u16;
+const STAR: u16 = b'*' as u16;
+const OPEN_BRACE: u16 = b'{' as u16;
+const BACKSLASH: u16 = b'\\' as u16;
+const BACKTICK: u16 = b'`' as u16;
+const TILDE: u16 = b'~' as u16;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Thrown {
+    OutOfBounds { begin: usize, length: usize },
+    Endless,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    Blank,
+    Break,
+    Fence,
+    ListItem,
+    Quote,
+    Other,
+}
+
+fn line_kind(line: &[u16]) -> Line {
+    let java_whitespace = |c: &u16| {
+        matches!(
+            c,
+            0x09..=0x0d
+                | 0x1c..=0x20
+                | 0x1680
+                | 0x2000..=0x2006
+                | 0x2008..=0x200a
+                | 0x2028
+                | 0x2029
+                | 0x205f
+                | 0x3000
+        )
+    };
+    let dots = |text: &[u16]| {
+        text.iter()
+            .all(|c| !matches!(c, 0x0a | 0x0d | 0x85 | 0x2028 | 0x2029))
+    };
+    let run = |c: u8| line.iter().take_while(|&&at| at == u16::from(c)).count();
+    let spaced =
+        |text: &[u16]| matches!(text.split_first(), Some((&(SPACE | TAB), rest)) if dots(rest));
+    let hashes = run(b'#');
+    let atx = (1..=6).contains(&hashes) && (hashes == line.len() || spaced(&line[hashes..]));
+    let setext = b"=-".iter().copied().any(|c| {
+        let underline = run(c);
+        underline > 0 && line[underline..].iter().all(|&at| at == SPACE || at == TAB)
+    });
+    let thematic = b"*-_".iter().copied().any(|c| {
+        run(c) > 0
+            && line
+                .iter()
+                .all(|&at| at == u16::from(c) || at == SPACE || at == TAB)
+            && line.iter().filter(|&&at| at == u16::from(c)).count() >= 3
+    });
+    let ticks = run(b'`');
+    let tildes = run(b'~');
+    let fence =
+        ticks >= 3 && !line[ticks..].contains(&BACKTICK) || tildes >= 3 && dots(&line[tildes..]);
+    let bullet = matches!(line.split_first(), Some((&(0x2a | 0x2b | 0x2d), rest)) if spaced(rest));
+    let digits = line
+        .iter()
+        .take_while(|&&at| (0x30..=0x39).contains(&at))
+        .count();
+    let ordered = (1..=9).contains(&digits)
+        && matches!(line[digits..].split_first(), Some((&(0x29 | 0x2e), rest)) if spaced(rest));
+    let quote = matches!(line.split_first(), Some((&0x3e, rest)) if dots(rest));
+    match () {
+        () if line.iter().all(java_whitespace) => Line::Blank,
+        () if atx || setext || thematic => Line::Break,
+        () if fence => Line::Fence,
+        () if bullet || ordered => Line::ListItem,
+        () if quote => Line::Quote,
+        () => Line::Other,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Leaf {
+    Absent,
+    Paragraph,
+    FencedCode,
+    IndentedCode,
+}
+
+#[derive(Clone, Copy)]
+enum ContainerKind {
+    ListItem,
+    Quote,
+}
+
+#[derive(Clone, Copy)]
+struct Container {
+    kind: ContainerKind,
+    indent: usize,
+}
+
+enum Code {
+    Closed,
+    Unclosed,
+}
+
+struct Parser<'a> {
+    buf: &'a [u16],
+    bp: usize,
+    newline: bool,
+    containers: Vec<Container>,
+    leaf: Leaf,
+    block: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn advance(&mut self, by: usize) {
+        let end = (self.bp + by).min(self.buf.len());
+        let entered = self
+            .buf
+            .get(self.bp + 1..(end + 1).min(self.buf.len()))
+            .unwrap_or_default();
+        self.newline = self.newline || entered.contains(&NEWLINE);
+        self.bp = end;
+    }
+
+    fn indent(&mut self, initial: usize) -> usize {
+        let rest = self.buf.get(self.bp..).unwrap_or_default();
+        let run = rest.iter().take_while(|&&c| c == SPACE || c == TAB).count();
+        self.advance(run);
+        rest.iter().take(run).fold(initial, |indent, &c| match c {
+            TAB => indent + 4 - indent % 4,
+            _ => indent + 1,
+        })
+    }
+
+    fn run(&mut self, term: u16) -> usize {
+        let count = self
+            .buf
+            .get(self.bp..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|&&c| c == term)
+            .count();
+        self.advance(count);
+        count
+    }
+
+    fn update(&mut self) -> Result<(), Thrown> {
+        let previous = self.leaf;
+        let indent = self.indent(0);
+        let buf = self.buf;
+        let line = buf
+            .get(self.bp..)
+            .unwrap_or_default()
+            .split(|&c| c == NEWLINE)
+            .next()
+            .unwrap_or_default();
+        self.examine(previous, indent, line, 0, 0)
+    }
+
+    fn examine(
+        &mut self,
+        previous: Leaf,
+        indent: usize,
+        line: &'a [u16],
+        peek: usize,
+        index: usize,
+    ) -> Result<(), Thrown> {
+        let kind = |peek: usize| {
+            line.get(peek..).map(line_kind).ok_or(Thrown::OutOfBounds {
+                begin: peek,
+                length: line.len(),
+            })
+        };
+        let code_indent = self.containers.last().map_or(0, |last| last.indent) + 4;
+        match self.containers.get(index).copied() {
+            None if previous == Leaf::FencedCode => Ok(()),
+            None if indent >= code_indent && previous != Leaf::Paragraph => {
+                self.block += usize::from(previous != Leaf::IndentedCode);
+                self.leaf = Leaf::IndentedCode;
+                Ok(())
+            }
+            None => match kind(peek)? {
+                Line::ListItem => {
+                    let marker = self
+                        .buf
+                        .get(self.bp..)
+                        .unwrap_or_default()
+                        .iter()
+                        .position(|&c| c == SPACE || c == TAB)
+                        .ok_or(Thrown::Endless)?;
+                    self.advance(marker);
+                    let item = self.indent(indent + marker);
+                    self.containers.push(Container {
+                        kind: ContainerKind::ListItem,
+                        indent: item,
+                    });
+                    self.block += 1;
+                    self.examine(previous, indent, line, item - indent, index + 1)
+                }
+                Line::Quote => {
+                    self.containers.push(Container {
+                        kind: ContainerKind::Quote,
+                        indent: indent + 1,
+                    });
+                    self.block += 1;
+                    self.examine(previous, indent, line, peek + 1, index + 1)
+                }
+                Line::Other => {
+                    self.leaf = Leaf::Paragraph;
+                    Ok(())
+                }
+                Line::Blank | Line::Break => {
+                    self.leaf = Leaf::Absent;
+                    self.block += 1;
+                    Ok(())
+                }
+                Line::Fence => {
+                    self.leaf = Leaf::FencedCode;
+                    self.block += 1;
+                    Ok(())
+                }
+            },
+            Some(Container {
+                kind: ContainerKind::ListItem,
+                indent: item,
+            }) if indent >= item => self.examine(previous, indent, line, peek, index + 1),
+            Some(container) => match (container.kind, kind(peek)?) {
+                (ContainerKind::ListItem, Line::Blank) => {
+                    self.examine(previous, indent, line, peek, index + 1)
+                }
+                (ContainerKind::Quote, Line::Quote) => {
+                    self.examine(previous, indent, line, peek + 1, index + 1)
+                }
+                (_, Line::Other) if previous == Leaf::Paragraph => Ok(()),
+                _ => {
+                    self.containers.truncate(index);
+                    self.block += 1;
+                    self.examine(previous, indent, line, peek, index)
+                }
+            },
+        }
+    }
+
+    fn skip_code(&mut self, term: u16) -> Result<Code, Thrown> {
+        let count = self.run(term);
+        let fenced = self.leaf == Leaf::FencedCode;
+        let block = self.block;
+        while let Some(&c) = self.buf.get(self.bp) {
+            match c {
+                NEWLINE => {
+                    self.advance(1);
+                    self.update()?;
+                    match fenced {
+                        true if (self.leaf == Leaf::FencedCode
+                            && self.buf.get(self.bp) == Some(&term)
+                            && self.run(term) >= count)
+                            || self.block != block =>
+                        {
+                            self.leaf = Leaf::Absent;
+                            return Ok(Code::Closed);
+                        }
+                        false if self.block != block => return Ok(Code::Unclosed),
+                        true | false => {}
+                    }
+                }
+                c if c == term && !fenced => {
+                    if self.run(term) == count {
+                        return Ok(Code::Closed);
+                    }
+                }
+                _ => self.advance(1),
+            }
+        }
+        Ok(Code::Unclosed)
+    }
+
+    fn line_start(&mut self) -> Result<(), Thrown> {
+        self.update()?;
+        if self.leaf == Leaf::IndentedCode {
+            let rest = self.buf.get(self.bp..).unwrap_or_default();
+            self.advance(
+                rest.iter()
+                    .position(|&c| c == NEWLINE)
+                    .unwrap_or(rest.len()),
+            );
+        }
+        Ok(())
+    }
+
+    fn content(&mut self) -> Result<(), Thrown> {
+        self.line_start()?;
+        while let Some(&c) = self.buf.get(self.bp) {
+            match c {
+                NEWLINE => {
+                    self.advance(1);
+                    self.line_start()?;
+                }
+                SPACE | TAB => self.advance(1),
+                OPEN_BRACE => {
+                    self.newline = false;
+                    match (self.buf.get(self.bp + 1), self.buf.get(self.bp + 2)) {
+                        (Some(&AT), Some(&AT)) => self.advance(3),
+                        (Some(&AT), Some(&(0x41..=0x5a | 0x61..=0x7a | 0x80..=u16::MAX))) => {
+                            return Ok(());
+                        }
+                        (Some(&AT), _) => self.advance(2),
+                        _ => self.advance(1),
+                    }
+                }
+                AT => match (self.newline, self.buf.get(self.bp + 1)) {
+                    (true, Some(&(AT | STAR))) => {
+                        self.advance(1);
+                        self.newline = false;
+                        self.advance(1);
+                    }
+                    (true, _) => return Ok(()),
+                    (false, _) => {
+                        self.newline = false;
+                        self.advance(1);
+                    }
+                },
+                BACKSLASH => {
+                    self.advance(2);
+                    self.newline = false;
+                    self.advance(1);
+                }
+                TILDE if self.leaf != Leaf::FencedCode => {
+                    self.newline = false;
+                    self.advance(1);
+                }
+                BACKTICK | TILDE => {
+                    self.newline = false;
+                    let fenced = self.leaf == Leaf::FencedCode;
+                    let start = self.bp;
+                    match (self.skip_code(c)?, fenced) {
+                        (Code::Unclosed, false) => {
+                            self.bp = start;
+                            self.newline = false;
+                            self.advance(1);
+                        }
+                        (Code::Closed, _) | (Code::Unclosed, true) => {}
+                    }
+                }
+                _ => {
+                    self.newline = false;
+                    self.advance(1);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
+    let skipped = |line: &str| line.len() - line.trim_start_matches([' ', '\t', '\u{c}']).len();
+    let indent = lines
+        .iter()
+        .filter(|line| skipped(line) < line.len())
+        .map(|line| skipped(line))
+        .min()
+        .unwrap_or(0);
+    let body: Vec<u16> = lines
+        .iter()
+        .map(|line| line.get(indent..).unwrap_or_default())
+        .collect::<Vec<&str>>()
+        .join("\n")
+        .encode_utf16()
+        .collect();
+    Parser {
+        buf: &body,
+        bp: 0,
+        newline: true,
+        containers: Vec::new(),
+        leaf: Leaf::Absent,
+        block: 0,
+    }
+    .content()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Line, Thrown, line_kind, parse};
+
+    #[test]
+    fn when_line_kind_with_each_pattern_boundary_then_returns_its_kind() {
+        let cases = [
+            ("", Line::Blank),
+            (" \t", Line::Blank),
+            ("\u{2028}\u{3000}", Line::Blank),
+            ("\u{a0}", Line::Other),
+            ("#", Line::Break),
+            ("###### a", Line::Break),
+            ("####### a", Line::Other),
+            ("#a", Line::Other),
+            ("# a\u{85}", Line::Other),
+            ("=", Line::Break),
+            ("-- \t", Line::Break),
+            ("== a", Line::Other),
+            ("* * *", Line::Break),
+            ("_\t_ _", Line::Break),
+            ("**", Line::Other),
+            ("- - -", Line::Break),
+            ("```", Line::Fence),
+            ("```a", Line::Fence),
+            ("```a`", Line::Other),
+            ("``", Line::Other),
+            ("~~~`", Line::Fence),
+            ("~~~a\u{2029}", Line::Other),
+            ("- a", Line::ListItem),
+            ("+\t", Line::ListItem),
+            ("* a\u{2028}", Line::Other),
+            ("-a", Line::Other),
+            ("1. a", Line::ListItem),
+            ("123456789) a", Line::ListItem),
+            ("1234567890. a", Line::Other),
+            ("1.a", Line::Other),
+            ("1: a", Line::Other),
+            ("> a", Line::Quote),
+            (">", Line::Quote),
+            (">\u{85}", Line::Other),
+            ("a", Line::Other),
+        ];
+        for (line, expected) in cases {
+            let units: Vec<u16> = line.encode_utf16().collect();
+
+            let kind = line_kind(&units);
+
+            assert_eq!(kind, expected, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_list_marker_past_its_line_then_returns_the_substring_out_of_bounds() {
+        let cases: [(&[&str], Result<(), Thrown>); 8] = [
+            (
+                &["-\ta"],
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3,
+                }),
+            ),
+            (&["-\tab"], Ok(())),
+            (
+                &["1.\t\ta"],
+                Err(Thrown::OutOfBounds {
+                    begin: 8,
+                    length: 5,
+                }),
+            ),
+            (&["1.\ta"], Ok(())),
+            (&["  -\ta", "", " b"], Ok(())),
+            (
+                &["   1.\t\ta", " ", "  b"],
+                Err(Thrown::OutOfBounds {
+                    begin: 7,
+                    length: 5,
+                }),
+            ),
+            (
+                &["\u{c}-\ta"],
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3,
+                }),
+            ),
+            (&[], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_nested_list_marker_read_twice_then_returns_its_reading_into_the_next_line()
+    {
+        let cases: [(&[&str], Result<(), Thrown>); 3] = [
+            (
+                &["- - a", "bb\t\tc"],
+                Err(Thrown::OutOfBounds {
+                    begin: 12,
+                    length: 5,
+                }),
+            ),
+            (&["- - a", "b\tc"], Ok(())),
+            (&["- - a"], Err(Thrown::Endless)),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_open_block_before_a_list_marker_then_returns_whether_it_is_examined() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 14] = [
+            (&["~~~", "-\ta"], Ok(())),
+            (&["```", "-\ta"], Ok(())),
+            (&["~~~", "x", "~~~", "-\ta"], thrown.clone()),
+            (&["a", "", "    -\ta"], Ok(())),
+            (&["# a", "    -\ta"], Ok(())),
+            (&["a", "    -\ta"], thrown.clone()),
+            (&["a", "", "    \\b", "-\ta"], thrown.clone()),
+            (&["> -\ta"], Ok(())),
+            (&[">-\ta"], Ok(())),
+            (&["> a", "", "-\ta"], thrown.clone()),
+            (&["- x", "  -\ta"], Ok(())),
+            (&["- a", "-\ta"], thrown.clone()),
+            (&["-   x", "", "    -\ta"], thrown.clone()),
+            (
+                &["- a", "      1.\t\ta"],
+                Err(Thrown::OutOfBounds {
+                    begin: 10,
+                    length: 5,
+                }),
+            ),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_code_span_or_fence_then_returns_whether_the_lines_after_it_are_examined()
+     {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 10] = [
+            (&["`a", "-\ta"], thrown.clone()),
+            (&["``a` b`` \\c", "-\ta"], Ok(())),
+            (&["`a` b", "-\ta"], thrown.clone()),
+            (&["`a` \\b", "-\ta"], Ok(())),
+            (&["` a\\", "", "-\ta"], Ok(())),
+            (&["- ~~~", "-\ta"], Ok(())),
+            (&["- ~~~", "-\ta", "-\ta"], thrown.clone()),
+            (&["- `a", "b` \\c", "-\ta"], Ok(())),
+            (&["> `a", "> b` \\c", "-\ta"], Ok(())),
+            (&["~a", "-\ta"], thrown.clone()),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_escape_brace_or_tag_then_returns_whether_the_scan_goes_on() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 14] = [
+            (&["a\\", "-\ta"], Ok(())),
+            (&["a\\b", "-\ta"], Ok(())),
+            (&["a\\bc", "-\ta"], thrown.clone()),
+            (&["@@", "-\ta"], thrown.clone()),
+            (&["@*", "-\ta"], thrown.clone()),
+            (&["@x", "-\ta"], Ok(())),
+            (&["a", " @x", "-\ta"], Ok(())),
+            (&["a@x", "-\ta"], thrown.clone()),
+            (&["{ @x", "-\ta"], thrown.clone()),
+            (&["{a", "-\ta"], thrown.clone()),
+            (&["{@@", "-\ta"], thrown.clone()),
+            (&["{@ x", "-\ta"], thrown.clone()),
+            (&["{@x", "-\ta"], Ok(())),
+            (&["{@\u{e9}", "-\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+}
