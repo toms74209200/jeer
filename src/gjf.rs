@@ -3558,6 +3558,30 @@ mod tests {
                     "../tests/fixtures/gjf/reject-lambda-varargs-annotation-creator-pushback/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-tab/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-tab/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-partial-tab/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-partial-tab/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-unspaced/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-unspaced/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -6156,6 +6180,33 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-generic-array-method-references/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-tab/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-tab/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-partial-tab/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-partial-tab/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-unspaced/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-markdown-list-marker-past-unspaced/expected.error"
                 ),
             ),
         ];
