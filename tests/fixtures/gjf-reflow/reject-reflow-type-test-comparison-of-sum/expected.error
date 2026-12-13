@@ -1,0 +1,1 @@
+LINE_UNDEFINED google-java-format(com.google.googlejavaformat.java.FormatterException) error: Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because it would unexpectedly change the AST. (...)
