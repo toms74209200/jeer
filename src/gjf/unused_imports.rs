@@ -1,0 +1,375 @@
+mod references;
+
+use std::collections::HashSet;
+
+use super::visitor::declarations::{
+    member_start, module_start, type_declaration_start, unit_start,
+};
+use super::visitor::types::annotated_start;
+use super::walk::{Construct, Reader, Taken, Walk};
+use crate::lexer::token::{Token, TokenClass, TokenKind};
+use crate::parser;
+use crate::parser::compilation_unit::Item;
+use crate::parser::declarations::Member;
+use crate::parser::grammar::Lexeme;
+use crate::parser::units::{Import, ImportTail};
+use crate::pipeline::Rejection;
+use references::references;
+
+enum Imported<'a> {
+    OnDemand,
+    Single(&'a str),
+}
+
+struct Used<'a> {
+    text: &'a str,
+    tokens: &'a [Token],
+}
+
+impl Used<'_> {
+    fn documented(&self, start: &Token) -> Vec<String> {
+        let before = self
+            .tokens
+            .partition_point(|token| token.start < start.start);
+        let trivia: Vec<&Token> = self.tokens[..before]
+            .iter()
+            .rev()
+            .take_while(|token| matches!(token.kind.class(), TokenClass::Trivia))
+            .collect();
+        let (doc, markdown) = trivia.into_iter().rev().fold(
+            (None, None),
+            |(doc, markdown): (Option<String>, Option<String>), token| {
+                let content = &self.text[token.start..token.end];
+                match (token.kind, content.strip_prefix("///")) {
+                    (TokenKind::LineComment, Some(line)) => (
+                        doc,
+                        Some(format!(
+                            "{}{line}\n",
+                            markdown.unwrap_or_else(|| "///".to_owned())
+                        )),
+                    ),
+                    (TokenKind::Whitespace | TokenKind::Newline, _) => (doc, markdown),
+                    (TokenKind::JavadocComment, _) => (Some(content.to_owned()), None),
+                    _ => (markdown.or(doc), None),
+                }
+            },
+        );
+        markdown
+            .or(doc)
+            .map_or_else(Vec::new, |comment| references(&comment))
+    }
+}
+
+impl Reader for Used<'_> {
+    type Found = String;
+
+    fn read(&self, construct: Construct) -> Vec<String> {
+        match construct {
+            Construct::Name(name) => vec![self.text[name.token.start..name.token.end].to_owned()],
+            Construct::CompilationUnit(unit) => {
+                unit_start(unit).map_or_else(Vec::new, |start| self.documented(start))
+            }
+            Construct::Module(module) => self.documented(module_start(module)),
+            Construct::TypeDeclaration(declaration) => {
+                self.documented(type_declaration_start(declaration))
+            }
+            Construct::EnumConstant(constant) => {
+                self.documented(annotated_start(&constant.annotations, &constant.name))
+            }
+            Construct::Member(
+                member @ (Member::Field(_) | Member::Method(_) | Member::Compact { .. }),
+            ) => self.documented(member_start(member)),
+            Construct::Member(Member::Empty(_) | Member::Type(_) | Member::Initializer { .. })
+            | Construct::EmptyItem(_)
+            | Construct::Annotation(_)
+            | Construct::Anonymous(_)
+            | Construct::Statements(_)
+            | Construct::Lambda(_) => Vec::new(),
+        }
+    }
+
+    fn take(&self, taken: Taken) -> Vec<String> {
+        taken.walk(self)
+    }
+}
+
+pub fn remove(text: &str) -> Result<String, Rejection> {
+    let unit = parser::parse(text).map_err(Rejection::from)?;
+    let tokens = unit.tokens();
+    let used: HashSet<String> = unit
+        .unit
+        .walk(&Used {
+            text,
+            tokens: &tokens,
+        })
+        .into_iter()
+        .collect();
+    let spelled = |lexeme: &Lexeme| &text[lexeme.token.start..lexeme.token.end];
+    let dotted = |parts: Vec<&Lexeme>| {
+        parts
+            .into_iter()
+            .map(spelled)
+            .collect::<Vec<&str>>()
+            .join(".")
+    };
+    let package = unit.unit.package.as_ref().map(|package| {
+        dotted(
+            std::iter::once(&package.body.name.first)
+                .chain(package.body.name.rest.iter().map(|(_, part)| part))
+                .collect(),
+        )
+    });
+    let removals = unit.unit.items.iter().filter_map(|item| match item {
+        Item::Import { keyword, body } => match body.as_ref() {
+            Import::Module { .. } => None,
+            Import::Type {
+                first,
+                tail,
+                semicolon,
+                ..
+            } => {
+                let (qualifier, imported) = match tail {
+                    ImportTail::Star(_) => (vec![first], Imported::OnDemand),
+                    ImportTail::Names { name, more, star } => {
+                        let (qualifier, last) = more
+                            .iter()
+                            .fold((vec![first], name), |(qualifier, last), (_, part)| {
+                                ([qualifier, vec![last]].concat(), part)
+                            });
+                        match star {
+                            Some(_) => ([qualifier, vec![last]].concat(), Imported::OnDemand),
+                            None => (qualifier, Imported::Single(spelled(last))),
+                        }
+                    }
+                };
+                let qualifier = dotted(qualifier);
+                let unused = match (qualifier.as_str(), imported) {
+                    ("java.lang", _) => true,
+                    (qualifier, _) if package.as_deref() == Some(qualifier) => true,
+                    (_, Imported::OnDemand) => false,
+                    (_, Imported::Single(simple)) => !used.contains(simple),
+                };
+                let stop = semicolon.token.end;
+                let stop = text[stop..]
+                    .find(|c| c != ' ')
+                    .map_or(stop, |skip| stop + skip);
+                let stop = match text[stop..].starts_with('\n') && stop + 1 < text.len() {
+                    true => stop + 1,
+                    false => stop,
+                };
+                unused.then_some((keyword.token.start, stop))
+            }
+        },
+        Item::Empty(_) | Item::Module(_) | Item::Declaration(_) | Item::Member(_) => None,
+    });
+    let (position, kept) = removals.fold(
+        (0, String::with_capacity(text.len())),
+        |(position, kept), (start, stop)| (stop, kept + &text[position..start]),
+    );
+    Ok(kept + &text[position..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Used, Walk, remove};
+
+    #[test]
+    fn when_walk_with_each_named_shape_then_returns_the_first_identifier_of_each_name() {
+        let cases: [(&str, &[&str]); 11] = [
+            (
+                "sealed class C extends D implements E permits F, G.H { I i; }",
+                &["D", "E", "F", "G", "I"],
+            ),
+            ("sealed interface C extends D permits E.F {}", &["D", "E"]),
+            ("@P(v = Q.R) package a.b;", &["P", "Q", "a", "v"]),
+            (
+                "@P module m.n { requires a.b; exports c.d to e.f, g; uses h.I; provides j.K with l.M, N; }",
+                &["N", "P", "a", "c", "e", "g", "h", "j", "l", "m"],
+            ),
+            ("class C { Object o = x.y(z); }", &["Object", "x", "z"]),
+            ("class C { Object o = @A a.B::m; }", &["A", "Object", "a"]),
+            (
+                "class C { Object o = @A a.B.super::m; }",
+                &["A", "Object", "a"],
+            ),
+            ("class C { Object o = @A f().g::m; }", &["A", "Object", "f"]),
+            ("class C { Object o = @A a::m::n; }", &["A", "Object", "a"]),
+            (
+                "class C { Object o = new D<E>() {}; }",
+                &["D", "E", "Object"],
+            ),
+            ("class C { void f() { a.@A B.c(); } }", &["A", "a"]),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let tokens = unit.tokens();
+
+            let names = {
+                let mut names = unit.unit.walk(&Used {
+                    text: source,
+                    tokens: &tokens,
+                });
+                names.sort();
+                names
+            };
+
+            assert_eq!(names, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_each_import_shape_then_returns_the_source_without_the_unused_ones() {
+        let cases = [
+            (
+                "import a.B;\nimport a.C;\nclass A { C c; }\n",
+                Some("import a.C;\nclass A { C c; }\n"),
+            ),
+            (
+                "import java.lang.String;\nclass A { String s; }\n",
+                Some("class A { String s; }\n"),
+            ),
+            (
+                "package a;\nimport a.B;\nimport b.C;\nclass A { B b; C c; }\n",
+                Some("package a;\nimport b.C;\nclass A { B b; C c; }\n"),
+            ),
+            (
+                "package a.b;\nimport a.b.C;\nimport a.b.c.D;\nclass A { C c; D d; }\n",
+                Some("package a.b;\nimport a.b.c.D;\nclass A { C c; D d; }\n"),
+            ),
+            (
+                "import a.*;\nclass A {}\n",
+                Some("import a.*;\nclass A {}\n"),
+            ),
+            ("import java.lang.*;\nclass A {}\n", Some("class A {}\n")),
+            (
+                "import static a.B.*;\nclass A {}\n",
+                Some("import static a.B.*;\nclass A {}\n"),
+            ),
+            ("import static a.B.c;\nclass A {}\n", Some("class A {}\n")),
+            (
+                "import static a.B.c;\nclass A { int x = c(); }\n",
+                Some("import static a.B.c;\nclass A { int x = c(); }\n"),
+            ),
+            (
+                "import module java.base;\nclass A {}\n",
+                Some("import module java.base;\nclass A {}\n"),
+            ),
+            ("import a.B;   \nclass A {}\n", Some("class A {}\n")),
+            ("import a.B;\n", Some("\n")),
+            ("", Some("")),
+            ("// c\n", Some("// c\n")),
+            ("import a.B;\nclass A {\n", None),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_on_each_construct_then_returns_the_imports_it_references_kept()
+     {
+        let cases = [
+            "/** {@link B} */\nimport a.B;\nclass A {}\n",
+            "/** {@link B} */\npackage p;\nimport a.B;\n",
+            "import a.B;\n/** {@link B} */\nmodule m {}\n",
+            "import a.B;\n/** {@link B} */\nclass A {}\n",
+            "import a.B;\nclass A {\n  void f() {\n    /** {@link B} */\n    class C {}\n  }\n}\n",
+            "import a.B;\nenum A {\n  /** {@link B} */\n  X\n}\n",
+            "import a.B;\nclass A {\n  /** {@link B} */\n  int x;\n}\n",
+            "import a.B;\nclass A {\n  /** {@link B} */\n  void f() {}\n}\n",
+            "import a.B;\nclass A {\n  /** {@link B} */\n  A() {}\n}\n",
+            "import a.B;\nrecord A(int x) {\n  /** {@link B} */\n  A {}\n}\n",
+            "import a.B;\n/** {@link B} */\nvoid main() {}\n",
+        ];
+        for source in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_on_a_construct_without_one_then_returns_its_imports_removed()
+    {
+        let cases = [
+            (
+                "import a.B;\nclass A {\n  /** {@link B} */\n  static {}\n}\n",
+                "class A {\n  /** {@link B} */\n  static {}\n}\n",
+            ),
+            (
+                "import a.B;\nclass A {\n  void f() {\n    /** {@link B} */\n    int x;\n  }\n}\n",
+                "class A {\n  void f() {\n    /** {@link B} */\n    int x;\n  }\n}\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_comments_before_a_declaration_then_returns_the_imports_its_last_doc_comment_references_kept()
+     {
+        let cases = [
+            (
+                "import a.B;\n/// [B]\nclass A {}\n",
+                "import a.B;\n/// [B]\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n/// See\n/// [B]\n// c\nclass A {}\n",
+                "import a.B;\n/// See\n/// [B]\n// c\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */\n/* c */\nclass A {}\n",
+                "import a.B;\n/** {@link B} */\n/* c */\nclass A {}\n",
+            ),
+            (
+                "import a.B;\nimport a.C;\n/** {@link B} */\n/// [C]\nclass A {}\n",
+                "import a.C;\n/** {@link B} */\n/// [C]\nclass A {}\n",
+            ),
+            (
+                "import a.B;\nimport a.C;\n/// [C]\n/** {@link B} */\nclass A {}\n",
+                "import a.B;\n/// [C]\n/** {@link B} */\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n// {@link B}\nclass A {}\n",
+                "// {@link B}\nclass A {}\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_any_used_and_unused_import_then_returns_the_used_one_alone() {
+        let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
+            Some(
+                s.wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407),
+            )
+        });
+        let cases = seeds.take(64).map(|seed| {
+            let letters: String = (0..seed % 8 + 1)
+                .map(|i| char::from(b'a' + (seed >> (i * 5) & 0x0f) as u8))
+                .collect();
+            (format!("U{letters}"), format!("V{letters}"))
+        });
+        for (used, unused) in cases {
+            let source = format!("import p.{used};\nimport p.{unused};\nclass A {{ {used} f; }}\n");
+
+            let removed = remove(&source).ok();
+
+            assert_eq!(
+                removed,
+                Some(format!("import p.{used};\nclass A {{ {used} f; }}\n")),
+                "{source:?}"
+            );
+        }
+    }
+}

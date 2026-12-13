@@ -7,6 +7,7 @@ pub mod input;
 pub mod javadoc;
 pub mod output;
 pub mod reflow;
+pub mod unused_imports;
 pub mod visitor;
 pub mod walk;
 
@@ -19,7 +20,6 @@ use visitor::Visitor;
 
 use crate::parser::{self, Unit};
 use crate::pipeline::{self, Located, Position, Rejection};
-use crate::steps;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Options {
@@ -35,7 +35,7 @@ pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
         match format(text, &unit) {
             Ok(formatted) => {
                 let ordered = pipeline::compose(vec![
-                    Box::new(steps::unused_imports::apply),
+                    Box::new(unused_imports::remove),
                     Box::new(imports::reorder),
                 ])(&formatted)
                 .map_err(Rejection::from)?;

@@ -6,7 +6,7 @@ use crate::parser::blocks::{
     Modifiers as LocalModifiers, Resource, Statement, StatementExpression, StatementExpressions,
 };
 use crate::parser::case_labels::{CaseLabel, CaseLabels};
-use crate::parser::compilation_unit::{CompilationUnit, Item};
+use crate::parser::compilation_unit::{CompilationUnit, Item, Module};
 use crate::parser::continued::{Conditioning, Enclosing, Operated};
 use crate::parser::control::{Catch, Condition, Handled, Resources, Simple};
 use crate::parser::creators::{
@@ -43,8 +43,13 @@ use crate::parser::types::{
     Argument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Dimension, Type,
     TypeArguments, TypeOrVoid,
 };
+use crate::parser::units::{Directive, QualifiedName, Targets};
 
 pub enum Construct<'a> {
+    CompilationUnit(&'a CompilationUnit),
+    Module(&'a Module),
+    Name(&'a Lexeme),
+    Member(&'a Member),
     EmptyItem(&'a Lexeme),
     Annotation(&'a Annotation),
     TypeDeclaration(&'a TypeDeclaration),
@@ -79,9 +84,16 @@ impl<T: Walk> Walk for [T] {
 
 impl Walk for CompilationUnit {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.package
-            .iter()
-            .flat_map(|package| package.modifiers.walk(reader))
+        reader
+            .read(Construct::CompilationUnit(self))
+            .into_iter()
+            .chain(self.package.iter().flat_map(|package| {
+                [
+                    package.modifiers.walk(reader),
+                    package.body.name.walk(reader),
+                ]
+                .concat()
+            }))
             .chain(self.items.iter().flat_map(|item| item.walk(reader)))
             .collect()
     }
@@ -92,10 +104,55 @@ impl Walk for Item {
         match self {
             Item::Import { .. } => Vec::new(),
             Item::Empty(semicolon) => reader.read(Construct::EmptyItem(semicolon)),
-            Item::Module(module) => module.modifiers.walk(reader),
+            Item::Module(module) => module.walk(reader),
             Item::Declaration(declaration) => declaration.walk(reader),
             Item::Member(member) => member.walk(reader),
         }
+    }
+}
+
+impl Walk for Module {
+    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+        let directives = self
+            .body
+            .directives
+            .iter()
+            .flat_map(|directive| match directive {
+                Directive::Requires { name, .. } | Directive::Uses { name, .. } => {
+                    name.walk(reader)
+                }
+                Directive::Exports { name, targets, .. } => name
+                    .walk(reader)
+                    .into_iter()
+                    .chain(targets.iter().flat_map(|Targets { first, rest, .. }| {
+                        std::iter::once(first)
+                            .chain(rest.iter().map(|(_, target)| target))
+                            .flat_map(|target| target.walk(reader))
+                    }))
+                    .collect(),
+                Directive::Provides {
+                    name, first, rest, ..
+                } => std::iter::once(name)
+                    .chain([first])
+                    .chain(rest.iter().map(|(_, provider)| provider))
+                    .flat_map(|provided| provided.walk(reader))
+                    .collect(),
+            });
+        [
+            reader.read(Construct::Module(self)),
+            self.modifiers.walk(reader),
+            self.body.name.walk(reader),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(directives)
+        .collect()
+    }
+}
+
+impl Walk for QualifiedName {
+    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+        reader.read(Construct::Name(&self.first))
     }
 }
 
@@ -138,16 +195,22 @@ impl Walk for Annotation {
                 .flat_map(|dimension| dimension.walk(reader))
                 .collect(),
         };
-        [reader.read(Construct::Annotation(self)), arguments].concat()
+        [
+            reader.read(Construct::Annotation(self)),
+            reader.read(Construct::Name(&self.name.first)),
+            arguments,
+        ]
+        .concat()
     }
 }
 
 impl Walk for AnnotationArgument {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
         match self {
-            AnnotationArgument::Pair { value, .. } | AnnotationArgument::Value(value) => {
-                value.walk(reader)
+            AnnotationArgument::Pair { name, value, .. } => {
+                [reader.read(Construct::Name(name)), value.walk(reader)].concat()
             }
+            AnnotationArgument::Value(value) => value.walk(reader),
         }
     }
 }
@@ -176,8 +239,8 @@ impl Walk for TypeDeclaration {
                 parameters,
                 extends,
                 implements,
+                permits,
                 body,
-                ..
             } => [
                 parameters
                     .iter()
@@ -191,12 +254,17 @@ impl Walk for TypeDeclaration {
                     .iter()
                     .flat_map(|clause| clause.walk(reader))
                     .collect(),
+                permits
+                    .iter()
+                    .flat_map(|clause| clause.walk(reader))
+                    .collect(),
                 body.walk(reader),
             ]
             .concat(),
             Form::Interface {
                 parameters,
                 extends,
+                permits,
                 body,
                 ..
             } => [
@@ -205,6 +273,10 @@ impl Walk for TypeDeclaration {
                     .flat_map(|parameters| parameters.walk(reader))
                     .collect(),
                 extends
+                    .iter()
+                    .flat_map(|clause| clause.walk(reader))
+                    .collect(),
+                permits
                     .iter()
                     .flat_map(|clause| clause.walk(reader))
                     .collect(),
@@ -347,7 +419,7 @@ impl Walk for VarargsAnnotations {
 
 impl Walk for Member {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        match self {
+        let parts = match self {
             Member::Empty(_) => Vec::new(),
             Member::Type(declaration) => declaration.walk(reader),
             Member::Initializer { block, .. } => block.walk(reader),
@@ -372,7 +444,8 @@ impl Walk for Member {
                 field.declarators.walk(reader),
             ]
             .concat(),
-        }
+        };
+        [reader.read(Construct::Member(self)), parts].concat()
     }
 }
 
@@ -1028,7 +1101,12 @@ impl Walk for Named {
             Read::ClassLiteral { .. } | Read::Referenced { .. } => Vec::new(),
             Read::Qualified(qualident) => qualident.walk(reader),
         };
-        [read, self.rest.walk(reader)].concat()
+        [
+            reader.read(Construct::Name(&self.name)),
+            read,
+            self.rest.walk(reader),
+        ]
+        .concat()
     }
 }
 
@@ -1262,13 +1340,15 @@ impl Walk for AnnotatedReference {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
         let (first, rest) = &self.annotations;
         let qualifier = match &self.qualifier {
-            Qualifier::Names { .. } | Qualifier::Super(_) => Vec::new(),
-            Qualifier::QualifiedSuper { segments, .. } => segments
-                .iter()
-                .flat_map(|(_, segment)| match segment {
+            Qualifier::Names { name, .. } => reader.read(Construct::Name(name)),
+            Qualifier::Super(_) => Vec::new(),
+            Qualifier::QualifiedSuper { name, segments, .. } => reader
+                .read(Construct::Name(name))
+                .into_iter()
+                .chain(segments.iter().flat_map(|(_, segment)| match segment {
                     Segment::Field(_) => Vec::new(),
                     Segment::Typed(arguments, _) => arguments.walk(reader),
-                })
+                }))
                 .collect(),
             Qualifier::Selected(selected) => selected.walk(reader),
         };
@@ -1285,17 +1365,25 @@ impl Walk for Selected {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
         match self {
             Selected::Lambda(lambda, rest) => [lambda.walk(reader), rest.walk(reader)].concat(),
-            Selected::Named { read, rest, .. } => {
+            Selected::Named { name, read, rest } => {
                 let read = match read.as_ref() {
                     Unreferenced::Typed { typed, .. } => typed.walk(reader),
                     Unreferenced::ClassLiteral { .. } => Vec::new(),
                     Unreferenced::Qualified(qualident) => qualident.walk(reader),
                 };
-                [read, rest.walk(reader)].concat()
+                [reader.read(Construct::Name(name)), read, rest.walk(reader)].concat()
             }
             Selected::Referenced {
-                reference, rest, ..
-            } => [reference.walk(reader), rest.walk(reader)].concat(),
+                name,
+                reference,
+                rest,
+                ..
+            } => [
+                reader.read(Construct::Name(name)),
+                reference.walk(reader),
+                rest.walk(reader),
+            ]
+            .concat(),
             Selected::Basic(basic) => basic.walk(reader),
             Selected::Parenthesized(parenthesized, rest) => {
                 [parenthesized.expression.walk(reader), rest.walk(reader)].concat()
@@ -1307,10 +1395,15 @@ impl Walk for Selected {
 
 impl Walk for AnnotatedName {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.class
-            .iter()
-            .flat_map(|(_, (annotations, _))| annotations)
-            .flat_map(|annotation| annotation.walk(reader))
+        reader
+            .read(Construct::Name(&self.name))
+            .into_iter()
+            .chain(
+                self.class
+                    .iter()
+                    .flat_map(|(_, (annotations, _))| annotations)
+                    .flat_map(|annotation| annotation.walk(reader)),
+            )
             .chain(self.qualident.walk(reader))
             .chain(self.rest.walk(reader))
             .collect()
@@ -1359,9 +1452,14 @@ impl<A: Walk> Walk for Base<A> {
 
 impl<A: Walk> Walk for ClassType<A> {
     fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.arguments
-            .iter()
-            .flat_map(|arguments| arguments.walk(reader))
+        reader
+            .read(Construct::Name(&self.name.lexeme))
+            .into_iter()
+            .chain(
+                self.arguments
+                    .iter()
+                    .flat_map(|arguments| arguments.walk(reader)),
+            )
             .chain(self.members.iter().flat_map(|member| {
                 member
                     .annotations
