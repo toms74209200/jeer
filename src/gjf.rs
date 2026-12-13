@@ -72,6 +72,8 @@ fn settle(text: &str, result: Result<String, Unformatted>) -> Result<String, Rej
     }
 }
 
+const TERRIBLY_WRONG: &str = "Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because";
+
 fn reflow_strings(text: &str) -> Result<String, Unformatted> {
     let too_long = text.lines().any(|line| line.encode_utf16().count() > 100);
     if !too_long {
@@ -86,12 +88,27 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
     if reformatted != text {
         return Err(Unformatted::Deferred);
     }
-    let reparsed = parser::parse(&wrapped).map_err(|_| Unformatted::Deferred)?;
+    let reparsed = parser::parse(&wrapped).map_err(|error| {
+        let Rejection { position, message } = Rejection::from(error);
+        let diagnostic = Located::at(
+            &wrapped,
+            Rejection {
+                position,
+                message: format!("error: {message}"),
+            },
+        );
+        Unformatted::RejectedAt(Rejection {
+            position: Position::Placed(None),
+            message: format!(
+                "{TERRIBLY_WRONG} it would produce code that does not parse ({diagnostic}). (...)"
+            ),
+        })
+    })?;
     match reflow::folded(text, &unit) == reflow::folded(&wrapped, &reparsed) {
         true => Ok(wrapped),
         false => Err(Unformatted::RejectedAt(Rejection {
             position: Position::Placed(None),
-            message: "Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because it would unexpectedly change the AST. (...)".to_owned(),
+            message: format!("{TERRIBLY_WRONG} it would unexpectedly change the AST. (...)"),
         })),
     }
 }
@@ -3777,7 +3794,6 @@ mod tests {
     #[test]
     fn when_step_with_reflow_where_google_java_format_wraps_otherwise_then_returns_the_input() {
         let cases = [
-            "class A {\n  String k = \"A literal long enough to pass the limit of one hundred columns, then followed by a text block\" + \"\"\"\n      tail\n      \"\"\";\n}\n",
             "class A {\n  void f() {\n    g(); ///w\n    log(\"This message is long enough that it does not fit on one line together with the call around it.\");\n  }\n}\n",
         ];
         let reflowing = step(Options {
@@ -3788,6 +3804,29 @@ mod tests {
 
             assert_eq!(formatted, Ok(input.to_owned()), "{input}");
         }
+    }
+
+    #[test]
+    fn when_reflow_strings_with_a_wrap_that_does_not_parse_then_returns_the_oracle_message() {
+        let input = include_str!(
+            "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/input.java"
+        );
+        let error = include_str!(
+            "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/expected.error"
+        );
+
+        let reflowed = reflow_strings(input);
+
+        let expected = error
+            .strip_prefix("LINE_UNDEFINED google-java-format(com.google.googlejavaformat.java.FormatterException) error: ")
+            .and_then(|message| message.strip_suffix('\n'))
+            .map(|message| {
+                Unformatted::RejectedAt(Rejection {
+                    position: Position::Placed(None),
+                    message: message.to_owned(),
+                })
+            });
+        assert_eq!(reflowed.err(), expected);
     }
 
     #[test]
@@ -5284,6 +5323,15 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf-reflow/reject-reflow-comparison-operand/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::GjfReflow,
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/expected.error"
                 ),
             ),
             (
