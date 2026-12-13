@@ -259,6 +259,11 @@ mod tests {
             ("", Some("")),
             ("// c\n", Some("// c\n")),
             ("import a.B;\nclass A {\n", None),
+            ("import a.f;\nclass A { void g() { <T>f(); } }\n", None),
+            (
+                "import java.lang.annotation.Retention;\nclass A { Retention r; }\n",
+                Some("import java.lang.annotation.Retention;\nclass A { Retention r; }\n"),
+            ),
         ];
         for (source, expected) in cases {
             let removed = remove(source).ok();
@@ -337,6 +342,61 @@ mod tests {
             (
                 "import a.B;\n// {@link B}\nclass A {}\n",
                 "// {@link B}\nclass A {}\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_an_import_spelled_like_each_other_name_then_returns_it_removed_or_kept() {
+        let cases = [
+            (
+                "import a.outer;\nclass A { void f() { outer: for (;;) break outer; } }\n",
+                "class A { void f() { outer: for (;;) break outer; } }\n",
+            ),
+            (
+                "import a.x;\nclass A { R r = x -> 1; }\n",
+                "class A { R r = x -> 1; }\n",
+            ),
+            (
+                "import a.Node;\nclass A { void Node() {} }\n",
+                "class A { void Node() {} }\n",
+            ),
+            (
+                "import a.FOO;\nclass A { void f(E e) { switch (e) { case FOO -> {} } } }\n",
+                "import a.FOO;\nclass A { void f(E e) { switch (e) { case FOO -> {} } } }\n",
+            ),
+            (
+                "import a.value;\n@B(value = 1)\nclass A {}\n",
+                "import a.value;\n@B(value = 1)\nclass A {}\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_naming_it_in_each_html_or_string_then_returns_it_removed_or_kept()
+     {
+        let cases = [
+            (
+                "import a.B;\n/** <a href=\"x@see B\">x</a> */ class A {}\n",
+                "/** <a href=\"x@see B\">x</a> */ class A {}\n",
+            ),
+            (
+                "import a.B;\n/** @see \"B\" */\nclass A {}\n",
+                "/** @see \"B\" */\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n/** <a title=\"{@link B}\">x</a> */\nclass A {}\n",
+                "import a.B;\n/** <a title=\"{@link B}\">x</a> */\nclass A {}\n",
             ),
         ];
         for (source, expected) in cases {
