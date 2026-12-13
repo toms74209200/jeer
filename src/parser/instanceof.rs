@@ -10,7 +10,7 @@ use super::modifiers::{
 use super::names::BracketsTail;
 use super::operators::POSTFIX;
 use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
-use super::pretty::{Continuing, Tailed, Tree, Unprinted};
+use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
 use super::selectors::{REST, Rest};
 use super::types::{
@@ -327,36 +327,29 @@ impl Grammar for TypeTestTarget {
             }),
             committed: true,
         };
-        let crash =
-            |ty: &TestedType, crashed: Option<&Crashed>, rest: Input<'a>| match String::try_from(
-                Tree(ty, rest.scan.text),
-            )
-            .and_then(|printed| match crashed {
-                None => Ok(printed),
+        let crash = |ty: &TestedType, crashed: Option<&Crashed>, rest: Input<'a>| {
+            let printed = String::from(Tree(ty, rest.scan.text));
+            let printed = match crashed {
+                None => printed,
                 Some(Crashed::Innermost(tail)) => {
-                    String::try_from(Tailed(printed, &tail.innermost(), rest.scan.text))
+                    String::from(Tailed(printed, &tail.innermost(), rest.scan.text))
                 }
-                Some(Crashed::Continued(tail, continued)) => {
-                    String::try_from(Tailed(printed, tail, rest.scan.text)).and_then(|printed| {
-                        String::try_from(Continuing(printed, continued, rest.scan.text))
-                    })
-                }
-            }) {
-                Ok(printed) => Failure {
-                    reason: Reason::Reported(ParseError::Crash(format!(
-                        "Unexpected type tree: {} (...)",
-                        printed
-                            .split_once('\n')
-                            .map_or(printed.as_str(), |(line, _)| line)
-                    ))),
-                    committed: true,
-                },
-                Err(Unprinted) => failed(
-                    Message::IllegalStartOfExpression,
-                    Rule::Earlier(modifiers_at.0),
-                    (at, split),
-                ),
+                Some(Crashed::Continued(tail, continued)) => String::from(Continuing(
+                    String::from(Tailed(printed, tail, rest.scan.text)),
+                    continued,
+                    rest.scan.text,
+                )),
             };
+            Failure {
+                reason: Reason::Reported(ParseError::Crash(format!(
+                    "Unexpected type tree: {} (...)",
+                    printed
+                        .split_once('\n')
+                        .map_or(printed.as_str(), |(line, _)| line)
+                ))),
+                committed: true,
+            }
+        };
         let (ty, rest) = match ty.ending() {
             Ending::Void(void) => (TestedType::Void(void), rest),
             Ending::Closed {
@@ -579,24 +572,21 @@ mod tests {
                 panic!("the type test target is a reference: {source}");
             };
 
-            let printed = String::try_from(pretty::Tree(
-                &TestedType::Type {
-                    ty,
-                    arguments,
-                    rest,
-                    referenced: None,
-                },
-                &scanned.text,
-            ))
-            .and_then(|printed| {
-                String::try_from(pretty::Tailed(
-                    printed,
-                    &Tail::from(&referenced).innermost(),
+            let printed = String::from(pretty::Tailed(
+                String::from(pretty::Tree(
+                    &TestedType::Type {
+                        ty,
+                        arguments,
+                        rest,
+                        referenced: None,
+                    },
                     &scanned.text,
-                ))
-            });
+                )),
+                &Tail::from(&referenced).innermost(),
+                &scanned.text,
+            ));
 
-            assert_eq!(printed.ok().as_deref(), Some(expected), "{source}");
+            assert_eq!(printed, expected, "{source}");
         }
     }
 
@@ -624,9 +614,9 @@ mod tests {
                 panic!("the type test target is a binding: {source}");
             };
 
-            let printed = String::try_from(pretty::Tree(&tested.ty, &scanned.text));
+            let printed = String::from(pretty::Tree(&tested.ty, &scanned.text));
 
-            assert_eq!(printed.ok().as_deref(), Some(expected), "{source}");
+            assert_eq!(printed, expected, "{source}");
         }
     }
 
