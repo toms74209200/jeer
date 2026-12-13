@@ -1,5 +1,6 @@
 use super::unicode_identifier_table::{PART, START};
 use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 
 const NEWLINE: u16 = b'\n' as u16;
 const FORM_FEED: u16 = 0x0c;
@@ -21,13 +22,20 @@ const QUOTE: u16 = b'"' as u16;
 const APOSTROPHE: u16 = b'\'' as u16;
 const LESS: u16 = b'<' as u16;
 const GREATER: u16 = b'>' as u16;
+const SLASH: u16 = b'/' as u16;
+const HASH: u16 = b'#' as u16;
+const PERCENT: u16 = b'%' as u16;
+const OPEN_PAREN: u16 = b'(' as u16;
+const CLOSE_PAREN: u16 = b')' as u16;
 
 enum Reader {
     Content,
     Snippet,
     SystemProperty,
     Index,
-    Unported,
+    Link,
+    InheritDoc,
+    Value,
 }
 
 const READERS: [(&str, Reader); 9] = [
@@ -36,11 +44,63 @@ const READERS: [(&str, Reader); 9] = [
     ("snippet", Reader::Snippet),
     ("systemProperty", Reader::SystemProperty),
     ("index", Reader::Index),
-    ("link", Reader::Unported),
-    ("linkplain", Reader::Unported),
-    ("inheritDoc", Reader::Unported),
-    ("value", Reader::Unported),
+    ("link", Reader::Link),
+    ("linkplain", Reader::Link),
+    ("inheritDoc", Reader::InheritDoc),
+    ("value", Reader::Value),
 ];
+
+#[derive(Debug, Clone, Copy)]
+enum Member {
+    Disallowed,
+    Optional,
+    Required,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Split {
+    Accepted,
+    Thrown,
+    Unported,
+}
+
+fn split(signature: &[u16], member: Member) -> Split {
+    let find = |c: u16, from: usize| {
+        signature
+            .iter()
+            .skip(from)
+            .position(|&at| at == c)
+            .map(|at| from + at)
+    };
+    let slash = find(SLASH, 0);
+    let hash = find(HASH, 0);
+    let lparen = find(OPEN_PAREN, 0);
+    match (slash, hash, member, signature.get(1)) {
+        (Some(0), _, _, _) => Split::Thrown,
+        (Some(_), _, _, _) => Split::Unported,
+        (None, None, Member::Disallowed, _) if lparen.is_some() => Split::Thrown,
+        (None, Some(_), Member::Disallowed, _) => Split::Thrown,
+        (None, Some(0), Member::Required, Some(&HASH)) => Split::Thrown,
+        (None, Some(0), Member::Optional, Some(&HASH)) => match lparen {
+            None => Split::Accepted,
+            Some(open) => match find(CLOSE_PAREN, open) {
+                Some(close) if close + 1 == signature.len() => {
+                    match line_kind(&signature[open + 1..close]) {
+                        Line::Blank => Split::Accepted,
+                        _ => Split::Unported,
+                    }
+                }
+                _ => Split::Thrown,
+            },
+        },
+        (None, _, _, _) => Split::Unported,
+    }
+}
+
+enum Reference {
+    Read,
+    Erroneous,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Identifier {
@@ -524,6 +584,48 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn reference(&mut self, member: Member) -> Reference {
+        let buf = self.buf;
+        let rest = buf.get(self.bp..).unwrap_or_default();
+        if rest.first() == Some(&CLOSE_BRACE) {
+            return Reference::Read;
+        }
+        let read = rest.iter().enumerate().try_fold(
+            (0isize, self.newline),
+            |(depth, newline), (at, &c)| {
+                let newline = newline || c == NEWLINE;
+                match c {
+                    NEWLINE | FORM_FEED | SPACE | TAB if depth == 0 => {
+                        ControlFlow::Break((at, depth, newline))
+                    }
+                    NEWLINE | FORM_FEED | SPACE | TAB => ControlFlow::Continue((depth, newline)),
+                    OPEN_PAREN | LESS => ControlFlow::Continue((depth + 1, false)),
+                    CLOSE_PAREN | GREATER => ControlFlow::Continue((depth - 1, false)),
+                    CLOSE_BRACE => ControlFlow::Break((at, depth, false)),
+                    AT if newline => ControlFlow::Break((at, depth, newline)),
+                    _ => ControlFlow::Continue((depth, false)),
+                }
+            },
+        );
+        let (stop, depth, newline) = match read {
+            ControlFlow::Break(stopped) => stopped,
+            ControlFlow::Continue((depth, newline)) => (rest.len(), depth, newline),
+        };
+        self.newline = newline;
+        self.bp += stop;
+        if depth > 0 {
+            return Reference::Erroneous;
+        }
+        match split(rest.split_at(stop).0, member) {
+            Split::Accepted => Reference::Read,
+            Split::Thrown => Reference::Erroneous,
+            Split::Unported => {
+                self.bp = self.buf.len();
+                Reference::Erroneous
+            }
+        }
+    }
+
     fn index(&mut self) -> Result<(), Thrown> {
         let term = match self.buf.get(self.bp) {
             None | Some(&CLOSE_BRACE) => None,
@@ -592,7 +694,34 @@ impl<'a> Parser<'a> {
                                     Reader::Snippet => self.snippet(),
                                     Reader::SystemProperty => self.system_property(),
                                     Reader::Index => self.index()?,
-                                    Reader::Unported => self.bp = self.buf.len(),
+                                    Reader::Link => {
+                                        if let Reference::Read = self.reference(Member::Optional) {
+                                            self.skip_whitespace();
+                                            self.content(Phase::Inline(NonZeroUsize::MIN))?
+                                        }
+                                    }
+                                    Reader::InheritDoc => {
+                                        if let Reference::Read = self.reference(Member::Disallowed)
+                                        {
+                                            self.advance(1)
+                                        }
+                                    }
+                                    Reader::Value => {
+                                        match self.buf.get(self.bp) {
+                                            Some(&PERCENT) => {
+                                                self.inline_word();
+                                                self.skip_whitespace();
+                                            }
+                                            Some(&QUOTE) => {
+                                                self.quoted_string();
+                                                self.skip_whitespace();
+                                            }
+                                            _ => {}
+                                        }
+                                        if let Reference::Read = self.reference(Member::Required) {
+                                            self.advance(1)
+                                        }
+                                    }
                                 }
                             }
                             None => self.inline_text(),
@@ -697,7 +826,7 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Identifier, Line, Thrown, identifier, line_kind, parse};
+    use super::{Identifier, Line, Member, Split, Thrown, identifier, line_kind, parse, split};
 
     #[test]
     fn when_identifier_with_each_class_boundary_then_returns_its_class() {
@@ -966,10 +1095,10 @@ mod tests {
             (&["{@snippet}", "-\ta"], thrown.clone()),
             (&["{@systemProperty}", "-\ta"], thrown.clone()),
             (&["{@index}", "-\ta"], thrown.clone()),
-            (&["{@link}", "-\ta"], Ok(())),
-            (&["{@linkplain}", "-\ta"], Ok(())),
-            (&["{@inheritDoc}", "-\ta"], Ok(())),
-            (&["{@value}", "-\ta"], Ok(())),
+            (&["{@link}", "-\ta"], thrown.clone()),
+            (&["{@linkplain}", "-\ta"], thrown.clone()),
+            (&["{@inheritDoc}", "-\ta"], thrown.clone()),
+            (&["{@value}", "-\ta"], thrown.clone()),
             (&["{@Link}", "-\ta"], thrown.clone()),
             (&["{@link-}", "-\ta"], thrown.clone()),
             (&["{@link.}", "-\ta"], thrown.clone()),
@@ -1196,6 +1325,120 @@ mod tests {
             let parsed = parse(lines);
 
             assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_split_with_each_signature_and_member_mode_then_returns_its_verdict() {
+        let cases = [
+            ("/a", Member::Optional, Split::Thrown),
+            ("a/b", Member::Optional, Split::Unported),
+            ("a()", Member::Disallowed, Split::Thrown),
+            ("a", Member::Disallowed, Split::Unported),
+            ("#a", Member::Disallowed, Split::Thrown),
+            ("a#b", Member::Disallowed, Split::Thrown),
+            ("##a", Member::Required, Split::Thrown),
+            ("#a", Member::Required, Split::Unported),
+            ("a", Member::Required, Split::Unported),
+            ("", Member::Required, Split::Unported),
+            ("##a", Member::Optional, Split::Accepted),
+            ("##a()", Member::Optional, Split::Accepted),
+            ("##a( \t)", Member::Optional, Split::Accepted),
+            ("##a)", Member::Optional, Split::Accepted),
+            ("##a(b)", Member::Optional, Split::Unported),
+            ("##a()b", Member::Optional, Split::Thrown),
+            ("##a)(", Member::Optional, Split::Thrown),
+            ("#a", Member::Optional, Split::Unported),
+            ("a##", Member::Optional, Split::Unported),
+            ("a(", Member::Optional, Split::Unported),
+        ];
+        for (signature, member, expected) in cases {
+            let units: Vec<u16> = signature.encode_utf16().collect();
+
+            let verdict = split(&units, member);
+
+            assert_eq!(verdict, expected, "{signature:?} {member:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_reference_tag_then_returns_whether_the_lines_after_it_are_examined() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 21] = [
+            (&["{@summary {@link}", "@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@inheritDoc}", "@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@value}", "@x", "-\ta"], thrown.clone()),
+            (&["{@link ## -\t}"], thrown.clone()),
+            (&["{@link ## -\tab}"], Ok(())),
+            (&["{@linkplain ##a() -\t}"], thrown.clone()),
+            (&["{@link /a}", "-\ta"], thrown.clone()),
+            (&["{@link /a -\t}"], Ok(())),
+            (&["{@link ##a)( -\t}"], Ok(())),
+            (&["{@link ##a()b -\t}"], Ok(())),
+            (&["{@inheritDoc #a}", "-\ta"], thrown.clone()),
+            (&["{@inheritDoc a()}", "-\ta"], thrown.clone()),
+            (&["{@value ##a}", "-\ta"], thrown.clone()),
+            (&["{@link ##a()b}", "-\ta"], thrown.clone()),
+            (&["{@value %d}", "-\ta"], thrown.clone()),
+            (&["{@value \"%d\"}", "-\ta"], thrown.clone()),
+            (&["{@value %d }", "-\ta"], thrown.clone()),
+            (&["{@value \"d\" }", "-\ta"], thrown.clone()),
+            (&["{@value \"a", "-\t\"", "}"], Ok(())),
+            (&["{@summary {@link (a", "@x", "-\ta"], thrown.clone()),
+            (&["{@link (a", "-\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_reference_bracket_brace_or_at_sign_then_returns_where_the_signature_ends()
+     {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 10] = [
+            (&["{@link ##a<", "> -\t}"], thrown.clone()),
+            (&["{@link ##a(", ") -\t}"], thrown.clone()),
+            (&["{@link ##<", "-\t>}"], Ok(())),
+            (&["{@summary {@link ##} -\t}", "}"], Ok(())),
+            (&["{@summary {@link ##a@b -\t}", "}"], thrown.clone()),
+            (&["{@summary {@link ##<", "@b> -\t}", "}"], Ok(())),
+            (&["{@summary {@link ##<", "a@b> -\t}", "}"], thrown.clone()),
+            (&["{@summary {@link ##<", "<@b>> -\t}", "}"], thrown.clone()),
+            (&["{@summary {@link ##<<", ">@b> -\t}", "}"], thrown.clone()),
+            (&["{@link ##a", "-\t}"], thrown.clone()),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_reference_whitespace_stop_then_returns_the_label_examined_after_it() {
+        let stops = ['\u{c}', '\t', ' '];
+        for stop in stops {
+            let line = format!("{{@link ##a{stop}-\t}}");
+
+            let parsed = parse(&[&line]);
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{stop:?}"
+            );
         }
     }
 
