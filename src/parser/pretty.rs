@@ -39,23 +39,12 @@ const NO_PREC: u8 = 0;
 const ASSIGN_PREC: u8 = 1;
 const ASSIGNOP_PREC: u8 = 2;
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Unprinted;
-
 pub(crate) struct Printing<'a>(pub(crate) &'a Annotation, pub(crate) &'a Translated);
 
 impl std::fmt::Display for Printing<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Printing(annotation, decoded) = self;
         f.write_str(&self::annotation(annotation, decoded))
-    }
-}
-
-impl TryFrom<Printing<'_>> for String {
-    type Error = Unprinted;
-
-    fn try_from(printing: Printing<'_>) -> Result<Self, Unprinted> {
-        Ok(printing.to_string())
     }
 }
 
@@ -2023,24 +2012,6 @@ mod tests {
 
             assert_eq!(printed, expected, "{source}");
         }
-    }
-
-    #[test]
-    fn when_try_from_printing_with_an_annotation_then_returns_its_text() {
-        let (scanned, _) = Scanned::new("@A(x + 1)").expect("the source lexes");
-        let input = Input {
-            scan: Parser::from(&scanned).scan,
-            pos: 0,
-            severed: None,
-            overflow: Overflow::Failing,
-        };
-        let Ok((annotation, _)) = AnnotationGrammar.run(input) else {
-            panic!("the annotation reads");
-        };
-
-        let printed = String::try_from(Printing(&annotation, &scanned.text));
-
-        assert_eq!(printed, Ok("@A(x + 1)".to_owned()));
     }
 
     #[test]
