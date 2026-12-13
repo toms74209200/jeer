@@ -26,6 +26,7 @@ enum Reader {
     Content,
     Snippet,
     SystemProperty,
+    Index,
     Unported,
 }
 
@@ -34,7 +35,7 @@ const READERS: [(&str, Reader); 9] = [
     ("return", Reader::Content),
     ("snippet", Reader::Snippet),
     ("systemProperty", Reader::SystemProperty),
-    ("index", Reader::Unported),
+    ("index", Reader::Index),
     ("link", Reader::Unported),
     ("linkplain", Reader::Unported),
     ("inheritDoc", Reader::Unported),
@@ -470,6 +471,63 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn index(&mut self) -> Result<(), Thrown> {
+        let rest = self.buf.get(self.bp..).unwrap_or_default();
+        let term = match rest.split_first() {
+            None | Some((&CLOSE_BRACE, _)) => None,
+            Some((&AT, _)) if self.newline => None,
+            Some((&QUOTE, string)) => {
+                let stop = string
+                    .iter()
+                    .scan(false, |crossed, &c| {
+                        *crossed = *crossed || c == NEWLINE;
+                        Some((*crossed, c))
+                    })
+                    .enumerate()
+                    .find(|&(_, (crossed, c))| c == QUOTE || c == AT && crossed);
+                match stop {
+                    Some((at, (_, QUOTE))) => Some(2 + at),
+                    Some((at, _)) => {
+                        self.advance(1 + at);
+                        None
+                    }
+                    None => {
+                        self.bp = self.buf.len();
+                        None
+                    }
+                }
+            }
+            Some(_) => {
+                let stop = rest
+                    .iter()
+                    .scan(0usize, |depth, &c| {
+                        let at = *depth;
+                        *depth = match c {
+                            OPEN_BRACE => at + 1,
+                            CLOSE_BRACE => at.saturating_sub(1),
+                            _ => at,
+                        };
+                        Some((at, c))
+                    })
+                    .position(|(depth, c)| {
+                        matches!(c, NEWLINE | FORM_FEED | SPACE | TAB)
+                            || c == CLOSE_BRACE && depth == 0
+                    });
+                Some(stop.unwrap_or(rest.len()))
+            }
+        };
+        if let Some(length) = term {
+            self.newline = false;
+            self.advance(length);
+            self.skip_whitespace();
+            match self.buf.get(self.bp) {
+                Some(&CLOSE_BRACE) => self.advance(1),
+                _ => self.content(Phase::Inline(NonZeroUsize::MIN))?,
+            }
+        }
+        Ok(())
+    }
+
     fn content(&mut self, phase: Phase) -> Result<(), Thrown> {
         self.line_start()?;
         std::iter::successors(Some(Ok(phase)), |state| match state {
@@ -521,6 +579,7 @@ impl<'a> Parser<'a> {
                                     }
                                     Reader::Snippet => self.snippet(),
                                     Reader::SystemProperty => self.system_property(),
+                                    Reader::Index => self.index()?,
                                     Reader::Unported => self.bp = self.buf.len(),
                                 }
                             }
@@ -894,7 +953,7 @@ mod tests {
             (&["{@return}", "-\ta"], thrown.clone()),
             (&["{@snippet}", "-\ta"], thrown.clone()),
             (&["{@systemProperty}", "-\ta"], thrown.clone()),
-            (&["{@index}", "-\ta"], Ok(())),
+            (&["{@index}", "-\ta"], thrown.clone()),
             (&["{@link}", "-\ta"], Ok(())),
             (&["{@linkplain}", "-\ta"], Ok(())),
             (&["{@inheritDoc}", "-\ta"], Ok(())),
@@ -1035,6 +1094,64 @@ mod tests {
         let parsed = parse(&["{@snippet a=b-", "-\ta"]);
 
         assert_eq!(parsed, Ok(()));
+    }
+
+    #[test]
+    fn when_parse_with_each_index_term_or_description_then_returns_where_the_body_resumes() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 17] = [
+            (&["{@index", "-\t}"], Ok(())),
+            (&["{@index a", "-\t}"], thrown.clone()),
+            (&["{@index a -\t}"], thrown.clone()),
+            (&["{@index a}", "-\ta"], thrown.clone()),
+            (&["{@index a} -\t}"], Ok(())),
+            (&["{@summary {@index a}", "@x", "-\ta"], thrown.clone()),
+            (&["{@index", "}@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@index", "@a -\t}"], Ok(())),
+            (&["{@index", "a}@x", "-\ta"], thrown.clone()),
+            (&["{@index a{b}c -\t}"], thrown.clone()),
+            (&["{@index a{b}} -\t}"], Ok(())),
+            (&["{@index \"a", "-\t\"", "}"], Ok(())),
+            (&["{@index \"a\"", "-\t}"], thrown.clone()),
+            (&["{@index \"a@b\" -\t}"], thrown.clone()),
+            (&["{@summary {@index \"a", "@b\" -\t}"], Ok(())),
+            (&["{@summary {@index \"a", "-\t}", "@b\""], Ok(())),
+            (&["{@index", "\"a\"}@x", "-\ta"], thrown.clone()),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_quoted_index_term_to_the_end_then_returns_the_rest_unexamined() {
+        let parsed = parse(&["{@summary {@index \"a", "-\ta"]);
+
+        assert_eq!(parsed, Ok(()));
+    }
+
+    #[test]
+    fn when_parse_with_each_bare_index_term_stop_then_returns_the_description_examined_after_it() {
+        let stops = ['\n', '\u{c}', '\t', ' '];
+        for stop in stops {
+            let line = format!("{{@index a{stop}-\t}}");
+
+            let parsed = parse(&line.split('\n').collect::<Vec<&str>>());
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{stop:?}"
+            );
+        }
     }
 
     #[test]
