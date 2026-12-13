@@ -10,8 +10,10 @@ When an annotated qualifier is called (`a.@A(...) b();`), GJF fails with `java.l
 - `a.@A(x.<T>y.<U>z()) b();`: `java.lang.AssertionError: a.@A(x.y.<U>z()) b (...)`
 - `a.@A(x.<T>y.class) b();`: `java.lang.AssertionError: a.@A(x.y.class) b (...)`
 
+The printer's functions are shared with `Tree`, whose `Unprinted` instanceof.rs turns into a rejection; if `Unprinted` stays reachable there, the annotation path gets total functions of its own reach rather than a change to `Tree`.
+
 ## Done when
-- The printer prints each of these shapes, and every other annotation argument shape that falls to an `Unprinted` arm, as javac's Pretty does; the white-box cases in `src/parser/pretty.rs` that expect `Err(Unprinted)` for them expect the printed text
-- The gjf rejection of each is pinned by an oracle fixture in the rejected table, and the `a.@A(<T>this())` case leaves gjf's test of constructs of later tasks
-- If no annotation can fail to print any more, `Printing` also gets an infallible conversion beside its `TryFrom`, which gjf still binds until task 168c4f reads the new one; task 168c4g removes the `TryFrom`
+- Every annotation argument form prints as javac's Pretty does: the printing of an annotation returns a `String`, not a `Result`, and the white-box cases in `src/parser/pretty.rs` that expect `Err(Unprinted)` for the forms above expect the printed text
+- `Printing` implements `Display` through that total printing, and its `TryFrom` is written through `Display`, so the new form has a production reader in this task; gjf still binds the `TryFrom` until task 168c4e, and task 168c4f removes it
+- The gjf rejection of each form above is pinned by an oracle fixture in the rejected table, and the `a.@A(<T>this())` case leaves gjf's test of constructs of later tasks
 - Every fixture and the dev corpus pass
