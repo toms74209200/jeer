@@ -4,7 +4,7 @@ use super::declarations::{Declaration, field_annotation_direction};
 use super::declared::{Declared, DeclaredTree, DeclaredType};
 use super::expressions::lambda_start;
 use super::statements::Collapse;
-use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
+use super::{CLOSE, Enclosing, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::lambdas::{Body, Lambda, Parameters};
 
 impl<'a> Visitor<'a> {
@@ -86,7 +86,9 @@ impl<'a> Visitor<'a> {
             Body::Block(block) => {
                 self.builder.add(OPEN_ZERO)?;
                 self.builder.add(SPACE)?;
+                let enclosing = std::mem::replace(&mut self.enclosing, Enclosing::Expression);
                 self.typed_block(block, Collapse::Empty, BlankLine::No, BlankLine::No)?;
+                self.enclosing = enclosing;
             }
             Body::Expression(expression) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
