@@ -1389,6 +1389,14 @@ mod tests {
                 "Unexpected type tree: B<T>[]::m + (c)->d (...)",
             ),
             (
+                "a instanceof @A B<T>[]::m + @C() (a)::m + @C() (a)[0]::m + @C() (a).y::m",
+                "Unexpected type tree: B<T>[]::m + @C (a)::m + @C (a)[0]::m + (a).@C y::m (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m + @C x -> {}::m",
+                "Unexpected type tree: B<T>[]::m + @C (x)->{ (...)",
+            ),
+            (
                 "a instanceof @A B<T>[]::m + (c = 2147483648)",
                 "Unexpected type tree: B<T>[]::m + (c = (ERROR)) (...)",
             ),

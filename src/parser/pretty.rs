@@ -1,5 +1,8 @@
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
+use crate::parser::annotated::{
+    AnnotatedReference, Qualifier, Selected as Qualifying, Unreferenced,
+};
 use crate::parser::continued::{
     self, Conditioning, Continued, Enclosing, Infix, Operated, Term, Ternary,
 };
@@ -805,8 +808,213 @@ fn lambda(lambda: &Lambda, decoded: &Translated) -> Result<String, Unprinted> {
     Ok(format!("({parameters})->{body}"))
 }
 
+enum Placed<'a> {
+    Select(String, String),
+    Array(String, &'a Dimension, &'a [Dimension]),
+    Other(String),
+}
+
+fn qualifier<'a>(qualifier: &'a Qualifier, decoded: &Translated) -> Result<Placed<'a>, Unprinted> {
+    let spelled = |lexeme: &Lexeme| decoded.decoded(lexeme.token.start, lexeme.token.end);
+    match qualifier {
+        Qualifier::Names { name, fields } => Ok(match fields.split_last() {
+            None => Placed::Other(spelled(name)),
+            Some(((_, last), before)) => {
+                Placed::Select(fielded(name, before, decoded), spelled(last))
+            }
+        }),
+        Qualifier::Super(keyword) => Ok(Placed::Other(spelled(keyword))),
+        Qualifier::QualifiedSuper {
+            name,
+            segments,
+            keyword,
+            ..
+        } => qualident(name, segments, None, decoded)
+            .map(|selected| Placed::Select(selected, spelled(keyword))),
+        Qualifier::Selected(Qualifying::Lambda(lambda, rest)) => self::lambda(lambda, decoded)
+            .and_then(|printed| rested(Placed::Other(printed), rest, decoded)),
+        Qualifier::Selected(Qualifying::Parenthesized(parenthesized, rest)) => {
+            assigned(&parenthesized.expression, NO_PREC, decoded)
+                .and_then(|inner| rested(Placed::Other(format!("({inner})")), rest, decoded))
+        }
+        Qualifier::Selected(Qualifying::Headed(head, rest)) => match head.as_ref() {
+            Head::Super(keyword, SuperSuffix::Select(_, Select::Field(name))) => {
+                Ok(Placed::Select(spelled(keyword), spelled(name)))
+            }
+            head => self::head(head, decoded).map(Placed::Other),
+        }
+        .and_then(|placed| rested(placed, rest, decoded)),
+        Qualifier::Selected(Qualifying::Referenced {
+            name,
+            fields,
+            reference,
+            rest,
+        }) => referenced(fielded(name, fields, decoded), reference, decoded)
+            .and_then(|printed| rested(Placed::Other(printed), rest, decoded)),
+        Qualifier::Selected(Qualifying::Basic(basic)) => match basic.as_ref() {
+            BasicTerm::Primitive {
+                keyword,
+                dimensions,
+                suffix: Some(_),
+                rest,
+            } => rested(
+                Placed::Select(
+                    format!("{}{}", spelled(keyword), "[]".repeat(dimensions.len())),
+                    "class".to_owned(),
+                ),
+                rest,
+                decoded,
+            ),
+            BasicTerm::Primitive {
+                keyword,
+                dimensions,
+                suffix: None,
+                rest,
+            } => rested(
+                match dimensions.split_first() {
+                    None => Placed::Other(spelled(keyword)),
+                    Some((outer, inner)) => Placed::Array(spelled(keyword), outer, inner),
+                },
+                rest,
+                decoded,
+            ),
+            BasicTerm::Void { keyword, rest, .. } => rested(
+                Placed::Select(spelled(keyword), "class".to_owned()),
+                rest,
+                decoded,
+            ),
+        },
+        Qualifier::Selected(Qualifying::Named { name, read, rest }) => match read.as_ref() {
+            Unreferenced::Typed {
+                fields,
+                typed:
+                    Typed::Array(Arrayed {
+                        first,
+                        dimensions,
+                        suffix: None,
+                    }),
+            } => Ok(Placed::Array(
+                fielded(name, fields, decoded),
+                first,
+                dimensions,
+            )),
+            Unreferenced::Typed {
+                fields,
+                typed:
+                    Typed::Array(Arrayed {
+                        dimensions,
+                        suffix: Some(_),
+                        ..
+                    }),
+            } => Ok(Placed::Select(
+                format!(
+                    "{}{}",
+                    fielded(name, fields, decoded),
+                    "[]".repeat(dimensions.len() + 1)
+                ),
+                "class".to_owned(),
+            )),
+            Unreferenced::Typed {
+                fields,
+                typed:
+                    Typed::Generic(Generic {
+                        arguments,
+                        members,
+                        dimensions,
+                    }),
+            } => {
+                let argued = argued(fielded(name, fields, decoded), Some(arguments), decoded)?;
+                match (dimensions.split_first(), members.split_last()) {
+                    (Some((outer, inner)), _) => membered(argued, members, decoded)
+                        .map(|element| Placed::Array(element, outer, inner)),
+                    (None, Some(((_, (last, None)), before))) => membered(argued, before, decoded)
+                        .map(|selected| Placed::Select(selected, spelled(last))),
+                    (None, _) => membered(argued, members, decoded).map(Placed::Other),
+                }
+            }
+            Unreferenced::ClassLiteral { fields, .. } => Ok(Placed::Select(
+                fielded(name, fields, decoded),
+                "class".to_owned(),
+            )),
+            Unreferenced::Qualified(Qualident { segments, end }) => match end {
+                Some(End::Dotted(_, qualified)) => match qualified.as_ref() {
+                    Qualified::This(keyword) | Qualified::Class(keyword) => {
+                        qualident(name, segments, None, decoded)
+                            .map(|selected| Placed::Select(selected, spelled(keyword)))
+                    }
+                    Qualified::Super(keyword, SuperSuffix::Select(_, Select::Field(field))) => {
+                        qualident(name, segments, None, decoded).map(|selected| {
+                            Placed::Select(
+                                format!("{selected}.{}", spelled(keyword)),
+                                spelled(field),
+                            )
+                        })
+                    }
+                    _ => qualident(name, segments, end.as_ref(), decoded).map(Placed::Other),
+                },
+                end => qualident(name, segments, end.as_ref(), decoded).map(Placed::Other),
+            },
+        }
+        .and_then(|placed| rested(placed, rest, decoded)),
+    }
+}
+
+fn rested<'a>(
+    head: Placed<'a>,
+    rest: &[Rest],
+    decoded: &Translated,
+) -> Result<Placed<'a>, Unprinted> {
+    match rest.split_last() {
+        None => Ok(head),
+        Some((last, before)) => {
+            let printed = match head {
+                Placed::Select(selected, name) => format!("{selected}.{name}"),
+                Placed::Array(element, outer, inner) => format!(
+                    "{element}{}{}",
+                    bracketed(std::slice::from_ref(outer), decoded)?,
+                    bracketed(inner, decoded)?
+                ),
+                Placed::Other(printed) => printed,
+            };
+            match last {
+                Rest::Dotted(_, Dotted::Select(Select::Field(name))) => {
+                    selected(printed, before, decoded).map(|selected| {
+                        Placed::Select(selected, decoded.decoded(name.token.start, name.token.end))
+                    })
+                }
+                _ => selected(printed, rest, decoded).map(Placed::Other),
+            }
+        }
+    }
+}
+
 fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted> {
     match operand {
+        Operand::Annotated(.., split) => {
+            let AnnotatedReference {
+                annotations: (first, more),
+                qualifier,
+                reference,
+            } = split.as_ref();
+            let annotations = format!(
+                "{} {}",
+                annotation(first, decoded)?,
+                annotated(more, decoded)?
+            );
+            let qualified = match self::qualifier(qualifier, decoded)? {
+                Placed::Select(selected, name) => format!("{selected}.{annotations}{name}"),
+                Placed::Array(element, outer, inner) => match outer.annotations.as_slice() {
+                    [] => format!("{element} {annotations}[]{}", bracketed(inner, decoded)?),
+                    _ => format!(
+                        "{annotations}{element}{}{}",
+                        bracketed(std::slice::from_ref(outer), decoded)?,
+                        bracketed(inner, decoded)?
+                    ),
+                },
+                Placed::Other(printed) => annotations + &printed,
+            };
+            referenced(qualified, reference, decoded)
+        }
         Operand::Prefix(operator, read) => self::operand(read, decoded).map(|read| {
             format!(
                 "{}{read}",
@@ -1487,7 +1695,7 @@ mod tests {
 
     #[test]
     fn when_try_from_printing_with_each_annotation_then_returns_gjf_s_text_or_unprinted() {
-        let cases: [(&str, Result<&str, Unprinted>); 73] = [
+        let cases: [(&str, Result<&str, Unprinted>); 78] = [
             (
                 r#"@A({(int @B []) x, (int @B [] @C []) x, (int[] @B []) x, (String @B @C []) x, (@B int @C []) x})"#,
                 Ok(
@@ -1804,7 +2012,32 @@ mod tests {
             (r#"@A(<T>this())"#, Ok(r#"@A(<T>this())"#)),
             (r#"@A(<T>super())"#, Ok(r#"@A(<T>super())"#)),
             (r#"@A(x().super())"#, Ok(r#"@A(x().super())"#)),
-            (r#"@A(x + @B B::m)"#, Err(Unprinted)),
+            (r#"@A(x + @B B::m)"#, Ok(r#"@A(x + @B B::m)"#)),
+            (
+                r#"@A({x + @B C::m, x + @B @C C::m, x + @B x.y.z::m, x + @B super::m, x + @B X.super::m, x + @B x.y.super::m, x + @B super.x::m, x + @B this::m})"#,
+                Ok(
+                    r#"@A({x + @B C::m, x + @B @C C::m, x + x.y.@B z::m, x + @B super::m, x + X.@B super::m, x + x.y.@B super::m, x + super.@B x::m, x + @B this::m})"#,
+                ),
+            ),
+            (
+                r#"@A({x + @B int.class::m, x + @B int[]::new, x + @B int::m, x + @B void.class::m, x + @B C[]::m, x + @B C @C [] []::m, x + @B C[] @C []::m, x + @B x[].class::m})"#,
+                Ok(
+                    r#"@A({x + int.@B class::m, x + int @B []::new, x + @B int::m, x + void.@B class::m, x + C @B []::m, x + @B C @C [][]::m, x + C @B [] @C []::m, x + x[].@B class::m})"#,
+                ),
+            ),
+            (
+                r#"@A({x + @B C<T>[]::m, x + @B x.Y<T>.Z::m, x + @B C<T>::m, x + @B x.class::m, x + @B x.this::m, x + @B x.super.y::m, x + @B X.super.y()::m, x + @B x.y[0]::m})"#,
+                Ok(
+                    r#"@A({x + C<T> @B []::m, x + x.Y<T>.@B Z::m, x + @B C<T>::m, x + x.@B class::m, x + x.@B this::m, x + x.super.@B y::m, x + @B X.super.y()::m, x + @B x.y[0]::m})"#,
+                ),
+            ),
+            (
+                r#"@A({x + @B x::m::n, x + @B x::m.y::n, x + @B int.class.x::m, x + @B int[]::new::m, x + @B x.y().z::m, x + @B x::m[0]::n})"#,
+                Ok(
+                    r#"@A({x + @B x::m::n, x + x::m.@B y::n, x + int.class.@B x::m, x + @B int[]::new::m, x + x.y().@B z::m, x + @B x::m[0]::n})"#,
+                ),
+            ),
+            (r#"@A(x + @B x -> {}.y::m)"#, Ok("@A(x + (x)->{\n.@B y::m)")),
             (r#"@A(x.<T>y.<U>z())"#, Ok(r#"@A(x.y.<U>z())"#)),
             (r#"@A(x.<T>y.class)"#, Ok(r#"@A(x.y.class)"#)),
             (r#"@A((, y) -> 1)"#, Ok(r#"@A((<error>,y)->1)"#)),
