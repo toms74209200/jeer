@@ -1,12 +1,32 @@
+use super::unicode_identifier_table::{PART, START};
+
 const NEWLINE: u16 = b'\n' as u16;
+const FORM_FEED: u16 = 0x0c;
+const CARRIAGE_RETURN: u16 = b'\r' as u16;
 const SPACE: u16 = b' ' as u16;
 const TAB: u16 = b'\t' as u16;
 const AT: u16 = b'@' as u16;
 const STAR: u16 = b'*' as u16;
 const OPEN_BRACE: u16 = b'{' as u16;
+const CLOSE_BRACE: u16 = b'}' as u16;
+const DOT: u16 = b'.' as u16;
+const HYPHEN: u16 = b'-' as u16;
+const COLON: u16 = b':' as u16;
 const BACKSLASH: u16 = b'\\' as u16;
 const BACKTICK: u16 = b'`' as u16;
 const TILDE: u16 = b'~' as u16;
+
+const UNPORTED_TAGS: [&str; 9] = [
+    "summary",
+    "return",
+    "snippet",
+    "systemProperty",
+    "index",
+    "link",
+    "linkplain",
+    "inheritDoc",
+    "value",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Thrown {
@@ -291,6 +311,37 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn inline_text(&mut self) {
+        let rest = self.buf.get(self.bp..).unwrap_or_default();
+        let close = rest
+            .iter()
+            .scan(1usize, |depth, &c| {
+                *depth = match c {
+                    OPEN_BRACE => *depth + 1,
+                    CLOSE_BRACE => *depth - 1,
+                    _ => *depth,
+                };
+                Some(*depth)
+            })
+            .position(|depth| depth == 0);
+        match close {
+            Some(close) => {
+                self.newline = rest
+                    .get(..close)
+                    .unwrap_or_default()
+                    .iter()
+                    .rev()
+                    .take_while(|&&c| {
+                        matches!(c, NEWLINE | CARRIAGE_RETURN | FORM_FEED | SPACE | TAB)
+                    })
+                    .any(|&c| c == NEWLINE);
+                self.bp += close;
+                self.advance(1);
+            }
+            None => self.bp = self.buf.len(),
+        }
+    }
+
     fn content(&mut self) -> Result<(), Thrown> {
         self.line_start()?;
         while let Some(&c) = self.buf.get(self.bp) {
@@ -302,12 +353,32 @@ impl<'a> Parser<'a> {
                 SPACE | TAB => self.advance(1),
                 OPEN_BRACE => {
                     self.newline = false;
-                    match (self.buf.get(self.bp + 1), self.buf.get(self.bp + 2)) {
-                        (Some(&AT), Some(&AT)) => self.advance(3),
-                        (Some(&AT), Some(&(0x41..=0x5a | 0x61..=0x7a | 0x80..=u16::MAX))) => {
-                            return Ok(());
+                    let within = |table: &[(u16, u16)], c: u16| {
+                        table
+                            .get(table.partition_point(|&(_, high)| high < c))
+                            .is_some_and(|&(low, _)| low <= c)
+                    };
+                    let buf = self.buf;
+                    match buf.get(self.bp + 1..).unwrap_or_default() {
+                        [AT, AT, ..] => self.advance(3),
+                        [AT, first, rest @ ..] if within(START, *first) => {
+                            let name: Vec<u16> = std::iter::once(*first)
+                                .chain(rest.iter().copied().take_while(|&c| {
+                                    within(PART, c) || matches!(c, DOT | HYPHEN | COLON)
+                                }))
+                                .collect();
+                            match UNPORTED_TAGS
+                                .iter()
+                                .any(|tag| tag.encode_utf16().eq(name.iter().copied()))
+                            {
+                                true => return Ok(()),
+                                false => {
+                                    self.advance(2 + name.len());
+                                    self.inline_text();
+                                }
+                            }
                         }
-                        (Some(&AT), _) => self.advance(2),
+                        [AT, ..] => self.advance(2),
                         _ => self.advance(1),
                     }
                 }
@@ -579,6 +650,71 @@ mod tests {
             (&["{@ x", "-\ta"], thrown.clone()),
             (&["{@x", "-\ta"], Ok(())),
             (&["{@\u{e9}", "-\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_inline_tag_read_as_text_then_returns_whether_the_lines_after_it_are_examined()
+     {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 16] = [
+            (&["{@code", "-\ta}"], Ok(())),
+            (&["{@code x}", "-\ta"], thrown.clone()),
+            (&["{@code {a}", "-\ta}"], Ok(())),
+            (&["{@code {a} }", "-\ta"], thrown.clone()),
+            (&["{@literal", "-\ta"], Ok(())),
+            (&["{@see x}", "-\ta"], thrown.clone()),
+            (&["{@docRoot}", "-\ta"], thrown.clone()),
+            (&["{@foo}", "-\ta"], thrown.clone()),
+            (&["{@code", "}@x", "-\ta"], Ok(())),
+            (&["{@code a", " \t}@x", "-\ta"], Ok(())),
+            (&["{@code a}", "@x", "-\ta"], Ok(())),
+            (&["{@code", "a}@x", "-\ta"], thrown.clone()),
+            (&["{@code a}@x", "-\ta"], thrown.clone()),
+            (&["{@code a}@@", "-\ta"], thrown.clone()),
+            (&["{@code", "}@@", "-\ta"], thrown.clone()),
+            (&["{@code a}\\", "-\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_tag_name_boundary_then_returns_whether_it_is_read_as_text() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 18] = [
+            (&["{@summary}", "-\ta"], Ok(())),
+            (&["{@return}", "-\ta"], Ok(())),
+            (&["{@snippet}", "-\ta"], Ok(())),
+            (&["{@systemProperty}", "-\ta"], Ok(())),
+            (&["{@index}", "-\ta"], Ok(())),
+            (&["{@link}", "-\ta"], Ok(())),
+            (&["{@linkplain}", "-\ta"], Ok(())),
+            (&["{@inheritDoc}", "-\ta"], Ok(())),
+            (&["{@value}", "-\ta"], Ok(())),
+            (&["{@Link}", "-\ta"], thrown.clone()),
+            (&["{@link-}", "-\ta"], thrown.clone()),
+            (&["{@link.}", "-\ta"], thrown.clone()),
+            (&["{@link:}", "-\ta"], thrown.clone()),
+            (&["{@link\u{b7}}", "-\ta"], thrown.clone()),
+            (&["{@link$}", "-\ta"], Ok(())),
+            (&["{@\u{2118}", "-\ta", "}"], Ok(())),
+            (&["{@_", "-\ta", "}"], thrown.clone()),
+            (&["{@$", "-\ta", "}"], thrown.clone()),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);

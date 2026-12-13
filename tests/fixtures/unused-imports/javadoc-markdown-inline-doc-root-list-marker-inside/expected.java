@@ -1,0 +1,3 @@
+/// {@docRoot
+/// -	a}
+class A {}

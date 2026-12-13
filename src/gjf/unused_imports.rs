@@ -1,5 +1,6 @@
 mod doc_comment_parser;
 mod references;
+mod unicode_identifier_table;
 
 use std::collections::HashSet;
 
