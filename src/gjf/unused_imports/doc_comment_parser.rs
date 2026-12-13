@@ -1,4 +1,4 @@
-use super::unicode_identifier_table::{PART, START};
+use super::unicode_identifier_table::{JAVA_START, PART, START};
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 
@@ -51,18 +51,21 @@ const READERS: [(&str, Reader); 9] = [
 ];
 
 enum Block {
-    Arguments,
+    Reference,
+    See,
+    Spec,
+    SerialField,
     InlineOnly,
 }
 
 const BLOCKS: [(&str, Block); 18] = [
-    ("exception", Block::Arguments),
-    ("throws", Block::Arguments),
-    ("uses", Block::Arguments),
-    ("provides", Block::Arguments),
-    ("see", Block::Arguments),
-    ("spec", Block::Arguments),
-    ("serialField", Block::Arguments),
+    ("exception", Block::Reference),
+    ("throws", Block::Reference),
+    ("uses", Block::Reference),
+    ("provides", Block::Reference),
+    ("see", Block::See),
+    ("spec", Block::Spec),
+    ("serialField", Block::SerialField),
     ("code", Block::InlineOnly),
     ("docRoot", Block::InlineOnly),
     ("index", Block::InlineOnly),
@@ -134,6 +137,12 @@ enum Reference {
     Erroneous,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Alphabet {
+    Unicode,
+    Java,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Identifier {
     Start,
@@ -141,25 +150,29 @@ enum Identifier {
     Other,
 }
 
-fn identifier(c: u16) -> Identifier {
+fn identifier(alphabet: Alphabet, c: u16) -> Identifier {
     let within = |table: &[(u16, u16)]| {
         table
             .get(table.partition_point(|&(_, high)| high < c))
             .is_some_and(|&(low, _)| low <= c)
     };
-    match () {
-        () if within(START) => Identifier::Start,
-        () if within(PART) => Identifier::Part,
-        () => Identifier::Other,
+    match alphabet {
+        Alphabet::Unicode if within(START) => Identifier::Start,
+        Alphabet::Unicode if within(PART) => Identifier::Part,
+        Alphabet::Java if within(JAVA_START) => Identifier::Start,
+        Alphabet::Unicode | Alphabet::Java => Identifier::Other,
     }
 }
 
 fn tag_name(text: &[u16]) -> Option<&[u16]> {
     let length = text
         .iter()
-        .take_while(|&&c| identifier(c) != Identifier::Other || matches!(c, DOT | HYPHEN | COLON))
+        .take_while(|&&c| {
+            identifier(Alphabet::Unicode, c) != Identifier::Other
+                || matches!(c, DOT | HYPHEN | COLON)
+        })
         .count();
-    match text.first().copied().map(identifier) {
+    match text.first().map(|&c| identifier(Alphabet::Unicode, c)) {
         Some(Identifier::Start) => Some(text.split_at(length).0),
         Some(Identifier::Part | Identifier::Other) | None => None,
     }
@@ -498,13 +511,15 @@ impl<'a> Parser<'a> {
         while self
             .buf
             .get(self.bp)
-            .is_some_and(|&c| identifier(c) == Identifier::Start)
+            .is_some_and(|&c| identifier(Alphabet::Unicode, c) == Identifier::Start)
         {
             let name = self.buf.get(self.bp + 1..).unwrap_or_default();
             self.advance(
                 1 + name
                     .iter()
-                    .take_while(|&&c| identifier(c) != Identifier::Other || c == HYPHEN)
+                    .take_while(|&&c| {
+                        identifier(Alphabet::Unicode, c) != Identifier::Other || c == HYPHEN
+                    })
                     .count(),
             );
             self.skip_whitespace();
@@ -565,7 +580,9 @@ impl<'a> Parser<'a> {
                 self.advance(
                     1 + name
                         .iter()
-                        .take_while(|&&c| identifier(c) != Identifier::Other || c == DOT)
+                        .take_while(|&&c| {
+                            identifier(Alphabet::Unicode, c) != Identifier::Other || c == DOT
+                        })
                         .count(),
                 );
                 self.skip_whitespace();
@@ -697,15 +714,48 @@ impl<'a> Parser<'a> {
                     .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
             });
             match block {
-                Some((_, Block::Arguments)) => self.bp = self.buf.len(),
-                Some((_, Block::InlineOnly)) => {}
-                None => {
-                    self.indent(0);
-                    self.content(Phase::Body)?
+                Some((_, Block::Reference)) => {
+                    self.skip_whitespace();
+                    self.reference(Member::Disallowed);
+                    self.block_content()?
                 }
+                Some((_, Block::See)) => {
+                    self.skip_whitespace();
+                    match self.buf.get(self.bp) {
+                        Some(&QUOTE) => {
+                            if let Word::Read = self.quoted_string() {
+                                self.skip_whitespace();
+                                if self.buf.get(self.bp) != Some(&AT) {
+                                    self.block_content()?
+                                }
+                            }
+                        }
+                        Some(&c)
+                            if identifier(Alphabet::Java, c) == Identifier::Start || c == HASH =>
+                        {
+                            self.reference(Member::Optional);
+                            self.block_content()?
+                        }
+                        _ => self.block_content()?,
+                    }
+                }
+                Some((_, Block::Spec)) => {
+                    self.skip_whitespace();
+                    self.inline_word();
+                    self.skip_whitespace();
+                    self.block_content()?
+                }
+                Some((_, Block::SerialField)) => self.bp = self.buf.len(),
+                Some((_, Block::InlineOnly)) => {}
+                None => self.block_content()?,
             }
         }
         Ok(())
+    }
+
+    fn block_content(&mut self) -> Result<(), Thrown> {
+        self.indent(0);
+        self.content(Phase::Body)
     }
 
     fn content(&mut self, phase: Phase) -> Result<(), Thrown> {
@@ -895,26 +945,34 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Identifier, Line, Member, Split, Thrown, identifier, line_kind, parse, split, tag_name,
+        Alphabet, Identifier, Line, Member, Split, Thrown, identifier, line_kind, parse, split,
+        tag_name,
     };
 
     #[test]
     fn when_identifier_with_each_class_boundary_then_returns_its_class() {
         let cases = [
-            ('a', Identifier::Start),
-            ('\u{2118}', Identifier::Start),
-            ('\u{e9}', Identifier::Start),
-            ('_', Identifier::Part),
-            ('0', Identifier::Part),
-            ('\u{b7}', Identifier::Part),
-            ('$', Identifier::Other),
-            ('-', Identifier::Other),
-            (' ', Identifier::Other),
+            (Alphabet::Unicode, 'a', Identifier::Start),
+            (Alphabet::Unicode, '\u{2118}', Identifier::Start),
+            (Alphabet::Unicode, '\u{e9}', Identifier::Start),
+            (Alphabet::Unicode, '_', Identifier::Part),
+            (Alphabet::Unicode, '0', Identifier::Part),
+            (Alphabet::Unicode, '\u{b7}', Identifier::Part),
+            (Alphabet::Unicode, '$', Identifier::Other),
+            (Alphabet::Unicode, '-', Identifier::Other),
+            (Alphabet::Unicode, ' ', Identifier::Other),
+            (Alphabet::Java, 'a', Identifier::Start),
+            (Alphabet::Java, '$', Identifier::Start),
+            (Alphabet::Java, '_', Identifier::Start),
+            (Alphabet::Java, '\u{e9}', Identifier::Start),
+            (Alphabet::Java, '\u{2118}', Identifier::Other),
+            (Alphabet::Java, '-', Identifier::Other),
+            (Alphabet::Java, '#', Identifier::Other),
         ];
-        for (c, expected) in cases {
-            let class = identifier(c as u16);
+        for (alphabet, c, expected) in cases {
+            let class = identifier(alphabet, c as u16);
 
-            assert_eq!(class, expected, "{c:?}");
+            assert_eq!(class, expected, "{alphabet:?} {c:?}");
         }
     }
 
@@ -1622,6 +1680,69 @@ mod tests {
             let parsed = parse(&[&line, "-\ta"]);
 
             assert_eq!(parsed, Ok(()), "{tag:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_tag_reading_a_reference_without_members_then_returns_its_content_examined_after_it()
+     {
+        let tags = ["exception", "throws", "uses", "provides"];
+        for tag in tags {
+            let line = format!("@{tag} #a -\ta");
+
+            let parsed = parse(&[&line]);
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{tag:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_block_tag_argument_then_returns_whether_the_content_after_it_is_examined()
+     {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 27] = [
+            (&["@throws #a -\tab"], Ok(())),
+            (&["@throws", "#a -\ta"], thrown.clone()),
+            (&["@throws } -\ta"], Ok(())),
+            (&["@see \"a\" -\ta"], thrown.clone()),
+            (&["@see \"a\" @foo -\ta"], thrown.clone()),
+            (&["@see \"a\" @foo -\tab"], Ok(())),
+            (&["@see \"a", "-\ta"], Ok(())),
+            (&["@see \"a", "@foo -\ta"], thrown.clone()),
+            (&["@see \"a\"", "@foo -\ta"], thrown.clone()),
+            (&["@see", "\"a\" -\ta"], thrown.clone()),
+            (&["@see \"a\"\u{3000}-\ta"], thrown.clone()),
+            (&["@see <a>", "-\ta"], thrown.clone()),
+            (&["@see <a> -\ta"], Ok(())),
+            (&["@see ##a -\ta"], thrown.clone()),
+            (&["@see ##a -\tab"], Ok(())),
+            (&["@see $(a", "-\ta"], Ok(())),
+            (&["@see _(a", "-\ta"], Ok(())),
+            (&["@see -(a", "-\ta"], thrown.clone()),
+            (&["@see \u{2118}(a", "-\ta"], thrown.clone()),
+            (&["@see } -\ta"], Ok(())),
+            (&["@spec u -\ta"], thrown.clone()),
+            (&["@spec u -\tab"], Ok(())),
+            (&["@spec", "@foo -\ta"], thrown.clone()),
+            (&["@spec u", "@foo -\ta"], thrown.clone()),
+            (&["@spec u \u{3000}-\ta"], thrown.clone()),
+            (&["@spec\u{3000} -\ta"], Ok(())),
+            (&["@spec } -\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
         }
     }
 
