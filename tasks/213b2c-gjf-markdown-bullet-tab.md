@@ -2,7 +2,7 @@
 
 Bounded context: `gjf` (`src/gjf/javadoc/`). Depends on task 213b3.
 
-`markdown::parse` stops with `Stop::NotPorted` for a bullet followed by a tab, so `gjf::step` returns these files unchanged. GJF formats the ones javac does not throw on (`/// -\tab` as is, `///   -\ta` then `///   b` as `/// -\ta b`), and jeer's writer gives that output once the stop is gone. Where javac throws on GJF's output, tasks 213b2a, 213b2b1 to 213b2b5 and 213b3 have unused import removal reject it.
+`markdown::parse` stops with `Stop::NotPorted` for a bullet followed by a tab, so `gjf::step` returns these files unchanged. GJF formats the ones javac does not throw on (`/// -\tab` as is, `///   -\ta` then `///   b` as `/// -\ta b`), and jeer's writer gives that output once the stop is gone. Where javac throws on GJF's output, tasks 213b2a, 213b2b1 to 213b2b5b and 213b3 have unused import removal reject it.
 
 ## Done when
 - `markdown::parse` has no `Stop::NotPorted` outcome for a bullet followed by a tab
