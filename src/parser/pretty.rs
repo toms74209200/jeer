@@ -707,21 +707,17 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                 )
             };
             match read {
-                Read::Qualified(Qualident { segments, end }) => segments
-                    .iter()
-                    .try_fold(
+                Read::Qualified(Qualident { segments, end }) => {
+                    let selected = segments.iter().fold(
                         decoded.decoded(name.token.start, name.token.end),
-                        |printed, (_, segment)| {
-                            let Segment::Field(field) = segment else {
-                                return Err(Unprinted);
-                            };
-                            Ok(format!(
+                        |printed, (_, segment)| match segment {
+                            Segment::Field(field) | Segment::Typed(_, field) => format!(
                                 "{printed}.{}",
                                 decoded.decoded(field.token.start, field.token.end)
-                            ))
+                            ),
                         },
-                    )
-                    .and_then(|selected| match end {
+                    );
+                    match end {
                         None => Ok(selected),
                         Some(End::Call(call)) => applied(selected, call, assigned, decoded),
                         Some(End::Dotted(_, qualified)) => match qualified.as_ref() {
@@ -755,7 +751,8 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                         },
                         Some(End::Index(Index { index, .. })) => assigned(index, NO_PREC, decoded)
                             .map(|index| format!("{selected}[{index}]")),
-                    }),
+                    }
+                }
                 Read::ClassLiteral { fields, .. } => Ok(format!("{}.class", fielded(fields))),
                 Read::Referenced { fields } => Ok(fielded(fields)),
                 Read::Typed {
@@ -842,7 +839,20 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
             Head::Created(creator) => creation(creator, decoded),
             Head::Switch(switch) => assigned(&switch.selector.expression, NO_PREC, decoded)
                 .map(|selector| format!("switch ({selector}) {{\n")),
-            _ => Err(Unprinted),
+            Head::Invocation {
+                arguments,
+                keyword,
+                call,
+            } => applied(
+                format!(
+                    "{}{}",
+                    explicit(Some(arguments), decoded)?,
+                    decoded.decoded(keyword.token.start, keyword.token.end)
+                ),
+                call,
+                assigned,
+                decoded,
+            ),
         }
         .and_then(|printed| selected(printed, rest, decoded)),
         Operand::Lambda(lambda, rest) => {
@@ -858,11 +868,14 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                 Parameters::Implicit(Enclosed {
                     listed: (first, others),
                     ..
-                }) => std::iter::once(first)
+                }) => Ok(std::iter::once(first)
                     .chain(others.iter().map(|(_, parameter)| parameter))
-                    .map(|Implicit { name }| name.as_ref().map(named).ok_or(Unprinted))
-                    .collect::<Result<Vec<String>, Unprinted>>()
-                    .map(|names| names.join(",")),
+                    .map(|Implicit { name }| match name {
+                        None => "<error>".to_owned(),
+                        Some(name) => named(name),
+                    })
+                    .collect::<Vec<String>>()
+                    .join(",")),
                 Parameters::Explicit(declarations) => match Option::from(declarations.as_ref()) {
                     None => Ok(String::new()),
                     Some((Kind::Var, (first, others))) => std::iter::once(first)
@@ -1440,7 +1453,7 @@ mod tests {
 
     #[test]
     fn when_try_from_printing_with_each_annotation_then_returns_gjf_s_text_or_unprinted() {
-        let cases: [(&str, Result<&str, Unprinted>); 71] = [
+        let cases: [(&str, Result<&str, Unprinted>); 73] = [
             (
                 r#"@A({(int @B []) x, (int @B [] @C []) x, (int[] @B []) x, (String @B @C []) x, (@B int @C []) x})"#,
                 Ok(
@@ -1754,11 +1767,13 @@ mod tests {
                 ),
             ),
             (r#"@A(this())"#, Ok("@A(this())")),
-            (r#"@A(<T>this())"#, Err(Unprinted)),
+            (r#"@A(<T>this())"#, Ok(r#"@A(<T>this())"#)),
+            (r#"@A(<T>super())"#, Ok(r#"@A(<T>super())"#)),
             (r#"@A(x().super())"#, Ok(r#"@A(x().super())"#)),
             (r#"@A(x + @B B::m)"#, Err(Unprinted)),
-            (r#"@A(x.<T>y.<U>z())"#, Err(Unprinted)),
-            (r#"@A(x.<T>y.class)"#, Err(Unprinted)),
+            (r#"@A(x.<T>y.<U>z())"#, Ok(r#"@A(x.y.<U>z())"#)),
+            (r#"@A(x.<T>y.class)"#, Ok(r#"@A(x.y.class)"#)),
+            (r#"@A((, y) -> 1)"#, Ok(r#"@A((<error>,y)->1)"#)),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
