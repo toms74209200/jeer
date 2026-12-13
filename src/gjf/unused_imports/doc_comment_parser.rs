@@ -55,14 +55,13 @@ enum Block {
     InlineOnly,
 }
 
-const BLOCKS: [(&str, Block); 19] = [
+const BLOCKS: [(&str, Block); 18] = [
     ("exception", Block::Arguments),
     ("throws", Block::Arguments),
     ("uses", Block::Arguments),
     ("provides", Block::Arguments),
     ("see", Block::Arguments),
     ("spec", Block::Arguments),
-    ("param", Block::Arguments),
     ("serialField", Block::Arguments),
     ("code", Block::InlineOnly),
     ("docRoot", Block::InlineOnly),
@@ -1551,7 +1550,7 @@ mod tests {
             begin: 4,
             length: 3,
         });
-        let cases: [(&[&str], Result<(), Thrown>); 18] = [
+        let cases: [(&[&str], Result<(), Thrown>); 19] = [
             (&["@foo -\ta"], thrown.clone()),
             (&["@foo -\tab"], Ok(())),
             (&["a", "@foo -\ta"], thrown.clone()),
@@ -1570,6 +1569,7 @@ mod tests {
             (&["@throws@a<", "-\ta"], Ok(())),
             (&["@foo a<", "-\ta"], thrown.clone()),
             (&["@spec", "-\ta"], Ok(())),
+            (&["@param a", "-\ta"], thrown.clone()),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);
