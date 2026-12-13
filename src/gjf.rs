@@ -86,8 +86,14 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
     if reformatted != text {
         return Err(Unformatted::Deferred);
     }
-    parser::parse(&wrapped).map_err(|_| Unformatted::Deferred)?;
-    Ok(wrapped)
+    let reparsed = parser::parse(&wrapped).map_err(|_| Unformatted::Deferred)?;
+    match reflow::folded(text, &unit) == reflow::folded(&wrapped, &reparsed) {
+        true => Ok(wrapped),
+        false => Err(Unformatted::RejectedAt(Rejection {
+            position: Position::Placed(None),
+            message: "Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because it would unexpectedly change the AST. (...)".to_owned(),
+        })),
+    }
 }
 
 fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
@@ -4815,6 +4821,51 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf-reflow/reject-reflow-fence-info-escape/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::GjfReflow,
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-method-reference-receiver/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-method-reference-receiver/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::GjfReflow,
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-index-receiver/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-index-receiver/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::GjfReflow,
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-type-test-sum-in-comparison/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-type-test-sum-in-comparison/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::GjfReflow,
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-type-test-comparison-of-sum/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-type-test-comparison-of-sum/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::GjfReflow,
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-comparison-operand/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-comparison-operand/expected.error"
                 ),
             ),
             (
