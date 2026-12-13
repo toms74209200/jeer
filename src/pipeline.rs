@@ -154,28 +154,83 @@ impl std::str::FromStr for Profile {
     }
 }
 
+enum SpotlessStep {
+    TrimTrailingWhitespace,
+    EndWithNewline,
+    ImportOrder,
+    RemoveUnusedImports,
+    GoogleJavaFormat(gjf::Options),
+}
+
+impl SpotlessStep {
+    fn step(self) -> Step {
+        match self {
+            SpotlessStep::TrimTrailingWhitespace => {
+                Box::new(steps::trim_trailing_whitespace::apply)
+            }
+            SpotlessStep::EndWithNewline => Box::new(steps::end_with_newline::apply),
+            SpotlessStep::ImportOrder => Box::new(steps::import_order::apply),
+            SpotlessStep::RemoveUnusedImports => Box::new(steps::unused_imports::apply),
+            SpotlessStep::GoogleJavaFormat(options) => Box::new(gjf::step(options)),
+        }
+    }
+}
+
+enum Fence {
+    Unfenced,
+    ToggleOffOn,
+}
+
+struct Spotless {
+    fence: Fence,
+    steps: Vec<SpotlessStep>,
+}
+
+impl Spotless {
+    fn steps(self) -> Vec<Step> {
+        let selected = self.steps.into_iter().map(SpotlessStep::step);
+        let line_endings: Step = Box::new(steps::line_endings::apply);
+        match self.fence {
+            Fence::Unfenced => std::iter::once(line_endings).chain(selected).collect(),
+            Fence::ToggleOffOn => {
+                let within = compose(selected.collect());
+                vec![
+                    line_endings,
+                    Box::new(steps::toggle::preserving(move |text: &str| {
+                        within(text).map_err(Rejection::from)
+                    })),
+                ]
+            }
+        }
+    }
+}
+
 impl Profile {
     fn steps(self) -> Vec<Step> {
         match self {
-            Profile::Whitespace => vec![
-                Box::new(steps::line_endings::apply),
-                Box::new(steps::trim_trailing_whitespace::apply),
-                Box::new(steps::end_with_newline::apply),
-            ],
-            Profile::ImportOrder => vec![
-                Box::new(steps::line_endings::apply),
-                Box::new(steps::import_order::apply),
-            ],
-            Profile::UnusedImports => vec![
-                Box::new(steps::line_endings::apply),
-                Box::new(steps::unused_imports::apply),
-            ],
-            Profile::Toggle => vec![
-                Box::new(steps::line_endings::apply),
-                Box::new(steps::toggle::preserving(
-                    steps::trim_trailing_whitespace::apply,
-                )),
-            ],
+            Profile::Whitespace => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![
+                    SpotlessStep::TrimTrailingWhitespace,
+                    SpotlessStep::EndWithNewline,
+                ],
+            }
+            .steps(),
+            Profile::ImportOrder => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![SpotlessStep::ImportOrder],
+            }
+            .steps(),
+            Profile::UnusedImports => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![SpotlessStep::RemoveUnusedImports],
+            }
+            .steps(),
+            Profile::Toggle => Spotless {
+                fence: Fence::ToggleOffOn,
+                steps: vec![SpotlessStep::TrimTrailingWhitespace],
+            }
+            .steps(),
             Profile::LexerRoundtrip => vec![Box::new(|source: &str| {
                 lexer::scan(source)
                     .map(|lexed| {
@@ -201,16 +256,18 @@ impl Profile {
                     })
                     .map_err(Rejection::from)
             })],
-            Profile::Gjf => vec![
-                Box::new(steps::line_endings::apply),
-                Box::new(gjf::step(gjf::Options::default())),
-            ],
-            Profile::GjfReflow => vec![
-                Box::new(steps::line_endings::apply),
-                Box::new(gjf::step(gjf::Options {
+            Profile::Gjf => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![SpotlessStep::GoogleJavaFormat(gjf::Options::default())],
+            }
+            .steps(),
+            Profile::GjfReflow => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![SpotlessStep::GoogleJavaFormat(gjf::Options {
                     reflow_long_strings: true,
-                })),
-            ],
+                })],
+            }
+            .steps(),
         }
     }
 }
@@ -572,6 +629,95 @@ mod tests {
 
             assert_eq!(formatted, expected, "{source:?}");
         }
+    }
+
+    #[test]
+    fn when_spotless_with_one_step_then_returns_the_oracle_output_of_that_step() {
+        let cases = [
+            (
+                SpotlessStep::TrimTrailingWhitespace,
+                "a  \r\n// spotless:off\r\nb  \r\n// spotless:on\r\nc  ",
+                "a\n// spotless:off\nb\n// spotless:on\nc",
+            ),
+            (SpotlessStep::EndWithNewline, "a", "a\n"),
+            (
+                SpotlessStep::ImportOrder,
+                "import b.B;\r\nimport a.A;\r\nclass A {}\r\n",
+                "import a.A;\nimport b.B;\nclass A {}\n",
+            ),
+            (
+                SpotlessStep::RemoveUnusedImports,
+                "import a.B;\r\nclass A {}\r\n",
+                "class A {}\n",
+            ),
+            (
+                SpotlessStep::GoogleJavaFormat(gjf::Options::default()),
+                "class A{int x;}\r\n",
+                "class A {\n  int x;\n}\n",
+            ),
+            (
+                SpotlessStep::GoogleJavaFormat(gjf::Options::default()),
+                include_str!("../tests/fixtures/gjf-reflow/reflow-argument/input.java"),
+                "class A {\n  void f() {\n    log(\n        \"This message is long enough that it does not fit on one line together with the call around it.\");\n  }\n}\n",
+            ),
+            (
+                SpotlessStep::GoogleJavaFormat(gjf::Options {
+                    reflow_long_strings: true,
+                }),
+                include_str!("../tests/fixtures/gjf-reflow/reflow-argument/input.java"),
+                include_str!("../tests/fixtures/gjf-reflow/reflow-argument/expected.java"),
+            ),
+        ];
+        for (step, source, expected) in cases {
+            let spotless = Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![step],
+            };
+
+            let formatted = padded_cell(compose(spotless.steps()))(source);
+
+            assert_eq!(formatted, Ok(expected.to_owned()), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_spotless_with_toggle_off_on_then_returns_fenced_text_kept_from_every_step() {
+        let source = "a  \r\n// spotless:off\r\nb  \r\n// spotless:on\r\nc  ";
+        let cases = [
+            (
+                vec![SpotlessStep::TrimTrailingWhitespace],
+                "a\n// spotless:off\nb  \n// spotless:on\nc",
+            ),
+            (
+                vec![
+                    SpotlessStep::EndWithNewline,
+                    SpotlessStep::TrimTrailingWhitespace,
+                ],
+                "a\n// spotless:off\nb  \n// spotless:on\nc\n",
+            ),
+        ];
+        for (steps, expected) in cases {
+            let spotless = Spotless {
+                fence: Fence::ToggleOffOn,
+                steps,
+            };
+
+            let formatted = padded_cell(compose(spotless.steps()))(source);
+
+            assert_eq!(formatted, Ok(expected.to_owned()));
+        }
+    }
+
+    #[test]
+    fn when_spotless_with_steps_in_an_order_then_returns_their_output_applied_in_that_order() {
+        let spotless = Spotless {
+            fence: Fence::Unfenced,
+            steps: vec![SpotlessStep::EndWithNewline, SpotlessStep::ImportOrder],
+        };
+
+        let formatted = padded_cell(compose(spotless.steps()))("  ");
+
+        assert_eq!(formatted, Ok(String::new()));
     }
 
     #[test]
