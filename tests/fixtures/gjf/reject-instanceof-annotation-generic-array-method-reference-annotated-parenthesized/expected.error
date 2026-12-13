@@ -1,0 +1,1 @@
+LINE_UNDEFINED google-java-format(java.lang.AssertionError) Unexpected type tree: B<T>[]::m + @C (a)::m + @C (a)[0]::m + (a).@C y::m + @C (x + y)::m (...)

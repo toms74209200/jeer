@@ -2046,6 +2046,54 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-names/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-names/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-basics/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-basics/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-typed-names/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-typed-names/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-selectors/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-selectors/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-lambda/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-lambda/expected.error"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-class-literals/input.java"
                 ),
                 include_str!(
@@ -4092,6 +4140,60 @@ mod tests {
             (
                 crate::pipeline::Profile::Gjf,
                 include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-names/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-names/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-basics/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-basics/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-typed-names/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-typed-names/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-selectors/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-selectors/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-lambda/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-annotated-operand-lambda/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
                     "../tests/fixtures/gjf/reject-annotated-segment-call-annotation-class-literals/input.java"
                 ),
                 include_str!(
@@ -5760,6 +5862,69 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-nameless-lambda-parameter/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-names/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-names/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-arrays/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-arrays/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-generics/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-generics/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-supers/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-supers/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-heads/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-heads/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-parenthesized/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-parenthesized/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-lambda/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-instanceof-annotation-generic-array-method-reference-annotated-lambda/expected.error"
                 ),
             ),
             (

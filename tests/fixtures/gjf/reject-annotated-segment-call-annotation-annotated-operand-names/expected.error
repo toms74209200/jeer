@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: java.lang.AssertionError: a.@A({x + @B C::m, x + @B @C C::m, x + x.y.@B z::m, x + @B super::m, x + X.@B super::m, x + x.y.@B super::m, x + super.@B x::m, x + @B this::m}) b (...)
