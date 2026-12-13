@@ -1,5 +1,5 @@
 use super::super::builder::{Op, Unformatted};
-use super::expressions::{Arrayed, Braced};
+use super::expressions::{Arrayed, Braced, Spread};
 use super::{BREAK, CLOSE, FORCED, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::creators::Created;
 use crate::parser::grammar::Lexeme;
@@ -158,39 +158,28 @@ impl<'a> Visitor<'a> {
                 elements,
                 close,
             } => {
-                let (values, commas, trailing): (Vec<&'a ElementValue>, Vec<&'a Lexeme>, bool) =
-                    match elements {
-                        Elements::Empty => (Vec::new(), Vec::new(), false),
-                        Elements::Comma(comma) => (Vec::new(), vec![comma], true),
-                        Elements::Values {
-                            first,
-                            rest,
-                            trailing,
-                        } => (
-                            std::iter::once(first.as_ref())
-                                .chain(rest.iter().map(|(_, value)| value))
-                                .collect(),
-                            rest.iter()
-                                .map(|(comma, _)| comma)
-                                .chain(trailing.iter())
-                                .collect(),
-                            trailing.is_some(),
-                        ),
-                    };
+                let spread = match elements {
+                    Elements::Empty => Spread::Empty,
+                    Elements::Comma(comma) => Spread::Comma(&comma.token),
+                    Elements::Values {
+                        first,
+                        rest,
+                        trailing,
+                    } => Spread::Listed {
+                        first: Arrayed::Value(first),
+                        rest: rest
+                            .iter()
+                            .map(|(comma, value)| (&comma.token, Arrayed::Value(value)))
+                            .collect(),
+                        trailing: trailing.as_ref().map(|comma| &comma.token),
+                    },
+                };
                 let braced = Braced {
                     open: &open.token,
-                    commas: commas.iter().map(|comma| &comma.token).collect(),
+                    elements: spread,
                     close: &close.token,
-                    expressions: values.iter().map(|value| Arrayed::Value(value)).collect(),
-                    trailing_comma: trailing,
                 };
-                self.array_layout(braced, annotation_distance, |visitor, index, nested| {
-                    values
-                        .iter()
-                        .skip(index)
-                        .take(1)
-                        .try_for_each(|value| visitor.typed_element_value(value, nested))
-                })
+                self.array_layout(braced, annotation_distance)
             }
             ElementValue::Expression(expression) => self.typed_conditioned(expression),
         }

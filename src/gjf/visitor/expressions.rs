@@ -11,6 +11,7 @@ use super::{
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::creators::{ArrayInitializer, Created, Creator, Elements, Inner, Instance};
 use crate::parser::declarations::Initializer;
+use crate::parser::grammar::Lexeme;
 use crate::parser::lambdas::{Body, Lambda, Parameters};
 use crate::parser::modifiers::{self, ElementValue};
 use crate::parser::names::{BasicTerm, Read};
@@ -50,10 +51,18 @@ pub(super) enum Items {
 
 pub(super) struct Braced<'a> {
     pub(super) open: &'a Token,
-    pub(super) commas: Vec<&'a Token>,
+    pub(super) elements: Spread<'a>,
     pub(super) close: &'a Token,
-    pub(super) expressions: Vec<Arrayed<'a>>,
-    pub(super) trailing_comma: bool,
+}
+
+pub(super) enum Spread<'a> {
+    Empty,
+    Comma(&'a Token),
+    Listed {
+        first: Arrayed<'a>,
+        rest: Vec<(&'a Token, Arrayed<'a>)>,
+        trailing: Option<&'a Token>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -105,31 +114,6 @@ pub(super) enum Head<'n> {
     Enclosed(Enclosed<'n>, Vec<&'n selectors::Index>),
 }
 
-struct Listed<'n> {
-    open: &'n Token,
-    items: Vec<&'n Assigned>,
-    commas: Vec<&'n Token>,
-    close: &'n Token,
-}
-
-fn listed(call: &selectors::Call) -> Listed<'_> {
-    let (items, commas) = match &call.listed {
-        Some((first, rest)) => (
-            std::iter::once(first.as_ref())
-                .chain(rest.iter().map(|(_, argument)| argument))
-                .collect(),
-            rest.iter().map(|(comma, _)| &comma.token).collect(),
-        ),
-        None => (Vec::new(), Vec::new()),
-    };
-    Listed {
-        open: &call.open.token,
-        items,
-        commas,
-        close: &call.close.token,
-    }
-}
-
 enum Bodied {
     Block,
     Expression,
@@ -140,9 +124,13 @@ enum Lone<'n> {
     Other,
 }
 
-fn lone<'n>(items: &[&'n Assigned]) -> Lone<'n> {
-    match items {
-        [
+fn lone(call: &selectors::Call) -> Lone<'_> {
+    match call
+        .listed
+        .as_ref()
+        .map(|(first, rest)| (first.as_ref(), rest.as_slice()))
+    {
+        Some((
             Assigned {
                 target:
                     Conditioned {
@@ -151,7 +139,8 @@ fn lone<'n>(items: &[&'n Assigned]) -> Lone<'n> {
                     },
                 value: None,
             },
-        ] => match (&lambda.body, rest.as_slice()) {
+            [],
+        )) => match (&lambda.body, rest.as_slice()) {
             (Body::Block(_), []) => Lone::Lambda(lambda, Bodied::Block),
             (Body::Expression(_), []) => Lone::Lambda(lambda, Bodied::Expression),
             (Body::Block(_) | Body::Expression(_), [_, ..]) => Lone::Other,
@@ -839,11 +828,12 @@ impl<'a> Visitor<'a> {
                         .count()
                         <= 4 =>
                 {
-                    let Listed {
-                        open, items, close, ..
-                    } = listed(arguments);
-                    match (items.as_slice(), lone(&items)) {
-                        ([argument], Lone::Other) => Some((open, *argument, close)),
+                    match (&arguments.listed, lone(arguments)) {
+                        (Some((argument, rest)), Lone::Other) if rest.is_empty() => Some((
+                            &arguments.open.token,
+                            argument.as_ref(),
+                            &arguments.close.token,
+                        )),
                         _ => None,
                     }
                 }
@@ -996,7 +986,7 @@ impl<'a> Visitor<'a> {
     }
 
     pub(super) fn do_not_hug(&mut self, arguments: &'a selectors::Call) -> Result<(), Unformatted> {
-        match lone(&listed(arguments).items) {
+        match lone(arguments) {
             Lone::Lambda(only, Bodied::Block) => {
                 self.not_huggable.insert(std::ptr::from_ref(only).addr());
             }
@@ -1011,22 +1001,28 @@ impl<'a> Visitor<'a> {
         plus_indent: Indent,
         hugged_plus_indent: Indent,
     ) -> Result<(), Unformatted> {
-        let Listed {
-            open,
-            items,
-            commas,
-            close,
-        } = listed(arguments);
+        let items = arguments
+            .listed
+            .as_ref()
+            .map(|(first, rest)| (first.as_ref(), rest.as_slice()));
         let elements: Vec<Arrayed<'a>> = items
             .iter()
-            .map(|assigned| Arrayed::Expression(assigned))
+            .flat_map(|(first, rest)| {
+                std::iter::once(*first).chain(rest.iter().map(|(_, item)| item))
+            })
+            .map(Arrayed::Expression)
             .collect();
-        let tabular =
-            items.len().is_multiple_of(2) && matches!(self.tabular(&elements)?, Table::Rows(2));
-        let format = match items
-            .first()
-            .map_or(Concatenation::Other, |first| concatenation(first))
-        {
+        let rows = match items {
+            Some((first, [pair, tail @ ..])) => match tail.as_chunks::<2>() {
+                (rows, []) => match self.tabular(&elements)? {
+                    Table::Rows(2) => Some((first, pair, rows)),
+                    Table::Rows(_) | Table::No => None,
+                },
+                (_, [_, ..]) => None,
+            },
+            Some((_, [])) | None => None,
+        };
+        let format = match items.map_or(Concatenation::Other, |(first, _)| concatenation(first)) {
             Concatenation::Strings(strings) => strings.iter().any(|token| {
                 let decoded: Vec<char> = self
                     .decoded
@@ -1042,7 +1038,7 @@ impl<'a> Visitor<'a> {
             }),
             Concatenation::Other => false,
         };
-        let huggable = match lone(&items) {
+        let huggable = match lone(arguments) {
             Lone::Lambda(only, bodied)
                 if !self.not_huggable.contains(&std::ptr::from_ref(only).addr()) =>
             {
@@ -1073,63 +1069,63 @@ impl<'a> Visitor<'a> {
                 OPEN_ZERO
             }
         };
-        self.token(open, ZERO, None)?;
-        match (items.as_slice(), tabular, items.len() >= 2 && format) {
-            ([], _, _) => {}
-            (_, true, _) => {
+        self.token(&arguments.open.token, ZERO, None)?;
+        match (rows, items, format) {
+            (Some((first, (comma, second), rows)), _, _) => {
                 self.builder.add(FORCED)?;
                 self.builder.add(OPEN_ZERO)?;
-                for pair in (0..items.len()).step_by(2) {
-                    if pair > 0 {
-                        self.token(
-                            commas.get(pair - 1).ok_or(Unformatted::Deferred)?,
-                            ZERO,
-                            None,
-                        )?;
+                for (separator, left, comma, right) in std::iter::once((None, first, comma, second))
+                    .chain(rows.iter().map(|[(separator, left), (comma, right)]| {
+                        (Some(separator), left, comma, right)
+                    }))
+                {
+                    if let Some(separator) = separator {
+                        self.token(&separator.token, ZERO, None)?;
                         self.builder.add(FORCED)?;
                     }
                     self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.typed_expression(items[pair])?;
-                    self.token(commas.get(pair).ok_or(Unformatted::Deferred)?, ZERO, None)?;
+                    self.typed_expression(left)?;
+                    self.token(&comma.token, ZERO, None)?;
                     self.builder.add(SPACE_BREAK)?;
-                    self.typed_expression(*items.get(pair + 1).ok_or(Unformatted::Deferred)?)?;
+                    self.typed_expression(right)?;
                     self.builder.add(CLOSE)?;
                 }
                 self.builder.add(CLOSE)?;
             }
-            ([first, rest @ ..], false, true) => {
+            (None, None, _) => {}
+            (None, Some((first, [(comma, second), tail @ ..])), true) => {
                 self.builder.add(BREAK)?;
                 self.builder.add(OPEN_ZERO)?;
-                self.typed_expression(*first)?;
-                self.token(commas.first().ok_or(Unformatted::Deferred)?, ZERO, None)?;
+                self.typed_expression(first)?;
+                self.token(&comma.token, ZERO, None)?;
                 self.builder.add(SPACE_BREAK)?;
                 self.builder.add(OPEN_ZERO)?;
-                self.argument_list(rest, &commas[1..], OPEN_ZERO)?;
+                self.argument_list(second, tail, OPEN_ZERO)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
             }
-            (all, false, false) => {
+            (None, Some((first, rest)), _) => {
                 self.builder.add(BREAK)?;
-                self.argument_list(all, &commas, opener)?;
+                self.argument_list(first, rest, opener)?;
             }
         }
-        self.token(close, ZERO, None)?;
+        self.token(&arguments.close.token, ZERO, None)?;
         self.builder.add(CLOSE)
     }
 
     fn argument_list(
         &mut self,
-        items: &[&'a Assigned],
-        commas: &[&'a Token],
+        first: &'a Assigned,
+        rest: &'a [(Lexeme, Assigned)],
         opener: Op<'static>,
     ) -> Result<(), Unformatted> {
         self.builder.add(opener)?;
-        let bounds: Vec<(usize, usize)> = items
-            .iter()
+        let bounds: Vec<(usize, usize)> = std::iter::once(first)
+            .chain(rest.iter().map(|(_, item)| item))
             .map(|assigned| {
                 (
                     operation_start(&assigned.target.condition).start,
-                    assignment_end(Assignment::from(*assigned)).end,
+                    assignment_end(Assignment::from(assigned)).end,
                 )
             })
             .collect();
@@ -1137,21 +1133,16 @@ impl<'a> Visitor<'a> {
             Items::Short => BreakMode::Fill,
             Items::Long => BreakMode::Unified,
         };
-        for (index, item) in items.iter().enumerate() {
-            if index > 0 {
-                self.token(
-                    commas.get(index - 1).ok_or(Unformatted::Deferred)?,
-                    ZERO,
-                    None,
-                )?;
-                self.builder.add(Op::Break {
-                    mode,
-                    flat: " ",
-                    plus_indent: ZERO,
-                    tag: None,
-                })?;
-            }
-            self.typed_expression(*item)?;
+        self.typed_expression(first)?;
+        for (comma, item) in rest {
+            self.token(&comma.token, ZERO, None)?;
+            self.builder.add(Op::Break {
+                mode,
+                flat: " ",
+                plus_indent: ZERO,
+                tag: None,
+            })?;
+            self.typed_expression(item)?;
         }
         self.builder.add(CLOSE)
     }
@@ -1165,59 +1156,73 @@ impl<'a> Visitor<'a> {
         Ok(Items::Short)
     }
 
-    pub(super) fn array_layout<V>(
+    pub(super) fn array_layout(
         &mut self,
         braced: Braced<'a>,
         annotation_distance: Option<usize>,
-        visit: V,
-    ) -> Result<(), Unformatted>
-    where
-        V: Fn(&mut Self, usize, Option<usize>) -> Result<(), Unformatted>,
-    {
+    ) -> Result<(), Unformatted> {
         let Braced {
             open,
-            commas,
+            elements,
             close,
-            expressions,
-            trailing_comma,
         } = braced;
         let nested = annotation_distance.map(|distance| distance + 1);
-        if expressions.is_empty() {
-            self.token(open, ZERO, Some(PLUS_TWO))?;
-            for comma in &commas {
-                self.token(comma, ZERO, None)?;
+        let (first, rest, trailing) = match elements {
+            Spread::Listed {
+                first,
+                rest,
+                trailing,
+            } => (first, rest, trailing),
+            Spread::Empty => {
+                self.token(open, ZERO, Some(PLUS_TWO))?;
+                return self.token(close, PLUS_TWO, None);
             }
-            return self.token(close, PLUS_TWO, None);
-        }
+            Spread::Comma(comma) => {
+                self.token(open, ZERO, Some(PLUS_TWO))?;
+                self.token(comma, ZERO, None)?;
+                return self.token(close, PLUS_TWO, None);
+            }
+        };
+        let visit = |visitor: &mut Self, element: Arrayed<'a>| match element {
+            Arrayed::Nested(array) => visitor.typed_array_initializer(array, nested),
+            Arrayed::Expression(expression) => visitor.typed_expression(expression),
+            Arrayed::Value(value) => visitor.typed_element_value(value, nested),
+        };
+        let expressions: Vec<Arrayed<'a>> = std::iter::once(first)
+            .chain(rest.iter().map(|(_, element)| *element))
+            .collect();
+        let followed: Vec<(Arrayed<'a>, Option<&'a Token>)> = expressions
+            .iter()
+            .copied()
+            .zip(
+                rest.iter()
+                    .map(|(comma, _)| Some(*comma))
+                    .chain(std::iter::once(trailing)),
+            )
+            .collect();
         match self.tabular(&expressions)? {
             Table::Rows(columns) => {
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, None)?;
                 self.builder.add(FORCED)?;
-                for (row, items) in expressions.chunks(columns).enumerate() {
+                for (row, items) in followed.chunks(columns).enumerate() {
                     if row > 0 {
                         self.builder.add(FORCED)?;
                     }
-                    match (counted(items[0]), columns) {
+                    match (counted(items[0].0), columns) {
                         (Counted::NewArray(_), _) | (Counted::Other, 1) => {
                             self.builder.add(OPEN_ZERO)?;
                         }
                         (Counted::Other, _) => self.builder.add(OPEN_PLUS_FOUR)?,
                     }
-                    for column in 0..items.len() {
-                        let position = row * columns + column;
-                        if column > 0 {
-                            self.token(
-                                commas.get(position - 1).ok_or(Unformatted::Deferred)?,
-                                ZERO,
-                                None,
-                            )?;
+                    for (column, (element, comma)) in items.iter().enumerate() {
+                        visit(self, *element)?;
+                        if let Some(comma) = comma {
+                            self.token(comma, ZERO, None)?;
+                        }
+                        if column + 1 < items.len() {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        visit(self, position, nested)?;
-                    }
-                    if let Some(comma) = commas.get(row * columns + items.len() - 1) {
-                        self.token(comma, ZERO, None)?;
                     }
                     self.builder.add(CLOSE)?;
                 }
@@ -1250,12 +1255,12 @@ impl<'a> Visitor<'a> {
                 };
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, Some(PLUS_TWO))?;
-                let first = match trailing_comma {
-                    true => BreakMode::Forced,
-                    false => BreakMode::Unified,
+                let opening = match trailing {
+                    Some(_) => BreakMode::Forced,
+                    None => BreakMode::Unified,
                 };
                 self.builder.add(Op::Break {
-                    mode: first,
+                    mode: opening,
                     flat: "",
                     plus_indent: ZERO,
                     tag: None,
@@ -1263,13 +1268,12 @@ impl<'a> Visitor<'a> {
                 if own_line {
                     self.builder.add(OPEN_ZERO)?;
                 }
-                for index in 0..expressions.len() {
-                    if index > 0 {
-                        self.token(
-                            commas.get(index - 1).ok_or(Unformatted::Deferred)?,
-                            ZERO,
-                            None,
-                        )?;
+                for (index, (element, comma)) in followed.iter().enumerate() {
+                    visit(self, *element)?;
+                    if let Some(comma) = comma {
+                        self.token(comma, ZERO, None)?;
+                    }
+                    if index + 1 < followed.len() {
                         self.builder.add(Op::Break {
                             mode,
                             flat: " ",
@@ -1277,10 +1281,6 @@ impl<'a> Visitor<'a> {
                             tag: None,
                         })?;
                     }
-                    visit(self, index, nested)?;
-                }
-                if let (true, Some(comma)) = (trailing_comma, commas.last()) {
-                    self.token(comma, ZERO, None)?;
                 }
                 if own_line {
                     self.builder.add(CLOSE)?;
@@ -1396,7 +1396,7 @@ impl<'a> Visitor<'a> {
 mod tests {
     use super::{
         Arrayed, Bodied, Counted, ExpressionKind, Literal, Lone, counted, element_bounds,
-        element_kind, listed, lone, operation_start,
+        element_kind, lone, operation_start,
     };
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::blocks::{BlockStatement, Executable, Statement};
@@ -1541,9 +1541,7 @@ mod tests {
             let Created::Class(instance) = &creator.created else {
                 panic!("{source}");
             };
-            let typed = listed(&instance.call);
-
-            let read = match lone(&typed.items) {
+            let read = match lone(&instance.call) {
                 Lone::Lambda(_, Bodied::Block) => "block",
                 Lone::Lambda(_, Bodied::Expression) => "expression",
                 Lone::Other => "other",
