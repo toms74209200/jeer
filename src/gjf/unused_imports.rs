@@ -16,6 +16,11 @@ use crate::parser::units::{Import, ImportTail};
 use crate::pipeline::Rejection;
 use references::references;
 
+enum Imported<'a> {
+    OnDemand,
+    Single(&'a str),
+}
+
 struct Used<'a> {
     text: &'a str,
     tokens: &'a [Token],
@@ -123,8 +128,8 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
                 semicolon,
                 ..
             } => {
-                let (qualifier, simple) = match tail {
-                    ImportTail::Star(_) => (vec![first], "*"),
+                let (qualifier, imported) = match tail {
+                    ImportTail::Star(_) => (vec![first], Imported::OnDemand),
                     ImportTail::Names { name, more, star } => {
                         let (qualifier, last) = more
                             .iter()
@@ -132,17 +137,17 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
                                 ([qualifier, vec![last]].concat(), part)
                             });
                         match star {
-                            Some(_) => ([qualifier, vec![last]].concat(), "*"),
-                            None => (qualifier, spelled(last)),
+                            Some(_) => ([qualifier, vec![last]].concat(), Imported::OnDemand),
+                            None => (qualifier, Imported::Single(spelled(last))),
                         }
                     }
                 };
                 let qualifier = dotted(qualifier);
-                let unused = match (qualifier.as_str(), simple) {
+                let unused = match (qualifier.as_str(), imported) {
                     ("java.lang", _) => true,
                     (qualifier, _) if package.as_deref() == Some(qualifier) => true,
-                    (_, "*") => false,
-                    (_, simple) => !used.contains(simple),
+                    (_, Imported::OnDemand) => false,
+                    (_, Imported::Single(simple)) => !used.contains(simple),
                 };
                 let stop = semicolon.token.end;
                 let stop = text[stop..]
@@ -251,6 +256,8 @@ mod tests {
             ),
             ("import a.B;   \nclass A {}\n", Some("class A {}\n")),
             ("import a.B;\n", Some("\n")),
+            ("", Some("")),
+            ("// c\n", Some("// c\n")),
             ("import a.B;\nclass A {\n", None),
         ];
         for (source, expected) in cases {
