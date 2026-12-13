@@ -1,0 +1,4 @@
+/// {@summary {@code
+/// -	}
+/// }
+class A {}
