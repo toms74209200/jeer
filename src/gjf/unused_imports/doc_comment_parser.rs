@@ -97,6 +97,11 @@ fn split(signature: &[u16], member: Member) -> Split {
     }
 }
 
+enum Word {
+    Read,
+    Missing,
+}
+
 enum Reference {
     Absent,
     Signature,
@@ -532,7 +537,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn quoted_string(&mut self) -> Option<()> {
+    fn quoted_string(&mut self) -> Word {
         let string = self.buf.get(self.bp + 1..).unwrap_or_default();
         let stop = string
             .iter()
@@ -546,20 +551,20 @@ impl<'a> Parser<'a> {
             Some((at, (_, QUOTE))) => {
                 self.newline = false;
                 self.advance(2 + at);
-                Some(())
+                Word::Read
             }
             Some((at, _)) => {
                 self.advance(1 + at);
-                None
+                Word::Missing
             }
             None => {
                 self.bp = self.buf.len();
-                None
+                Word::Missing
             }
         }
     }
 
-    fn inline_word(&mut self) -> Option<()> {
+    fn inline_word(&mut self) -> Word {
         let rest = self.buf.get(self.bp..).unwrap_or_default();
         let stop = rest
             .iter()
@@ -576,11 +581,11 @@ impl<'a> Parser<'a> {
                 matches!(c, NEWLINE | FORM_FEED | SPACE | TAB) || c == CLOSE_BRACE && depth == 0
             });
         match rest.first() {
-            Some(&AT) if self.newline => None,
+            Some(&AT) if self.newline => Word::Missing,
             _ => {
                 self.newline = false;
                 self.advance(stop.unwrap_or(rest.len()));
-                Some(())
+                Word::Read
             }
         }
     }
@@ -629,11 +634,11 @@ impl<'a> Parser<'a> {
 
     fn index(&mut self) -> Result<(), Thrown> {
         let term = match self.buf.get(self.bp) {
-            None | Some(&CLOSE_BRACE) => None,
+            None | Some(&CLOSE_BRACE) => Word::Missing,
             Some(&QUOTE) => self.quoted_string(),
             Some(_) => self.inline_word(),
         };
-        if term.is_some() {
+        if let Word::Read = term {
             self.skip_whitespace();
             match self.buf.get(self.bp) {
                 Some(&CLOSE_BRACE) => self.advance(1),
