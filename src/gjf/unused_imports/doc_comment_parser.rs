@@ -50,6 +50,33 @@ const READERS: [(&str, Reader); 9] = [
     ("value", Reader::Value),
 ];
 
+enum Block {
+    Arguments,
+    InlineOnly,
+}
+
+const BLOCKS: [(&str, Block); 19] = [
+    ("exception", Block::Arguments),
+    ("throws", Block::Arguments),
+    ("uses", Block::Arguments),
+    ("provides", Block::Arguments),
+    ("see", Block::Arguments),
+    ("spec", Block::Arguments),
+    ("param", Block::Arguments),
+    ("serialField", Block::Arguments),
+    ("code", Block::InlineOnly),
+    ("docRoot", Block::InlineOnly),
+    ("index", Block::InlineOnly),
+    ("inheritDoc", Block::InlineOnly),
+    ("link", Block::InlineOnly),
+    ("linkplain", Block::InlineOnly),
+    ("literal", Block::InlineOnly),
+    ("snippet", Block::InlineOnly),
+    ("summary", Block::InlineOnly),
+    ("systemProperty", Block::InlineOnly),
+    ("value", Block::InlineOnly),
+];
+
 #[derive(Debug, Clone, Copy)]
 enum Member {
     Disallowed,
@@ -659,6 +686,28 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn block_tags(&mut self) -> Result<(), Thrown> {
+        while self.buf.get(self.bp) == Some(&AT) {
+            self.newline = false;
+            self.advance(1);
+            let buf = self.buf;
+            let name = tag_name(buf.get(self.bp..).unwrap_or_default());
+            self.advance(name.len());
+            match BLOCKS
+                .iter()
+                .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+            {
+                Some((_, Block::Arguments)) => self.bp = self.buf.len(),
+                Some((_, Block::InlineOnly)) => {}
+                None => {
+                    self.indent(0);
+                    self.content(Phase::Body)?
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn content(&mut self, phase: Phase) -> Result<(), Thrown> {
         self.line_start()?;
         std::iter::successors(Some(Ok(phase)), |state| match state {
@@ -829,15 +878,16 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
         .join("\n")
         .encode_utf16()
         .collect();
-    Parser {
+    let mut parser = Parser {
         buf: &body,
         bp: 0,
         newline: true,
         containers: Vec::new(),
         leaf: Leaf::Absent,
         block: 0,
-    }
-    .content(Phase::Body)
+    };
+    parser.content(Phase::Body)?;
+    parser.block_tags()
 }
 
 #[cfg(test)]
@@ -1074,9 +1124,9 @@ mod tests {
             (&["a\\bc", "-\ta"], thrown.clone()),
             (&["@@", "-\ta"], thrown.clone()),
             (&["@*", "-\ta"], thrown.clone()),
-            (&["@x", "-\ta"], Ok(())),
-            (&["a", " @x", "-\ta"], Ok(())),
-            (&["a@x", "-\ta"], thrown.clone()),
+            (&["@code", "-\ta"], Ok(())),
+            (&["a", " @code", "-\ta"], Ok(())),
+            (&["a@code", "-\ta"], thrown.clone()),
             (&["{ @x", "-\ta"], thrown.clone()),
             (&["{a", "-\ta"], thrown.clone()),
             (&["{@@", "-\ta"], thrown.clone()),
@@ -1107,11 +1157,11 @@ mod tests {
             (&["{@see x}", "-\ta"], thrown.clone()),
             (&["{@docRoot}", "-\ta"], thrown.clone()),
             (&["{@foo}", "-\ta"], thrown.clone()),
-            (&["{@code", "}@x", "-\ta"], Ok(())),
-            (&["{@code a", " \t}@x", "-\ta"], Ok(())),
-            (&["{@code a}", "@x", "-\ta"], Ok(())),
-            (&["{@code", "a}@x", "-\ta"], thrown.clone()),
-            (&["{@code a}@x", "-\ta"], thrown.clone()),
+            (&["{@code", "}@code", "-\ta"], Ok(())),
+            (&["{@code a", " \t}@code", "-\ta"], Ok(())),
+            (&["{@code a}", "@code", "-\ta"], Ok(())),
+            (&["{@code", "a}@code", "-\ta"], thrown.clone()),
+            (&["{@code a}@code", "-\ta"], thrown.clone()),
             (&["{@code a}@@", "-\ta"], thrown.clone()),
             (&["{@code", "}@@", "-\ta"], thrown.clone()),
             (&["{@code a}\\", "-\ta"], Ok(())),
@@ -1226,15 +1276,15 @@ mod tests {
             (&["{@snippet : \t", "-\t}"], Ok(())),
             (&["{@snippet :", "a}", "-\ta"], thrown.clone()),
             (&["{@snippet :", "-\ta"], Ok(())),
-            (&["{@snippet :", "}@x", "-\ta"], Ok(())),
+            (&["{@snippet :", "}@code", "-\ta"], Ok(())),
             (&["{@snippet : a", "-\t}"], thrown.clone()),
             (&["{@snippet : a}", "-\ta"], thrown.clone()),
             (&["{@snippet", "-\t}"], Ok(())),
-            (&["{@summary {@snippet}", "@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@snippet}", "@code", "-\ta"], thrown.clone()),
             (&["{@snippet a=\"", "-\t\"", "}"], Ok(())),
             (&["{@snippet a='", "-\t'", "}"], Ok(())),
             (&["{@snippet a = \"", "-\t\"", "}"], Ok(())),
-            (&["{@snippet", "a=\"x\"}@x", "-\ta"], thrown.clone()),
+            (&["{@snippet", "a=\"x\"}@code", "-\ta"], thrown.clone()),
             (&["{@snippet a-b=\"", "-\t\"", "}"], Ok(())),
             (&["{@snippet a b=\"", "-\t\"", "}"], Ok(())),
             (&["{@snippet a=-b c=\"", "-\t\"", "}"], Ok(())),
@@ -1289,10 +1339,10 @@ mod tests {
             (&["{@index a -\t}"], thrown.clone()),
             (&["{@index a}", "-\ta"], thrown.clone()),
             (&["{@index a} -\t}"], Ok(())),
-            (&["{@summary {@index a}", "@x", "-\ta"], thrown.clone()),
-            (&["{@index", "}@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@index a}", "@code", "-\ta"], thrown.clone()),
+            (&["{@index", "}@code", "-\ta"], thrown.clone()),
             (&["{@summary {@index", "@a -\t}"], Ok(())),
-            (&["{@index", "a}@x", "-\ta"], thrown.clone()),
+            (&["{@index", "a}@code", "-\ta"], thrown.clone()),
             (&["{@index a{b}c -\t}"], thrown.clone()),
             (&["{@index a{b}} -\t}"], Ok(())),
             (&["{@index \"a", "-\t\"", "}"], Ok(())),
@@ -1300,7 +1350,7 @@ mod tests {
             (&["{@index \"a@b\" -\t}"], thrown.clone()),
             (&["{@summary {@index \"a", "@b\" -\t}"], Ok(())),
             (&["{@summary {@index \"a", "-\t}", "@b\""], Ok(())),
-            (&["{@index", "\"a\"}@x", "-\ta"], thrown.clone()),
+            (&["{@index", "\"a\"}@code", "-\ta"], thrown.clone()),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);
@@ -1347,19 +1397,22 @@ mod tests {
             (&["{@systemProperty a", "-\t}"], Ok(())),
             (&["{@systemProperty a b}", "-\ta"], thrown.clone()),
             (
-                &["{@summary {@systemProperty a}", "@x", "-\ta"],
+                &["{@summary {@systemProperty a}", "@code", "-\ta"],
                 thrown.clone(),
             ),
             (
-                &["{@summary {@systemProperty a.b}", "@x", "-\ta"],
+                &["{@summary {@systemProperty a.b}", "@code", "-\ta"],
                 thrown.clone(),
             ),
             (
-                &["{@summary {@systemProperty -}", "@x", "-\ta"],
+                &["{@summary {@systemProperty -}", "@code", "-\ta"],
                 thrown.clone(),
             ),
-            (&["{@summary {@systemProperty a b}", "@x", "-\ta"], Ok(())),
-            (&["{@summary {@systemProperty }", "@x", "-\ta"], Ok(())),
+            (
+                &["{@summary {@systemProperty a b}", "@code", "-\ta"],
+                Ok(()),
+            ),
+            (&["{@summary {@systemProperty }", "@code", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);
@@ -1408,9 +1461,12 @@ mod tests {
             length: 3,
         });
         let cases: [(&[&str], Result<(), Thrown>); 21] = [
-            (&["{@summary {@link}", "@x", "-\ta"], thrown.clone()),
-            (&["{@summary {@inheritDoc}", "@x", "-\ta"], thrown.clone()),
-            (&["{@summary {@value}", "@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@link}", "@code", "-\ta"], thrown.clone()),
+            (
+                &["{@summary {@inheritDoc}", "@code", "-\ta"],
+                thrown.clone(),
+            ),
+            (&["{@summary {@value}", "@code", "-\ta"], thrown.clone()),
             (&["{@link ## -\t}"], thrown.clone()),
             (&["{@link ## -\tab}"], Ok(())),
             (&["{@linkplain ##a() -\t}"], thrown.clone()),
@@ -1427,7 +1483,7 @@ mod tests {
             (&["{@value %d }", "-\ta"], thrown.clone()),
             (&["{@value \"d\" }", "-\ta"], thrown.clone()),
             (&["{@value \"a", "-\t\"", "}"], Ok(())),
-            (&["{@summary {@link (a", "@x", "-\ta"], thrown.clone()),
+            (&["{@summary {@link (a", "@code", "-\ta"], thrown.clone()),
             (&["{@link (a", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
@@ -1478,6 +1534,117 @@ mod tests {
                     length: 3
                 }),
                 "{stop:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_block_tag_then_returns_whether_its_content_is_examined() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 18] = [
+            (&["@foo -\ta"], thrown.clone()),
+            (&["@foo -\tab"], Ok(())),
+            (&["a", "@foo -\ta"], thrown.clone()),
+            (&["@since x", "-\ta"], thrown.clone()),
+            (&["@foo x", "@bar -\ta"], thrown.clone()),
+            (&["@foo x", "@code", "-\ta"], Ok(())),
+            (&["@foo    -\ta"], thrown.clone()),
+            (&["@foo\t-\ta"], thrown.clone()),
+            (&["@foo @bar -\ta"], Ok(())),
+            (&["@foo.a-b:c -\ta"], thrown.clone()),
+            (&["@ -\ta"], thrown.clone()),
+            (&["@", "-\ta"], thrown.clone()),
+            (&["@1 -\ta"], Ok(())),
+            (&["@code -\ta"], Ok(())),
+            (&["@code", "@bar -\ta"], Ok(())),
+            (&["@throws@a<", "-\ta"], Ok(())),
+            (&["@foo a<", "-\ta"], thrown.clone()),
+            (&["@spec", "-\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_block_content_tag_then_returns_its_content_examined() {
+        let tags = [
+            "author",
+            "deprecated",
+            "hidden",
+            "return",
+            "serial",
+            "serialData",
+            "since",
+            "version",
+        ];
+        for tag in tags {
+            let line = format!("@{tag} -\ta");
+
+            let parsed = parse(&[&line]);
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{tag:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_tag_reading_a_reference_first_then_returns_the_scan_stopped_at_it() {
+        let tags = [
+            "exception",
+            "throws",
+            "uses",
+            "provides",
+            "see",
+            "serialField a",
+        ];
+        for tag in tags {
+            let line = format!("@{tag} b<");
+
+            let parsed = parse(&[&line, "-\ta"]);
+
+            assert_eq!(parsed, Ok(()), "{tag:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_inline_only_tag_before_a_block_tag_then_returns_the_block_tag_read() {
+        let tags = [
+            "code",
+            "docRoot",
+            "index",
+            "inheritDoc",
+            "link",
+            "linkplain",
+            "literal",
+            "snippet",
+            "summary",
+            "systemProperty",
+            "value",
+        ];
+        for tag in tags {
+            let line = format!("@{tag}@foo -\ta");
+
+            let parsed = parse(&[&line]);
+
+            assert_eq!(
+                parsed,
+                Err(Thrown::OutOfBounds {
+                    begin: 4,
+                    length: 3
+                }),
+                "{tag:?}"
             );
         }
     }
