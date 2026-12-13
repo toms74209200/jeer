@@ -473,30 +473,27 @@ impl<'a> Parser<'a> {
 
     fn index(&mut self) -> Result<(), Thrown> {
         let rest = self.buf.get(self.bp..).unwrap_or_default();
-        let found = match rest.split_first() {
-            None | Some((&CLOSE_BRACE, _)) => false,
-            Some((&AT, _)) if self.newline => false,
+        let term = match rest.split_first() {
+            None | Some((&CLOSE_BRACE, _)) => None,
+            Some((&AT, _)) if self.newline => None,
             Some((&QUOTE, string)) => {
-                self.newline = false;
                 let stop = string
                     .iter()
                     .scan(false, |crossed, &c| {
                         *crossed = *crossed || c == NEWLINE;
                         Some((*crossed, c))
                     })
-                    .position(|(crossed, c)| c == QUOTE || c == AT && crossed);
+                    .enumerate()
+                    .find(|&(_, (crossed, c))| c == QUOTE || c == AT && crossed);
                 match stop {
-                    Some(at) if string.get(at) == Some(&QUOTE) => {
-                        self.advance(2 + at);
-                        true
-                    }
-                    Some(at) => {
+                    Some((at, (_, QUOTE))) => Some(2 + at),
+                    Some((at, _)) => {
                         self.advance(1 + at);
-                        false
+                        None
                     }
                     None => {
                         self.bp = self.buf.len();
-                        false
+                        None
                     }
                 }
             }
@@ -516,12 +513,12 @@ impl<'a> Parser<'a> {
                         matches!(c, NEWLINE | FORM_FEED | SPACE | TAB)
                             || c == CLOSE_BRACE && depth == 0
                     });
-                self.newline = false;
-                self.advance(stop.unwrap_or(rest.len()));
-                true
+                Some(stop.unwrap_or(rest.len()))
             }
         };
-        if found {
+        if let Some(length) = term {
+            self.newline = false;
+            self.advance(length);
             self.skip_whitespace();
             match self.buf.get(self.bp) {
                 Some(&CLOSE_BRACE) => self.advance(1),
@@ -1112,7 +1109,7 @@ mod tests {
             (&["{@index a}", "-\ta"], thrown.clone()),
             (&["{@index a} -\t}"], Ok(())),
             (&["{@summary {@index a}", "@x", "-\ta"], thrown.clone()),
-            (&["{@summary {@index}", "@x", "-\ta"], Ok(())),
+            (&["{@index", "}@x", "-\ta"], thrown.clone()),
             (&["{@summary {@index", "@a -\t}"], Ok(())),
             (&["{@index", "a}@x", "-\ta"], thrown.clone()),
             (&["{@index a{b}c -\t}"], thrown.clone()),
