@@ -17,28 +17,9 @@ use input::{CommentKind, TokKind};
 use output::{JavaOutput, Pending};
 use visitor::Visitor;
 
-use crate::lexer::token::TokenClass;
-use crate::parser::syntax::{Element, Node};
 use crate::parser::{self, Unit};
 use crate::pipeline::{self, Located, Position, Rejection};
 use crate::steps;
-
-fn significant(node: &Node) -> Node {
-    let mut children = Vec::new();
-    for child in &node.children {
-        match child {
-            Element::Token(token) => match token.kind.class() {
-                TokenClass::Significant => children.push(Element::Token(*token)),
-                TokenClass::Trivia => {}
-            },
-            Element::Node(child) => children.push(Element::Node(significant(child))),
-        }
-    }
-    Node {
-        kind: node.kind,
-        children,
-    }
-}
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Options {
@@ -97,7 +78,7 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
         return Ok(text.to_owned());
     }
     let unit = parser::parse(text).map_err(|_| Unformatted::Deferred)?;
-    let wrapped = reflow::wrap(text, &significant(&Node::from(&unit)));
+    let wrapped = reflow::wrap(text, &unit.unit);
     if wrapped == text {
         return Ok(wrapped);
     }
@@ -3619,6 +3600,18 @@ mod tests {
             (
                 include_str!("../tests/fixtures/gjf-reflow/reflow-unchanged/input.java"),
                 include_str!("../tests/fixtures/gjf-reflow/reflow-unchanged/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reflow-method-reference-pattern/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reflow-method-reference-pattern/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf-reflow/reflow-literal-positions/input.java"),
+                include_str!("../tests/fixtures/gjf-reflow/reflow-literal-positions/expected.java"),
             ),
         ];
         let reflowing = step(Options {

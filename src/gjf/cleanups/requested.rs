@@ -1,7 +1,7 @@
 use super::{Context, Request};
 use crate::gjf::visitor::declarations::type_declaration_start;
 use crate::gjf::visitor::types::annotated_start;
-use crate::gjf::walk::{Construct, Reader};
+use crate::gjf::walk::{Construct, Reader, Taken, Walk};
 use crate::lexer::token::{Punct, TokenKind};
 use crate::parser::blocks::BlockStatement;
 use crate::parser::control::Simple;
@@ -22,6 +22,10 @@ const EMPTY: fn(&Member) -> Option<usize> = |member| match member {
 
 impl Reader for Context<'_> {
     type Found = Request;
+
+    fn take(&self, taken: Taken) -> Vec<Request> {
+        taken.walk(self)
+    }
 
     fn read(&self, construct: Construct) -> Vec<Request> {
         match construct {
