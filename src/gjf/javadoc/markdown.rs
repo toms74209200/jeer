@@ -406,9 +406,10 @@ const SPOTLESS_RUNS: usize = 10;
 fn fence_info(info: &str, character: char) -> Result<String, Stop> {
     let first = PASS(&info.encode_utf16().collect::<Vec<u16>>());
     let ends_line = |units: &[u16]| units.iter().any(|unit| [0x0A, 0x0D].contains(unit));
+    let backtick = |units: &[u16]| character == '`' && units.contains(&0x60);
     let passes: Vec<Vec<u16>> = std::iter::successors(Some(first), |units| {
         let next = PASS(units);
-        (!ends_line(units) && next != *units).then_some(next)
+        (!ends_line(units) && !backtick(units) && next != *units).then_some(next)
     })
     .collect();
     let last = &passes[passes.len() - 1];
@@ -425,8 +426,7 @@ fn fence_info(info: &str, character: char) -> Result<String, Stop> {
                 .next()
                 .is_some_and(|next| next.is_err())
     });
-    let backtick = character == '`' && passes.iter().any(|units| units.contains(&0x60));
-    let later = backtick || (lone && passes.len() >= SPOTLESS_RUNS) || escaped;
+    let later = (lone && passes.len() >= SPOTLESS_RUNS) || escaped;
     match later {
         true => Err(Stop::NotPorted),
         false => Ok(char::decode_utf16(written.iter().copied())
@@ -1685,7 +1685,6 @@ mod tests {
             "`a \u{2028}b`",
             "```a&#92;&#xDE00;b",
             ten_runs.as_str(),
-            "```a &#96;a &#x2028;b&#96;",
             "- a\n  \t- b",
             "-\ta",
             "-  - a\n    \t- -x",
@@ -1983,6 +1982,18 @@ mod tests {
                     vec![
                         token(Kind::MarkdownFencedCodeBlock, "~~~a&#96;b"),
                         token(Kind::FenceStart, "~~~a`b"),
+                        token(Kind::FenceLiteral, ""),
+                        token(Kind::FenceEnd, "~~~"),
+                    ],
+                )],
+            ),
+            (
+                "~~~a&#96;&#xDE00;&amp;amp;b",
+                vec![(
+                    0,
+                    vec![
+                        token(Kind::MarkdownFencedCodeBlock, "~~~a&#96;&#xDE00;&amp;amp;b"),
+                        token(Kind::FenceStart, "~~~a`?&b"),
                         token(Kind::FenceLiteral, ""),
                         token(Kind::FenceEnd, "~~~"),
                     ],
@@ -2327,6 +2338,12 @@ mod tests {
             ("a\\\\&amp;b", "a\\&b"),
             ("a\\qb", "a\\qb"),
             ("a\\", "a\\"),
+            ("a&#96;b", "a`b"),
+            ("a&amp;#96;b", "a&#96;b"),
+            ("a &#96;a &#x2028;b&#96;", "a `a \u{2028}b`"),
+            ("a&#96;&#xDE00;&amp;amp;b", "a`?&amp;b"),
+            ("a&amp;#96;&#xDE00;&amp;amp;b", "a`?&b"),
+            ("a&#xDE00;&amp;amp;#96;b", "a?`b"),
         ];
         for (info, decoded) in cases {
             let text = format!("```{info}");
