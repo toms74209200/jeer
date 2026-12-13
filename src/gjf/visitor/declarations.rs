@@ -550,7 +550,13 @@ impl<'a> Visitor<'a> {
                     .ok_or(Unformatted::Deferred)?
                 {
                     Ok(positions) => Marked::Javadoc { text, positions },
-                    Err(crate::gjf::javadoc::markdown::Unsupported) => Marked::Unsupported,
+                    Err(crate::gjf::javadoc::markdown::Refused::Unsupported) => Marked::Unsupported,
+                    Err(crate::gjf::javadoc::markdown::Refused::UnverifiedMarker) => {
+                        return Err(Unformatted::RejectedAt(crate::pipeline::Rejection {
+                            position: crate::pipeline::Position::Placed(None),
+                            message: "com.google.common.base.VerifyException (...)".to_owned(),
+                        }));
+                    }
                 };
                 self.markdown_positions.insert(position, marked);
                 Ok(())

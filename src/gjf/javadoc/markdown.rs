@@ -14,11 +14,14 @@ impl std::ops::Index<usize> for Positions {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Unsupported;
+pub enum Refused {
+    Unsupported,
+    UnverifiedMarker,
+}
 
 enum Stop {
     NotPorted,
-    Unsupported,
+    Refused(Refused),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -934,7 +937,9 @@ impl<'a> Parser<'a> {
                         .map_or(0, char::len_utf8);
                     let token = Token::from((Kind::ListItemOpen, &rest[..marker + space]));
                     match (marker, after.is_none() || space > 0) {
-                        (0, _) | (_, false) => return Err(Stop::NotPorted),
+                        (0, _) | (_, false) => {
+                            return Err(Stop::Refused(Refused::UnverifiedMarker));
+                        }
                         (_, true) => self.events.push((at, token)),
                     }
                     None
@@ -961,7 +966,7 @@ impl<'a> Parser<'a> {
                 ..
             }) => {
                 *state = match definition(*state, content) {
-                    Definition::Found => return Err(Stop::Unsupported),
+                    Definition::Found => return Err(Stop::Refused(Refused::Unsupported)),
                     next => next,
                 };
                 lines.push(span);
@@ -1105,7 +1110,7 @@ impl<'a> Parser<'a> {
             _ if table => Ok(Some(Start::Table)),
             true => match active {
                 Some(Block::Paragraph { .. }) => Ok(None),
-                _ => Err(Stop::Unsupported),
+                _ => Err(Stop::Refused(Refused::Unsupported)),
             },
             false if content.starts_with('>') => {
                 let spaced = content[1..].starts_with([' ', '\t']);
@@ -1117,7 +1122,7 @@ impl<'a> Parser<'a> {
             false if (1..=6).contains(&hashes) && spaced(&content[hashes..]) => {
                 Ok(Some(Start::Heading(self.offset + next.index + hashes)))
             }
-            false if paragraph && underline => Err(Stop::Unsupported),
+            false if paragraph && underline => Err(Stop::Refused(Refused::Unsupported)),
             false if let Some((character, length, info)) = fence => {
                 let info = fence_info(info, character)?;
                 Ok(Some(Start::Fence(
@@ -1133,7 +1138,7 @@ impl<'a> Parser<'a> {
                 )))
             }
             false if let Some(ending) = html => Ok(Some(Start::Html(ending))),
-            false if thematic => Err(Stop::Unsupported),
+            false if thematic => Err(Stop::Refused(Refused::Unsupported)),
             false => self.list(matched, paragraph, next, indent),
         }
     }
@@ -1514,7 +1519,7 @@ fn separator(rest: &str, pipes: usize, valid: bool, columns: usize) -> Option<us
     }
 }
 
-pub fn parse(text: &str) -> Option<Result<Positions, Unsupported>> {
+pub fn parse(text: &str) -> Option<Result<Positions, Refused>> {
     let prepared = text.replace('\0', "\u{FFFD}");
     let replaced: Vec<usize> = text
         .match_indices('\0')
@@ -1581,7 +1586,7 @@ pub fn parse(text: &str) -> Option<Result<Positions, Unsupported>> {
     match (text.contains(['\u{85}', '\u{2028}', '\u{2029}']), parsed) {
         (true, _) | (false, Err(Stop::NotPorted)) => None,
         (false, Ok(positions)) => Some(Ok(positions)),
-        (false, Err(Stop::Unsupported)) => Some(Err(Unsupported)),
+        (false, Err(Stop::Refused(refused))) => Some(Err(refused)),
     }
 }
 
@@ -1674,7 +1679,7 @@ mod tests {
         for text in cases {
             let positions = parse(text);
 
-            assert_eq!(positions, Some(Err(Unsupported)), "{text:?}");
+            assert_eq!(positions, Some(Err(Refused::Unsupported)), "{text:?}");
         }
     }
 
@@ -1685,14 +1690,27 @@ mod tests {
             "`a \u{2028}b`",
             "```a&#92;&#xDE00;b",
             ten_runs.as_str(),
-            "- a\n  \t- b",
             "-\ta",
-            "-  - a\n    \t- -x",
         ];
         for text in cases {
             let positions = parse(text);
 
             assert_eq!(positions, None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_list_marker_past_its_tab_then_returns_unverified_marker() {
+        let cases = [
+            "- a\n  \t- b",
+            "- a\n \t- b",
+            "10.  a\n     \t- -x",
+            "10.  a\n     \t- 1.x",
+        ];
+        for text in cases {
+            let positions = parse(text);
+
+            assert_eq!(positions, Some(Err(Refused::UnverifiedMarker)), "{text:?}");
         }
     }
 
@@ -1721,7 +1739,7 @@ mod tests {
         for text in cases {
             let positions = parse(text);
 
-            assert_eq!(positions, Some(Err(Unsupported)), "{text:?}");
+            assert_eq!(positions, Some(Err(Refused::Unsupported)), "{text:?}");
         }
     }
 
@@ -2296,7 +2314,7 @@ mod tests {
 
         let positions = parse(text);
 
-        assert_eq!(positions, Some(Err(Unsupported)));
+        assert_eq!(positions, Some(Err(Refused::Unsupported)));
     }
 
     #[test]
