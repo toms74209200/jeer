@@ -79,7 +79,9 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
     if !too_long {
         return Ok(text.to_owned());
     }
-    let unit = parser::parse(text).map_err(|_| Unformatted::Deferred)?;
+    let unit = parser::parse(text).map_err(|error| {
+        Unformatted::RejectedAt(Rejection::from(Located::at(text, Rejection::from(error))))
+    })?;
     let wrapped = reflow::wrap(text, &unit.unit);
     if wrapped == text {
         return Ok(wrapped);
@@ -206,6 +208,7 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
 mod tests {
     use super::*;
     use crate::parser;
+    use crate::pipeline::LineColumn;
 
     #[test]
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
@@ -3830,12 +3833,66 @@ mod tests {
     }
 
     #[test]
-    fn when_reflow_strings_with_unparsable_text_then_returns_deferred() {
+    fn when_reflow_strings_with_unparsable_text_then_returns_the_parse_diagnostic_in_it() {
         let input = format!("class A {{ int x = ; // {}\n", "y".repeat(100));
 
         let reflowed = reflow_strings(&input);
 
-        assert_eq!(reflowed, Err(Unformatted::Deferred));
+        assert_eq!(
+            reflowed,
+            Err(Unformatted::RejectedAt(Rejection {
+                position: Position::Placed(Some(LineColumn {
+                    line: 1,
+                    column: 19
+                })),
+                message: "illegal start of expression".to_owned(),
+            }))
+        );
+    }
+
+    #[test]
+    fn when_import_steps_with_any_parsed_imports_then_returns_text_that_parses() {
+        let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
+            Some(
+                s.wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407),
+            )
+        });
+        let cases = seeds.take(64).map(|seed| {
+            let letters: String = (0..seed % 8 + 1)
+                .map(|i| char::from(b'a' + (seed >> (i * 5) & 0x0f) as u8))
+                .collect();
+            let trailing = match seed >> 50 & 1 {
+                0 => String::new(),
+                _ => format!(" // {letters}"),
+            };
+            let imports = [
+                format!("import q.U{letters};{trailing}\n"),
+                format!("import static q.S.m{letters};\n"),
+                format!("import p.V{letters};\n"),
+            ];
+            let rotated: String = imports
+                .iter()
+                .cycle()
+                .skip((seed >> 40) as usize % 3)
+                .take(3)
+                .map(String::as_str)
+                .collect();
+            format!(
+                "package p;\n\n{rotated}\nclass A {{\n  U{letters} f;\n  String s = \"{}\";\n}}\n",
+                "x".repeat(100)
+            )
+        });
+        for source in cases {
+            let ordered = pipeline::compose(vec![
+                Box::new(unused_imports::remove),
+                Box::new(imports::reorder),
+            ])(&source);
+
+            let rejected = ordered.map(|text| parser::parse(&text).err());
+
+            assert_eq!(rejected, Ok(None), "{source:?}");
+        }
     }
 
     #[test]
