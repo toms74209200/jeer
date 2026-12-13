@@ -42,6 +42,7 @@ pub enum Op<'s> {
     },
     OpenHuggedArguments,
     HugPoint(HugPoint),
+    Mark,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +53,14 @@ enum Role {
         point: HugPoint,
     },
     Arguments,
+}
+
+pub type Region = (usize, usize);
+
+pub struct Document {
+    pub doc: Doc,
+    pub blank_lines: HashMap<usize, BlankLine>,
+    pub regions: Vec<Region>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -99,6 +108,8 @@ pub struct Builder<'a> {
     points: usize,
     blank_lines: HashMap<usize, BlankLine>,
     pub(super) input_position: usize,
+    boundary: Option<usize>,
+    regions: Vec<Region>,
 }
 
 impl<'a> From<&'a Input> for Builder<'a> {
@@ -111,6 +122,8 @@ impl<'a> From<&'a Input> for Builder<'a> {
             points: 0,
             blank_lines: HashMap::new(),
             input_position: 0,
+            boundary: None,
+            regions: Vec::new(),
         }
     }
 }
@@ -188,16 +201,25 @@ impl<'a> Builder<'a> {
                         offset: self.input_position,
                         message: "blank line requested after the end of the input".to_owned(),
                     })?;
-                let k = token
-                    .before
-                    .iter()
-                    .find_map(Tok::index)
-                    .unwrap_or(token.index);
+                let (k, _) = token.first();
                 let merged = match self.blank_lines.remove(&k) {
                     Some(existing) => existing.merge(wanted),
                     None => wanted,
                 };
                 self.blank_lines.insert(k, merged);
+            }
+            Op::Mark => {
+                let tokens = || self.input.tokens.iter().chain([&self.input.eof]);
+                let region = self
+                    .boundary
+                    .filter(|&boundary| boundary < self.next)
+                    .and_then(|boundary| {
+                        let (first, _) = tokens().nth(boundary)?.first();
+                        let (last, _) = tokens().nth(self.next - 1)?.last();
+                        Some((first, last))
+                    });
+                self.regions.extend(region);
+                self.boundary = Some(self.next);
             }
         }
         Ok(())
@@ -242,7 +264,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub fn build(mut self) -> Result<(Doc, HashMap<usize, BlankLine>), Unformatted> {
+    pub fn build(mut self) -> Result<Document, Unformatted> {
         for token in self
             .input
             .tokens
@@ -257,7 +279,9 @@ impl<'a> Builder<'a> {
                 trailing: None,
                 lines: None,
             });
+            self.next += 1;
         }
+        self.add(Op::Mark)?;
         let events = self.events;
         let forced = |plus_indent: Indent| Break {
             mode: BreakMode::Forced,
@@ -535,7 +559,11 @@ impl<'a> Builder<'a> {
             .take()
             .map(Built::into_doc)
             .ok_or_else(unbalanced)?;
-        Ok((root, blank_lines))
+        Ok(Document {
+            doc: root,
+            blank_lines,
+            regions: self.regions,
+        })
     }
 }
 
@@ -690,20 +718,25 @@ mod tests {
                 .try_for_each(|op| builder.add(op))
                 .and_then(|()| builder.build());
 
-            let rendered = built.map(|(doc, blank_lines)| {
-                let rewrite = |text: &str, _: usize, max_width: usize, column: usize| {
-                    comments::rewrite(text, max_width, column)
-                };
-                let layout = doc::solve(&doc, 100, &rewrite);
-                let mut output = JavaOutput {
-                    input_lines: input.line_ranges.clone(),
-                    blank_lines,
-                    taken: layout.taken.clone(),
-                    pending: Pending::default(),
-                };
-                layout.replay(&mut output);
-                String::from(output)
-            });
+            let rendered = built.map(
+                |Document {
+                     doc, blank_lines, ..
+                 }| {
+                    let rewrite = |text: &str, _: usize, max_width: usize, column: usize| {
+                        comments::rewrite(text, max_width, column)
+                    };
+                    let layout = doc::solve(&doc, 100, &rewrite);
+                    let mut output = JavaOutput {
+                        input_lines: input.line_ranges.clone(),
+                        blank_lines,
+                        taken: layout.taken.clone(),
+                        pending: Pending::default(),
+                        eof: input.eof.index,
+                    };
+                    layout.replay(&mut output);
+                    String::from(output)
+                },
+            );
             assert_eq!(rendered, Ok(expected.to_owned()), "{source:?}");
         }
     }
@@ -791,6 +824,44 @@ mod tests {
             let added = ops.iter().try_for_each(|op| builder.add(op.clone()));
 
             assert_eq!(added, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_build_with_marks_then_returns_the_regions_gjf_marks_for_partial_format() {
+        let token = |text: &'static str| Op::Token {
+            text,
+            comments_indent: Indent::Const(0),
+            trailing: None,
+        };
+        let cases: [(&str, Vec<Op>, Vec<Region>); 4] = [
+            ("a b", vec![token("a"), token("b")], vec![]),
+            (
+                "a b",
+                vec![Op::Mark, token("a"), Op::Mark, Op::Mark, token("b")],
+                vec![(0, 0), (1, 2)],
+            ),
+            (
+                "/* c */ a // d\nb",
+                vec![Op::Mark, token("a"), Op::Mark],
+                vec![(0, 2), (3, 4)],
+            ),
+            ("a b", vec![token("a"), Op::Mark, token("b")], vec![(1, 2)]),
+        ];
+        for (source, ops, expected) in cases {
+            let tokens = lexer::scan(source)
+                .map(|lexed| lexed.tokens)
+                .unwrap_or_default();
+            let input = input::build(source, &tokens);
+            let mut builder = Builder::from(&input);
+
+            let built = ops
+                .into_iter()
+                .try_for_each(|op| builder.add(op))
+                .and_then(|()| builder.build());
+
+            let regions = built.map(|document| document.regions);
+            assert_eq!(regions, Ok(expected), "{source:?}");
         }
     }
 }

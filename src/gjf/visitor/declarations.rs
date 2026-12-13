@@ -386,6 +386,7 @@ impl<'a> Visitor<'a> {
             .iter()
             .any(|item| matches!(item, Item::Member(_)));
         if let Some(package) = &typed.package {
+            self.builder.add(Op::Mark)?;
             self.package(package)?;
             self.builder.add(FORCED)?;
         }
@@ -402,6 +403,7 @@ impl<'a> Visitor<'a> {
         }
         for (index, item) in emitted {
             let after_first = packaged > 0 || index > 0;
+            self.builder.add(Op::Mark)?;
             match item {
                 Emitted::Import(keyword, body) => {
                     let after_import =
@@ -441,7 +443,7 @@ impl<'a> Visitor<'a> {
             self.builder.add(CLOSE)?;
             self.builder.add(FORCED)?;
         }
-        Ok(())
+        self.builder.add(Op::Mark)
     }
 
     fn package(&mut self, package: &'a Package) -> Result<(), Unformatted> {
@@ -886,6 +888,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(FORCED)?;
                         self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                     }
+                    self.builder.add(Op::Mark)?;
                     self.typed_enum_constant(constant)?;
                 }
                 let trailing = match constants.len() {
@@ -913,6 +916,7 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(FORCED)?;
                 self.builder.add(Op::BlankLine(BlankLine::No))?;
+                self.builder.add(Op::Mark)?;
                 self.token(&body.close.token, PLUS_TWO, None)?;
                 self.builder.add(CLOSE)
             }
@@ -1086,6 +1090,7 @@ impl<'a> Visitor<'a> {
         if let Some(blank_line) = blank_line {
             self.builder.add(Op::BlankLine(blank_line))?;
         }
+        self.builder.add(Op::Mark)?;
         Ok(gets_blank)
     }
 
@@ -1149,7 +1154,8 @@ impl<'a> Visitor<'a> {
             })?;
         self.builder.add(FORCED)?;
         self.builder.add(CLOSE)?;
-        self.builder.add(FORCED)
+        self.builder.add(FORCED)?;
+        self.builder.add(Op::Mark)
     }
 
     fn module_declaration(&mut self, module: &'a Module) -> Result<(), Unformatted> {
@@ -1180,6 +1186,7 @@ impl<'a> Visitor<'a> {
             })?;
         self.builder.add(CLOSE)?;
         self.builder.add(FORCED)?;
+        self.builder.add(Op::Mark)?;
         self.token(&body.right.token, ZERO, None)
     }
 
@@ -1231,6 +1238,7 @@ impl<'a> Visitor<'a> {
             Some(previous) if previous != kind => BlankLine::Yes,
             Some(_) | None => BlankLine::No,
         };
+        self.builder.add(Op::Mark)?;
         self.builder.add(Op::BlankLine(blank))?;
         self.builder.add(FORCED)?;
         self.token(&word.token, ZERO, None)?;

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::doc::{BreakTag, Range, Sink};
+use super::doc::{BreakTag, Range, Sink, union};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BlankLine {
@@ -40,7 +40,9 @@ pub struct Pending {
     input_line: usize,
     last: usize,
     lines: Vec<String>,
+    ranges: Vec<Range>,
     line: String,
+    line_range: Range,
     spaces: String,
     newlines: usize,
 }
@@ -51,6 +53,13 @@ pub struct JavaOutput {
     pub blank_lines: HashMap<usize, BlankLine>,
     pub taken: Vec<bool>,
     pub pending: Pending,
+    pub eof: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Lines {
+    pub lines: Vec<String>,
+    pub ranges: Vec<Range>,
 }
 
 impl Sink for JavaOutput {
@@ -95,12 +104,16 @@ impl Sink for JavaOutput {
                                 self.pending
                                     .lines
                                     .push(std::mem::take(&mut self.pending.line));
+                                self.pending
+                                    .ranges
+                                    .push(std::mem::take(&mut self.pending.line_range));
                             }
                             self.pending.newlines -= 1;
                         }
                         self.pending.line.push_str(&self.pending.spaces);
                         self.pending.spaces.clear();
                         self.pending.line.push(c);
+                        self.pending.line_range = union(self.pending.line_range, range);
                     }
                 }
             }
@@ -115,13 +128,39 @@ impl Sink for JavaOutput {
     }
 }
 
+impl From<JavaOutput> for Lines {
+    fn from(output: JavaOutput) -> Self {
+        let JavaOutput {
+            pending:
+                Pending {
+                    lines,
+                    ranges,
+                    line,
+                    line_range,
+                    ..
+                },
+            eof,
+            ..
+        } = output;
+        let last = (!line.chars().all(char::is_whitespace)).then_some((line, line_range));
+        let (lines, ranges): (Vec<String>, Vec<Range>) =
+            lines.into_iter().zip(ranges).chain(last).unzip();
+        Lines {
+            lines,
+            ranges: ranges.into_iter().chain([Some((eof, eof + 1))]).collect(),
+        }
+    }
+}
+
+impl From<Lines> for String {
+    fn from(lines: Lines) -> Self {
+        lines.lines.iter().map(|line| format!("{line}\n")).collect()
+    }
+}
+
 impl From<JavaOutput> for String {
     fn from(output: JavaOutput) -> Self {
-        let mut lines = output.pending.lines;
-        if !output.pending.line.chars().all(char::is_whitespace) {
-            lines.push(output.pending.line);
-        }
-        lines.iter().map(|line| format!("{line}\n")).collect()
+        String::from(Lines::from(output))
     }
 }
 
@@ -223,6 +262,62 @@ mod tests {
             let merged = first.clone().merge(second.clone());
 
             assert_eq!(merged, expected, "{first:?} {second:?}");
+        }
+    }
+
+    #[test]
+    fn when_lines_with_ranged_appends_then_returns_each_line_range_then_the_eof_range() {
+        let cases = [
+            (
+                vec![
+                    ("a", Some((0, 1))),
+                    ("b", Some((1, 2))),
+                    ("\n", None),
+                    ("c", Some((2, 3))),
+                ],
+                3,
+                Lines {
+                    lines: vec!["ab".to_owned(), "c".to_owned()],
+                    ranges: vec![Some((0, 2)), Some((2, 3)), Some((3, 4))],
+                },
+            ),
+            (
+                vec![("a", Some((0, 1))), ("\n\n", None), ("b", None)],
+                2,
+                Lines {
+                    lines: vec!["a".to_owned(), String::new(), "b".to_owned()],
+                    ranges: vec![Some((0, 1)), None, None, Some((2, 3))],
+                },
+            ),
+            (
+                vec![("/* a\n b */", Some((0, 1)))],
+                1,
+                Lines {
+                    lines: vec!["/* a".to_owned(), " b */".to_owned()],
+                    ranges: vec![Some((0, 1)), Some((0, 1)), Some((1, 2))],
+                },
+            ),
+            (
+                vec![("a", Some((0, 1))), ("\n", None), (" ", None)],
+                1,
+                Lines {
+                    lines: vec!["a".to_owned()],
+                    ranges: vec![Some((0, 1)), Some((1, 2))],
+                },
+            ),
+        ];
+        for (appends, eof, expected) in cases {
+            let mut output = JavaOutput {
+                eof,
+                ..JavaOutput::default()
+            };
+            for (text, range) in appends.iter().copied() {
+                output.append(text, range);
+            }
+
+            let lines = Lines::from(output);
+
+            assert_eq!(lines, expected, "{appends:?}");
         }
     }
 }
