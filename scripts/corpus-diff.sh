@@ -4,6 +4,7 @@ set -u
 usage="usage: corpus-diff.sh [dev|holdout] [--base <rev>]"
 role=dev
 base_rev=''
+args=("$@")
 while [ $# -gt 0 ]; do
 	case "$1" in
 	dev | holdout) role=$1 ;;
@@ -20,7 +21,7 @@ done
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 mkdir -p out || exit 2
-[ -n "${CORPUS_LOCKED:-}" ] || exec env CORPUS_LOCKED=1 flock out/corpus.lock "$0" "$@"
+[ -n "${CORPUS_LOCKED:-}" ] || exec env CORPUS_LOCKED=1 flock out/corpus.lock "$0" "${args[@]}"
 profile=gjf
 
 scripts/fetch-corpus.sh >/dev/null || exit 2
