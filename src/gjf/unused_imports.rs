@@ -64,18 +64,17 @@ impl Used<'_> {
                 }
             },
         );
-        let (text, parsed) = match markdown.map(Comment::Markdown).or(doc) {
-            None => (String::new(), Ok(())),
-            Some(Comment::Javadoc(content)) => (content.to_owned(), Ok(())),
-            Some(Comment::Markdown(lines)) => (
-                format!("///{}\n", lines.join("\n")),
-                doc_comment_parser::parse(&lines),
-            ),
+        let text = match markdown.map(Comment::Markdown).or(doc) {
+            None => Ok(String::new()),
+            Some(Comment::Javadoc(content)) => Ok(content.to_owned()),
+            Some(Comment::Markdown(lines)) => {
+                doc_comment_parser::parse(&lines).map(|()| format!("///{}\n", lines.join("\n")))
+            }
         };
-        parsed.map_or_else(
-            |thrown| vec![Err(thrown)],
-            |()| references(&text).into_iter().map(Ok).collect(),
-        )
+        match text {
+            Ok(text) => references(&text).into_iter().map(Ok).collect(),
+            Err(thrown) => vec![Err(thrown)],
+        }
     }
 }
 
