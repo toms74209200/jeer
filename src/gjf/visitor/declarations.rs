@@ -386,7 +386,7 @@ impl<'a> Visitor<'a> {
             .iter()
             .any(|item| matches!(item, Item::Member(_)));
         if let Some(package) = &typed.package {
-            self.builder.add(Op::Mark)?;
+            self.mark()?;
             self.package(package)?;
             self.builder.add(FORCED)?;
         }
@@ -403,7 +403,7 @@ impl<'a> Visitor<'a> {
         }
         for (index, item) in emitted {
             let after_first = packaged > 0 || index > 0;
-            self.builder.add(Op::Mark)?;
+            self.mark()?;
             match item {
                 Emitted::Import(keyword, body) => {
                     let after_import =
@@ -443,7 +443,7 @@ impl<'a> Visitor<'a> {
             self.builder.add(CLOSE)?;
             self.builder.add(FORCED)?;
         }
-        self.builder.add(Op::Mark)
+        self.mark()
     }
 
     fn package(&mut self, package: &'a Package) -> Result<(), Unformatted> {
@@ -888,7 +888,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(FORCED)?;
                         self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
                     }
-                    self.builder.add(Op::Mark)?;
+                    self.mark()?;
                     self.typed_enum_constant(constant)?;
                 }
                 let trailing = match constants.len() {
@@ -916,7 +916,7 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(FORCED)?;
                 self.builder.add(Op::BlankLine(BlankLine::No))?;
-                self.builder.add(Op::Mark)?;
+                self.mark()?;
                 self.token(&body.close.token, PLUS_TWO, None)?;
                 self.builder.add(CLOSE)
             }
@@ -1090,7 +1090,7 @@ impl<'a> Visitor<'a> {
         if let Some(blank_line) = blank_line {
             self.builder.add(Op::BlankLine(blank_line))?;
         }
-        self.builder.add(Op::Mark)?;
+        self.mark()?;
         Ok(gets_blank)
     }
 
@@ -1131,16 +1131,7 @@ impl<'a> Visitor<'a> {
                         self.token(&keyword.token, ZERO, None)?;
                         self.builder.add(SPACE)?;
                     }
-                    self.builder.add(OPEN_ZERO)?;
-                    self.builder.add(OPEN_PLUS_TWO)?;
-                    self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
-                    self.builder.add(Op::BlankLine(BlankLine::No))?;
-                    self.typed_statements(&block.statements)?;
-                    self.builder.add(CLOSE)?;
-                    self.builder.add(FORCED)?;
-                    self.builder.add(CLOSE)?;
-                    self.builder.add(Op::BlankLine(BlankLine::No))?;
-                    self.token(&block.close.token, PLUS_TWO, None)?;
+                    self.typed_block(block, Collapse::Never, BlankLine::No, BlankLine::No)?;
                     Ok(Some(gets_blank))
                 }
                 BodyMember::Compact(modifiers, parameters, name, block) => {
@@ -1155,7 +1146,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(FORCED)?;
         self.builder.add(CLOSE)?;
         self.builder.add(FORCED)?;
-        self.builder.add(Op::Mark)
+        self.mark()
     }
 
     fn module_declaration(&mut self, module: &'a Module) -> Result<(), Unformatted> {
@@ -1186,7 +1177,7 @@ impl<'a> Visitor<'a> {
             })?;
         self.builder.add(CLOSE)?;
         self.builder.add(FORCED)?;
-        self.builder.add(Op::Mark)?;
+        self.mark()?;
         self.token(&body.right.token, ZERO, None)
     }
 
@@ -1238,7 +1229,7 @@ impl<'a> Visitor<'a> {
             Some(previous) if previous != kind => BlankLine::Yes,
             Some(_) | None => BlankLine::No,
         };
-        self.builder.add(Op::Mark)?;
+        self.mark()?;
         self.builder.add(Op::BlankLine(blank))?;
         self.builder.add(FORCED)?;
         self.token(&word.token, ZERO, None)?;
@@ -1684,6 +1675,7 @@ impl<'a> Visitor<'a> {
             if index > 0 {
                 self.builder.add(Op::BlankLine(BlankLine::Preserve))?;
             }
+            self.mark()?;
             match statement {
                 BlockStatement::Read(Statement::Class { declaration, .. }) => {
                     self.type_declaration(declaration)?;
@@ -2077,6 +2069,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(FORCED)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(Op::BlankLine(trailing))?;
+                self.mark()?;
                 self.token(&block.close.token, PLUS_TWO, None)
             }
         }
@@ -2167,6 +2160,9 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)?;
         self.builder.add(FORCED)?;
         self.builder.add(Op::BlankLine(BlankLine::No))?;
+        if !switch.block.entries.is_empty() {
+            self.mark()?;
+        }
         self.token(&switch.block.close.token, PLUS_FOUR, None)
     }
 
@@ -2178,6 +2174,7 @@ impl<'a> Visitor<'a> {
             Label::Default(keyword) | Label::Case { keyword, .. } => keyword,
         };
         self.builder.add(Op::Sync(keyword.token.start))?;
+        self.mark()?;
         self.builder.add(FORCED)?;
         match entry {
             Entry::Rule { .. } => self.builder.add(OPEN_PLUS_FOUR)?,
@@ -2682,6 +2679,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)?;
                 self.builder.add(FORCED)?;
                 self.builder.add(Op::BlankLine(BlankLine::No))?;
+                self.mark()?;
             }
         }
         self.token(&block.close.token, PLUS_TWO, None)
@@ -2892,6 +2890,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(CLOSE)?;
                         self.builder.add(FORCED)?;
                         self.builder.add(Op::BlankLine(BlankLine::No))?;
+                        self.mark()?;
                     }
                 }
                 self.token(&block.close.token, PLUS_TWO, None)

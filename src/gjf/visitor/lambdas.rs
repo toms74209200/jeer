@@ -86,7 +86,9 @@ impl<'a> Visitor<'a> {
             Body::Block(block) => {
                 self.builder.add(OPEN_ZERO)?;
                 self.builder.add(SPACE)?;
-                self.typed_block(block, Collapse::Empty, BlankLine::No, BlankLine::No)?;
+                self.in_expression(|visitor| {
+                    visitor.typed_block(block, Collapse::Empty, BlankLine::No, BlankLine::No)
+                })?;
             }
             Body::Expression(expression) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;

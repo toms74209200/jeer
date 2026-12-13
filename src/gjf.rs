@@ -177,6 +177,7 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<Formatted, Unformatted> {
         not_huggable: std::collections::HashSet::new(),
         type_annotations: std::collections::HashSet::new(),
         markdown_positions: std::collections::HashMap::new(),
+        enclosing: visitor::Enclosing::Declaration,
     };
     visitor.compilation_unit(&unit.unit)?;
     let builder::Document {
@@ -6827,6 +6828,7 @@ mod tests {
             not_huggable: std::collections::HashSet::new(),
             type_annotations: std::collections::HashSet::new(),
             markdown_positions: HashMap::new(),
+            enclosing: visitor::Enclosing::Declaration,
         };
 
         let visited = visitor.compilation_unit(&referenced.unit);
@@ -6890,6 +6892,7 @@ mod tests {
                 not_huggable: std::collections::HashSet::new(),
                 type_annotations: std::collections::HashSet::new(),
                 markdown_positions: HashMap::new(),
+                enclosing: visitor::Enclosing::Declaration,
             };
 
             let visited = visitor.compilation_unit(&annotated.unit);
@@ -6958,6 +6961,7 @@ mod tests {
                 not_huggable: std::collections::HashSet::new(),
                 type_annotations: std::collections::HashSet::new(),
                 markdown_positions: HashMap::new(),
+                enclosing: visitor::Enclosing::Declaration,
             };
 
             let visited = visitor.compilation_unit(&top_level.unit);
@@ -7053,6 +7057,7 @@ mod tests {
                 not_huggable: std::collections::HashSet::new(),
                 type_annotations: std::collections::HashSet::new(),
                 markdown_positions: HashMap::new(),
+                enclosing: visitor::Enclosing::Declaration,
             };
 
             let visited = visitor.compilation_unit(&top_level.unit);

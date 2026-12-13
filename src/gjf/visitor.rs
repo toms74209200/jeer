@@ -59,6 +59,12 @@ const FORCED: Op<'static> = Op::Break {
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Enclosing {
+    Declaration,
+    Expression,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
     Vertical,
     Horizontal,
@@ -72,6 +78,7 @@ pub struct Visitor<'a> {
     pub not_huggable: std::collections::HashSet<usize>,
     pub type_annotations: std::collections::HashSet<String>,
     pub markdown_positions: std::collections::HashMap<usize, Marked>,
+    pub enclosing: Enclosing,
 }
 
 pub enum Marked {
@@ -84,6 +91,23 @@ pub enum Marked {
 }
 
 impl<'a> Visitor<'a> {
+    fn mark(&mut self) -> Result<(), Unformatted> {
+        match self.enclosing {
+            Enclosing::Declaration => self.builder.add(Op::Mark),
+            Enclosing::Expression => Ok(()),
+        }
+    }
+
+    fn in_expression(
+        &mut self,
+        visit: impl FnOnce(&mut Self) -> Result<(), Unformatted>,
+    ) -> Result<(), Unformatted> {
+        let enclosing = std::mem::replace(&mut self.enclosing, Enclosing::Expression);
+        let visited = visit(self);
+        self.enclosing = enclosing;
+        visited
+    }
+
     fn token(
         &mut self,
         token: &Token,

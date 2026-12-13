@@ -209,4 +209,131 @@ mod tests {
             assert_eq!(replacements, Some(expected), "{source:?} {ranges:?}");
         }
     }
+
+    #[test]
+    fn when_replacements_with_ranges_inside_members_then_returns_what_gjf_replaces_on_its_inner_regions()
+     {
+        let cases = [
+            (
+                "class A {\n  void f() {\n    int a;\n\n    if (b) {\n      g();\n    }\n  }\n}\n",
+                vec![(31, 32)],
+                vec![((22, 34), "\n    int a;\n")],
+            ),
+            (
+                "class A {\n  void f() {\n    int a;\n\n    if (b) {\n      g();\n    }\n  }\n}\n",
+                vec![(39, 41)],
+                vec![((33, 47), "\n\n    if (b) {")],
+            ),
+            (
+                "class A {\n  void f() {\n    int a;\n\n    if (b) {\n      g();\n    }\n  }\n}\n",
+                vec![(54, 55)],
+                vec![((47, 58), "\n      g();")],
+            ),
+            (
+                "class A {\n  void f() {\n    int a;\n\n    if (b) {\n      g();\n    }\n  }\n}\n",
+                vec![(63, 64)],
+                vec![((58, 64), "\n    }")],
+            ),
+            (
+                "class A {\n  void f() {\n    int a;\n\n    if (b) {\n      g();\n    }\n  }\n}\n",
+                vec![(67, 68)],
+                vec![((64, 68), "\n  }")],
+            ),
+            (
+                "class A {\n  void f() {\n    switch (a) {\n      case 1:\n        g();\n      default:\n    }\n    switch (b) {\n    }\n  }\n}\n",
+                vec![(46, 50)],
+                vec![((39, 53), "\n      case 1:")],
+            ),
+            (
+                "class A {\n  void f() {\n    switch (a) {\n      case 1:\n        g();\n      default:\n    }\n    switch (b) {\n    }\n  }\n}\n",
+                vec![(73, 80)],
+                vec![((66, 81), "\n      default:")],
+            ),
+            (
+                "class A {\n  void f() {\n    switch (a) {\n      case 1:\n        g();\n      default:\n    }\n    switch (b) {\n    }\n  }\n}\n",
+                vec![(86, 87)],
+                vec![((81, 87), "\n    }")],
+            ),
+            (
+                "class A {\n  void f() {\n    switch (a) {\n      case 1:\n        g();\n      default:\n    }\n    switch (b) {\n    }\n  }\n}\n",
+                vec![(109, 110)],
+                vec![((87, 110), "\n    switch (b) {\n    }")],
+            ),
+            (
+                "class A {\n  {\n    g();\n  }\n}\n\nrecord R(int a) {\n  R {\n    g();\n  }\n}\n",
+                vec![(18, 19)],
+                vec![((13, 22), "\n    g();")],
+            ),
+            (
+                "class A {\n  {\n    g();\n  }\n}\n\nrecord R(int a) {\n  R {\n    g();\n  }\n}\n",
+                vec![(25, 26)],
+                vec![((22, 26), "\n  }")],
+            ),
+            (
+                "class A {\n  {\n    g();\n  }\n}\n\nrecord R(int a) {\n  R {\n    g();\n  }\n}\n",
+                vec![(65, 66)],
+                vec![((62, 66), "\n  }")],
+            ),
+            (
+                "class A {\n  Object o =\n      new Object() {\n        int a;\n\n        int b;\n      };\n  int c;\n}\n",
+                vec![(72, 73)],
+                vec![(
+                    (9, 83),
+                    "\n  Object o =\n      new Object() {\n        int a;\n\n        int b;\n      };",
+                )],
+            ),
+            (
+                "class A {\n  Object o =\n      new Object() {\n        int a;\n\n        int b;\n      };\n  int c;\n}\n",
+                vec![(90, 91)],
+                vec![((83, 92), "\n  int c;")],
+            ),
+            (
+                "class A {\n  Runnable r =\n      () -> {\n        g();\n      };\n  int c;\n}\n",
+                vec![(47, 48)],
+                vec![(
+                    (9, 60),
+                    "\n  Runnable r =\n      () -> {\n        g();\n      };",
+                )],
+            ),
+            (
+                "class A {\n  Runnable r =\n      () -> {\n        g();\n      };\n  int c;\n}\n",
+                vec![(67, 68)],
+                vec![((60, 69), "\n  int c;")],
+            ),
+            (
+                "class A {\n  int a =\n      switch (b) {\n        case 1 -> 2;\n        default -> 3;\n      };\n  int c;\n}\n",
+                vec![(68, 75)],
+                vec![(
+                    (9, 90),
+                    "\n  int a =\n      switch (b) {\n        case 1 -> 2;\n        default -> 3;\n      };",
+                )],
+            ),
+            (
+                "class A {\n  int a =\n      switch (b) {\n        case 1 -> 2;\n        default -> 3;\n      };\n  int c;\n}\n",
+                vec![(97, 98)],
+                vec![((90, 99), "\n  int c;")],
+            ),
+            (
+                "class A {\n  Object o =\n      new Object() {\n        enum E {\n          X {\n            int a;\n          }\n        }\n      };\n}\n",
+                vec![(91, 92)],
+                vec![(
+                    (9, 124),
+                    "\n  Object o =\n      new Object() {\n        enum E {\n          X {\n            int a;\n          }\n        }\n      };",
+                )],
+            ),
+        ];
+        for (source, ranges, expected) in cases {
+            let unit = parser::parse(source).ok();
+            let formatted = unit.and_then(|unit| crate::gjf::format_cleaned(source, &unit).ok());
+
+            let replacements =
+                formatted.map(|formatted| formatted.replacements(source, ranges.iter().copied()));
+
+            let expected = expected
+                .into_iter()
+                .map(|(range, text)| (range, text.to_owned()))
+                .collect();
+            assert_eq!(replacements, Some(expected), "{source:?} {ranges:?}");
+        }
+    }
 }

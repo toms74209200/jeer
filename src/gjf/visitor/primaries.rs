@@ -446,7 +446,7 @@ impl<'a> Visitor<'a> {
         self.arguments(&instance.call, PLUS_FOUR, ZERO)?;
         self.builder.add(CLOSE)?;
         if let Some(body) = &instance.body {
-            self.typed_class_body(body)?;
+            self.in_expression(|visitor| visitor.typed_class_body(body))?;
         }
         Ok(())
     }
@@ -583,7 +583,7 @@ impl<'a> Visitor<'a> {
             }
             Primary::Switch(switch) => {
                 self.builder.add(Op::Sync(switch.keyword.token.start))?;
-                self.typed_switch(switch)
+                self.in_expression(|visitor| visitor.typed_switch(switch))
             }
             Primary::Created(creator) => match &creator.created {
                 Created::Class(instance) => {
