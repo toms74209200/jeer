@@ -629,6 +629,182 @@ fn pattern(pattern: &Pattern, decoded: &Translated) -> Result<String, Unprinted>
     }
 }
 
+fn fielded(name: &Lexeme, fields: &[(Lexeme, Lexeme)], decoded: &Translated) -> String {
+    let name = decoded.decoded(name.token.start, name.token.end);
+    fields.iter().fold(name, |printed, (_, field)| {
+        format!(
+            "{printed}.{}",
+            decoded.decoded(field.token.start, field.token.end)
+        )
+    })
+}
+
+fn membered(
+    printed: String,
+    members: &[(Lexeme, (Lexeme, Option<TypeArguments>))],
+    decoded: &Translated,
+) -> Result<String, Unprinted> {
+    match members {
+        [] => Ok(printed),
+        [(_, (name, arguments)), rest @ ..] => membered(
+            argued(
+                format!(
+                    "{printed}.{}",
+                    decoded.decoded(name.token.start, name.token.end)
+                ),
+                arguments.as_ref(),
+                decoded,
+            )?,
+            rest,
+            decoded,
+        ),
+    }
+}
+
+fn qualident(
+    name: &Lexeme,
+    segments: &[(Lexeme, Segment)],
+    end: Option<&End>,
+    decoded: &Translated,
+) -> Result<String, Unprinted> {
+    let selected = segments.iter().fold(
+        decoded.decoded(name.token.start, name.token.end),
+        |printed, (_, segment)| match segment {
+            Segment::Field(field) | Segment::Typed(_, field) => format!(
+                "{printed}.{}",
+                decoded.decoded(field.token.start, field.token.end)
+            ),
+        },
+    );
+    match end {
+        None => Ok(selected),
+        Some(End::Call(call)) => applied(selected, call, assigned, decoded),
+        Some(End::Dotted(_, qualified)) => match qualified.as_ref() {
+            Qualified::Invoked(Invoked {
+                arguments,
+                name,
+                call,
+            }) => applied(
+                format!(
+                    "{selected}.{}{}",
+                    explicit(arguments.as_ref(), decoded)?,
+                    decoded.decoded(name.token.start, name.token.end)
+                ),
+                call,
+                assigned,
+                decoded,
+            ),
+            Qualified::This(this) | Qualified::Class(this) => Ok(format!(
+                "{selected}.{}",
+                decoded.decoded(this.token.start, this.token.end)
+            )),
+            Qualified::Created(inner) => created(selected, inner, decoded),
+            Qualified::Super(keyword, suffix) => supered(
+                format!(
+                    "{selected}.{}",
+                    decoded.decoded(keyword.token.start, keyword.token.end)
+                ),
+                suffix,
+                decoded,
+            ),
+        },
+        Some(End::Index(Index { index, .. })) => {
+            assigned(index, NO_PREC, decoded).map(|index| format!("{selected}[{index}]"))
+        }
+    }
+}
+
+fn head(head: &Head, decoded: &Translated) -> Result<String, Unprinted> {
+    match head {
+        Head::Literal(Constant::Logged(_)) => Ok("(ERROR)".to_owned()),
+        Head::Literal(Constant::Floating(_, value)) => Ok(floating::printed(*value)),
+        Head::Literal(Constant::Integral(_, value)) | Head::Negative(_, Negated(_, value)) => {
+            Ok(match value {
+                Integral::Int(value) => value.to_string(),
+                Integral::Long(value) => format!("{value}L"),
+            })
+        }
+        Head::Literal(literal) => match literal.token.kind {
+            TokenKind::True => Ok("true".to_owned()),
+            TokenKind::False => Ok("false".to_owned()),
+            TokenKind::Null => Ok("null".to_owned()),
+            TokenKind::CharLiteral => Ok(format!("'{}'", quoted(literal, decoded))),
+            _ => Ok(format!("\"{}\"", quoted(literal, decoded))),
+        },
+        Head::This(this, None) => Ok(decoded.decoded(this.token.start, this.token.end)),
+        Head::This(this, Some(call)) => applied(
+            decoded.decoded(this.token.start, this.token.end),
+            call,
+            assigned,
+            decoded,
+        ),
+        Head::Super(keyword, suffix) => supered(
+            decoded.decoded(keyword.token.start, keyword.token.end),
+            suffix,
+            decoded,
+        ),
+        Head::Created(creator) => creation(creator, decoded),
+        Head::Switch(switch) => assigned(&switch.selector.expression, NO_PREC, decoded)
+            .map(|selector| format!("switch ({selector}) {{\n")),
+        Head::Invocation {
+            arguments,
+            keyword,
+            call,
+        } => applied(
+            format!(
+                "{}{}",
+                explicit(Some(arguments), decoded)?,
+                decoded.decoded(keyword.token.start, keyword.token.end)
+            ),
+            call,
+            assigned,
+            decoded,
+        ),
+    }
+}
+
+fn lambda(lambda: &Lambda, decoded: &Translated) -> Result<String, Unprinted> {
+    let Lambda {
+        parameters, body, ..
+    } = lambda;
+    let named = |name: &Lexeme| match name.token.kind {
+        TokenKind::Keyword(Keyword::Underscore) => String::new(),
+        _ => decoded.decoded(name.token.start, name.token.end),
+    };
+    let parameters = match parameters {
+        Parameters::Single(name) => Ok(named(name)),
+        Parameters::Implicit(Enclosed {
+            listed: (first, others),
+            ..
+        }) => Ok(std::iter::once(first)
+            .chain(others.iter().map(|(_, parameter)| parameter))
+            .map(|Implicit { name }| match name {
+                None => "<error>".to_owned(),
+                Some(name) => named(name),
+            })
+            .collect::<Vec<String>>()
+            .join(",")),
+        Parameters::Explicit(declarations) => match Option::from(declarations.as_ref()) {
+            None => Ok(String::new()),
+            Some((Kind::Var, (first, others))) => std::iter::once(first)
+                .chain(others.iter().map(|(_, parameter)| parameter))
+                .map(|Explicit { name, .. }| name.as_ref().map(named).ok_or(Unprinted))
+                .collect::<Result<Vec<String>, Unprinted>>()
+                .map(|names| names.join(",")),
+            Some((Kind::Explicit | Kind::Implicit, (first, others))) => std::iter::once(first)
+                .chain(others.iter().map(|(_, parameter)| parameter))
+                .map(|parameter| declaration(parameter, decoded))
+                .collect::<Result<Vec<String>, Unprinted>>()
+                .map(|parameters| parameters.join(", ")),
+        },
+    }?;
+    let body = match body {
+        Body::Block(_) => Ok("{\n".to_owned()),
+        Body::Expression(expression) => assigned(expression, NO_PREC, decoded),
+    }?;
+    Ok(format!("({parameters})->{body}"))
+}
+
 fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted> {
     match operand {
         Operand::Prefix(operator, read) => self::operand(read, decoded).map(|read| {
@@ -695,66 +871,14 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
         },
         Operand::Named(named) => {
             let names::Named { name, read, rest } = named.as_ref();
-            let fielded = |fields: &[(Lexeme, Lexeme)]| {
-                fields.iter().fold(
-                    decoded.decoded(name.token.start, name.token.end),
-                    |printed, (_, field)| {
-                        format!(
-                            "{printed}.{}",
-                            decoded.decoded(field.token.start, field.token.end)
-                        )
-                    },
-                )
-            };
             match read {
                 Read::Qualified(Qualident { segments, end }) => {
-                    let selected = segments.iter().fold(
-                        decoded.decoded(name.token.start, name.token.end),
-                        |printed, (_, segment)| match segment {
-                            Segment::Field(field) | Segment::Typed(_, field) => format!(
-                                "{printed}.{}",
-                                decoded.decoded(field.token.start, field.token.end)
-                            ),
-                        },
-                    );
-                    match end {
-                        None => Ok(selected),
-                        Some(End::Call(call)) => applied(selected, call, assigned, decoded),
-                        Some(End::Dotted(_, qualified)) => match qualified.as_ref() {
-                            Qualified::Invoked(Invoked {
-                                arguments,
-                                name,
-                                call,
-                            }) => applied(
-                                format!(
-                                    "{selected}.{}{}",
-                                    explicit(arguments.as_ref(), decoded)?,
-                                    decoded.decoded(name.token.start, name.token.end)
-                                ),
-                                call,
-                                assigned,
-                                decoded,
-                            ),
-                            Qualified::This(this) | Qualified::Class(this) => Ok(format!(
-                                "{selected}.{}",
-                                decoded.decoded(this.token.start, this.token.end)
-                            )),
-                            Qualified::Created(inner) => created(selected, inner, decoded),
-                            Qualified::Super(keyword, suffix) => supered(
-                                format!(
-                                    "{selected}.{}",
-                                    decoded.decoded(keyword.token.start, keyword.token.end)
-                                ),
-                                suffix,
-                                decoded,
-                            ),
-                        },
-                        Some(End::Index(Index { index, .. })) => assigned(index, NO_PREC, decoded)
-                            .map(|index| format!("{selected}[{index}]")),
-                    }
+                    qualident(name, segments, end.as_ref(), decoded)
                 }
-                Read::ClassLiteral { fields, .. } => Ok(format!("{}.class", fielded(fields))),
-                Read::Referenced { fields } => Ok(fielded(fields)),
+                Read::ClassLiteral { fields, .. } => {
+                    Ok(format!("{}.class", fielded(name, fields, decoded)))
+                }
+                Read::Referenced { fields } => Ok(fielded(name, fields, decoded)),
                 Read::Typed {
                     fields,
                     typed:
@@ -765,7 +889,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                         }),
                 } => Ok(format!(
                     "{}{}.class",
-                    fielded(fields),
+                    fielded(name, fields, decoded),
                     "[]".repeat(dimensions.len() + 1)
                 )),
                 Read::Typed {
@@ -778,7 +902,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                         }),
                 } => Ok(format!(
                     "{}{}{}",
-                    fielded(fields),
+                    fielded(name, fields, decoded),
                     bracketed(std::slice::from_ref(first), decoded)?,
                     bracketed(dimensions, decoded)?
                 )),
@@ -792,111 +916,21 @@ fn operand(operand: &Operand, decoded: &Translated) -> Result<String, Unprinted>
                         }),
                 } => Ok(format!(
                     "{}{}",
-                    members.iter().try_fold(
-                        argued(fielded(fields), Some(arguments), decoded)?,
-                        |printed, (_, (name, arguments))| argued(
-                            format!(
-                                "{printed}.{}",
-                                decoded.decoded(name.token.start, name.token.end)
-                            ),
-                            arguments.as_ref(),
-                            decoded,
-                        ),
+                    membered(
+                        argued(fielded(name, fields, decoded), Some(arguments), decoded)?,
+                        members,
+                        decoded
                     )?,
                     bracketed(dimensions, decoded)?
                 )),
             }
             .and_then(|printed| selected(printed, rest, decoded))
         }
-        Operand::Headed(head, rest) => match head.as_ref() {
-            Head::Literal(Constant::Logged(_)) => Ok("(ERROR)".to_owned()),
-            Head::Literal(Constant::Floating(_, value)) => Ok(floating::printed(*value)),
-            Head::Literal(Constant::Integral(_, value)) | Head::Negative(_, Negated(_, value)) => {
-                Ok(match value {
-                    Integral::Int(value) => value.to_string(),
-                    Integral::Long(value) => format!("{value}L"),
-                })
-            }
-            Head::Literal(literal) => match literal.token.kind {
-                TokenKind::True => Ok("true".to_owned()),
-                TokenKind::False => Ok("false".to_owned()),
-                TokenKind::Null => Ok("null".to_owned()),
-                TokenKind::CharLiteral => Ok(format!("'{}'", quoted(literal, decoded))),
-                _ => Ok(format!("\"{}\"", quoted(literal, decoded))),
-            },
-            Head::This(this, None) => Ok(decoded.decoded(this.token.start, this.token.end)),
-            Head::This(this, Some(call)) => applied(
-                decoded.decoded(this.token.start, this.token.end),
-                call,
-                assigned,
-                decoded,
-            ),
-            Head::Super(keyword, suffix) => supered(
-                decoded.decoded(keyword.token.start, keyword.token.end),
-                suffix,
-                decoded,
-            ),
-            Head::Created(creator) => creation(creator, decoded),
-            Head::Switch(switch) => assigned(&switch.selector.expression, NO_PREC, decoded)
-                .map(|selector| format!("switch ({selector}) {{\n")),
-            Head::Invocation {
-                arguments,
-                keyword,
-                call,
-            } => applied(
-                format!(
-                    "{}{}",
-                    explicit(Some(arguments), decoded)?,
-                    decoded.decoded(keyword.token.start, keyword.token.end)
-                ),
-                call,
-                assigned,
-                decoded,
-            ),
+        Operand::Headed(head, rest) => {
+            self::head(head, decoded).and_then(|printed| selected(printed, rest, decoded))
         }
-        .and_then(|printed| selected(printed, rest, decoded)),
         Operand::Lambda(lambda, rest) => {
-            let Lambda {
-                parameters, body, ..
-            } = lambda.as_ref();
-            let named = |name: &Lexeme| match name.token.kind {
-                TokenKind::Keyword(Keyword::Underscore) => String::new(),
-                _ => decoded.decoded(name.token.start, name.token.end),
-            };
-            let parameters = match parameters {
-                Parameters::Single(name) => Ok(named(name)),
-                Parameters::Implicit(Enclosed {
-                    listed: (first, others),
-                    ..
-                }) => Ok(std::iter::once(first)
-                    .chain(others.iter().map(|(_, parameter)| parameter))
-                    .map(|Implicit { name }| match name {
-                        None => "<error>".to_owned(),
-                        Some(name) => named(name),
-                    })
-                    .collect::<Vec<String>>()
-                    .join(",")),
-                Parameters::Explicit(declarations) => match Option::from(declarations.as_ref()) {
-                    None => Ok(String::new()),
-                    Some((Kind::Var, (first, others))) => std::iter::once(first)
-                        .chain(others.iter().map(|(_, parameter)| parameter))
-                        .map(|Explicit { name, .. }| name.as_ref().map(named).ok_or(Unprinted))
-                        .collect::<Result<Vec<String>, Unprinted>>()
-                        .map(|names| names.join(",")),
-                    Some((Kind::Explicit | Kind::Implicit, (first, others))) => {
-                        std::iter::once(first)
-                            .chain(others.iter().map(|(_, parameter)| parameter))
-                            .map(|parameter| declaration(parameter, decoded))
-                            .collect::<Result<Vec<String>, Unprinted>>()
-                            .map(|parameters| parameters.join(", "))
-                    }
-                },
-            }?;
-            let body = match body {
-                Body::Block(_) => Ok("{\n".to_owned()),
-                Body::Expression(expression) => assigned(expression, NO_PREC, decoded),
-            }?;
-            selected(format!("({parameters})->{body}"), rest, decoded)
+            self::lambda(lambda, decoded).and_then(|printed| selected(printed, rest, decoded))
         }
         _ => Err(Unprinted),
     }
