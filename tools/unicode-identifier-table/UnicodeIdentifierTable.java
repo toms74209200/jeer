@@ -24,5 +24,7 @@ public class UnicodeIdentifierTable {
         ranges("PART", Character::isUnicodeIdentifierPart);
         System.out.println();
         ranges("JAVA_START", Character::isJavaIdentifierStart);
+        System.out.println();
+        ranges("JAVA_PART", Character::isJavaIdentifierPart);
     }
 }
