@@ -1,0 +1,3 @@
+/// {@systemProperty a
+/// -	}
+class A {}
