@@ -6,7 +6,7 @@ use crate::lexer::token::Token;
 use crate::parser::creators::{Created, Inner, Instance};
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::modifiers::Annotation;
-use crate::parser::pretty::{Printing, Unprinted};
+use crate::parser::pretty::Printing;
 use crate::parser::selectors::{
     Call, ClassLiteral, Dotted, End, Index, Invoked, Qualified, Reference, Rest, Segment, Select,
     SuperSuffix,
@@ -495,21 +495,17 @@ impl<'a> Visitor<'a> {
                     (Leader::Annotated(annotated), Some(_), _, _) => {
                         self.builder.add(Op::Sync(opening.start))?;
                         let decoded = self.decoded;
-                        let select = annotated.class.iter().try_fold(
+                        let select = annotated.class.iter().fold(
                             decoded.decoded(annotated.name.start, annotated.name.end),
                             |selected, (_, (annotations, name))| {
-                                annotations
-                                    .iter()
-                                    .try_fold(format!("{selected}."), |printed, annotation| {
-                                        String::try_from(Printing(annotation, decoded))
-                                            .map(|annotation| format!("{printed}{annotation} "))
-                                            .map_err(|Unprinted| Unformatted::Deferred)
-                                    })
-                                    .map(|printed| {
-                                        printed + &decoded.decoded(name.token.start, name.token.end)
-                                    })
+                                annotations.iter().fold(
+                                    format!("{selected}."),
+                                    |printed, annotation| {
+                                        format!("{printed}{} ", Printing(annotation, decoded))
+                                    },
+                                ) + &decoded.decoded(name.token.start, name.token.end)
                             },
-                        )?;
+                        );
                         Err(Unformatted::Rejected {
                             offset: self.builder.input_position,
                             message: format!(
