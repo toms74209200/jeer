@@ -471,54 +471,66 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn index(&mut self) -> Result<(), Thrown> {
+    fn quoted_string(&mut self) -> Option<()> {
+        let string = self.buf.get(self.bp + 1..).unwrap_or_default();
+        let stop = string
+            .iter()
+            .scan(false, |crossed, &c| {
+                *crossed = *crossed || c == NEWLINE;
+                Some((*crossed, c))
+            })
+            .enumerate()
+            .find(|&(_, (crossed, c))| c == QUOTE || c == AT && crossed);
+        match stop {
+            Some((at, (_, QUOTE))) => {
+                self.newline = false;
+                self.advance(2 + at);
+                Some(())
+            }
+            Some((at, _)) => {
+                self.advance(1 + at);
+                None
+            }
+            None => {
+                self.bp = self.buf.len();
+                None
+            }
+        }
+    }
+
+    fn inline_word(&mut self) -> Option<()> {
         let rest = self.buf.get(self.bp..).unwrap_or_default();
-        let term = match rest.split_first() {
-            None | Some((&CLOSE_BRACE, _)) => None,
-            Some((&AT, _)) if self.newline => None,
-            Some((&QUOTE, string)) => {
-                let stop = string
-                    .iter()
-                    .scan(false, |crossed, &c| {
-                        *crossed = *crossed || c == NEWLINE;
-                        Some((*crossed, c))
-                    })
-                    .enumerate()
-                    .find(|&(_, (crossed, c))| c == QUOTE || c == AT && crossed);
-                match stop {
-                    Some((at, (_, QUOTE))) => Some(2 + at),
-                    Some((at, _)) => {
-                        self.advance(1 + at);
-                        None
-                    }
-                    None => {
-                        self.bp = self.buf.len();
-                        None
-                    }
-                }
+        let stop = rest
+            .iter()
+            .scan(0usize, |depth, &c| {
+                let at = *depth;
+                *depth = match c {
+                    OPEN_BRACE => at + 1,
+                    CLOSE_BRACE => at.saturating_sub(1),
+                    _ => at,
+                };
+                Some((at, c))
+            })
+            .position(|(depth, c)| {
+                matches!(c, NEWLINE | FORM_FEED | SPACE | TAB) || c == CLOSE_BRACE && depth == 0
+            });
+        match rest.first() {
+            Some(&AT) if self.newline => None,
+            _ => {
+                self.newline = false;
+                self.advance(stop.unwrap_or(rest.len()));
+                Some(())
             }
-            Some(_) => {
-                let stop = rest
-                    .iter()
-                    .scan(0usize, |depth, &c| {
-                        let at = *depth;
-                        *depth = match c {
-                            OPEN_BRACE => at + 1,
-                            CLOSE_BRACE => at.saturating_sub(1),
-                            _ => at,
-                        };
-                        Some((at, c))
-                    })
-                    .position(|(depth, c)| {
-                        matches!(c, NEWLINE | FORM_FEED | SPACE | TAB)
-                            || c == CLOSE_BRACE && depth == 0
-                    });
-                Some(stop.unwrap_or(rest.len()))
-            }
+        }
+    }
+
+    fn index(&mut self) -> Result<(), Thrown> {
+        let term = match self.buf.get(self.bp) {
+            None | Some(&CLOSE_BRACE) => None,
+            Some(&QUOTE) => self.quoted_string(),
+            Some(_) => self.inline_word(),
         };
-        if let Some(length) = term {
-            self.newline = false;
-            self.advance(length);
+        if term.is_some() {
             self.skip_whitespace();
             match self.buf.get(self.bp) {
                 Some(&CLOSE_BRACE) => self.advance(1),
