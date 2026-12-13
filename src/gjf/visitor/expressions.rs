@@ -540,75 +540,98 @@ impl<'a> Visitor<'a> {
         if let Some(head) = head {
             #[derive(Clone, Copy)]
             enum Opening<'n> {
-                Anonymous,
+                Anonymous(&'n Token),
                 Bodyless(&'n selectors::Call),
                 Plain,
             }
-            let opening = match &head {
-                Head::Primary(
-                    Primary::Created(Creator {
-                        created: Created::Class(Instance { body: Some(_), .. }),
-                        ..
-                    }),
-                    ..,
-                )
-                | Head::Enclosed(
-                    Enclosed {
-                        inner:
-                            Inner {
-                                instance: Instance { body: Some(_), .. },
-                                ..
-                            },
-                        ..
-                    },
-                    ..,
-                ) => Opening::Anonymous,
-                Head::Primary(
-                    Primary::Created(Creator {
-                        created:
-                            Created::Class(Instance {
-                                body: None, call, ..
-                            }),
-                        ..
-                    }),
-                    _,
-                )
-                | Head::Enclosed(
-                    Enclosed {
-                        inner:
-                            Inner {
-                                instance:
-                                    Instance {
-                                        body: None, call, ..
-                                    },
-                                ..
-                            },
-                        ..
-                    },
+            let opening = match (&head, links.first()) {
+                (
+                    Head::Primary(
+                        Primary::Created(Creator {
+                            created: Created::Class(Instance { body: Some(_), .. }),
+                            ..
+                        }),
+                        indices,
+                    )
+                    | Head::Enclosed(
+                        Enclosed {
+                            inner:
+                                Inner {
+                                    instance: Instance { body: Some(_), .. },
+                                    ..
+                                },
+                            ..
+                        },
+                        indices,
+                    ),
+                    Some(Link { dot: Some(dot), .. }),
+                ) if indices.is_empty() => Opening::Anonymous(dot),
+                (
+                    Head::Primary(
+                        Primary::Created(Creator {
+                            created:
+                                Created::Class(Instance {
+                                    body: None, call, ..
+                                }),
+                            ..
+                        }),
+                        _,
+                    )
+                    | Head::Enclosed(
+                        Enclosed {
+                            inner:
+                                Inner {
+                                    instance:
+                                        Instance {
+                                            body: None, call, ..
+                                        },
+                                    ..
+                                },
+                            ..
+                        },
+                        _,
+                    ),
                     _,
                 ) => Opening::Bodyless(call),
-                Head::Primary(
-                    Primary::Created(Creator {
-                        created: Created::Initialized { .. } | Created::Sized { .. },
-                        ..
-                    })
-                    | Primary::Literal(_)
-                    | Primary::Negative(..)
-                    | Primary::Switch(_)
-                    | Primary::SuperReference(..)
-                    | Primary::Parenthesized(_)
-                    | Primary::Lambda(_)
-                    | Primary::Type(_)
-                    | Primary::Annotated(_)
-                    | Primary::Declared(_),
-                    ..,
-                )
-                | Head::Reference(..)
-                | Head::Declared(..)
-                | Head::Parameterized(_) => Opening::Plain,
+                (
+                    Head::Primary(
+                        Primary::Created(Creator {
+                            created:
+                                Created::Class(Instance { body: Some(_), .. })
+                                | Created::Initialized { .. }
+                                | Created::Sized { .. },
+                            ..
+                        })
+                        | Primary::Literal(_)
+                        | Primary::Negative(..)
+                        | Primary::Switch(_)
+                        | Primary::SuperReference(..)
+                        | Primary::Parenthesized(_)
+                        | Primary::Lambda(_)
+                        | Primary::Type(_)
+                        | Primary::Annotated(_)
+                        | Primary::Declared(_),
+                        ..,
+                    )
+                    | Head::Enclosed(
+                        Enclosed {
+                            inner:
+                                Inner {
+                                    instance: Instance { body: Some(_), .. },
+                                    ..
+                                },
+                            ..
+                        },
+                        _,
+                    )
+                    | Head::Reference(..)
+                    | Head::Declared(..)
+                    | Head::Parameterized(_),
+                    _,
+                ) => Opening::Plain,
             };
             match opening {
-                Opening::Anonymous => self.builder.add(OPEN_ZERO)?,
+                Opening::Anonymous(_) => self.builder.add(OPEN_ZERO)?,
                 Opening::Bodyless(call) => {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     if !links.is_empty() {
@@ -642,12 +665,7 @@ impl<'a> Visitor<'a> {
                 }
             };
             match opening {
-                Opening::Anonymous => {
-                    let Some(dot) = links.first().and_then(|link| link.dot) else {
-                        return Err(Unformatted::Deferred);
-                    };
-                    self.token(dot, ZERO, None)?;
-                }
+                Opening::Anonymous(dot) => self.token(dot, ZERO, None)?,
                 Opening::Bodyless(..) | Opening::Plain => {
                     self.builder.add(BREAK)?;
                     need_dot = true;

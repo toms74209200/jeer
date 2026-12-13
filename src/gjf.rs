@@ -1341,6 +1341,12 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-anonymous-chain-head/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-anonymous-indexed-chain-head/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-anonymous-indexed-chain-head/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/javadoc-simple/input.java"),
                 include_str!("../tests/fixtures/gjf/javadoc-simple/expected.java"),
             ),
