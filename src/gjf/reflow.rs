@@ -12,7 +12,7 @@ const COLUMN_LIMIT: usize = 100;
 
 const PLUS: TokenKind = TokenKind::Punct(Punct::Plus);
 
-type Replacement = ((usize, usize), String);
+pub type Replacement = ((usize, usize), String);
 
 fn literal(operand: &Operand) -> Option<(&Lexeme, &[Rest])> {
     match operand {
@@ -286,19 +286,23 @@ pub fn folded(input: &str, unit: &Unit) -> Vec<String> {
         .collect()
 }
 
-pub fn wrap(input: &str, unit: &CompilationUnit) -> String {
+pub fn wrap(input: &str, unit: &CompilationUnit) -> Vec<Replacement> {
     let computed = unit.walk(&Long { input });
-    let mut replacements: Vec<((usize, usize), String)> = Vec::new();
+    let mut replacements: Vec<Replacement> = Vec::new();
     for (range, text) in computed {
         replacements.retain(|(existing, _)| *existing != range);
         replacements.push((range, text));
     }
-    replacements.sort_by_key(|((start, _), _)| std::cmp::Reverse(*start));
-    let mut output = input.to_owned();
-    for ((start, end), text) in replacements {
-        output.replace_range(start..end, &text);
-    }
-    output
+    replacements.sort_by_key(|((start, _), _)| *start);
+    replacements
+}
+
+pub fn apply(input: &str, replacements: &[Replacement]) -> String {
+    let (output, cursor) = replacements.iter().fold(
+        (String::new(), 0),
+        |(output, cursor), ((start, end), text)| (output + &input[cursor..*start] + text, *end),
+    );
+    output + &input[cursor..]
 }
 
 fn split_points(chars: &[char]) -> Vec<usize> {
@@ -672,6 +676,24 @@ mod tests {
             let tokens = folded(&source, &unit);
 
             assert_eq!(tokens, expected, "{expression}");
+        }
+    }
+
+    #[test]
+    fn when_apply_with_sorted_replacements_then_returns_the_text_with_each_range_replaced() {
+        let cases: [(&str, Vec<super::Replacement>, &str); 3] = [
+            ("abcdef", vec![], "abcdef"),
+            (
+                "abcdef",
+                vec![((1, 3), "X".to_owned()), ((4, 4), "Y".to_owned())],
+                "aXdYef",
+            ),
+            ("abc", vec![((0, 3), String::new())], ""),
+        ];
+        for (input, replacements, expected) in cases {
+            let applied = super::apply(input, &replacements);
+
+            assert_eq!(applied, expected, "{input:?} {replacements:?}");
         }
     }
 }

@@ -48,6 +48,31 @@ impl Tok {
     }
 }
 
+impl Token {
+    pub fn first(&self) -> (usize, &Tok) {
+        match self
+            .before
+            .iter()
+            .find_map(|tok| tok.index().map(|index| (index, tok)))
+        {
+            Some(first) => first,
+            None => (self.index, &self.tok),
+        }
+    }
+
+    pub fn last(&self) -> (usize, &Tok) {
+        match self
+            .after
+            .iter()
+            .rev()
+            .find_map(|tok| tok.index().map(|index| (index, tok)))
+        {
+            Some(last) => last,
+            None => (self.index, &self.tok),
+        }
+    }
+}
+
 impl Input {
     pub fn pieces(&self, token: &LexToken) -> (&Token, &[Token]) {
         let from = self
@@ -488,6 +513,32 @@ mod tests {
             let input = build(source, &tokens);
 
             assert_eq!(input.line_ranges, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_first_and_last_with_comments_around_a_token_then_returns_its_outermost_numbered_toks() {
+        let cases = [
+            ("a b", (0, "a"), (0, "a")),
+            ("/* c */ a // d\nb", (0, "/* c */"), (2, "// d")),
+            ("a /* c */ b", (0, "a"), (1, "/* c */")),
+        ];
+        for (source, first, last) in cases {
+            let tokens = lexer::scan(source)
+                .map(|lexed| lexed.tokens)
+                .unwrap_or_default();
+            let input = build(source, &tokens);
+
+            let ends = input.tokens.first().map(|token| {
+                let (first_index, first_tok) = token.first();
+                let (last_index, last_tok) = token.last();
+                (
+                    (first_index, first_tok.text.as_str()),
+                    (last_index, last_tok.text.as_str()),
+                )
+            });
+
+            assert_eq!(ends, Some((first, last)), "{source:?}");
         }
     }
 }

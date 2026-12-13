@@ -47,7 +47,7 @@ pub struct Group {
 
 pub type Range = Option<(usize, usize)>;
 
-fn union(a: Range, b: Range) -> Range {
+pub(super) fn union(a: Range, b: Range) -> Range {
     match (a, b) {
         (Some((low, high)), Some((other_low, other_high))) => {
             Some((low.min(other_low), high.max(other_high)))

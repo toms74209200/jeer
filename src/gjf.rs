@@ -6,6 +6,7 @@ pub mod imports;
 pub mod input;
 pub mod javadoc;
 pub mod output;
+pub mod partial;
 pub mod reflow;
 pub mod unused_imports;
 pub mod visitor;
@@ -15,7 +16,8 @@ use std::collections::HashMap;
 
 use builder::{Builder, Unformatted};
 use input::{CommentKind, TokKind};
-use output::{JavaOutput, Pending};
+use output::{JavaOutput, Lines, Pending};
+use partial::Formatted;
 use visitor::Visitor;
 
 use crate::parser::{self, Unit};
@@ -79,17 +81,31 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
     if !too_long {
         return Ok(text.to_owned());
     }
-    let unit = parser::parse(text).map_err(|error| {
-        Unformatted::RejectedAt(Rejection::from(Located::at(text, Rejection::from(error))))
-    })?;
-    let wrapped = reflow::wrap(text, &unit.unit);
-    if wrapped == text {
-        return Ok(wrapped);
+    let parsed = |text: &str| {
+        parser::parse(text).map_err(|error| {
+            Unformatted::RejectedAt(Rejection::from(Located::at(text, Rejection::from(error))))
+        })
+    };
+    let unit = parsed(text)?;
+    let replacements = reflow::wrap(text, &unit.unit);
+    if replacements.is_empty() {
+        return Ok(text.to_owned());
     }
-    let reformatted = format(text, &unit)?;
-    if reformatted != text {
-        return Err(Unformatted::Deferred);
-    }
+    let ranges = replacements.iter().map(|(range, _)| *range);
+    let first_pass = reflow::apply(
+        text,
+        &format_cleaned(text, &unit)?.replacements(text, ranges),
+    );
+    let (input, unit, replacements) = match first_pass == text {
+        true => (first_pass, unit, replacements),
+        false => {
+            let reparsed = parsed(&first_pass)?;
+            let replacements = reflow::wrap(&first_pass, &reparsed.unit);
+            (first_pass, reparsed, replacements)
+        }
+    };
+    let text = input.as_str();
+    let wrapped = reflow::apply(text, &replacements);
     let reparsed = parser::parse(&wrapped).map_err(|error| {
         let Rejection { position, message } = Rejection::from(error);
         let diagnostic = Located::at(
@@ -118,7 +134,7 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
 fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
     let cleaned = cleanups::reorder_modifiers(&cleanups::ast_cleanups(source, unit))?;
     match cleaned == source {
-        true => format_cleaned(source, unit),
+        true => format_cleaned(source, unit).map(|formatted| String::from(formatted.lines)),
         false => {
             let in_cleaned = |rejection: Rejection| {
                 Unformatted::RejectedAt(Rejection::from(Located::at(&cleaned, rejection)))
@@ -134,19 +150,18 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
                         Unformatted::Deferred | Unformatted::RejectedAt { .. } => error,
                     })
                 })
+                .map(|formatted| String::from(formatted.lines))
         }
     }
 }
 
-fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
+fn format_cleaned(source: &str, unit: &Unit) -> Result<Formatted, Unformatted> {
     let input = input::build(source, &unit.tokens());
-    let comments = input
+    let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = input
         .tokens
         .iter()
         .chain([&input.eof])
-        .flat_map(|token| token.before.iter().chain(&token.after));
-    let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = comments
-        .clone()
+        .flat_map(|token| token.before.iter().chain(&token.after))
         .filter(|tok| matches!(tok.kind, TokKind::Comment(CommentKind::Doc, _)))
         .filter_map(|tok| {
             let text = javadoc::text::classic_comment_text(&tok.text);
@@ -164,7 +179,11 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
         markdown_positions: std::collections::HashMap::new(),
     };
     visitor.compilation_unit(&unit.unit)?;
-    let (doc, blank_lines) = visitor.builder.build()?;
+    let builder::Document {
+        doc,
+        blank_lines,
+        regions,
+    } = visitor.builder.build()?;
     let markdown = visitor.markdown_positions;
     let rewrite = |text: &str, position: usize, max_width: usize, column: usize| {
         let formatted = javadocs.get(text).map(|tokens| {
@@ -199,9 +218,14 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
         blank_lines,
         taken: layout.taken.clone(),
         pending: Pending::default(),
+        eof: input.eof.index,
     };
     layout.replay(&mut output);
-    Ok(String::from(output))
+    Ok(Formatted {
+        lines: Lines::from(output),
+        input,
+        regions,
+    })
 }
 
 #[cfg(test)]
@@ -3766,6 +3790,26 @@ mod tests {
                 include_str!("../tests/fixtures/gjf-reflow/reflow-literal-positions/input.java"),
                 include_str!("../tests/fixtures/gjf-reflow/reflow-literal-positions/expected.java"),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reflow-first-pass-outside-ranges/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reflow-first-pass-outside-ranges/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reflow-first-pass-changes-input/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reflow-first-pass-changes-input/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf-reflow/reflow-module-annotation/input.java"),
+                include_str!("../tests/fixtures/gjf-reflow/reflow-module-annotation/expected.java"),
+            ),
         ];
         let reflowing = step(Options {
             reflow_long_strings: true,
@@ -3792,21 +3836,6 @@ mod tests {
 
         let expected = "class A {\n  String a =\n      prefix()\n          + \"A string after a call, long enough that the concatenation passes the limit of one\"\n          + \" hundred columns.\";\n  String b =\n      \"A first literal that is long enough on its own to pass the column limit of one hundred, \"\n          + \"and more\";\n  String c =\n      \"Line one of a message that has escapes\\n\"\n          + \"line two\\r\\n\"\n          + \"line three\\tand a tab, also a backslash \\\\ in it, long.\";\n  String f =\n      \"A first literal that is long enough on its own to pass the column limit of one hundred\"\n          + \" columns, and more\";\n  String g =\n      \"The first line of a long message that has to be wrapped to stay inside the limit\\n\"\n          + \" and a second literal that starts with a space, long enough to pass the limit.\";\n  String h =\n      \" A literal that starts with a space and is long enough to pass the limit of one hundred\"\n          + \" columns.\";\n  String i =\n      \"A literal of many words that is long enough to pass the limit of one hundred columns by a\"\n          + \" lotSuffix\";\n  String j =\n      \"A long message that ends with a newline escape and passes the limit of one hundred\"\n          + \" columns.\\n\";\n  String d =\n      \"Two  spaces  between  words  in  a  string  that  is  long  enough  to  pass  the  column \"\n          + \" limit  here.\";\n  int e =\n      \"A receiver literal that is long enough to pass the column limit of one hundred columns by far\"\n          .length();\n}\n";
         assert_eq!(twice, Ok(expected.to_owned()));
-    }
-
-    #[test]
-    fn when_step_with_reflow_where_google_java_format_wraps_otherwise_then_returns_the_input() {
-        let cases = [
-            "class A {\n  void f() {\n    g(); ///w\n    log(\"This message is long enough that it does not fit on one line together with the call around it.\");\n  }\n}\n",
-        ];
-        let reflowing = step(Options {
-            reflow_long_strings: true,
-        });
-        for input in cases {
-            let formatted = reflowing(input);
-
-            assert_eq!(formatted, Ok(input.to_owned()), "{input}");
-        }
     }
 
     #[test]
@@ -3900,7 +3929,7 @@ mod tests {
         let input = ";\nint x;\n\nvoid main() {}\n";
         let unit = parser::parse(input).unwrap();
 
-        let formatted = format_cleaned(input, &unit);
+        let formatted = format_cleaned(input, &unit).map(|formatted| String::from(formatted.lines));
 
         assert_eq!(formatted, Ok(input.to_owned()));
     }
