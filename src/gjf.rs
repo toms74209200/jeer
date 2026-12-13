@@ -79,7 +79,9 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
     if !too_long {
         return Ok(text.to_owned());
     }
-    let unit = parser::parse(text).map_err(|_| Unformatted::Deferred)?;
+    let unit = parser::parse(text).map_err(|error| {
+        Unformatted::RejectedAt(Rejection::from(Located::at(text, Rejection::from(error))))
+    })?;
     let wrapped = reflow::wrap(text, &unit.unit);
     if wrapped == text {
         return Ok(wrapped);
@@ -3830,12 +3832,23 @@ mod tests {
     }
 
     #[test]
-    fn when_reflow_strings_with_unparsable_text_then_returns_deferred() {
-        let input = format!("class A {{ int x = ; // {}\n", "y".repeat(100));
+    fn when_reflow_strings_with_unparsable_text_then_returns_the_oracle_diagnostic() {
+        let input =
+            include_str!("../tests/fixtures/gjf-reflow/reject-reflow-unparsable-input/input.java");
+        let error = include_str!(
+            "../tests/fixtures/gjf-reflow/reject-reflow-unparsable-input/expected.error"
+        );
 
-        let reflowed = reflow_strings(&input);
+        let reflowed = reflow_strings(input);
 
-        assert_eq!(reflowed, Err(Unformatted::Deferred));
+        let diagnostic = match reflowed {
+            Err(Unformatted::RejectedAt(Rejection {
+                position: Position::Placed(Some(crate::pipeline::LineColumn { line, .. })),
+                message,
+            })) => format!("L{line} google-java-format(google-java-format) error: {message}\n"),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(diagnostic, error);
     }
 
     #[test]
