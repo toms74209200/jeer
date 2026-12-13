@@ -1,0 +1,12 @@
+# Run javac's line start update through the `///` reference tags up to the signature check
+
+Bounded context: `gjf` (`src/gjf/unused_imports/`). Depends on tasks 213b2b3 and 213b2b4.
+
+`{@link}`, `{@linkplain}`, `{@inheritDoc}` and `{@value}` read a reference with `reference`: it reads on to the first whitespace outside parentheses and angle brackets, gives no reference at a `}` where it starts, gives up at an `@` at a line start, and throws `dc.unterminated.signature` when a parenthesis or angle bracket is left open, having read on across line breaks without `Markdown.update`. `{@value}` first reads an optional format with `inlineWord` (after `%`) or `quotedString` (after `"`). `ReferenceParser.parse` then splits the signature at its first `/`, `#` and `(`, and throws before asking `JavacParser` about any part where the split alone decides: a `/` at its start, a `#` or `(` in a mode that disallows a member, `##` in a mode other than `MEMBER_OPTIONAL` when no type comes before the `#`. When the reference is read, the label of `{@link}` and `{@linkplain}` is read with `inlineContent` (task 213b2b2), and the rest of `{@inheritDoc}` and `{@value}` is skipped without `update`; when `reference` or `ReferenceParser` throws, `inlineTag` returns an erroneous tree (which sets `newline` when whitespace before the stop holds a line break) and the body's content loop resumes where the reader stopped. In the unused-imports profile, `/// {@inheritDoc #a}` then `/// -\ta` above a class and `/// {@inheritDoc}` then `/// -\ta` are rejected with `removeUnusedImports(java.lang.StringIndexOutOfBoundsException) Range [4, 3) out of bounds for length 3 (...)` at `LINE_UNDEFINED`, while `/// {@link (a` then `/// -\ta` is kept.
+
+A signature part that `ReferenceParser` hands to `JavacParser` (`qualident` for a module, `parseType` for a type, `ident` for a member, `parseType` and an optional name per parameter) is left to task 213b2b5b: the scan still stops there, as it stops at these tags now.
+
+## Done when
+- The scan reads these tags as their parsers do up to `ReferenceParser`'s first `JavacParser` call, and runs `update` where javac runs it in a label and after the tag
+- The scan stops only at a signature whose verdict needs `JavacParser`
+- Oracle fixtures of our own in the unused-imports table cover a list marker line after each tag with no reference, after an unterminated signature, after each throw of the split, in a label after an empty reference, and after each `{@value}` format, on both sides, and small tests check each arm
