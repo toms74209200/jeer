@@ -1,4 +1,4 @@
-use super::unicode_identifier_table::{JAVA_START, PART, START};
+use super::unicode_identifier_table::{JAVA_PART, JAVA_START, PART, START};
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 
@@ -59,17 +59,19 @@ enum Block {
     Reference,
     See,
     Spec,
+    Param,
     SerialField,
     InlineOnly,
 }
 
-const BLOCKS: [(&str, Block); 18] = [
+const BLOCKS: [(&str, Block); 19] = [
     ("exception", Block::Reference),
     ("throws", Block::Reference),
     ("uses", Block::Reference),
     ("provides", Block::Reference),
     ("see", Block::See),
     ("spec", Block::Spec),
+    ("param", Block::Param),
     ("serialField", Block::SerialField),
     ("code", Block::InlineOnly),
     ("docRoot", Block::InlineOnly),
@@ -165,6 +167,7 @@ fn identifier(alphabet: Alphabet, c: u16) -> Identifier {
         Alphabet::Unicode if within(START) => Identifier::Start,
         Alphabet::Unicode if within(PART) => Identifier::Part,
         Alphabet::Java if within(JAVA_START) => Identifier::Start,
+        Alphabet::Java if within(JAVA_PART) => Identifier::Part,
         Alphabet::Unicode | Alphabet::Java => Identifier::Other,
     }
 }
@@ -691,6 +694,23 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn java_identifier(&mut self) -> Word {
+        self.skip_whitespace();
+        let rest = self.buf.get(self.bp..).unwrap_or_default();
+        match rest.split_first() {
+            Some((&c, part)) if identifier(Alphabet::Java, c) == Identifier::Start => {
+                self.advance(
+                    1 + part
+                        .iter()
+                        .take_while(|&&c| identifier(Alphabet::Java, c) != Identifier::Other)
+                        .count(),
+                );
+                Word::Read
+            }
+            _ => Word::Missing,
+        }
+    }
+
     fn index(&mut self) -> Result<(), Thrown> {
         let term = match self.buf.get(self.bp) {
             None | Some(&CLOSE_BRACE) => Word::Missing,
@@ -752,10 +772,36 @@ impl<'a> Parser<'a> {
                     self.skip_whitespace();
                     Tail::Content
                 }
-                Some((_, Block::SerialField)) => {
-                    self.bp = self.buf.len();
-                    Tail::Tags
+                Some((_, Block::Param)) => {
+                    self.skip_whitespace();
+                    match self.buf.get(self.bp) {
+                        Some(&LESS) => {
+                            self.advance(1);
+                            if let Word::Read = self.java_identifier()
+                                && self.buf.get(self.bp) == Some(&GREATER)
+                            {
+                                self.advance(1);
+                                self.skip_whitespace();
+                            }
+                        }
+                        _ => {
+                            if let Word::Read = self.java_identifier() {
+                                self.skip_whitespace();
+                            }
+                        }
+                    }
+                    Tail::Content
                 }
+                Some((_, Block::SerialField)) => match self.java_identifier() {
+                    Word::Read => {
+                        self.skip_whitespace();
+                        match self.reference(Member::Disallowed) {
+                            Reference::Erroneous => Tail::Content,
+                            Reference::Absent | Reference::Signature => Tail::Tags,
+                        }
+                    }
+                    Word::Missing => Tail::Content,
+                },
                 Some((_, Block::InlineOnly)) => Tail::Tags,
                 None => Tail::Content,
             };
@@ -974,6 +1020,9 @@ mod tests {
             (Alphabet::Java, '$', Identifier::Start),
             (Alphabet::Java, '_', Identifier::Start),
             (Alphabet::Java, '\u{e9}', Identifier::Start),
+            (Alphabet::Java, '0', Identifier::Part),
+            (Alphabet::Java, '\u{0}', Identifier::Part),
+            (Alphabet::Java, '\u{b7}', Identifier::Other),
             (Alphabet::Java, '\u{2118}', Identifier::Other),
             (Alphabet::Java, '-', Identifier::Other),
             (Alphabet::Java, '#', Identifier::Other),
@@ -1748,6 +1797,46 @@ mod tests {
             (&["@spec u \u{3000}-\ta"], thrown.clone()),
             (&["@spec\u{3000} -\ta"], Ok(())),
             (&["@spec } -\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_block_tag_identifier_then_returns_whether_the_content_after_it_is_examined()
+     {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 24] = [
+            (&["@param a -\ta"], thrown.clone()),
+            (&["@param a\u{3000}-\ta"], thrown.clone()),
+            (&["@param <a>\u{3000}-\ta"], thrown.clone()),
+            (&["@param a -\tab"], Ok(())),
+            (&["@param a$-\ta"], thrown.clone()),
+            (&["@param a0-\ta"], thrown.clone()),
+            (&["@param a\u{b7}-\ta"], Ok(())),
+            (&["@param $-\ta"], thrown.clone()),
+            (&["@param \u{2118}-\ta"], Ok(())),
+            (&["@param a b -\ta"], Ok(())),
+            (&["@param", "a -\ta"], thrown.clone()),
+            (&["@param <a> -\ta"], thrown.clone()),
+            (&["@param < a> -\ta"], thrown.clone()),
+            (&["@param <a-\ta"], thrown.clone()),
+            (&["@param <-\ta"], thrown.clone()),
+            (&["@serialField -\ta"], thrown.clone()),
+            (&["@serialField \u{2118} #b -\ta"], Ok(())),
+            (&["@serialField a #b -\ta"], thrown.clone()),
+            (&["@serialField a #b -\tab"], Ok(())),
+            (&["@serialField a$ #b -\ta"], thrown.clone()),
+            (&["@serialField a", "#b -\ta"], thrown.clone()),
+            (&["@serialField a #b}", "-\ta"], thrown.clone()),
+            (&["@serialField a }", "-\ta"], Ok(())),
+            (&["@serialField a }@foo -\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);

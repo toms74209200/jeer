@@ -6,6 +6,8 @@ After task 213b2b5a the scan stops at a reference whose verdict needs `JavacPars
 
 After a valid signature, `{@inheritDoc}` and `{@value}` run `skipWhitespace`, and when the next character is not `}` they throw `dc.unexpected.content`: `{@inheritDoc}` after skipping the rest with `inlineText` and the `}` that ends it, `{@value}` after one `nextChar`; the body's content loop resumes there, without `update` over what was skipped. After task 213b2b5a these two tags act only on `Reference::Absent`, since the split alone accepts a signature (`Reference::Signature`) only in `MEMBER_OPTIONAL`; this task adds their arm for a valid signature. In the unused-imports profile, `/// {@inheritDoc a b}` then `/// -\ta` and `/// {@value #a b` then `/// -\ta` are rejected with the message above, while `/// {@inheritDoc a -\t}`, `/// {@inheritDoc a b` then `/// -\t}`, and `/// {@value #a` then `/// -\t}` are kept.
 
+After task 213b3c, `@serialField` treats a field type read as `Reference::Signature` as it treats `Reference::Absent`, going on only to a next block tag, since the split never accepts a signature in `MEMBER_DISALLOWED`; this task adds javac's check there: when the character after a valid type is whitespace, it runs `skipWhitespace` and reads the description with `blockContent`. In the unused-imports profile, `/// @serialField a b -\ta` above a class is rejected with the message above, while `/// @serialField a b -\tab` is kept.
+
 ## Done when
 - The scan decides a signature's validity as `ReferenceParser` does in each of its modes, runs `update` in the label after a valid one, and resumes after the signature of an invalid one
 - The scan no longer stops at an inline tag
