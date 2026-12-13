@@ -1,10 +1,11 @@
 use crate::gjf::walk::{Construct, Reader, Taken, Walk};
-use crate::lexer::token::{Punct, TokenKind};
+use crate::lexer::token::{Punct, TokenClass, TokenKind};
+use crate::parser::Unit;
 use crate::parser::compilation_unit::CompilationUnit;
 use crate::parser::continued::Enclosing;
 use crate::parser::grammar::Lexeme;
 use crate::parser::operators::{Operand, Operation};
-use crate::parser::selectors::Head;
+use crate::parser::selectors::{Dotted, Head, Rest};
 use std::collections::VecDeque;
 
 const COLUMN_LIMIT: usize = 100;
@@ -13,20 +14,33 @@ const PLUS: TokenKind = TokenKind::Punct(Punct::Plus);
 
 type Replacement = ((usize, usize), String);
 
-fn literal(operand: &Operand) -> Option<&Lexeme> {
+fn literal(operand: &Operand) -> Option<(&Lexeme, &[Rest])> {
     match operand {
-        Operand::Headed(head, rest) if rest.is_empty() => match head.as_ref() {
-            Head::Literal(constant)
-                if matches!(
-                    constant.token.kind,
-                    TokenKind::StringLiteral | TokenKind::TextBlock
-                ) =>
+        Operand::Headed(head, rest) => match (head.as_ref(), rest.first()) {
+            (
+                Head::Literal(constant),
+                None
+                | Some(Rest::Index(_) | Rest::Reference(_) | Rest::Dotted(_, Dotted::Created(_))),
+            ) if matches!(
+                constant.token.kind,
+                TokenKind::StringLiteral | TokenKind::TextBlock
+            ) =>
             {
-                Some(constant)
+                Some((constant, rest))
             }
             _ => None,
         },
         _ => None,
+    }
+}
+
+fn link(leaf: &Operation) -> Option<&Lexeme> {
+    match leaf {
+        Operation::Operand(operand) => match literal(operand) {
+            Some((constant, [])) => Some(constant),
+            Some(_) | None => None,
+        },
+        Operation::Binary(..) | Operation::TypeTest(..) => None,
     }
 }
 
@@ -111,13 +125,7 @@ struct Long<'a> {
 
 impl Long<'_> {
     fn linked<'a>(&self, leaves: &[&'a Operation]) -> (Vec<Option<&'a Lexeme>>, Vec<Replacement>) {
-        let chain: Vec<Option<&Lexeme>> = leaves
-            .iter()
-            .map(|leaf| match leaf {
-                Operation::Operand(operand) => literal(operand),
-                Operation::Binary(..) | Operation::TypeTest(..) => None,
-            })
-            .collect();
+        let chain: Vec<Option<&Lexeme>> = leaves.iter().map(|leaf| link(leaf)).collect();
         let walked = leaves
             .iter()
             .zip(&chain)
@@ -145,7 +153,9 @@ impl Reader for Long<'_> {
             }
             Taken::Operation(_) => taken.walk(self),
             Taken::Operand(operand) => match literal(operand) {
-                Some(literal) => replacements(self.input, &[Some(literal)]),
+                Some((literal, rest)) => {
+                    [replacements(self.input, &[Some(literal)]), rest.walk(self)].concat()
+                }
                 None => taken.walk(self),
             },
             Taken::Continued(first, rest) => {
@@ -171,6 +181,109 @@ impl Reader for Long<'_> {
             }
         }
     }
+}
+
+struct Folds<'a> {
+    input: &'a str,
+}
+
+impl Folds<'_> {
+    fn inside(&self, operation: &Operation) -> Vec<Replacement> {
+        match operation {
+            Operation::Operand(operand) => operand.walk(self),
+            Operation::Binary(left, _, _, right) => {
+                [self.inside(left), self.inside(right)].concat()
+            }
+            Operation::TypeTest(tested, _, target) => {
+                [self.inside(tested), target.walk(self)].concat()
+            }
+        }
+    }
+}
+
+impl Reader for Folds<'_> {
+    type Found = Replacement;
+
+    fn read(&self, _: Construct) -> Vec<Replacement> {
+        Vec::new()
+    }
+
+    fn take(&self, taken: Taken) -> Vec<Replacement> {
+        let (chain, inside): (Vec<Option<&Lexeme>>, Vec<Replacement>) = match taken {
+            Taken::Operation(root) => (
+                operands(root, Vec::new()).into_iter().map(link).collect(),
+                self.inside(root),
+            ),
+            Taken::Operand(_) => (Vec::new(), taken.walk(self)),
+            Taken::Continued(first, rest) => {
+                let enclosings: Vec<&Enclosing> = std::iter::once(first).chain(rest).collect();
+                let summed: Vec<&Operation> = enclosings
+                    .iter()
+                    .rev()
+                    .map_while(|enclosing| match enclosing {
+                        Enclosing::Binary(operator, right) if operator.token.kind == PLUS => {
+                            Some(right.as_ref())
+                        }
+                        Enclosing::Binary(..) | Enclosing::TypeTest(..) => None,
+                    })
+                    .collect();
+                (
+                    std::iter::once(None)
+                        .chain(
+                            summed
+                                .into_iter()
+                                .rev()
+                                .flat_map(|right| operands(right, Vec::new()))
+                                .map(link),
+                        )
+                        .collect(),
+                    enclosings
+                        .into_iter()
+                        .flat_map(|enclosing| match enclosing {
+                            Enclosing::Binary(_, right) => self.inside(right),
+                            Enclosing::TypeTest(_, target) => target.walk(self),
+                        })
+                        .collect(),
+                )
+            }
+        };
+        chain
+            .split(Option::is_none)
+            .filter_map(|run| match run {
+                [Some(first), .., Some(last)] => Some((
+                    (first.token.start, last.token.end),
+                    format!(
+                        "\"{}\"",
+                        run.iter()
+                            .flatten()
+                            .map(|literal| &self.input
+                                [literal.token.start + 1..literal.token.end - 1])
+                            .collect::<String>()
+                    ),
+                )),
+                _ => None,
+            })
+            .chain(inside)
+            .collect()
+    }
+}
+
+pub fn folded(input: &str, unit: &Unit) -> Vec<String> {
+    let runs = unit.unit.walk(&Folds { input });
+    unit.tokens()
+        .iter()
+        .filter(|token| matches!(token.kind.class(), TokenClass::Significant))
+        .filter_map(|token| {
+            match runs
+                .iter()
+                .find(|((start, end), _)| (*start..*end).contains(&token.start))
+            {
+                None => Some(input[token.start..token.end].to_owned()),
+                Some(((start, _), literal)) if *start == token.start => Some(literal.clone()),
+                Some(_) => None,
+            }
+        })
+        .collect()
 }
 
 pub fn wrap(input: &str, unit: &CompilationUnit) -> String {
@@ -306,22 +419,29 @@ fn reflow(start_column: usize, trailing: usize, components: &[String], first: bo
 
 #[cfg(test)]
 mod tests {
-    use super::{literal, operands};
+    use super::{folded, link, literal, operands};
     use crate::parser::compilation_unit::Item;
     use crate::parser::declarations::{Initializer, Member};
     use crate::parser::operators::Operation;
 
     #[test]
-    fn when_literal_with_an_operand_then_returns_a_string_or_text_block_without_selectors() {
+    fn when_literal_with_an_operand_then_returns_a_string_or_text_block_not_under_a_member_select()
+    {
         let cases = [
-            ("\"a\"", Some("\"a\"")),
+            ("\"a\"", Some(("\"a\"", 0))),
             (
                 "\"\"\"\n    a\n    \"\"\"",
-                Some("\"\"\"\n    a\n    \"\"\""),
+                Some(("\"\"\"\n    a\n    \"\"\"", 0)),
             ),
+            ("\"a\"::length", Some(("\"a\"", 1))),
+            ("\"a\"[0]", Some(("\"a\"", 1))),
+            ("\"a\".new B()", Some(("\"a\"", 1))),
+            ("\"a\"[0].b", Some(("\"a\"", 2))),
             ("'a'", None),
             ("1", None),
             ("\"a\".length()", None),
+            ("\"a\".b", None),
+            ("\"a\".super()", None),
             ("a", None),
             ("-a", None),
         ];
@@ -342,8 +462,8 @@ mod tests {
                 panic!("{expression}");
             };
 
-            let found =
-                literal(operand).map(|lexeme| &source[lexeme.token.start..lexeme.token.end]);
+            let found = literal(operand)
+                .map(|(lexeme, rest)| (&source[lexeme.token.start..lexeme.token.end], rest.len()));
 
             assert_eq!(found, expected, "{expression}");
         }
@@ -384,6 +504,174 @@ mod tests {
                 .collect();
 
             assert_eq!(leaves, expected, "{expression}");
+        }
+    }
+
+    #[test]
+    fn when_link_with_a_leaf_then_returns_a_literal_without_selectors() {
+        let cases = [
+            ("\"a\"", Some("\"a\"")),
+            ("\"a\"::length", None),
+            ("a", None),
+            ("a + \"b\"", None),
+            ("a instanceof B", None),
+        ];
+        for (expression, expected) in cases {
+            let source = format!("Object x = {expression};");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{expression}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{expression}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{expression}");
+            };
+
+            let found = link(&assigned.target.condition)
+                .map(|lexeme| &source[lexeme.token.start..lexeme.token.end]);
+
+            assert_eq!(found, expected, "{expression}");
+        }
+    }
+
+    #[test]
+    fn when_folded_with_sums_of_literals_then_returns_the_tokens_with_the_literals_javac_folds_joined()
+     {
+        let cases = [
+            (
+                "\"a\" + \"b\" + c + \"d\" /* e */ + \"e\"",
+                vec!["\"ab\"", "+", "c", "+", "\"de\""],
+            ),
+            ("\"a\" + b", vec!["\"a\"", "+", "b"]),
+            ("a == \"b\" + \"c\"", vec!["a", "==", "\"b\"", "+", "\"c\""]),
+            (
+                "f(\"a\" + \"b\") == c",
+                vec!["f", "(", "\"ab\"", ")", "==", "c"],
+            ),
+            (
+                "a instanceof @A(\"b\" + \"c\") B",
+                vec!["a", "instanceof", "@", "A", "(", "\"bc\"", ")", "B"],
+            ),
+            (
+                "a instanceof B<T>[]::m + \"b\" + \"c\"",
+                vec![
+                    "a",
+                    "instanceof",
+                    "B",
+                    "<",
+                    "T",
+                    ">",
+                    "[",
+                    "]",
+                    "::",
+                    "m",
+                    "+",
+                    "\"bc\"",
+                ],
+            ),
+            (
+                "a instanceof B<T>[]::m + \"b\" + \"c\" == d",
+                vec![
+                    "a",
+                    "instanceof",
+                    "B",
+                    "<",
+                    "T",
+                    ">",
+                    "[",
+                    "]",
+                    "::",
+                    "m",
+                    "+",
+                    "\"b\"",
+                    "+",
+                    "\"c\"",
+                    "==",
+                    "d",
+                ],
+            ),
+            (
+                "a instanceof B<T>[]::m == d + \"b\" + \"c\"",
+                vec![
+                    "a",
+                    "instanceof",
+                    "B",
+                    "<",
+                    "T",
+                    ">",
+                    "[",
+                    "]",
+                    "::",
+                    "m",
+                    "==",
+                    "d",
+                    "+",
+                    "\"b\"",
+                    "+",
+                    "\"c\"",
+                ],
+            ),
+            (
+                "a instanceof B<T>[]::m == f(\"b\" + \"c\")",
+                vec![
+                    "a",
+                    "instanceof",
+                    "B",
+                    "<",
+                    "T",
+                    ">",
+                    "[",
+                    "]",
+                    "::",
+                    "m",
+                    "==",
+                    "f",
+                    "(",
+                    "\"bc\"",
+                    ")",
+                ],
+            ),
+            (
+                "a instanceof B<T>[]::m + c instanceof @A(\"b\" + \"c\") D",
+                vec![
+                    "a",
+                    "instanceof",
+                    "B",
+                    "<",
+                    "T",
+                    ">",
+                    "[",
+                    "]",
+                    "::",
+                    "m",
+                    "+",
+                    "c",
+                    "instanceof",
+                    "@",
+                    "A",
+                    "(",
+                    "\"bc\"",
+                    ")",
+                    "D",
+                ],
+            ),
+        ];
+        for (expression, expected) in cases {
+            let source = format!("Object x = {expression};");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let expected: Vec<String> = ["Object", "x", "="]
+                .into_iter()
+                .chain(expected)
+                .chain([";"])
+                .map(str::to_owned)
+                .collect();
+
+            let tokens = folded(&source, &unit);
+
+            assert_eq!(tokens, expected, "{expression}");
         }
     }
 }
