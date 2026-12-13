@@ -1,8 +1,7 @@
 use super::super::builder::Unformatted;
-use super::expressions::{Arrayed, Braced};
+use super::expressions::{Arrayed, Braced, Spread};
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, Visitor, ZERO};
 use crate::parser::creators::{ArrayInitializer, Elements, Sized};
-use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
 use crate::parser::types::{Base, CreatorArguments, Dimension};
 
@@ -12,42 +11,28 @@ impl<'a> Visitor<'a> {
         initializer: &'a ArrayInitializer,
         annotation_distance: Option<usize>,
     ) -> Result<(), Unformatted> {
-        let (values, commas, trailing): (Vec<&'a Initializer>, Vec<&'a Lexeme>, bool) =
-            match &initializer.elements {
-                Elements::Empty => (Vec::new(), Vec::new(), false),
-                Elements::Comma(comma) => (Vec::new(), vec![comma], true),
-                Elements::Listed {
-                    first,
-                    rest,
-                    trailing,
-                } => (
-                    std::iter::once(first.as_ref())
-                        .chain(rest.iter().map(|(_, value)| value))
-                        .collect(),
-                    rest.iter()
-                        .map(|(comma, _)| comma)
-                        .chain(trailing.iter())
-                        .collect(),
-                    trailing.is_some(),
-                ),
-            };
+        let elements = match &initializer.elements {
+            Elements::Empty => Spread::Empty,
+            Elements::Comma(comma) => Spread::Comma(&comma.token),
+            Elements::Listed {
+                first,
+                rest,
+                trailing,
+            } => Spread::Listed {
+                first: Arrayed::from(first.as_ref()),
+                rest: rest
+                    .iter()
+                    .map(|(comma, value)| (&comma.token, Arrayed::from(value)))
+                    .collect(),
+                trailing: trailing.as_ref().map(|comma| &comma.token),
+            },
+        };
         let braced = Braced {
             open: &initializer.open.token,
-            commas: commas.iter().map(|comma| &comma.token).collect(),
+            elements,
             close: &initializer.close.token,
-            expressions: values.iter().map(|value| Arrayed::from(*value)).collect(),
-            trailing_comma: trailing,
         };
-        self.array_layout(braced, annotation_distance, |visitor, index, nested| {
-            values
-                .iter()
-                .skip(index)
-                .take(1)
-                .try_for_each(|value| match value {
-                    Initializer::Array(array) => visitor.typed_array_initializer(array, nested),
-                    Initializer::Expression(expression) => visitor.typed_expression(expression),
-                })
-        })
+        self.array_layout(braced, annotation_distance)
     }
 
     pub(super) fn typed_initialized_array(
