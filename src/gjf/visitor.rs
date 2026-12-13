@@ -176,30 +176,27 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn actual_size(&self, (start, end): (usize, usize)) -> Result<usize, Unformatted> {
-        let tokens = &self.builder.input.tokens;
-        let first = tokens.partition_point(|token| token.tok.position <= start);
-        let last = tokens.partition_point(|token| token.tok.position < end);
-        let (Some(first), Some(last)) = (
-            first.checked_sub(1).and_then(|i| tokens.get(i)),
-            last.checked_sub(1).and_then(|i| tokens.get(i)),
-        ) else {
-            return Err(Unformatted::Deferred);
-        };
+    fn actual_size(&self, (first, last): (&Token, &Token)) -> usize {
+        let input = self.builder.input;
         let comment =
             |tok: &&super::input::Tok| matches!(tok.kind, super::input::TokKind::Comment(..));
-        let from = first
+        let from = input
+            .pieces(first)
+            .0
             .before
             .iter()
             .filter(comment)
             .map(|tok| tok.position)
-            .fold(first.tok.position, usize::min);
-        let to = last
+            .fold(first.start, usize::min);
+        let (head, rest) = input.pieces(last);
+        let to = rest
+            .last()
+            .unwrap_or(head)
             .after
             .iter()
             .filter(comment)
             .map(|tok| tok.position + tok.text.len())
-            .fold(last.tok.position + last.tok.text.len(), usize::max);
-        Ok(self.source[from..to].encode_utf16().count())
+            .fold(last.end, usize::max);
+        self.source[from..to].encode_utf16().count()
     }
 }

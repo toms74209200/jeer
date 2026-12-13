@@ -124,6 +124,7 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<String, Unformatted> {
     let comments = input
         .tokens
         .iter()
+        .chain([&input.eof])
         .flat_map(|token| token.before.iter().chain(&token.after));
     let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = comments
         .clone()
@@ -1339,6 +1340,12 @@ mod tests {
             (
                 include_str!("../tests/fixtures/gjf/expr-anonymous-chain-head/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-anonymous-chain-head/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/expr-anonymous-indexed-chain-head/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/expr-anonymous-indexed-chain-head/expected.java"
+                ),
             ),
             (
                 include_str!("../tests/fixtures/gjf/javadoc-simple/input.java"),

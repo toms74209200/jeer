@@ -112,6 +112,12 @@ pub(super) enum Head<'n> {
     Primary(Primary<'n>, Vec<&'n selectors::Index>),
     Reference(Referenced<'n>, Vec<&'n selectors::Index>),
     Enclosed(Enclosed<'n>, Vec<&'n selectors::Index>),
+    Anonymous(Anonymous<'n>, &'n Token),
+}
+
+pub(super) enum Anonymous<'n> {
+    Created(&'n Creator),
+    Enclosed(Enclosed<'n>),
 }
 
 enum Bodied {
@@ -540,29 +546,12 @@ impl<'a> Visitor<'a> {
         if let Some(head) = head {
             #[derive(Clone, Copy)]
             enum Opening<'n> {
-                Anonymous,
+                Anonymous(&'n Token),
                 Bodyless(&'n selectors::Call),
                 Plain,
             }
             let opening = match &head {
-                Head::Primary(
-                    Primary::Created(Creator {
-                        created: Created::Class(Instance { body: Some(_), .. }),
-                        ..
-                    }),
-                    ..,
-                )
-                | Head::Enclosed(
-                    Enclosed {
-                        inner:
-                            Inner {
-                                instance: Instance { body: Some(_), .. },
-                                ..
-                            },
-                        ..
-                    },
-                    ..,
-                ) => Opening::Anonymous,
+                Head::Anonymous(_, dot) => Opening::Anonymous(dot),
                 Head::Primary(
                     Primary::Created(Creator {
                         created:
@@ -589,7 +578,10 @@ impl<'a> Visitor<'a> {
                 ) => Opening::Bodyless(call),
                 Head::Primary(
                     Primary::Created(Creator {
-                        created: Created::Initialized { .. } | Created::Sized { .. },
+                        created:
+                            Created::Class(Instance { body: Some(_), .. })
+                            | Created::Initialized { .. }
+                            | Created::Sized { .. },
                         ..
                     })
                     | Primary::Literal(_)
@@ -601,14 +593,25 @@ impl<'a> Visitor<'a> {
                     | Primary::Type(_)
                     | Primary::Annotated(_)
                     | Primary::Declared(_),
-                    ..,
+                    _,
+                )
+                | Head::Enclosed(
+                    Enclosed {
+                        inner:
+                            Inner {
+                                instance: Instance { body: Some(_), .. },
+                                ..
+                            },
+                        ..
+                    },
+                    _,
                 )
                 | Head::Reference(..)
                 | Head::Declared(..)
                 | Head::Parameterized(_) => Opening::Plain,
             };
             match opening {
-                Opening::Anonymous => self.builder.add(OPEN_ZERO)?,
+                Opening::Anonymous(_) => self.builder.add(OPEN_ZERO)?,
                 Opening::Bodyless(call) => {
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     if !links.is_empty() {
@@ -640,14 +643,17 @@ impl<'a> Visitor<'a> {
                     self.typed_qualified_creation(&enclosed)?;
                     indices
                 }
+                Head::Anonymous(Anonymous::Created(creator), _) => {
+                    self.typed_head(&Primary::Created(creator))?;
+                    Vec::new()
+                }
+                Head::Anonymous(Anonymous::Enclosed(enclosed), _) => {
+                    self.typed_qualified_creation(&enclosed)?;
+                    Vec::new()
+                }
             };
             match opening {
-                Opening::Anonymous => {
-                    let Some(dot) = links.first().and_then(|link| link.dot) else {
-                        return Err(Unformatted::Deferred);
-                    };
-                    self.token(dot, ZERO, None)?;
-                }
+                Opening::Anonymous(dot) => self.token(dot, ZERO, None)?,
                 Opening::Bodyless(..) | Opening::Plain => {
                     self.builder.add(BREAK)?;
                     need_dot = true;
@@ -1005,16 +1011,15 @@ impl<'a> Visitor<'a> {
             .listed
             .as_ref()
             .map(|(first, rest)| (first.as_ref(), rest.as_slice()));
-        let elements: Vec<Arrayed<'a>> = items
-            .iter()
-            .flat_map(|(first, rest)| {
-                std::iter::once(*first).chain(rest.iter().map(|(_, item)| item))
-            })
-            .map(Arrayed::Expression)
-            .collect();
         let rows = match items {
             Some((first, [pair, tail @ ..])) => match tail.as_chunks::<2>() {
-                (rows, []) => match self.tabular(&elements)? {
+                (rows, []) => match self.tabular(
+                    Arrayed::Expression(first),
+                    &std::iter::once(pair)
+                        .chain(tail)
+                        .map(|(_, item)| Arrayed::Expression(item))
+                        .collect::<Vec<Arrayed<'a>>>(),
+                ) {
                     Table::Rows(2) => Some((first, pair, rows)),
                     Table::Rows(_) | Table::No => None,
                 },
@@ -1120,16 +1125,16 @@ impl<'a> Visitor<'a> {
         opener: Op<'static>,
     ) -> Result<(), Unformatted> {
         self.builder.add(opener)?;
-        let bounds: Vec<(usize, usize)> = std::iter::once(first)
+        let bounds: Vec<(&Token, &Token)> = std::iter::once(first)
             .chain(rest.iter().map(|(_, item)| item))
             .map(|assigned| {
                 (
-                    operation_start(&assigned.target.condition).start,
-                    assignment_end(Assignment::from(assigned)).end,
+                    operation_start(&assigned.target.condition),
+                    assignment_end(Assignment::from(assigned)),
                 )
             })
             .collect();
-        let mode = match self.short_items(&bounds)? {
+        let mode = match self.short_items(&bounds) {
             Items::Short => BreakMode::Fill,
             Items::Long => BreakMode::Unified,
         };
@@ -1147,13 +1152,11 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)
     }
 
-    pub(super) fn short_items(&self, bounds: &[(usize, usize)]) -> Result<Items, Unformatted> {
-        for bound in bounds {
-            if self.actual_size(*bound)? >= 10 {
-                return Ok(Items::Long);
-            }
+    pub(super) fn short_items(&self, bounds: &[(&Token, &Token)]) -> Items {
+        match bounds.iter().any(|bound| self.actual_size(*bound) >= 10) {
+            true => Items::Long,
+            false => Items::Short,
         }
-        Ok(Items::Short)
     }
 
     pub(super) fn array_layout(
@@ -1188,8 +1191,9 @@ impl<'a> Visitor<'a> {
             Arrayed::Expression(expression) => visitor.typed_expression(expression),
             Arrayed::Value(value) => visitor.typed_element_value(value, nested),
         };
+        let elements: Vec<Arrayed<'a>> = rest.iter().map(|(_, element)| *element).collect();
         let expressions: Vec<Arrayed<'a>> = std::iter::once(first)
-            .chain(rest.iter().map(|(_, element)| *element))
+            .chain(elements.iter().copied())
             .collect();
         let followed: Vec<(Arrayed<'a>, Option<&'a Token>)> = expressions
             .iter()
@@ -1200,7 +1204,7 @@ impl<'a> Visitor<'a> {
                     .chain(std::iter::once(trailing)),
             )
             .collect();
-        match self.tabular(&expressions)? {
+        match self.tabular(first, &elements) {
             Table::Rows(columns) => {
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, None)?;
@@ -1237,14 +1241,11 @@ impl<'a> Visitor<'a> {
             }
             Table::No => {
                 let in_pair = annotation_distance == Some(1);
-                let bounds: Vec<(usize, usize)> = expressions
+                let bounds: Vec<(&Token, &Token)> = expressions
                     .iter()
-                    .map(|element| {
-                        let (start, end) = element_bounds(*element);
-                        (start.start, end.end)
-                    })
+                    .map(|element| element_bounds(*element))
                     .collect();
-                let items = self.short_items(&bounds)?;
+                let items = self.short_items(&bounds);
                 let mode = match items {
                     Items::Short => BreakMode::Fill,
                     Items::Long => BreakMode::Unified,
@@ -1297,14 +1298,9 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn actual_column(&self, start: usize) -> Result<usize, Unformatted> {
-        let tokens = &self.builder.input.tokens;
-        let index = tokens
-            .partition_point(|token| token.tok.position <= start)
-            .checked_sub(1)
-            .ok_or(Unformatted::Deferred)?;
-        let token = &tokens[index];
-        Ok(token
+    fn actual_column(&self, start: &Token) -> usize {
+        let (token, _) = self.builder.input.pieces(start);
+        token
             .before
             .iter()
             .take_while(|tok| !self.source[tok.position..token.tok.position].contains('\n'))
@@ -1313,33 +1309,28 @@ impl<'a> Visitor<'a> {
                     && tok.position < token.tok.position
             })
             .min_by_key(|tok| tok.position)
-            .map_or(token.tok.column, |tok| tok.column))
+            .map_or(token.tok.column, |tok| tok.column)
     }
 
-    fn tabular(&self, elements: &[Arrayed<'_>]) -> Result<Table, Unformatted> {
-        let collected: Result<Vec<Cell>, Unformatted> = elements
-            .iter()
-            .map(|element| {
-                Ok(Cell {
-                    column: self.actual_column(element_bounds(*element).0.start)?,
-                    length: match counted(*element) {
-                        Counted::NewArray(length) => length,
-                        Counted::Other => 1,
-                    },
-                    kind: element_kind(self.source, *element),
-                })
+    fn tabular(&self, first: Arrayed<'_>, rest: &[Arrayed<'_>]) -> Table {
+        let start = self.actual_column(element_bounds(first).0);
+        let collected: Vec<Cell> = std::iter::once(&first)
+            .chain(rest)
+            .map(|element| Cell {
+                column: self.actual_column(element_bounds(*element).0),
+                length: match counted(*element) {
+                    Counted::NewArray(length) => length,
+                    Counted::Other => 1,
+                },
+                kind: element_kind(self.source, *element),
             })
             .collect();
-        let cells = &collected?[..];
-        if cells.is_empty() {
-            return Ok(Table::No);
-        }
-        let start = cells[0].column;
+        let cells = &collected[..];
         let mut rows: Vec<&[Cell]> = Vec::new();
         let mut index = 0;
         while index < cells.len() {
             if cells[index].column != start {
-                return Ok(Table::No);
+                return Table::No;
             }
             let from = index;
             index += 1;
@@ -1350,7 +1341,7 @@ impl<'a> Visitor<'a> {
             if rows.is_empty()
                 && (index == cells.len() || row.iter().map(|cell| cell.length).sum::<usize>() <= 1)
             {
-                return Ok(Table::No);
+                return Table::No;
             }
             rows.push(row);
         }
@@ -1370,25 +1361,25 @@ impl<'a> Visitor<'a> {
         };
         let width = rows[0].len();
         if !parallel(0, rows.len()) {
-            return Ok(Table::No);
+            return Table::No;
         }
         for column in 1..width {
             if !parallel(column, rows.len() / 2 + 1) {
-                return Ok(Table::No);
+                return Table::No;
             }
         }
         if rows.len() == 2 {
-            return Ok(match width == rows[1].len() {
+            return match width == rows[1].len() {
                 true => Table::Rows(width),
                 false => Table::No,
-            });
+            };
         }
         if rows[1..rows.len() - 1].iter().any(|row| row.len() != width)
             || width < rows[rows.len() - 1].len()
         {
-            return Ok(Table::No);
+            return Table::No;
         }
-        Ok(Table::Rows(width))
+        Table::Rows(width)
     }
 }
 

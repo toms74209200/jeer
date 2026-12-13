@@ -314,11 +314,11 @@ impl<'a> Visitor<'a> {
                     .find(|(punct, _)| operator.token.kind == TokenKind::Punct(*punct))
                     .map(|(_, level)| *level);
                 let (first, rest) = split(left, operator, right, root);
-                let bounds: Vec<(usize, usize)> = std::iter::once(first)
+                let bounds: Vec<(&Token, &Token)> = std::iter::once(first)
                     .chain(rest.iter().map(|(_, operand)| *operand))
-                    .map(|operand| (side_start(operand).start, side_end(operand).end))
+                    .map(|operand| (side_start(operand), side_end(operand)))
                     .collect();
-                let mode = match self.short_items(&bounds)? {
+                let mode = match self.short_items(&bounds) {
                     Items::Short => BreakMode::Fill,
                     Items::Long => BreakMode::Unified,
                 };
