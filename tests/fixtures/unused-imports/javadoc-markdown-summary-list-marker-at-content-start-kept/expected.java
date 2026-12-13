@@ -1,0 +1,2 @@
+/// {@summary -	ab}
+class A {}

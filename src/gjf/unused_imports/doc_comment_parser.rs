@@ -1,4 +1,5 @@
 use super::unicode_identifier_table::{PART, START};
+use std::num::NonZeroUsize;
 
 const NEWLINE: u16 = b'\n' as u16;
 const FORM_FEED: u16 = 0x0c;
@@ -16,17 +17,28 @@ const BACKSLASH: u16 = b'\\' as u16;
 const BACKTICK: u16 = b'`' as u16;
 const TILDE: u16 = b'~' as u16;
 
-const UNPORTED_TAGS: [&str; 9] = [
-    "summary",
-    "return",
-    "snippet",
-    "systemProperty",
-    "index",
-    "link",
-    "linkplain",
-    "inheritDoc",
-    "value",
+enum Reader {
+    Content,
+    Unported,
+}
+
+const READERS: [(&str, Reader); 9] = [
+    ("summary", Reader::Content),
+    ("return", Reader::Content),
+    ("snippet", Reader::Unported),
+    ("systemProperty", Reader::Unported),
+    ("index", Reader::Unported),
+    ("link", Reader::Unported),
+    ("linkplain", Reader::Unported),
+    ("inheritDoc", Reader::Unported),
+    ("value", Reader::Unported),
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Body,
+    Inline(NonZeroUsize),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Thrown {
@@ -342,87 +354,136 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn content(&mut self) -> Result<(), Thrown> {
+    fn content(&mut self, phase: Phase) -> Result<(), Thrown> {
         self.line_start()?;
-        while let Some(&c) = self.buf.get(self.bp) {
-            match c {
-                NEWLINE => {
-                    self.advance(1);
-                    self.line_start()?;
-                }
-                SPACE | TAB => self.advance(1),
-                OPEN_BRACE => {
-                    self.newline = false;
-                    let within = |table: &[(u16, u16)], c: u16| {
-                        table
-                            .get(table.partition_point(|&(_, high)| high < c))
-                            .is_some_and(|&(low, _)| low <= c)
-                    };
-                    let buf = self.buf;
-                    match buf.get(self.bp + 1..).unwrap_or_default() {
-                        [AT, AT, ..] => self.advance(3),
-                        [AT, first, rest @ ..] if within(START, *first) => {
-                            let name: Vec<u16> = std::iter::once(*first)
-                                .chain(rest.iter().copied().take_while(|&c| {
-                                    within(PART, c) || matches!(c, DOT | HYPHEN | COLON)
-                                }))
-                                .collect();
-                            match UNPORTED_TAGS
-                                .iter()
-                                .any(|tag| tag.encode_utf16().eq(name.iter().copied()))
-                            {
-                                true => return Ok(()),
-                                false => {
-                                    self.advance(2 + name.len());
-                                    self.inline_text();
-                                }
+        std::iter::successors(Some(Ok(phase)), |state| match state {
+            Ok(phase) => self.step(*phase).transpose(),
+            Err(_) => None,
+        })
+        .try_for_each(|state| state.map(|_| ()))
+    }
+
+    fn step(&mut self, phase: Phase) -> Result<Option<Phase>, Thrown> {
+        let Some(&c) = self.buf.get(self.bp) else {
+            return Ok(None);
+        };
+        Ok(match c {
+            NEWLINE => {
+                self.advance(1);
+                self.line_start()?;
+                Some(phase)
+            }
+            SPACE | TAB => {
+                self.advance(1);
+                Some(phase)
+            }
+            OPEN_BRACE => {
+                self.newline = false;
+                let within = |table: &[(u16, u16)], c: u16| {
+                    table
+                        .get(table.partition_point(|&(_, high)| high < c))
+                        .is_some_and(|&(low, _)| low <= c)
+                };
+                let buf = self.buf;
+                let unmatched = match buf.get(self.bp + 1..).unwrap_or_default() {
+                    [AT, AT, ..] => {
+                        self.advance(3);
+                        true
+                    }
+                    [AT, first, rest @ ..] if within(START, *first) => {
+                        let name: Vec<u16> = std::iter::once(*first)
+                            .chain(rest.iter().copied().take_while(|&c| {
+                                within(PART, c) || matches!(c, DOT | HYPHEN | COLON)
+                            }))
+                            .collect();
+                        self.advance(2 + name.len());
+                        match READERS
+                            .iter()
+                            .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+                        {
+                            Some((_, Reader::Unported)) => self.bp = self.buf.len(),
+                            Some((_, Reader::Content)) => {
+                                let rest = self.buf.get(self.bp..).unwrap_or_default();
+                                self.advance(
+                                    rest.iter()
+                                        .take_while(|c| {
+                                            line_kind(std::slice::from_ref(c)) == Line::Blank
+                                        })
+                                        .count(),
+                                );
+                                self.content(Phase::Inline(NonZeroUsize::MIN))?;
                             }
+                            None => self.inline_text(),
                         }
-                        [AT, ..] => self.advance(2),
-                        _ => self.advance(1),
+                        false
                     }
-                }
-                AT => match (self.newline, self.buf.get(self.bp + 1)) {
-                    (true, Some(&(AT | STAR))) => {
+                    [AT, ..] => {
+                        self.advance(2);
+                        false
+                    }
+                    _ => {
                         self.advance(1);
-                        self.newline = false;
-                        self.advance(1);
+                        true
                     }
-                    (true, _) => return Ok(()),
-                    (false, _) => {
-                        self.newline = false;
-                        self.advance(1);
-                    }
-                },
-                BACKSLASH => {
-                    self.advance(2);
-                    self.newline = false;
-                    self.advance(1);
-                }
-                TILDE if self.leaf != Leaf::FencedCode => {
-                    self.newline = false;
-                    self.advance(1);
-                }
-                BACKTICK | TILDE => {
-                    self.newline = false;
-                    let fenced = self.leaf == Leaf::FencedCode;
-                    let start = self.bp;
-                    match (self.skip_code(c)?, fenced) {
-                        (Code::Unclosed, false) => {
-                            self.bp = start;
-                            self.newline = false;
-                            self.advance(1);
-                        }
-                        (Code::Closed, _) | (Code::Unclosed, true) => {}
-                    }
-                }
-                _ => {
-                    self.newline = false;
-                    self.advance(1);
+                };
+                match (unmatched, phase) {
+                    (true, Phase::Inline(depth)) => Some(Phase::Inline(depth.saturating_add(1))),
+                    (false, _) | (true, Phase::Body) => Some(phase),
                 }
             }
-        }
-        Ok(())
+            CLOSE_BRACE => {
+                self.newline = false;
+                self.advance(1);
+                match phase {
+                    Phase::Inline(depth) => NonZeroUsize::new(depth.get() - 1).map(Phase::Inline),
+                    Phase::Body => Some(phase),
+                }
+            }
+            AT => match (self.newline, self.buf.get(self.bp + 1), phase) {
+                (true, Some(&(AT | STAR)), _) => {
+                    self.advance(1);
+                    self.newline = false;
+                    self.advance(1);
+                    Some(phase)
+                }
+                (true, _, Phase::Body) => None,
+                (false, _, _) | (true, _, Phase::Inline(_)) => {
+                    self.newline = false;
+                    self.advance(1);
+                    Some(phase)
+                }
+            },
+            BACKSLASH => {
+                self.advance(2);
+                self.newline = false;
+                self.advance(1);
+                Some(phase)
+            }
+            TILDE if self.leaf != Leaf::FencedCode => {
+                self.newline = false;
+                self.advance(1);
+                Some(phase)
+            }
+            BACKTICK | TILDE => {
+                self.newline = false;
+                let fenced = self.leaf == Leaf::FencedCode;
+                let start = self.bp;
+                match (self.skip_code(c)?, fenced) {
+                    (Code::Unclosed, false) => {
+                        self.bp = start;
+                        self.newline = false;
+                        self.advance(1);
+                    }
+                    (Code::Closed, _) | (Code::Unclosed, true) => {}
+                }
+                Some(phase)
+            }
+            _ => {
+                self.newline = false;
+                self.advance(1);
+                Some(phase)
+            }
+        })
     }
 }
 
@@ -449,7 +510,7 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
         leaf: Leaf::Absent,
         block: 0,
     }
-    .content()
+    .content(Phase::Body)
 }
 
 #[cfg(test)]
@@ -635,8 +696,9 @@ mod tests {
             begin: 4,
             length: 3,
         });
-        let cases: [(&[&str], Result<(), Thrown>); 14] = [
+        let cases: [(&[&str], Result<(), Thrown>); 15] = [
             (&["a\\", "-\ta"], Ok(())),
+            (&["a}", "-\ta"], thrown.clone()),
             (&["a\\b", "-\ta"], Ok(())),
             (&["a\\bc", "-\ta"], thrown.clone()),
             (&["@@", "-\ta"], thrown.clone()),
@@ -697,8 +759,8 @@ mod tests {
             length: 3,
         });
         let cases: [(&[&str], Result<(), Thrown>); 18] = [
-            (&["{@summary}", "-\ta"], Ok(())),
-            (&["{@return}", "-\ta"], Ok(())),
+            (&["{@summary}", "-\ta"], thrown.clone()),
+            (&["{@return}", "-\ta"], thrown.clone()),
             (&["{@snippet}", "-\ta"], Ok(())),
             (&["{@systemProperty}", "-\ta"], Ok(())),
             (&["{@index}", "-\ta"], Ok(())),
@@ -721,5 +783,80 @@ mod tests {
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
+    }
+
+    #[test]
+    fn when_parse_with_each_inline_content_start_then_returns_whether_its_list_marker_is_examined()
+    {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 9] = [
+            (&["{@summary -\t}"], thrown.clone()),
+            (&["{@summary -\tab}"], Ok(())),
+            (&["{@summary\u{3000}-\t}"], thrown.clone()),
+            (&["{@summary     -\t}"], thrown.clone()),
+            (&["{@summary", "-\t}"], thrown.clone()),
+            (&["{@return -\t}"], thrown.clone()),
+            (&["{@return", "-\ta}"], Ok(())),
+            (&["{@summary a", "-\t}"], thrown.clone()),
+            (&["{@summary a", "-\ta}"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_brace_tag_or_line_start_in_inline_content_then_returns_where_it_ends() {
+        let thrown = Err(Thrown::OutOfBounds {
+            begin: 4,
+            length: 3,
+        });
+        let cases: [(&[&str], Result<(), Thrown>); 16] = [
+            (&["{@summary {@ x}", "@summary}", "-\ta"], Ok(())),
+            (&["{@summary {@@}", "@summary}", "-\ta"], thrown.clone()),
+            (&["{@summary {a}", "@summary}", "-\ta"], thrown.clone()),
+            (&["{@summary {a}}", "@summary}", "-\ta"], Ok(())),
+            (&["{@summary `}`", "@summary}", "-\ta"], thrown.clone()),
+            (&["{@summary", "@summary", "-\ta"], thrown.clone()),
+            (&["{@summary", "@summary}", "-\ta"], thrown.clone()),
+            (&["{@summary", "@@}", "-\ta"], thrown.clone()),
+            (&["{@summary {@code }", "@summary}", "-\ta"], thrown.clone()),
+            (&["{@summary {@code }}", "@summary}", "-\ta"], Ok(())),
+            (
+                &["{@summary {@return }", "@summary}", "-\ta"],
+                thrown.clone(),
+            ),
+            (&["{@summary {@return }}", "@summary}", "-\ta"], Ok(())),
+            (&["{@summary {@summary", "-\t}", "}"], thrown.clone()),
+            (&["{@summary {@code", "-\t}", "}"], Ok(())),
+            (&["a", "@summary}", "-\ta"], Ok(())),
+            (&["{a", "@summary", "-\ta"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_deeply_nested_braces_in_inline_content_then_returns_past_their_close() {
+        let depth = 100_000;
+        let first = format!("{{@summary {}{}", "{".repeat(depth), "}".repeat(depth));
+
+        let parsed = parse(&[&first, "@summary}", "-\ta"]);
+
+        assert_eq!(
+            parsed,
+            Err(Thrown::OutOfBounds {
+                begin: 4,
+                length: 3
+            })
+        );
     }
 }
