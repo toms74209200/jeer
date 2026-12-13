@@ -98,7 +98,8 @@ fn split(signature: &[u16], member: Member) -> Split {
 }
 
 enum Reference {
-    Read,
+    Absent,
+    Signature,
     Erroneous,
 }
 
@@ -588,7 +589,7 @@ impl<'a> Parser<'a> {
         let buf = self.buf;
         let rest = buf.get(self.bp..).unwrap_or_default();
         if rest.first() == Some(&CLOSE_BRACE) {
-            return Reference::Read;
+            return Reference::Absent;
         }
         let read = rest.iter().enumerate().try_fold(
             (0isize, self.newline),
@@ -617,7 +618,7 @@ impl<'a> Parser<'a> {
             return Reference::Erroneous;
         }
         match split(rest.split_at(stop).0, member) {
-            Split::Accepted => Reference::Read,
+            Split::Accepted => Reference::Signature,
             Split::Thrown => Reference::Erroneous,
             Split::Unported => {
                 self.bp = self.buf.len();
@@ -695,13 +696,16 @@ impl<'a> Parser<'a> {
                                     Reader::SystemProperty => self.system_property(),
                                     Reader::Index => self.index()?,
                                     Reader::Link => {
-                                        if let Reference::Read = self.reference(Member::Optional) {
+                                        if let Reference::Absent | Reference::Signature =
+                                            self.reference(Member::Optional)
+                                        {
                                             self.skip_whitespace();
                                             self.content(Phase::Inline(NonZeroUsize::MIN))?
                                         }
                                     }
                                     Reader::InheritDoc => {
-                                        if let Reference::Read = self.reference(Member::Disallowed)
+                                        if let Reference::Absent =
+                                            self.reference(Member::Disallowed)
                                         {
                                             self.advance(1)
                                         }
@@ -718,7 +722,8 @@ impl<'a> Parser<'a> {
                                             }
                                             _ => {}
                                         }
-                                        if let Reference::Read = self.reference(Member::Required) {
+                                        if let Reference::Absent = self.reference(Member::Required)
+                                        {
                                             self.advance(1)
                                         }
                                     }
