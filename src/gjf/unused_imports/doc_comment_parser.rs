@@ -50,6 +50,11 @@ const READERS: [(&str, Reader); 9] = [
     ("value", Reader::Value),
 ];
 
+enum Tail {
+    Content,
+    Tags,
+}
+
 enum Block {
     Reference,
     See,
@@ -713,49 +718,53 @@ impl<'a> Parser<'a> {
                     .iter()
                     .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
             });
-            match block {
+            let tail = match block {
                 Some((_, Block::Reference)) => {
                     self.skip_whitespace();
                     self.reference(Member::Disallowed);
-                    self.block_content()?
+                    Tail::Content
                 }
                 Some((_, Block::See)) => {
                     self.skip_whitespace();
                     match self.buf.get(self.bp) {
-                        Some(&QUOTE) => {
-                            if let Word::Read = self.quoted_string() {
+                        Some(&QUOTE) => match self.quoted_string() {
+                            Word::Read => {
                                 self.skip_whitespace();
-                                if self.buf.get(self.bp) != Some(&AT) {
-                                    self.block_content()?
+                                match self.buf.get(self.bp) {
+                                    Some(&AT) | None => Tail::Tags,
+                                    Some(_) => Tail::Content,
                                 }
                             }
-                        }
+                            Word::Missing => Tail::Content,
+                        },
                         Some(&c)
                             if identifier(Alphabet::Java, c) == Identifier::Start || c == HASH =>
                         {
                             self.reference(Member::Optional);
-                            self.block_content()?
+                            Tail::Content
                         }
-                        _ => self.block_content()?,
+                        _ => Tail::Content,
                     }
                 }
                 Some((_, Block::Spec)) => {
                     self.skip_whitespace();
                     self.inline_word();
                     self.skip_whitespace();
-                    self.block_content()?
+                    Tail::Content
                 }
-                Some((_, Block::SerialField)) => self.bp = self.buf.len(),
-                Some((_, Block::InlineOnly)) => {}
-                None => self.block_content()?,
+                Some((_, Block::SerialField)) => {
+                    self.bp = self.buf.len();
+                    Tail::Tags
+                }
+                Some((_, Block::InlineOnly)) => Tail::Tags,
+                None => Tail::Content,
+            };
+            if let Tail::Content = tail {
+                self.indent(0);
+                self.content(Phase::Body)?
             }
         }
         Ok(())
-    }
-
-    fn block_content(&mut self) -> Result<(), Thrown> {
-        self.indent(0);
-        self.content(Phase::Body)
     }
 
     fn content(&mut self, phase: Phase) -> Result<(), Thrown> {
@@ -1710,7 +1719,7 @@ mod tests {
             begin: 4,
             length: 3,
         });
-        let cases: [(&[&str], Result<(), Thrown>); 27] = [
+        let cases: [(&[&str], Result<(), Thrown>); 28] = [
             (&["@throws #a -\tab"], Ok(())),
             (&["@throws", "#a -\ta"], thrown.clone()),
             (&["@throws } -\ta"], Ok(())),
@@ -1720,6 +1729,7 @@ mod tests {
             (&["@see \"a", "-\ta"], Ok(())),
             (&["@see \"a", "@foo -\ta"], thrown.clone()),
             (&["@see \"a\"", "@foo -\ta"], thrown.clone()),
+            (&["@see \"a\""], Ok(())),
             (&["@see", "\"a\" -\ta"], thrown.clone()),
             (&["@see \"a\"\u{3000}-\ta"], thrown.clone()),
             (&["@see <a>", "-\ta"], thrown.clone()),
