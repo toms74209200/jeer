@@ -662,35 +662,25 @@ impl<'a> Visitor<'a> {
             self.builder.add(separator)?;
         }
         self.builder.add(OPEN_ZERO)?;
-        let mut first = true;
-        while let Some(item) = items.get(index) {
-            if !first {
-                self.builder.add(OPEN_ZERO)?;
-                self.builder.add(FILL_SPACE)?;
-                self.builder.add(CLOSE)?;
+        let rest = items.iter().skip(index);
+        for (previous, item) in std::iter::once(None)
+            .chain(rest.clone().map(Some))
+            .zip(rest)
+        {
+            match (previous, item) {
+                (None, _) => {}
+                (Some(Modifier::Keyword(previous)), Modifier::Keyword(keyword))
+                    if previous.token.end == keyword.token.start => {}
+                (Some(_), _) => {
+                    self.builder.add(OPEN_ZERO)?;
+                    self.builder.add(FILL_SPACE)?;
+                    self.builder.add(CLOSE)?;
+                }
             }
             match item {
-                Modifier::Keyword(keyword)
-                    if &self.source[keyword.token.start..keyword.token.end] == "non" =>
-                {
-                    for part in items.get(index..index + 3).ok_or(Unformatted::Deferred)? {
-                        let Modifier::Keyword(part) = part else {
-                            return Err(Unformatted::Deferred);
-                        };
-                        self.token(&part.token, ZERO, None)?;
-                    }
-                    index += 3;
-                }
-                Modifier::Keyword(keyword) => {
-                    self.token(&keyword.token, ZERO, None)?;
-                    index += 1;
-                }
-                Modifier::Annotation(annotation) => {
-                    self.typed_annotation(annotation)?;
-                    index += 1;
-                }
+                Modifier::Keyword(keyword) => self.token(&keyword.token, ZERO, None)?,
+                Modifier::Annotation(annotation) => self.typed_annotation(annotation)?,
             }
-            first = false;
         }
         self.builder.add(CLOSE)?;
         self.builder.add(OPEN_ZERO)?;
