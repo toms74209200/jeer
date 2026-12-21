@@ -1,8 +1,30 @@
-use std::path::Path;
+use std::fs::DirEntry;
+use std::path::{Path, PathBuf};
 
 use super::verdict::{self, Verdict};
+use super::walk::{self, Entry, Listing};
 use super::{Files, Targets, git};
 use crate::cli::Outcome;
+
+fn list(path: &Path) -> std::io::Result<Listing> {
+    match std::fs::metadata(path)?.is_dir() {
+        false => Ok(Listing::File),
+        true => {
+            let mut entries = std::fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
+            entries.sort_by_key(DirEntry::file_name);
+            entries
+                .iter()
+                .map(|entry| {
+                    entry.file_type().map(|kind| match kind.is_dir() {
+                        true => Entry::Directory(entry.path()),
+                        false => Entry::File(entry.path()),
+                    })
+                })
+                .collect::<std::io::Result<_>>()
+                .map(Listing::Directory)
+        }
+    }
+}
 
 fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
     match verdict {
@@ -18,14 +40,22 @@ fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
 
 pub fn format_in_place(files: Files) -> Outcome {
     let format = files.profile.pipeline();
-    let paths = match files.targets {
-        Targets::Paths(paths) => Ok(paths),
-        Targets::Changed(revision) => git::changed_paths(&revision),
+    let paths: Result<Vec<Result<PathBuf, String>>, String> = match files.targets {
+        Targets::Paths(paths) => Ok(paths
+            .into_iter()
+            .flat_map(|path| walk::java_files(&list, path))
+            .collect()),
+        Targets::Changed(revision) => {
+            git::changed_paths(&revision).map(|paths| paths.into_iter().map(Ok).collect())
+        }
     };
     paths.map_or_else(Outcome::Internal, |paths| {
         let verdicts: Vec<Verdict<()>> = paths
             .iter()
-            .map(|path| settle(path, verdict::judge(&format, path, std::fs::read(path))))
+            .map(|found| match found {
+                Ok(path) => settle(path, verdict::judge(&format, path, std::fs::read(path))),
+                Err(message) => Verdict::Failed(message.clone()),
+            })
             .collect();
         verdict::outcome(&verdicts)
     })
@@ -86,10 +116,8 @@ mod tests {
             outcome,
             Outcome::Internal(format!(
                 "jeer: cannot read {}: No such file or directory (os error 2)\n\
-                 jeer: cannot read {}: Is a directory (os error 21)\n\
                  jeer: {}:1:10: reached end of file while parsing\n",
                 dir.join("Missing.java").display(),
-                dir.join("folder").display(),
                 dir.join("Broken.java").display(),
             ))
         );
@@ -99,6 +127,73 @@ mod tests {
                 ("class A {}\n".to_owned(), true),
                 ("class A {\n  int x;\n}\n".to_owned(), false),
                 ("class A {\n".to_owned(), true),
+            ]
+        );
+    }
+
+    #[test]
+    fn when_format_in_place_with_a_directory_then_returns_the_report_of_the_java_files_under_it() {
+        let dir = std::env::temp_dir().join(format!("jeer-files-walk-{}", std::process::id()));
+        let past = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        std::fs::create_dir_all(dir.join("a/b")).expect("create the directories");
+        let written = [
+            ("A.java", "class A{int x;}\n"),
+            ("notes.txt", "class A{int x;}  \n"),
+            ("a/Formatted.java", "class A {}\n"),
+            ("a/b/Nested.java", "class A{int x;}\n"),
+            ("a/b/Broken.java", "class A {\n"),
+            ("a/b/B.javax", "class A{int x;}\n"),
+        ];
+        for (name, text) in written {
+            std::fs::write(dir.join(name), text).expect("write a file");
+            std::fs::File::options()
+                .write(true)
+                .open(dir.join(name))
+                .and_then(|file| file.set_modified(past))
+                .expect("date a file in the past");
+        }
+        let files = Files {
+            profile: Profile::Gjf,
+            targets: Targets::Paths(vec![dir.clone(), dir.join("gone")]),
+        };
+
+        let outcome = format_in_place(files);
+
+        let after = written.map(|(name, _)| {
+            let modified = std::fs::metadata(dir.join(name))
+                .and_then(|metadata| metadata.modified())
+                .expect("read the modification time");
+            let text = std::fs::read_to_string(dir.join(name)).expect("read a file");
+            (name, text, modified == past)
+        });
+        for (name, _) in written {
+            std::fs::remove_file(dir.join(name)).expect("remove a file");
+        }
+        for name in ["a/b", "a", ""] {
+            std::fs::remove_dir(dir.join(name)).expect("remove a directory");
+        }
+        assert_eq!(
+            outcome,
+            Outcome::Internal(format!(
+                "jeer: {}:1:10: reached end of file while parsing\n\
+                 jeer: cannot read {}: No such file or directory (os error 2)\n",
+                dir.join("a/b/Broken.java").display(),
+                dir.join("gone").display(),
+            ))
+        );
+        assert_eq!(
+            after,
+            [
+                ("A.java", "class A {\n  int x;\n}\n".to_owned(), false),
+                ("notes.txt", "class A{int x;}  \n".to_owned(), true),
+                ("a/Formatted.java", "class A {}\n".to_owned(), true),
+                (
+                    "a/b/Nested.java",
+                    "class A {\n  int x;\n}\n".to_owned(),
+                    false
+                ),
+                ("a/b/Broken.java", "class A {\n".to_owned(), true),
+                ("a/b/B.javax", "class A{int x;}\n".to_owned(), true),
             ]
         );
     }
