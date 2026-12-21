@@ -16,17 +16,13 @@ pub(super) enum Part {
     Parameters,
 }
 
-fn extends_clause(node: &Node) -> Vec<Token> {
+fn extends_clause(node: &Node) -> Option<&Node> {
     match node.kind {
-        NodeKind::ExtendsClause => node.tokens(),
-        _ => node
-            .children
-            .iter()
-            .flat_map(|element| match element {
-                Element::Node(child) => extends_clause(child),
-                Element::Token(_) => Vec::new(),
-            })
-            .collect(),
+        NodeKind::ExtendsClause => Some(node),
+        _ => node.children.iter().find_map(|element| match element {
+            Element::Node(child) => extends_clause(child),
+            Element::Token(_) => None,
+        }),
     }
 }
 
@@ -34,9 +30,9 @@ fn typed(part: &str) -> Result<(), Invalid> {
     let wrapper = format!("{EXTENDS}{part}\n{{}}");
     let unit = parser::parse(&wrapper).map_err(|_| Invalid)?;
     let significant = |token: &Token| matches!(token.kind.class(), TokenClass::Significant);
-    let next = extends_clause(&Node::from(&unit))
-        .into_iter()
-        .rfind(significant)
+    let tree = Node::from(&unit);
+    let next = extends_clause(&tree)
+        .and_then(|clause| clause.tokens().into_iter().rfind(significant))
         .and_then(|last| {
             unit.tokens()
                 .into_iter()
@@ -151,6 +147,7 @@ mod tests {
             (Part::Type, "A<B>/**/C", Err(Invalid)),
             (Part::Type, "A<B>>", Err(Invalid)),
             (Part::Type, "A/*", Err(Invalid)),
+            (Part::Type, "A{}class/**/Y/**/extends/**/B", Err(Invalid)),
             (Part::Parameters, "int", Ok(())),
             (Part::Parameters, "void", Ok(())),
             (Part::Parameters, "int...", Ok(())),
@@ -178,6 +175,11 @@ mod tests {
             (Part::Parameters, "java.lang.@B String", Err(Invalid)),
             (Part::Parameters, "B<@B C>", Err(Invalid)),
             (Part::Parameters, "int, @B int", Err(Invalid)),
+            (
+                Part::Parameters,
+                "A{}class/**/Y/**/extends/**/B",
+                Err(Invalid),
+            ),
         ];
         for (part, text, expected) in cases {
             let units: Vec<u16> = text.encode_utf16().collect();
