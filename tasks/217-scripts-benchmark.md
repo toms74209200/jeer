@@ -1,6 +1,6 @@
 # Add the benchmark
 
-Bounded context: `scripts/` (no `src` change). Depends on tasks 216b and 216d.
+Bounded context: `scripts/` (no `src` change). Depends on tasks 216b2 and 216d.
 
 No benchmark exists. The script compares the current tree with its merge-base, built and run on the same machine: instruction counts and bytes allocated pass or fail, wall time is compared as distributions over several runs. The requirements it reports:
 - a cold single file, process startup included, under 10 ms
