@@ -7,7 +7,6 @@ use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
 use super::lambdas::SingleLambda;
 use super::literals::{Constant, Negative, Signed};
-use super::modifiers::Annotation;
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
 use super::selectors::{HEAD, Head, REST, Rest, RestSelector};
@@ -23,7 +22,7 @@ pub(crate) enum Operand {
     Basic(Box<BasicTerm>),
     Parenthesized(Box<Parenthesized>, Vec<Rest>),
     Headed(Box<Head>, Vec<Rest>),
-    Annotated(Vec<Annotation>, Box<Operand>, Box<AnnotatedReference>),
+    Annotated(Box<AnnotatedReference>),
     AnnotatedName(Box<AnnotatedName>),
     Prefix(Lexeme, Box<Operand>),
     Postfix(Box<Operand>, Lexeme),
