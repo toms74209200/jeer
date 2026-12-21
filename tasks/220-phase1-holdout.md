@@ -2,7 +2,7 @@
 
 The final goal: Phase 1 is complete (the Spotless steps `trimTrailingWhitespace`, `endWithNewline`, `toggleOffOn`, `importOrder`, `removeUnusedImports` and `googleJavaFormat` with long-string reflow and Javadoc formatting).
 
-Depends on every 168 task (168b4g3, 168b4g4, 168e and 168f are held under the ruling of issue #442), on tasks 180a, 180b and 191, and on tasks 211 to 218.
+Depends on every 168 task (168b4g3 and 168b4g4 are held under the ruling of issue #442), on tasks 180a, 180b and 191, and on tasks 211 to 218.
 
 At 33658f3 the holdout corpus matches 2494/2494 (run with `CORPUS_LOCKED=1`, see task 211) and the dev corpus 5717/5717.
 
