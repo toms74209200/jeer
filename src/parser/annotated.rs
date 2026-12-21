@@ -71,7 +71,7 @@ pub(crate) enum Unreferenced {
 }
 
 enum Tag {
-    Reference(Box<Operand>, Box<(Qualifier, Reference)>),
+    Reference(Box<(Qualifier, Reference)>),
     ClassSelect,
     Select,
     Other,
@@ -230,7 +230,7 @@ fn tag(operand: Operand) -> Tag {
         | Operand::Postfix(..) => None,
     };
     match split {
-        Some(split) => Tag::Reference(Box::new(operand), Box::new(split)),
+        Some(split) => Tag::Reference(Box::new(split)),
         None => match Tree::from(operand) {
             Tree {
                 kind: NodeKind::ClassLiteral,
@@ -281,19 +281,15 @@ impl Grammar for Monkeys {
                     })
                 })?;
         match tag(operand) {
-            Tag::Reference(operand, split) => Ok((
-                Operand::Annotated(
-                    std::iter::once(first.clone()).chain(more.clone()).collect(),
-                    operand,
-                    Box::new({
-                        let (qualifier, reference) = *split;
-                        AnnotatedReference {
-                            annotations: (first, more),
-                            qualifier,
-                            reference,
-                        }
-                    }),
-                ),
+            Tag::Reference(split) => Ok((
+                Operand::Annotated(Box::new({
+                    let (qualifier, reference) = *split;
+                    AnnotatedReference {
+                        annotations: (first, more),
+                        qualifier,
+                        reference,
+                    }
+                })),
                 rest,
             )),
             Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
@@ -692,7 +688,7 @@ mod tests {
             };
 
             let described = match parser.read(UNARY) {
-                Ok(Operand::Annotated(_, _, split)) => {
+                Ok(Operand::Annotated(split)) => {
                     let AnnotatedReference {
                         annotations: (_, more),
                         qualifier,
