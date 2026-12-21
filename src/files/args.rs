@@ -7,34 +7,43 @@ pub const STDIN_FORM: &str = "usage: jeer --stdin --profile <profile>\n";
 pub const FILE_FORM: &str = "   or: jeer --profile <profile> <path>...\n";
 pub const CHANGED_FORM: &str = "   or: jeer --profile <profile> --changed[=<revision>]\n";
 
-type Scanned<'a> = (Option<&'a str>, Vec<PathBuf>, Option<Revision>);
-
 fn scan<'a>(
     args: &'a [String],
     profile: Option<&'a str>,
-    paths: Vec<PathBuf>,
-    changed: Option<Revision>,
-) -> Result<Scanned<'a>, String> {
+    targets: Targets,
+) -> Result<(Option<&'a str>, Targets), String> {
     match args {
-        [] => Ok((profile, paths, changed)),
-        [flag, name, rest @ ..] if flag == "--profile" => scan(rest, Some(name), paths, changed),
+        [] => Ok((profile, targets)),
+        [flag, name, rest @ ..] if flag == "--profile" => scan(rest, Some(name), targets),
         [flag] if flag == "--profile" => Err("--profile needs a value".to_owned()),
-        [flag, rest @ ..] if flag == "--changed" => {
-            scan(rest, profile, paths, Some(Revision("HEAD".to_owned())))
-        }
-        [flag, ..] if flag == "--changed=" || flag.starts_with("--changed=-") => {
-            Err(format!("invalid revision: {flag}"))
-        }
-        [flag, rest @ ..] if let Some(revision) = flag.strip_prefix("--changed=") => {
-            scan(rest, profile, paths, Some(Revision(revision.to_owned())))
+        [flag, rest @ ..] if flag == "--changed" || flag.starts_with("--changed=") => {
+            let revision = match flag.strip_prefix("--changed=") {
+                None => Ok("HEAD"),
+                Some(name) if name.is_empty() || name.starts_with('-') => {
+                    Err(format!("invalid revision: {flag}"))
+                }
+                Some(name) => Ok(name),
+            }?;
+            match targets {
+                Targets::Paths(paths) if !paths.is_empty() => {
+                    Err("--changed takes no path".to_owned())
+                }
+                Targets::Paths(_) | Targets::Changed(_) => scan(
+                    rest,
+                    profile,
+                    Targets::Changed(Revision(revision.to_owned())),
+                ),
+            }
         }
         [other, ..] if other.starts_with('-') => Err(format!("unknown argument: {other}")),
-        [path, rest @ ..] => scan(
-            rest,
-            profile,
-            paths.into_iter().chain([PathBuf::from(path)]).collect(),
-            changed,
-        ),
+        [path, rest @ ..] => match targets {
+            Targets::Paths(paths) => scan(
+                rest,
+                profile,
+                Targets::Paths(paths.into_iter().chain([PathBuf::from(path)]).collect()),
+            ),
+            Targets::Changed(_) => Err("--changed takes no path".to_owned()),
+        },
     }
 }
 
@@ -49,16 +58,14 @@ pub fn plan(args: &[String]) -> Result<Plan, Usage> {
             "jeer: {error}\n{STDIN_FORM}{FILE_FORM}{CHANGED_FORM}"
         )))
     };
-    match scan(args, None, Vec::new(), None) {
-        Ok((_, paths, None)) if paths.is_empty() => usage("a path is required".to_owned()),
-        Ok((_, paths, Some(_))) if !paths.is_empty() => usage("--changed takes no path".to_owned()),
-        Ok((None, ..)) => usage("--profile is required".to_owned()),
-        Ok((Some(name), paths, changed)) => name.parse().map_or_else(usage, |profile| {
-            Ok(Plan::Files(Files {
-                profile,
-                targets: changed.map_or(Targets::Paths(paths), Targets::Changed),
-            }))
-        }),
+    match scan(args, None, Targets::Paths(Vec::new())) {
+        Ok((_, Targets::Paths(paths))) if paths.is_empty() => {
+            usage("a path is required".to_owned())
+        }
+        Ok((None, _)) => usage("--profile is required".to_owned()),
+        Ok((Some(name), targets)) => name
+            .parse()
+            .map_or_else(usage, |profile| Ok(Plan::Files(Files { profile, targets }))),
         Err(error) => usage(error),
     }
 }
