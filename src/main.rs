@@ -9,23 +9,12 @@ mod steps;
 
 use cli::{Outcome, Response};
 
-type Job = Box<dyn FnOnce() -> Outcome + Send>;
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let job: Result<Job, Outcome> = match files::plan(&args) {
-        Ok(files::Request::Files(plan)) => Ok(Box::new(move || files::run(plan))),
-        Ok(files::Request::Stdin) => cli::plan(&args).map_err(Outcome::from).and_then(|plan| {
-            io::read()
-                .map(|stdin| -> Job { Box::new(move || cli::run(plan, &stdin)) })
-                .map_err(|io::Failure(e)| Outcome::Internal(format!("jeer: {e}\n")))
-        }),
-        Err(usage) => Err(Outcome::from(usage)),
-    };
-    let outcome = job.map_or_else(std::convert::identity, |job| {
+    let outcome = files::plan(&args).map_or_else(Outcome::from, |plan| {
         std::thread::Builder::new()
             .stack_size(1 << 30)
-            .spawn(job)
+            .spawn(move || files::run(plan, || io::read().map_err(|io::Failure(e)| e)))
             .map_err(|e| e.to_string())
             .and_then(|worker| worker.join().map_err(|_| "panicked".to_owned()))
             .unwrap_or_else(|e| Outcome::Internal(format!("jeer: internal error: {e}\n")))

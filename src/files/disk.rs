@@ -1,21 +1,23 @@
-use super::Plan;
+use super::Files;
 use super::verdict::{self, Verdict};
 use crate::cli::Outcome;
 
-pub fn run(plan: Plan) -> Outcome {
-    let format = plan.profile.pipeline();
-    let verdicts: Vec<Verdict> = plan
+pub fn format_in_place(files: Files) -> Outcome {
+    let format = files.profile.pipeline();
+    let verdicts: Vec<Verdict<()>> = files
         .paths
         .iter()
         .map(
             |path| match verdict::judge(&format, path, std::fs::read(path)) {
-                Verdict::Changed(text) => std::fs::write(path, &text).map_or_else(
+                Verdict::Unchanged => Verdict::Unchanged,
+                Verdict::Changed(text) => std::fs::write(path, text).map_or_else(
                     |error| {
                         Verdict::Failed(format!("jeer: cannot write {}: {error}\n", path.display()))
                     },
-                    |()| Verdict::Changed(text),
+                    Verdict::Changed,
                 ),
-                unwritten => unwritten,
+                Verdict::Rejected(message) => Verdict::Rejected(message),
+                Verdict::Failed(message) => Verdict::Failed(message),
             },
         )
         .collect();
@@ -28,24 +30,22 @@ mod tests {
     use crate::pipeline::Profile;
 
     #[test]
-    fn when_run_with_files_in_a_directory_then_returns_the_report_writing_only_changed_files() {
+    fn when_format_in_place_with_files_in_a_directory_then_returns_the_report_writing_only_changed_files()
+     {
         let dir = std::env::temp_dir().join(format!("jeer-files-report-{}", std::process::id()));
+        let past = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
         std::fs::create_dir_all(dir.join("folder")).expect("create the directory");
         std::fs::write(dir.join("Formatted.java"), "class A {}\n").expect("write a file");
         std::fs::write(dir.join("Spaced.java"), "class A{int x;}\n").expect("write a file");
         std::fs::write(dir.join("Broken.java"), "class A {\n").expect("write a file");
-        let readonly = {
-            let mut permissions = std::fs::metadata(dir.join("Formatted.java"))
-                .expect("read the metadata")
-                .permissions();
-            permissions.set_readonly(true);
-            permissions
-        };
-        std::fs::set_permissions(dir.join("Formatted.java"), readonly.clone())
-            .expect("make the file read-only");
-        std::fs::set_permissions(dir.join("Broken.java"), readonly)
-            .expect("make the file read-only");
-        let plan = Plan {
+        for name in ["Formatted.java", "Spaced.java", "Broken.java"] {
+            std::fs::File::options()
+                .write(true)
+                .open(dir.join(name))
+                .and_then(|file| file.set_modified(past))
+                .expect("date a file in the past");
+        }
+        let files = Files {
             profile: Profile::Gjf,
             paths: [
                 "Formatted.java",
@@ -59,10 +59,15 @@ mod tests {
             .collect(),
         };
 
-        let outcome = run(plan);
+        let outcome = format_in_place(files);
 
-        let files = ["Formatted.java", "Spaced.java", "Broken.java"]
-            .map(|name| std::fs::read_to_string(dir.join(name)).expect("read a file"));
+        let after = ["Formatted.java", "Spaced.java", "Broken.java"].map(|name| {
+            let modified = std::fs::metadata(dir.join(name))
+                .and_then(|metadata| metadata.modified())
+                .expect("read the modification time");
+            let text = std::fs::read_to_string(dir.join(name)).expect("read a file");
+            (text, modified == past)
+        });
         for name in ["Formatted.java", "Spaced.java", "Broken.java"] {
             std::fs::remove_file(dir.join(name)).expect("remove a file");
         }
@@ -80,62 +85,54 @@ mod tests {
             ))
         );
         assert_eq!(
-            files,
+            after,
             [
-                "class A {}\n".to_owned(),
-                "class A {\n  int x;\n}\n".to_owned(),
-                "class A {\n".to_owned(),
+                ("class A {}\n".to_owned(), true),
+                ("class A {\n  int x;\n}\n".to_owned(), false),
+                ("class A {\n".to_owned(), true),
             ]
         );
     }
 
     #[test]
-    fn when_run_with_a_changed_file_that_cannot_be_written_then_returns_internal_with_the_reason() {
-        let dir =
-            std::env::temp_dir().join(format!("jeer-files-unwritable-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create the directory");
-        std::fs::write(dir.join("Spaced.java"), "class A {}  ").expect("write a file");
-        let readonly = {
-            let mut permissions = std::fs::metadata(dir.join("Spaced.java"))
-                .expect("read the metadata")
-                .permissions();
-            permissions.set_readonly(true);
-            permissions
-        };
-        std::fs::set_permissions(dir.join("Spaced.java"), readonly)
-            .expect("make the file read-only");
-        let plan = Plan {
+    fn when_format_in_place_with_a_changed_file_that_cannot_be_opened_for_writing_then_returns_internal_with_the_reason()
+     {
+        let running = std::path::PathBuf::from(
+            std::env::args_os()
+                .next()
+                .expect("find the running test binary"),
+        );
+        let before = std::fs::read(&running).expect("read the running test binary");
+        let files = Files {
             profile: Profile::Whitespace,
-            paths: vec![dir.join("Spaced.java")],
+            paths: vec![running.clone()],
         };
 
-        let outcome = run(plan);
+        let outcome = format_in_place(files);
 
-        let file = std::fs::read_to_string(dir.join("Spaced.java")).expect("read a file");
-        std::fs::remove_file(dir.join("Spaced.java")).expect("remove a file");
-        std::fs::remove_dir(&dir).expect("remove the directory");
+        let after = std::fs::read(&running).expect("read the running test binary");
         assert_eq!(
             outcome,
             Outcome::Internal(format!(
-                "jeer: cannot write {}: Permission denied (os error 13)\n",
-                dir.join("Spaced.java").display()
+                "jeer: cannot write {}: Text file busy (os error 26)\n",
+                running.display()
             ))
         );
-        assert_eq!(file, "class A {}  ");
+        assert!(after == before, "the running test binary changed");
     }
 
     #[test]
-    fn when_run_with_files_that_format_then_returns_changed_after_writing_them() {
+    fn when_format_in_place_with_files_that_format_then_returns_changed_after_writing_them() {
         let dir = std::env::temp_dir().join(format!("jeer-files-changed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("create the directory");
         std::fs::write(dir.join("Formatted.java"), "class A {}\n").expect("write a file");
         std::fs::write(dir.join("Spaced.java"), "class A {}  ").expect("write a file");
-        let plan = Plan {
+        let files = Files {
             profile: Profile::Whitespace,
             paths: vec![dir.join("Formatted.java"), dir.join("Spaced.java")],
         };
 
-        let outcome = run(plan);
+        let outcome = format_in_place(files);
 
         let file = std::fs::read_to_string(dir.join("Spaced.java")).expect("read a file");
         for name in ["Formatted.java", "Spaced.java"] {

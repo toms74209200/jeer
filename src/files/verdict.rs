@@ -4,9 +4,9 @@ use crate::cli::Outcome;
 use crate::pipeline::Located;
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Verdict {
+pub enum Verdict<T> {
     Unchanged,
-    Changed(String),
+    Changed(T),
     Rejected(String),
     Failed(String),
 }
@@ -19,7 +19,7 @@ enum Worst {
     Failed,
 }
 
-pub fn judge<F>(format: &F, path: &Path, read: std::io::Result<Vec<u8>>) -> Verdict
+pub fn judge<F>(format: &F, path: &Path, read: std::io::Result<Vec<u8>>) -> Verdict<String>
 where
     F: Fn(&str) -> Result<String, Located>,
 {
@@ -33,7 +33,7 @@ where
     }
 }
 
-pub fn outcome(verdicts: &[Verdict]) -> Outcome {
+pub fn outcome(verdicts: &[Verdict<()>]) -> Outcome {
     let (worst, report) = verdicts.iter().fold(
         (Worst::Unchanged, String::new()),
         |(worst, report), verdict| match verdict {
@@ -121,17 +121,14 @@ mod tests {
     #[test]
     fn when_outcome_with_verdicts_then_returns_the_worst_with_every_report_in_order() {
         let cases = [
-            (vec![], Outcome::Unchanged(String::new())),
+            (Vec::new(), Outcome::Unchanged(String::new())),
             (vec![Verdict::Unchanged], Outcome::Unchanged(String::new())),
             (
-                vec![Verdict::Unchanged, Verdict::Changed("b\n".to_owned())],
+                vec![Verdict::Unchanged, Verdict::Changed(())],
                 Outcome::Changed(String::new()),
             ),
             (
-                vec![
-                    Verdict::Rejected("r\n".to_owned()),
-                    Verdict::Changed("b\n".to_owned()),
-                ],
+                vec![Verdict::Rejected("r\n".to_owned()), Verdict::Changed(())],
                 Outcome::Rejected("r\n".to_owned()),
             ),
             (

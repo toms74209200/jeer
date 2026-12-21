@@ -1,19 +1,24 @@
 use std::path::PathBuf;
 
-use super::{Plan, Request, Usage};
-use crate::pipeline::Profile;
+use super::{Files, Plan, Usage};
+use crate::cli;
 
-pub const USAGE: &str =
-    "usage: jeer --profile <profile> <path>...\n   or: jeer --stdin --profile <profile>";
+pub const USAGE: &str = "usage: jeer --profile <profile> <path>...";
 
-fn scan(
-    args: &[String],
-    profile: Option<Profile>,
+enum Form<'a> {
+    Stdin,
+    Files(Option<&'a str>, Vec<PathBuf>),
+}
+
+fn scan<'a>(
+    args: &'a [String],
+    profile: Option<&'a str>,
     paths: Vec<PathBuf>,
-) -> Result<(Option<Profile>, Vec<PathBuf>), String> {
+) -> Result<Form<'a>, String> {
     match args {
-        [] => Ok((profile, paths)),
-        [flag, name, rest @ ..] if flag == "--profile" => scan(rest, Some(name.parse()?), paths),
+        [] => Ok(Form::Files(profile, paths)),
+        [flag, ..] if flag == "--stdin" => Ok(Form::Stdin),
+        [flag, name, rest @ ..] if flag == "--profile" => scan(rest, Some(name), paths),
         [flag] if flag == "--profile" => Err("--profile needs a value".to_owned()),
         [other, ..] if other.starts_with('-') => Err(format!("unknown argument: {other}")),
         [path, rest @ ..] => scan(
@@ -24,23 +29,24 @@ fn scan(
     }
 }
 
-pub fn plan(args: &[String]) -> Result<Request, Usage> {
-    if args.iter().any(|arg| arg == "--stdin") {
-        return Ok(Request::Stdin);
+pub fn plan(args: &[String]) -> Result<Plan, Usage> {
+    let usage = |error: String| Err(Usage::Files(format!("jeer: {error}\n{USAGE}\n")));
+    match scan(args, None, Vec::new()) {
+        Ok(Form::Stdin) => cli::plan(args).map(Plan::Stdin).map_err(Usage::Stdin),
+        Ok(Form::Files(_, paths)) if paths.is_empty() => usage("a path is required".to_owned()),
+        Ok(Form::Files(None, _)) => usage("--profile is required".to_owned()),
+        Ok(Form::Files(Some(name), paths)) => name
+            .parse()
+            .map_or_else(usage, |profile| Ok(Plan::Files(Files { profile, paths }))),
+        Err(error) => usage(error),
     }
-    scan(args, None, Vec::new())
-        .and_then(|found| match found {
-            (_, paths) if paths.is_empty() => Err("a path is required".to_owned()),
-            (None, _) => Err("--profile is required".to_owned()),
-            (Some(profile), paths) => Ok(Request::Files(Plan { profile, paths })),
-        })
-        .map_err(|error| Usage(format!("jeer: {error}\n{USAGE}\n")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cli::Outcome;
+    use crate::pipeline::Profile;
 
     #[test]
     fn when_plan_with_a_profile_and_paths_in_any_order_then_returns_files_with_the_paths() {
@@ -52,56 +58,86 @@ mod tests {
         for order in orders {
             let args: Vec<String> = order.iter().map(|a| (*a).to_owned()).collect();
 
-            let request = plan(&args).ok();
+            let files = match plan(&args) {
+                Ok(Plan::Files(files)) => Some(files),
+                Ok(Plan::Stdin(_)) | Err(_) => None,
+            };
 
             assert_eq!(
-                request,
-                Some(Request::Files(Plan {
+                files,
+                Some(Files {
                     profile: Profile::Whitespace,
                     paths: vec![PathBuf::from("A.java"), PathBuf::from("b/B.java")],
-                })),
+                }),
                 "{order:?}"
             );
         }
     }
 
     #[test]
-    fn when_plan_with_stdin_anywhere_then_returns_stdin() {
-        let cases: [&[&str]; 3] = [
+    fn when_plan_with_stdin_then_returns_the_plan_of_cli_that_formats_stdin() {
+        let orders: [&[&str]; 2] = [
             &["--stdin", "--profile", "whitespace"],
             &["--profile", "whitespace", "--stdin"],
-            &["A.java", "--stdin", "--check"],
         ];
-        for case in cases {
-            let args: Vec<String> = case.iter().map(|a| (*a).to_owned()).collect();
+        for order in orders {
+            let args: Vec<String> = order.iter().map(|a| (*a).to_owned()).collect();
 
-            let request = plan(&args).ok();
+            let outcome = match plan(&args) {
+                Ok(Plan::Stdin(plan)) => cli::run(plan, b"class A {}  "),
+                Ok(Plan::Files(files)) => Outcome::Internal(format!("{files:?}")),
+                Err(usage) => Outcome::from(usage),
+            };
 
-            assert_eq!(request, Some(Request::Stdin), "{case:?}");
+            assert_eq!(
+                outcome,
+                Outcome::Changed("class A {}\n".to_owned()),
+                "{order:?}"
+            );
         }
     }
 
     #[test]
-    fn when_plan_with_invalid_arguments_then_returns_usage_with_the_error_and_the_usage() {
-        let cases: [(&[&str], &str); 6] = [
-            (&[], "a path is required"),
-            (&["--profile", "whitespace"], "a path is required"),
-            (&["A.java"], "--profile is required"),
-            (&["A.java", "--profile"], "--profile needs a value"),
-            (&["--profile", "nope", "A.java"], "unknown profile: nope"),
-            (&["--check", "A.java"], "unknown argument: --check"),
+    fn when_plan_with_invalid_arguments_then_returns_usage_with_the_error_and_the_usage_of_the_form()
+     {
+        let cases: [(&[&str], String); 8] = [
+            (&[], format!("jeer: a path is required\n{USAGE}\n")),
+            (
+                &["--profile", "whitespace"],
+                format!("jeer: a path is required\n{USAGE}\n"),
+            ),
+            (
+                &["A.java"],
+                format!("jeer: --profile is required\n{USAGE}\n"),
+            ),
+            (
+                &["A.java", "--profile"],
+                format!("jeer: --profile needs a value\n{USAGE}\n"),
+            ),
+            (
+                &["--profile", "nope", "A.java"],
+                format!("jeer: unknown profile: nope\n{USAGE}\n"),
+            ),
+            (
+                &["--check", "A.java"],
+                format!("jeer: unknown argument: --check\n{USAGE}\n"),
+            ),
+            (
+                &["--stdin", "--profile", "nope"],
+                "jeer: unknown profile: nope\nusage: jeer --stdin --profile <profile>\n".to_owned(),
+            ),
+            (
+                &["A.java", "--stdin", "--profile", "whitespace"],
+                "jeer: unknown argument: A.java\nusage: jeer --stdin --profile <profile>\n"
+                    .to_owned(),
+            ),
         ];
-        for (args, error) in cases {
+        for (args, expected) in cases {
             let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
 
-            let outcome =
-                plan(&args).map_or_else(Outcome::from, |_| Outcome::Unchanged(String::new()));
+            let usage = plan(&args).err().map(Outcome::from);
 
-            assert_eq!(
-                outcome,
-                Outcome::Usage(format!("jeer: {error}\n{USAGE}\n")),
-                "{args:?}"
-            );
+            assert_eq!(usage, Some(Outcome::Usage(expected)), "{args:?}");
         }
     }
 }
