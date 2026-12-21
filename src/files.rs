@@ -20,17 +20,11 @@ pub struct Files {
     paths: Vec<PathBuf>,
 }
 
-pub enum Usage {
-    Stdin(cli::Usage),
-    Files(String),
-}
+pub struct Usage(String);
 
 impl From<Usage> for Outcome {
     fn from(usage: Usage) -> Self {
-        match usage {
-            Usage::Stdin(usage) => Outcome::from(usage),
-            Usage::Files(message) => Outcome::Usage(message),
-        }
+        Outcome::Usage(usage.0)
     }
 }
 

@@ -1,25 +1,27 @@
+use std::path::Path;
+
 use super::Files;
 use super::verdict::{self, Verdict};
 use crate::cli::Outcome;
+
+fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
+    match verdict {
+        Verdict::Unchanged => Verdict::Unchanged,
+        Verdict::Changed(text) => std::fs::write(path, text).map_or_else(
+            |error| Verdict::Failed(format!("jeer: cannot write {}: {error}\n", path.display())),
+            Verdict::Changed,
+        ),
+        Verdict::Rejected(message) => Verdict::Rejected(message),
+        Verdict::Failed(message) => Verdict::Failed(message),
+    }
+}
 
 pub fn format_in_place(files: Files) -> Outcome {
     let format = files.profile.pipeline();
     let verdicts: Vec<Verdict<()>> = files
         .paths
         .iter()
-        .map(
-            |path| match verdict::judge(&format, path, std::fs::read(path)) {
-                Verdict::Unchanged => Verdict::Unchanged,
-                Verdict::Changed(text) => std::fs::write(path, text).map_or_else(
-                    |error| {
-                        Verdict::Failed(format!("jeer: cannot write {}: {error}\n", path.display()))
-                    },
-                    Verdict::Changed,
-                ),
-                Verdict::Rejected(message) => Verdict::Rejected(message),
-                Verdict::Failed(message) => Verdict::Failed(message),
-            },
-        )
+        .map(|path| settle(path, verdict::judge(&format, path, std::fs::read(path))))
         .collect();
     verdict::outcome(&verdicts)
 }
@@ -95,30 +97,25 @@ mod tests {
     }
 
     #[test]
-    fn when_format_in_place_with_a_changed_file_that_cannot_be_opened_for_writing_then_returns_internal_with_the_reason()
+    fn when_settle_with_a_changed_text_whose_directory_is_missing_then_returns_failed_with_the_path()
      {
-        let running = std::path::PathBuf::from(
-            std::env::args_os()
-                .next()
-                .expect("find the running test binary"),
-        );
-        let before = std::fs::read(&running).expect("read the running test binary");
-        let files = Files {
-            profile: Profile::Whitespace,
-            paths: vec![running.clone()],
+        let missing =
+            std::env::temp_dir().join(format!("jeer-settle-missing-{}", std::process::id()));
+        let path = missing.join("A.java");
+
+        let verdict = settle(&path, Verdict::Changed("class A {}\n".to_owned()));
+
+        let message = match verdict {
+            Verdict::Failed(message) => Some(message),
+            Verdict::Unchanged | Verdict::Changed(()) | Verdict::Rejected(_) => None,
         };
-
-        let outcome = format_in_place(files);
-
-        let after = std::fs::read(&running).expect("read the running test binary");
-        assert_eq!(
-            outcome,
-            Outcome::Internal(format!(
-                "jeer: cannot write {}: Text file busy (os error 26)\n",
-                running.display()
-            ))
+        assert!(
+            message.as_deref().is_some_and(|message| message
+                .starts_with(&format!("jeer: cannot write {}: ", path.display()))
+                && message.ends_with('\n')),
+            "{message:?}"
         );
-        assert!(after == before, "the running test binary changed");
+        assert!(!missing.exists(), "the directory was created");
     }
 
     #[test]
