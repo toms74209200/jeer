@@ -2,7 +2,7 @@ use std::fs::DirEntry;
 use std::path::{Path, PathBuf};
 
 use super::verdict::{self, Verdict};
-use super::walk::{self, Entry, Listing};
+use super::walk::{self, Entry, Listing, Unlisted};
 use super::{Files, Targets, git};
 use crate::cli::Outcome;
 
@@ -40,7 +40,7 @@ fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
 
 pub fn format_in_place(files: Files) -> Outcome {
     let format = files.profile.pipeline();
-    let paths: Result<Vec<Result<PathBuf, String>>, String> = match files.targets {
+    let paths: Result<Vec<Result<PathBuf, Unlisted>>, String> = match files.targets {
         Targets::Paths(paths) => Ok(paths
             .into_iter()
             .flat_map(|path| walk::java_files(&list, path))
@@ -51,10 +51,16 @@ pub fn format_in_place(files: Files) -> Outcome {
     };
     paths.map_or_else(Outcome::Internal, |paths| {
         let verdicts: Vec<Verdict<()>> = paths
-            .iter()
-            .map(|found| match found {
-                Ok(path) => settle(path, verdict::judge(&format, path, std::fs::read(path))),
-                Err(message) => Verdict::Failed(message.clone()),
+            .into_iter()
+            .map(|found| {
+                let (path, read) = match found {
+                    Ok(path) => {
+                        let read = std::fs::read(&path);
+                        (path, read)
+                    }
+                    Err(Unlisted { path, error }) => (path, Err(error)),
+                };
+                settle(&path, verdict::judge(&format, &path, read))
             })
             .collect();
         verdict::outcome(&verdicts)

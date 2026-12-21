@@ -10,7 +10,12 @@ pub enum Entry {
     File(PathBuf),
 }
 
-pub fn java_files<L>(list: &L, path: PathBuf) -> Vec<Result<PathBuf, String>>
+pub struct Unlisted {
+    pub path: PathBuf,
+    pub error: std::io::Error,
+}
+
+pub fn java_files<L>(list: &L, path: PathBuf) -> Vec<Result<PathBuf, Unlisted>>
 where
     L: Fn(&Path) -> std::io::Result<Listing>,
 {
@@ -26,10 +31,7 @@ where
                 Entry::File(_) => Vec::new(),
             })
             .collect(),
-        Err(error) => vec![Err(format!(
-            "jeer: cannot read {}: {error}\n",
-            path.display()
-        ))],
+        Err(error) => vec![Err(Unlisted { path, error })],
     }
 }
 
@@ -52,7 +54,11 @@ mod tests {
 
             let found = java_files(&|_: &Path| Ok(Listing::File), path.clone());
 
-            assert_eq!(found, vec![Ok(path)], "{name:?}");
+            let paths = found
+                .into_iter()
+                .map(|found| found.map_err(|unlisted| unlisted.path))
+                .collect::<Vec<_>>();
+            assert_eq!(paths, vec![Ok(path)], "{name:?}");
         }
     }
 
@@ -76,8 +82,12 @@ mod tests {
 
         let found = java_files(&list, PathBuf::from("d"));
 
+        let paths = found
+            .into_iter()
+            .map(|found| found.map_err(|unlisted| unlisted.path))
+            .collect::<Vec<_>>();
         assert_eq!(
-            found,
+            paths,
             ["d/A.java", "d/e/C.java", "d/.java"]
                 .iter()
                 .map(|path| Ok(PathBuf::from(path)))
@@ -98,10 +108,14 @@ mod tests {
 
         let found = java_files(&list, PathBuf::from("d"));
 
+        let failures = found
+            .into_iter()
+            .map(|found| found.map_err(|unlisted| (unlisted.path, unlisted.error.to_string())))
+            .collect::<Vec<_>>();
         assert_eq!(
-            found,
+            failures,
             vec![
-                Err("jeer: cannot read d/closed: no access\n".to_owned()),
+                Err((PathBuf::from("d/closed"), "no access".to_owned())),
                 Ok(PathBuf::from("d/A.java")),
             ]
         );
