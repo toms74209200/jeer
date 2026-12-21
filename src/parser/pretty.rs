@@ -999,7 +999,7 @@ fn rested<'a>(head: Placed<'a>, rest: &[Rest], decoded: &Translated) -> Placed<'
 
 fn operand(operand: &Operand, decoded: &Translated) -> String {
     match operand {
-        Operand::Annotated(.., split) => {
+        Operand::Annotated(split) => {
             let AnnotatedReference {
                 annotations: (first, more),
                 qualifier,
