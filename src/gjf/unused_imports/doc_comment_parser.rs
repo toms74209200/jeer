@@ -1,6 +1,5 @@
 use super::reference_parser::{Invalid, Part, read};
 use super::unicode_identifier_table::{JAVA_PART, JAVA_START, PART, START};
-use std::convert::Infallible;
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
 
@@ -88,40 +87,24 @@ const BLOCKS: [(&str, Block); 19] = [
     ("value", Block::InlineOnly),
 ];
 
-#[derive(Debug, PartialEq, Eq)]
-enum Split<A> {
-    Accepted(A),
-    Thrown,
-    Unported,
+#[derive(Clone, Copy)]
+enum Members {
+    Disallowed,
+    Optional,
+    Required,
 }
 
-fn split<A>(signature: &[u16], member: fn(&[u16]) -> Split<A>) -> Split<A> {
+fn split(signature: &[u16], members: Members) -> Result<(), Invalid> {
     match signature.iter().position(|&c| c == SLASH) {
-        Some(0) => Split::Thrown,
-        Some(slash) => match read(Part::Module, &signature[..slash]) {
-            Ok(()) => member(&signature[slash + 1..]),
-            Err(Invalid) => Split::Thrown,
-        },
-        None if signature.is_empty() => Split::Thrown,
-        None => member(signature),
+        Some(0) => Err(Invalid),
+        Some(slash) => read(Part::Module, &signature[..slash])
+            .and_then(|()| member(members, &signature[slash + 1..])),
+        None if signature.is_empty() => Err(Invalid),
+        None => member(members, signature),
     }
 }
 
-fn member_disallowed(signature: &[u16]) -> Split<Infallible> {
-    match signature.iter().any(|&c| c == HASH || c == OPEN_PAREN) {
-        true => Split::Thrown,
-        false => Split::Unported,
-    }
-}
-
-fn member_required(signature: &[u16]) -> Split<Infallible> {
-    match signature {
-        [HASH, HASH, ..] => Split::Thrown,
-        _ => Split::Unported,
-    }
-}
-
-fn member_optional(signature: &[u16]) -> Split<()> {
+fn member(members: Members, signature: &[u16]) -> Result<(), Invalid> {
     let find = |c: u16, from: usize| {
         signature
             .iter()
@@ -132,20 +115,22 @@ fn member_optional(signature: &[u16]) -> Split<()> {
     let hash = find(HASH, 0);
     let open = find(OPEN_PAREN, hash.map_or(0, |hash| hash + 1));
     let end = open.unwrap_or(signature.len());
-    let named = match (hash, open) {
+    let named = match (hash, open, members) {
         _ if signature.is_empty() => Ok(()),
-        (None, None) => read(Part::Type, signature),
-        (None, Some(_)) => read(Part::Member, &signature[..end]),
-        (Some(hash), _) => match hash {
+        (None, None, Members::Disallowed | Members::Optional) => read(Part::Type, signature),
+        (_, _, Members::Disallowed) => Err(Invalid),
+        (None, _, Members::Optional | Members::Required) => read(Part::Member, &signature[..end]),
+        (Some(hash), _, Members::Optional | Members::Required) => match hash {
             0 => Ok(()),
             _ => read(Part::Type, &signature[..hash]),
         }
-        .and_then(|()| match signature.get(hash + 1) {
-            Some(&HASH) => Ok(()),
+        .and_then(|()| match (signature.get(hash + 1), members) {
+            (Some(&HASH), Members::Optional) => Ok(()),
+            (Some(&HASH), _) => Err(Invalid),
             _ => read(Part::Member, &signature[hash + 1..end]),
         }),
     };
-    let verdict = named.and_then(|()| match open {
+    named.and_then(|()| match open {
         None => Ok(()),
         Some(open) => match find(CLOSE_PAREN, open) {
             Some(close) if close + 1 == signature.len() => {
@@ -156,11 +141,7 @@ fn member_optional(signature: &[u16]) -> Split<()> {
             }
             _ => Err(Invalid),
         },
-    });
-    match verdict {
-        Ok(()) => Split::Accepted(()),
-        Err(Invalid) => Split::Thrown,
-    }
+    })
 }
 
 enum Word {
@@ -168,9 +149,9 @@ enum Word {
     Missing,
 }
 
-enum Reference<A> {
+enum Reference {
     Absent,
-    Signature(A),
+    Signature,
     Erroneous,
 }
 
@@ -682,7 +663,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn reference<A>(&mut self, member: fn(&[u16]) -> Split<A>) -> Reference<A> {
+    fn reference(&mut self, members: Members) -> Reference {
         let buf = self.buf;
         let rest = buf.get(self.bp..).unwrap_or_default();
         if rest.first() == Some(&CLOSE_BRACE) {
@@ -714,13 +695,9 @@ impl<'a> Parser<'a> {
         if depth > 0 {
             return Reference::Erroneous;
         }
-        match split(rest.split_at(stop).0, member) {
-            Split::Accepted(accepted) => Reference::Signature(accepted),
-            Split::Thrown => Reference::Erroneous,
-            Split::Unported => {
-                self.bp = self.buf.len();
-                Reference::Erroneous
-            }
+        match split(rest.split_at(stop).0, members) {
+            Ok(()) => Reference::Signature,
+            Err(Invalid) => Reference::Erroneous,
         }
     }
 
@@ -771,7 +748,7 @@ impl<'a> Parser<'a> {
             let tail = match block {
                 Some((_, Block::Reference)) => {
                     self.skip_whitespace();
-                    self.reference(member_disallowed);
+                    self.reference(Members::Disallowed);
                     Tail::Content
                 }
                 Some((_, Block::See)) => {
@@ -790,7 +767,7 @@ impl<'a> Parser<'a> {
                         Some(&c)
                             if identifier(Alphabet::Java, c) == Identifier::Start || c == HASH =>
                         {
-                            self.reference(member_optional);
+                            self.reference(Members::Optional);
                             Tail::Content
                         }
                         _ => Tail::Content,
@@ -825,9 +802,17 @@ impl<'a> Parser<'a> {
                 Some((_, Block::SerialField)) => match self.java_identifier() {
                     Word::Read => {
                         self.skip_whitespace();
-                        match self.reference(member_disallowed) {
+                        match self.reference(Members::Disallowed) {
+                            Reference::Signature
+                                if self.buf.get(self.bp).is_some_and(|c| {
+                                    line_kind(std::slice::from_ref(c)) == Line::Blank
+                                }) =>
+                            {
+                                self.skip_whitespace();
+                                Tail::Content
+                            }
                             Reference::Erroneous => Tail::Content,
-                            Reference::Absent => Tail::Tags,
+                            Reference::Absent | Reference::Signature => Tail::Tags,
                         }
                     }
                     Word::Missing => Tail::Content,
@@ -891,18 +876,24 @@ impl<'a> Parser<'a> {
                                         Reader::SystemProperty => self.system_property(),
                                         Reader::Index => self.index()?,
                                         Reader::Link => {
-                                            if let Reference::Absent | Reference::Signature(()) =
-                                                self.reference(member_optional)
+                                            if let Reference::Absent | Reference::Signature =
+                                                self.reference(Members::Optional)
                                             {
                                                 self.skip_whitespace();
                                                 self.content(Phase::Inline(NonZeroUsize::MIN))?
                                             }
                                         }
                                         Reader::InheritDoc => {
-                                            if let Reference::Absent =
-                                                self.reference(member_disallowed)
-                                            {
-                                                self.advance(1)
+                                            match self.reference(Members::Disallowed) {
+                                                Reference::Absent => self.advance(1),
+                                                Reference::Signature => {
+                                                    self.skip_whitespace();
+                                                    match self.buf.get(self.bp) {
+                                                        Some(&CLOSE_BRACE) => self.advance(1),
+                                                        _ => self.inline_text(),
+                                                    }
+                                                }
+                                                Reference::Erroneous => {}
                                             }
                                         }
                                         Reader::Value => {
@@ -917,10 +908,13 @@ impl<'a> Parser<'a> {
                                                 }
                                                 _ => {}
                                             }
-                                            if let Reference::Absent =
-                                                self.reference(member_required)
-                                            {
-                                                self.advance(1)
+                                            match self.reference(Members::Required) {
+                                                Reference::Absent => self.advance(1),
+                                                Reference::Signature => {
+                                                    self.skip_whitespace();
+                                                    self.advance(1)
+                                                }
+                                                Reference::Erroneous => {}
                                             }
                                         }
                                     }
@@ -1030,8 +1024,8 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Alphabet, Identifier, Line, Split, Thrown, identifier, line_kind, member_disallowed,
-        member_optional, member_required, parse, split, tag_name,
+        Alphabet, Identifier, Invalid, Line, Members, Thrown, identifier, line_kind, parse, split,
+        tag_name,
     };
 
     #[test]
@@ -1576,17 +1570,20 @@ mod tests {
     #[test]
     fn when_split_with_each_signature_disallowing_members_then_returns_its_verdict() {
         let cases = [
-            ("a()", Split::Thrown),
-            ("a", Split::Unported),
-            ("#a", Split::Thrown),
-            ("a#b", Split::Thrown),
-            ("a./b", Split::Thrown),
-            ("a/b", Split::Unported),
+            ("a()", Err(Invalid)),
+            ("a", Ok(())),
+            ("#a", Err(Invalid)),
+            ("a#b", Err(Invalid)),
+            ("a./b", Err(Invalid)),
+            ("a/b", Ok(())),
+            ("1", Err(Invalid)),
+            ("m/", Ok(())),
+            ("A<B>", Ok(())),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
 
-            let verdict = split(&units, member_disallowed);
+            let verdict = split(&units, Members::Disallowed);
 
             assert_eq!(verdict, expected, "{signature:?}");
         }
@@ -1595,15 +1592,24 @@ mod tests {
     #[test]
     fn when_split_with_each_signature_requiring_a_member_then_returns_its_verdict() {
         let cases = [
-            ("##a", Split::Thrown),
-            ("#a", Split::Unported),
-            ("a", Split::Unported),
-            ("", Split::Thrown),
+            ("##a", Err(Invalid)),
+            ("#a", Ok(())),
+            ("a", Ok(())),
+            ("", Err(Invalid)),
+            ("1", Err(Invalid)),
+            ("a()", Ok(())),
+            ("A#a", Ok(())),
+            ("1#a", Err(Invalid)),
+            ("#1", Err(Invalid)),
+            ("A##a", Err(Invalid)),
+            ("m/", Ok(())),
+            ("#a(int)", Ok(())),
+            ("#a(1)", Err(Invalid)),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
 
-            let verdict = split(&units, member_required);
+            let verdict = split(&units, Members::Required);
 
             assert_eq!(verdict, expected, "{signature:?}");
         }
@@ -1612,39 +1618,40 @@ mod tests {
     #[test]
     fn when_split_with_each_signature_with_an_optional_member_then_returns_its_verdict() {
         let cases = [
-            ("", Split::Thrown),
-            ("/a", Split::Thrown),
-            ("m/", Split::Accepted(())),
-            ("a.b/A", Split::Accepted(())),
-            ("a./A", Split::Thrown),
-            ("a/1", Split::Thrown),
-            ("A", Split::Accepted(())),
-            ("1", Split::Thrown),
-            ("a()", Split::Accepted(())),
-            ("1()", Split::Thrown),
-            ("a(", Split::Thrown),
-            ("#a", Split::Accepted(())),
-            ("#1", Split::Thrown),
-            ("A#a", Split::Accepted(())),
-            ("1#a", Split::Thrown),
-            ("A#1", Split::Thrown),
-            ("A##1", Split::Accepted(())),
-            ("a##", Split::Accepted(())),
-            ("##a", Split::Accepted(())),
-            ("##a()", Split::Accepted(())),
-            ("##a( \t)", Split::Accepted(())),
-            ("##a)", Split::Accepted(())),
-            ("##a(b)", Split::Accepted(())),
-            ("##a(1)", Split::Thrown),
-            ("##a()b", Split::Thrown),
-            ("##a)(", Split::Thrown),
-            ("#a(int)", Split::Accepted(())),
-            ("#a(1)", Split::Thrown),
+            ("", Err(Invalid)),
+            ("/a", Err(Invalid)),
+            ("m/", Ok(())),
+            ("a.b/A", Ok(())),
+            ("a./A", Err(Invalid)),
+            ("a/1", Err(Invalid)),
+            ("A", Ok(())),
+            ("A<B>", Ok(())),
+            ("1", Err(Invalid)),
+            ("a()", Ok(())),
+            ("1()", Err(Invalid)),
+            ("a(", Err(Invalid)),
+            ("#a", Ok(())),
+            ("#1", Err(Invalid)),
+            ("A#a", Ok(())),
+            ("1#a", Err(Invalid)),
+            ("A#1", Err(Invalid)),
+            ("A##1", Ok(())),
+            ("a##", Ok(())),
+            ("##a", Ok(())),
+            ("##a()", Ok(())),
+            ("##a( \t)", Ok(())),
+            ("##a)", Ok(())),
+            ("##a(b)", Ok(())),
+            ("##a(1)", Err(Invalid)),
+            ("##a()b", Err(Invalid)),
+            ("##a)(", Err(Invalid)),
+            ("#a(int)", Ok(())),
+            ("#a(1)", Err(Invalid)),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
 
-            let verdict = split(&units, member_optional);
+            let verdict = split(&units, Members::Optional);
 
             assert_eq!(verdict, expected, "{signature:?}");
         }
@@ -1656,7 +1663,7 @@ mod tests {
             begin: 4,
             length: 3,
         });
-        let cases: [(&[&str], Result<(), Thrown>); 21] = [
+        let cases: [(&[&str], Result<(), Thrown>); 31] = [
             (&["{@summary {@link}", "@code", "-\ta"], thrown.clone()),
             (
                 &["{@summary {@inheritDoc}", "@code", "-\ta"],
@@ -1681,6 +1688,22 @@ mod tests {
             (&["{@value \"a", "-\t\"", "}"], Ok(())),
             (&["{@summary {@link (a", "@code", "-\ta"], thrown.clone()),
             (&["{@link (a", "-\ta"], Ok(())),
+            (&["{@inheritDoc a}", "-\ta"], thrown.clone()),
+            (
+                &["{@summary {@inheritDoc a}", "@code", "-\ta"],
+                thrown.clone(),
+            ),
+            (
+                &["{@summary {@inheritDoc a b}", "@code", "-\ta"],
+                thrown.clone(),
+            ),
+            (&["{@inheritDoc a", "}@foo -\ta"], thrown.clone()),
+            (&["{@inheritDoc a b", "-\t}"], Ok(())),
+            (&["{@summary {@value #a }", "@code", "-\ta"], thrown.clone()),
+            (&["{@summary {@value #a b}", "@code", "-\ta"], Ok(())),
+            (&["{@value #a", "}@foo -\ta"], thrown.clone()),
+            (&["{@value #a b", "-\ta"], thrown.clone()),
+            (&["{@value #a", "-\t}"], Ok(())),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);
@@ -1819,19 +1842,22 @@ mod tests {
     fn when_parse_with_each_tag_reading_a_reference_without_members_then_returns_its_content_examined_after_it()
      {
         let tags = ["exception", "throws", "uses", "provides"];
+        let signatures = ["#a", "a"];
         for tag in tags {
-            let line = format!("@{tag} #a -\ta");
+            for signature in signatures {
+                let line = format!("@{tag} {signature} -\ta");
 
-            let parsed = parse(&[&line]);
+                let parsed = parse(&[&line]);
 
-            assert_eq!(
-                parsed,
-                Err(Thrown::OutOfBounds {
-                    begin: 4,
-                    length: 3
-                }),
-                "{tag:?}"
-            );
+                assert_eq!(
+                    parsed,
+                    Err(Thrown::OutOfBounds {
+                        begin: 4,
+                        length: 3
+                    }),
+                    "{line:?}"
+                );
+            }
         }
     }
 
@@ -1886,7 +1912,7 @@ mod tests {
             begin: 4,
             length: 3,
         });
-        let cases: [(&[&str], Result<(), Thrown>); 24] = [
+        let cases: [(&[&str], Result<(), Thrown>); 28] = [
             (&["@param a -\ta"], thrown.clone()),
             (&["@param a\u{3000}-\ta"], thrown.clone()),
             (&["@param <a>\u{3000}-\ta"], thrown.clone()),
@@ -1911,6 +1937,10 @@ mod tests {
             (&["@serialField a #b}", "-\ta"], thrown.clone()),
             (&["@serialField a }", "-\ta"], Ok(())),
             (&["@serialField a }@foo -\ta"], Ok(())),
+            (&["@serialField a b -\ta"], thrown.clone()),
+            (&["@serialField a b -\tab"], Ok(())),
+            (&["@serialField a b}", "-\ta"], Ok(())),
+            (&["@serialField a b \u{3000}-\ta"], thrown.clone()),
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines);
