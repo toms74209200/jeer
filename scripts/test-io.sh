@@ -89,5 +89,27 @@ if [ $status -ne 3 ] || [ -s "$out/stdout" ] || ! grep -qF 'jeer: git rev-parse 
 	failures=$((failures + 1))
 fi
 
+(cd "$repo" && "$bin" --profile gjf --changed=nosuch) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: git diff --name-only --no-relative -z --diff-filter=d nosuch -- failed: fatal: bad revision 'nosuch'" ]; then
+	echo "FAIL changed files against an unknown revision: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+(cd "$repo" && env PATH=/nonexistent "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot run git: No such file or directory (os error 2)" ]; then
+	echo "FAIL changed files without git: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/empty" && git -C "$out/empty" init -q || exit 2
+(cd "$out/empty" && "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: git diff --name-only --no-relative -z --diff-filter=d HEAD -- failed: fatal: bad revision 'HEAD'" ]; then
+	echo "FAIL changed files in a repository without commits: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
 [ $failures -eq 0 ] && { echo "io: all cases pass"; exit 0; }
 exit 1
