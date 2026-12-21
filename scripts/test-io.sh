@@ -47,6 +47,16 @@ if [ $status -ne 2 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/files/Spaced.java
 	failures=$((failures + 1))
 fi
 
+mkdir -p "$out/tree/nested" || exit 2
+printf 'class A{int x;}\n' >"$out/tree/nested/Deep.java"
+printf 'a  \n' >"$out/tree/notes.txt"
+"$bin" --profile gjf "$out/tree" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$out/tree/nested/Deep.java")" != "$(printf 'class A {\n  int x;\n}')" ] || [ "$(cat "$out/tree/notes.txt")" != "a  " ]; then
+	echo "FAIL directory in place: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
 repo="$out/repo"
 mkdir -p "$repo/sub" "$out/plain" || exit 2
 git -C "$repo" init -q || exit 2

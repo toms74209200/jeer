@@ -3,6 +3,7 @@ mod changed;
 mod disk;
 mod git;
 mod verdict;
+mod walk;
 
 use std::path::PathBuf;
 
