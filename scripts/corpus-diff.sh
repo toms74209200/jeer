@@ -94,6 +94,17 @@ for side in base head; do
 			LC_ALL=C sort >"$file.tmp" || exit 2
 		mv "$file.tmp" "$file"
 	fi
+	# A timeout in the parallel run can come from load alone, so rerun each one serially.
+	if grep -q $'\ttimeout$' "$file"; then
+		while IFS=$'\t' read -r rel verdict; do
+			if [ "$verdict" = timeout ]; then
+				run_one "$bin" "$root/out/corpus/$role" "$root/out/oracle/$profile/$role" "$rel"
+			else
+				printf '%s\t%s\n' "$rel" "$verdict"
+			fi
+		done <"$file" >"$file.tmp" || exit 2
+		mv "$file.tmp" "$file"
+	fi
 	printf -v "${side}_results" '%s' "$file"
 done
 
