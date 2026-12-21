@@ -1,13 +1,15 @@
 use super::super::builder::{Op, Unformatted};
 use super::declared::{DeclaredHead, DeclaredType};
 use super::expressions::{self, Link, lambda_start, operand_start};
-use super::selectors::{Base, Leader, Named, Qualifying, Referenced};
+use super::selectors::{Base, Leader, Named, Qualifying};
 use super::types::{ClassArguments, Parameters};
 use super::types::{annotated_start, base_start};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
+use crate::parser;
+use crate::parser::annotated::{Qualifier, Selected as Selection, Unreferenced};
 use crate::parser::creators::Created;
 use crate::parser::creators::{Creator, Instance};
 use crate::parser::grammar::Lexeme;
@@ -17,7 +19,7 @@ use crate::parser::modifiers::Annotation;
 use crate::parser::names::{Arrayed, BasicTerm, Generic, Read, Typed};
 use crate::parser::operators::Operand;
 use crate::parser::parens::Parenthesized;
-use crate::parser::selectors::{End, Head, Qualident, Qualified, Reference, Rest, SuperSuffix};
+use crate::parser::selectors::{Head, Qualident, Reference, Rest, SuperSuffix};
 use crate::parser::switch::Switch;
 use crate::parser::types::{ArgumentType, ClassType, Dimension, Type, TypeArguments};
 
@@ -164,144 +166,169 @@ impl<'a> Ended<'a> {
     }
 }
 
-fn based(operand: &Operand) -> Result<(&[Rest], Base<'_>), Unformatted> {
-    match operand {
-        Operand::Headed(head, rest) => {
-            let base = match head.as_ref() {
-                Head::This(keyword, None) => {
-                    Base::Name(Leader::Name(&keyword.token), Named::Qualident(&[], None))
-                }
-                Head::This(keyword, Some(call)) | Head::Super(keyword, SuperSuffix::Call(call)) => {
-                    Base::Name(Leader::Name(&keyword.token), Named::Called((None, call)))
-                }
-                Head::Invocation {
-                    arguments,
-                    keyword,
-                    call,
-                } => Base::Name(
-                    Leader::Name(&keyword.token),
-                    Named::Called((Some(arguments), call)),
-                ),
-                Head::Super(keyword, SuperSuffix::Select(dot, select)) => Base::Name(
-                    Leader::Name(&keyword.token),
-                    Named::Selected(&dot.token, select),
-                ),
-                Head::Literal(literal) => Base::Primary(Primary::Literal(literal)),
-                Head::Negative(minus, literal) => Base::Primary(Primary::Negative(minus, literal)),
-                Head::Created(creator) => Base::Primary(Primary::Created(creator)),
-                Head::Switch(switch) => Base::Primary(Primary::Switch(switch)),
-                Head::Super(keyword, SuperSuffix::Reference(reference)) => {
-                    Base::Primary(Primary::SuperReference(keyword, reference))
-                }
+impl<'a> From<&'a Head> for Base<'a> {
+    fn from(head: &'a Head) -> Self {
+        match head {
+            Head::This(keyword, None) => {
+                Base::Name(Leader::Name(&keyword.token), Named::Qualident(&[], None))
+            }
+            Head::This(keyword, Some(call)) | Head::Super(keyword, SuperSuffix::Call(call)) => {
+                Base::Name(Leader::Name(&keyword.token), Named::Called((None, call)))
+            }
+            Head::Invocation {
+                arguments,
+                keyword,
+                call,
+            } => Base::Name(
+                Leader::Name(&keyword.token),
+                Named::Called((Some(arguments), call)),
+            ),
+            Head::Super(keyword, SuperSuffix::Select(dot, select)) => Base::Name(
+                Leader::Name(&keyword.token),
+                Named::Selected(&dot.token, select),
+            ),
+            Head::Literal(literal) => Base::Primary(Primary::Literal(literal)),
+            Head::Negative(minus, literal) => Base::Primary(Primary::Negative(minus, literal)),
+            Head::Created(creator) => Base::Primary(Primary::Created(creator)),
+            Head::Switch(switch) => Base::Primary(Primary::Switch(switch)),
+            Head::Super(keyword, SuperSuffix::Reference(reference)) => {
+                Base::Primary(Primary::SuperReference(keyword, reference))
+            }
+        }
+    }
+}
+
+fn typed_base<'a>(name: &'a Token, fields: &'a [(Lexeme, Lexeme)], typed: &'a Typed) -> Base<'a> {
+    match typed {
+        Typed::Array(Arrayed {
+            first,
+            dimensions,
+            suffix: None,
+        }) => Base::Primary(Primary::Type(TypeHead::Array(
+            name, fields, first, dimensions,
+        ))),
+        Typed::Array(Arrayed {
+            first,
+            dimensions,
+            suffix: Some(literal),
+        }) => Base::Classed(TypeHead::Array(name, fields, first, dimensions), literal),
+        Typed::Generic(Generic {
+            arguments,
+            members,
+            dimensions,
+        }) => Base::Primary(Primary::Type(TypeHead::Generic(
+            name, fields, arguments, members, dimensions,
+        ))),
+    }
+}
+
+fn basic(term: &BasicTerm) -> (&[Rest], Base<'_>) {
+    match term {
+        BasicTerm::Primitive {
+            keyword,
+            dimensions,
+            suffix: Some(literal),
+            rest,
+        } => (
+            rest,
+            Base::Classed(TypeHead::Basic(keyword, dimensions), literal),
+        ),
+        BasicTerm::Primitive {
+            keyword,
+            dimensions,
+            suffix: None,
+            rest,
+        } => (
+            rest,
+            Base::Primary(Primary::Type(TypeHead::Basic(keyword, dimensions))),
+        ),
+        BasicTerm::Void {
+            keyword,
+            literal,
+            rest,
+        } => (rest, Base::Classed(TypeHead::Basic(keyword, &[]), literal)),
+    }
+}
+
+fn named_base(named: &parser::names::Named) -> Result<(&[Rest], Base<'_>), Unformatted> {
+    let base = match &named.read {
+        Read::Qualified(Qualident { segments, end }) => Base::Name(
+            Leader::Name(&named.name.token),
+            Named::Qualident(segments, end.as_ref()),
+        ),
+        Read::ClassLiteral { fields, literal } => Base::Literal(&named.name.token, fields, literal),
+        Read::Referenced { fields } => {
+            return match named.rest.as_slice() {
+                [Rest::Reference(reference), after @ ..] => Ok((
+                    after,
+                    Base::Referenced(&named.name.token, fields, reference),
+                )),
+                [] | [Rest::Index(_) | Rest::Dotted(..), ..] => Err(Unformatted::Deferred),
             };
-            Ok((rest, base))
         }
-        Operand::Named(named) => {
-            let base = match &named.read {
-                Read::Qualified(Qualident { segments, end }) => Base::Name(
-                    Leader::Name(&named.name.token),
-                    Named::Qualident(segments, end.as_ref()),
-                ),
-                Read::ClassLiteral { fields, literal } => {
-                    Base::Literal(&named.name.token, fields, literal)
-                }
-                Read::Referenced { fields } => {
-                    return match named.rest.as_slice() {
-                        [Rest::Reference(reference), after @ ..] => Ok((
-                            after,
-                            Base::Referenced(&named.name.token, fields, reference),
-                        )),
-                        [] | [Rest::Index(_) | Rest::Dotted(..), ..] => Err(Unformatted::Deferred),
-                    };
-                }
-                Read::Typed {
-                    fields,
-                    typed:
-                        Typed::Array(Arrayed {
-                            first,
-                            dimensions,
-                            suffix: None,
-                        }),
-                } => Base::Primary(Primary::Type(TypeHead::Array(
-                    &named.name.token,
-                    fields,
-                    first,
-                    dimensions,
-                ))),
-                Read::Typed {
-                    fields,
-                    typed:
-                        Typed::Array(Arrayed {
-                            first,
-                            dimensions,
-                            suffix: Some(literal),
-                        }),
-                } => Base::Classed(
-                    TypeHead::Array(&named.name.token, fields, first, dimensions),
-                    literal,
-                ),
-                Read::Typed {
-                    fields,
-                    typed:
-                        Typed::Generic(Generic {
-                            arguments,
-                            members,
-                            dimensions,
-                        }),
-                } => Base::Primary(Primary::Type(TypeHead::Generic(
-                    &named.name.token,
-                    fields,
-                    arguments,
-                    members,
-                    dimensions,
-                ))),
-            };
-            Ok((&named.rest, base))
-        }
-        Operand::Basic(term) => match term.as_ref() {
-            BasicTerm::Primitive {
+        Read::Typed { fields, typed } => typed_base(&named.name.token, fields, typed),
+    };
+    Ok((&named.rest, base))
+}
+
+impl<'a> From<&'a Qualifier> for Qualifying<'a> {
+    fn from(qualifier: &'a Qualifier) -> Self {
+        match qualifier {
+            Qualifier::Names { name, fields } => Qualifying::Names(&name.token, fields),
+            Qualifier::Super(keyword) => Qualifying::Selected(
+                &[],
+                Base::Name(Leader::Name(&keyword.token), Named::Qualident(&[], None)),
+            ),
+            Qualifier::QualifiedSuper {
+                name,
+                segments,
+                dot,
                 keyword,
-                dimensions,
-                suffix: Some(literal),
-                rest,
-            } => Ok((
-                rest,
-                Base::Classed(TypeHead::Basic(keyword, dimensions), literal),
-            )),
-            BasicTerm::Primitive {
-                keyword,
-                dimensions,
-                suffix: None,
-                rest,
-            } => Ok((
-                rest,
-                Base::Primary(Primary::Type(TypeHead::Basic(keyword, dimensions))),
-            )),
-            BasicTerm::Void {
-                keyword,
-                literal,
-                rest,
-            } => Ok((rest, Base::Classed(TypeHead::Basic(keyword, &[]), literal))),
-        },
-        Operand::Parenthesized(parenthesized, rest) => {
-            Ok((rest, Base::Primary(Primary::Parenthesized(parenthesized))))
-        }
-        Operand::Lambda(lambda, rest) => Ok((rest, Base::Primary(Primary::Lambda(lambda)))),
-        Operand::AnnotatedName(annotated) => Ok((
-            &annotated.rest,
-            Base::Name(
-                Leader::Annotated(AnnotatedType {
-                    name: &annotated.name.token,
-                    class: &annotated.class,
-                }),
-                Named::Qualident(
-                    &annotated.qualident.segments,
-                    annotated.qualident.end.as_ref(),
+            } => Qualifying::Selected(
+                &[],
+                Base::Name(
+                    Leader::Name(&name.token),
+                    Named::Super {
+                        segments,
+                        dot: &dot.token,
+                        keyword: &keyword.token,
+                    },
                 ),
             ),
-        )),
-        Operand::Cast(_) | Operand::Annotated(..) | Operand::Prefix(..) | Operand::Postfix(..) => {
-            Err(Unformatted::Deferred)
+            Qualifier::Selected(selected) => {
+                let (rest, base): (&[Rest], Base) = match selected {
+                    Selection::Lambda(lambda, rest) => {
+                        (rest, Base::Primary(Primary::Lambda(lambda)))
+                    }
+                    Selection::Named { name, read, rest } => (
+                        rest,
+                        match read.as_ref() {
+                            Unreferenced::Typed { fields, typed } => {
+                                typed_base(&name.token, fields, typed)
+                            }
+                            Unreferenced::ClassLiteral { fields, literal } => {
+                                Base::Literal(&name.token, fields, literal)
+                            }
+                            Unreferenced::Qualified(Qualident { segments, end }) => Base::Name(
+                                Leader::Name(&name.token),
+                                Named::Qualident(segments, end.as_ref()),
+                            ),
+                        },
+                    ),
+                    Selection::Referenced {
+                        name,
+                        fields,
+                        reference,
+                        rest,
+                    } => (rest, Base::Referenced(&name.token, fields, reference)),
+                    Selection::Basic(term) => basic(term),
+                    Selection::Parenthesized(parenthesized, rest) => {
+                        (rest, Base::Primary(Primary::Parenthesized(parenthesized)))
+                    }
+                    Selection::Headed(head, rest) => (rest, Base::from(head.as_ref())),
+                };
+                Qualifying::Selected(rest, base)
+            }
         }
     }
 }
@@ -309,68 +336,38 @@ fn based(operand: &Operand) -> Result<(&[Rest], Base<'_>), Unformatted> {
 impl<'a> Visitor<'a> {
     pub(super) fn typed_operand(&mut self, operand: &'a Operand) -> Result<(), Unformatted> {
         match operand {
-            Operand::Headed(..)
-            | Operand::Named(_)
-            | Operand::Basic(_)
-            | Operand::Parenthesized(..)
-            | Operand::Lambda(..)
-            | Operand::AnnotatedName(_) => {
-                let (rest, base) = based(operand)?;
+            Operand::Headed(head, rest) => self.typed_selectors(rest, &Base::from(head.as_ref())),
+            Operand::Named(named) => {
+                let (rest, base) = named_base(named)?;
                 self.typed_selectors(rest, &base)
             }
-            Operand::Annotated(annotations, operand, ..) => {
-                let (rest, base) = based(operand)?;
-                let referenced = match (rest.split_last(), base) {
-                    (Some((Rest::Reference(reference), before)), base) => Some(Referenced {
-                        qualifier: Qualifying::Selected(before, base),
-                        reference,
+            Operand::Basic(term) => {
+                let (rest, base) = basic(term);
+                self.typed_selectors(rest, &base)
+            }
+            Operand::Parenthesized(parenthesized, rest) => {
+                self.typed_selectors(rest, &Base::Primary(Primary::Parenthesized(parenthesized)))
+            }
+            Operand::Lambda(lambda, rest) => {
+                self.typed_selectors(rest, &Base::Primary(Primary::Lambda(lambda)))
+            }
+            Operand::AnnotatedName(annotated) => self.typed_selectors(
+                &annotated.rest,
+                &Base::Name(
+                    Leader::Annotated(AnnotatedType {
+                        name: &annotated.name.token,
+                        class: &annotated.class,
                     }),
-                    (None, Base::Referenced(name, fields, reference)) => Some(Referenced {
-                        qualifier: Qualifying::Names(name, fields),
-                        reference,
-                    }),
-                    (
-                        None,
-                        Base::Name(
-                            name,
-                            Named::Qualident(segments, Some(End::Dotted(dot, qualified))),
-                        ),
-                    ) => match qualified.as_ref() {
-                        Qualified::Super(keyword, SuperSuffix::Reference(reference)) => {
-                            Some(Referenced {
-                                qualifier: Qualifying::Selected(
-                                    &[],
-                                    Base::Name(
-                                        name,
-                                        Named::Super {
-                                            segments,
-                                            dot: &dot.token,
-                                            keyword: &keyword.token,
-                                        },
-                                    ),
-                                ),
-                                reference,
-                            })
-                        }
-                        _ => None,
-                    },
-                    (None, Base::Primary(Primary::SuperReference(keyword, reference))) => {
-                        Some(Referenced {
-                            qualifier: Qualifying::Selected(
-                                &[],
-                                Base::Name(
-                                    Leader::Name(&keyword.token),
-                                    Named::Qualident(&[], None),
-                                ),
-                            ),
-                            reference,
-                        })
-                    }
-                    _ => None,
-                }
-                .ok_or(Unformatted::Deferred)?;
-                self.typed_reference(referenced.reference, &|visitor| {
-                    visitor.typed_annotated_type(annotations, &referenced.qualifier)
+                    Named::Qualident(
+                        &annotated.qualident.segments,
+                        annotated.qualident.end.as_ref(),
+                    ),
+                ),
+            ),
+            Operand::Annotated(.., split) => {
+                let qualifier = Qualifying::from(&split.qualifier);
+                self.typed_reference(&split.reference, &|visitor| {
+                    visitor.typed_annotated_type(&split.annotations, &qualifier)
                 })
             }
             Operand::Prefix(operator, operand) => {
@@ -698,12 +695,15 @@ impl<'a> Visitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AnnotatedType, Primary, based};
+    use super::{AnnotatedType, Primary, basic, named_base};
     use crate::gjf::visitor::declared::DeclaredHead;
     use crate::gjf::visitor::selectors::Base;
+    use crate::gjf::visitor::selectors::{Leader, Named, Qualifying};
+    use crate::lexer::token::Token;
     use crate::parser::blocks::{BlockStatement, Executable, Statement};
     use crate::parser::compilation_unit::Item;
     use crate::parser::declarations::{Body, Initializer, Member};
+    use crate::parser::operators::Operand;
     use crate::parser::operators::Operation;
 
     #[test]
@@ -745,8 +745,24 @@ mod tests {
             let Operation::Operand(operand) = &argument.target.condition else {
                 panic!("{statement}");
             };
-            let Ok((_, base)) = based(operand) else {
-                panic!("{statement}");
+            let base = match operand {
+                Operand::Headed(head, _) => Base::from(head.as_ref()),
+                Operand::Named(named) => named_base(named).expect("a named base").1,
+                Operand::Basic(term) => basic(term).1,
+                Operand::Parenthesized(parenthesized, _) => {
+                    Base::Primary(Primary::Parenthesized(parenthesized))
+                }
+                Operand::AnnotatedName(annotated) => Base::Name(
+                    Leader::Annotated(AnnotatedType {
+                        name: &annotated.name.token,
+                        class: &annotated.class,
+                    }),
+                    Named::Qualident(
+                        &annotated.qualident.segments,
+                        annotated.qualident.end.as_ref(),
+                    ),
+                ),
+                _ => panic!("{statement}"),
             };
 
             let start = base.start();
@@ -786,7 +802,17 @@ mod tests {
             let Operation::Operand(operand) = &assigned.target.condition else {
                 panic!("{source}");
             };
-            let Ok((_, Base::Primary(primary))) = based(operand) else {
+            let base = match operand {
+                Operand::Headed(head, _) => Base::from(head.as_ref()),
+                Operand::Named(named) => named_base(named).expect("a named base").1,
+                Operand::Basic(term) => basic(term).1,
+                Operand::Parenthesized(parenthesized, _) => {
+                    Base::Primary(Primary::Parenthesized(parenthesized))
+                }
+                Operand::Lambda(lambda, _) => Base::Primary(Primary::Lambda(lambda)),
+                _ => panic!("{source}"),
+            };
+            let Base::Primary(primary) = base else {
                 panic!("{source}");
             };
 
@@ -821,5 +847,66 @@ mod tests {
             .collect();
 
         assert_eq!(starts, ["java", "a"]);
+    }
+
+    #[test]
+    fn when_qualifying_from_with_each_annotated_qualifier_then_returns_its_shape() {
+        let cases = [
+            ("@A a.B::m", "names a"),
+            ("@A @B super::m", "name super with 0 selectors"),
+            ("@A a.B.super::m", "super a . super with 0 selectors"),
+            ("@A f().g::m", "name f with 1 selectors"),
+            ("@A B<T>::m", "primary B with 0 selectors"),
+            ("@A B.class::m", "literal B . class with 0 selectors"),
+            ("@A a::m::n", "referenced a with 0 selectors"),
+            ("@A this::m", "name this with 0 selectors"),
+            ("@A int[]::new", "primary int with 0 selectors"),
+            ("@A x -> {}::m", "primary x with 0 selectors"),
+            ("@A() (a)[0]::m", "primary ( with 1 selectors"),
+        ];
+        for (expression, expected) in cases {
+            let source = format!("Object x = {expression};");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{expression}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{expression}");
+            };
+            let Some((_, Initializer::Expression(assigned))) = &field.declarators.first.initializer
+            else {
+                panic!("{expression}");
+            };
+            let Operation::Operand(Operand::Annotated(.., split)) = &assigned.target.condition
+            else {
+                panic!("{expression}");
+            };
+            let text = |token: &Token| &source[token.start..token.end];
+
+            let qualifying = Qualifying::from(&split.qualifier);
+
+            let described = match qualifying {
+                Qualifying::Names(name, _) => format!("names {}", text(name)),
+                Qualifying::Selected(rest, base) => {
+                    let start = text(base.start());
+                    let shape = match base {
+                        Base::Name(_, Named::Super { dot, keyword, .. }) => {
+                            format!("super {start} {} {}", text(dot), text(keyword))
+                        }
+                        Base::Name(..) => format!("name {start}"),
+                        Base::Literal(.., literal) => format!(
+                            "literal {start} {} {}",
+                            text(&literal.dot.token),
+                            text(&literal.keyword.token)
+                        ),
+                        Base::Referenced(..) => format!("referenced {start}"),
+                        Base::Primary(_) | Base::Classed(..) => format!("primary {start}"),
+                    };
+                    format!("{shape} with {} selectors", rest.len())
+                }
+            };
+
+            assert_eq!(described, expected, "{expression}");
+        }
     }
 }

@@ -647,7 +647,7 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_annotated_type(
         &mut self,
-        annotations: &'a [Annotation],
+        annotations: &'a (Annotation, Vec<Annotation>),
         qualifying: &Qualifying<'a>,
     ) -> Result<(), Unformatted> {
         match *qualifying {
@@ -678,7 +678,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(Op::Sync(qualifying.start().start))
             }
             _ => {
-                self.type_annotations(annotations)?;
+                self.type_annotations(std::iter::once(&annotations.0).chain(&annotations.1))?;
                 self.typed_qualifier(qualifying)
             }
         }
