@@ -11,7 +11,9 @@ use super::operators::Expression;
 use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::selectors::{Call, CallGrammar};
 use super::syntax::NodeKind;
-use super::types::{ANNOTATIONS, ArgumentType, NameKind, SimpleName, TYPE_OR_VOID, TypeOrVoid};
+use super::types::{
+    ANNOTATIONS, ArgumentType, NameKind, PARSED_TYPE, SimpleName, TYPE_OR_VOID, TypeOrVoid,
+};
 use super::units::{QUALIFIED_NAME, QualifiedName};
 use super::{Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -183,7 +185,7 @@ impl Grammar for TypeDeclarationGrammar {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
-                let (extends, after) = Opt(Map(Seq(EXTENDS, TYPE_OR_VOID), |(keyword, ty)| {
+                let (extends, after) = Opt(Map(Seq(EXTENDS, PARSED_TYPE), |(keyword, ty)| {
                     Superclass { keyword, ty }
                 }))
                 .run(after)?;
@@ -367,7 +369,7 @@ impl Grammar for TypeList {
         match Opt(self.0).run(input)? {
             (Some(keyword), after) => {
                 let ((first, rest), after) =
-                    Seq(TYPE_OR_VOID, Many(Seq(COMMA, TYPE_OR_VOID))).run(after)?;
+                    Seq(PARSED_TYPE, Many(Seq(COMMA, PARSED_TYPE))).run(after)?;
                 Ok((
                     Some(Clause {
                         keyword,
@@ -467,7 +469,7 @@ impl Grammar for TypeParameterGrammar {
             Seq(
                 TypeName,
                 Opt(Map(
-                    Seq(EXTENDS, Seq(TYPE_OR_VOID, Many(Seq(AMP, TYPE_OR_VOID)))),
+                    Seq(EXTENDS, Seq(PARSED_TYPE, Many(Seq(AMP, PARSED_TYPE)))),
                     |(extends, (first, rest))| Bound {
                         extends,
                         first,
@@ -1131,7 +1133,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 60] = [
+        let cases: [Case; 69] = [
             (
                 "class A {}",
                 Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
@@ -1226,6 +1228,44 @@ mod tests {
             ("enum E<> {}", Err((6, "enums cannot be generic"))),
             ("enum E<@A T> {}", Err((7, "enums cannot be generic"))),
             ("class var {}", Err((6, "'var' not allowed here (...)"))),
+            (
+                "class A extends var {}",
+                Err((16, "'var' is not allowed here")),
+            ),
+            (
+                "class A extends yield[] {}",
+                Err((21, "'yield' is not allowed here")),
+            ),
+            (
+                "class A implements record {}",
+                Err((19, "'record' is not allowed here")),
+            ),
+            (
+                "interface A extends sealed {}",
+                Err((20, "'sealed' is not allowed here")),
+            ),
+            (
+                "enum E implements permits {}",
+                Err((18, "'permits' is not allowed here")),
+            ),
+            (
+                "record R() implements var {}",
+                Err((22, "'var' is not allowed here")),
+            ),
+            (
+                "class A<T extends yield> {}",
+                Err((18, "'yield' is not allowed here")),
+            ),
+            (
+                "class A<T extends B & record> {}",
+                Err((22, "'record' is not allowed here")),
+            ),
+            (
+                "class A<T extends a.sealed & @B a.permits> extends a.var implements a.yield {}",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers) (TypeBound (ClassType) (ClassType (Annotation (QualifiedName)))))) (ExtendsClause (ClassType)) (ImplementsClause (ClassType)) (ClassBody)))",
+                ),
+            ),
             ("class _ {}", Err((6, "underscore not allowed here"))),
             ("class yield {}", Err((6, "'yield' not allowed here (...)"))),
             (
