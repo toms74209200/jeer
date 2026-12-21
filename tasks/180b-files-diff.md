@@ -1,6 +1,6 @@
 # Print the changes as a unified diff
 
-Bounded context: `cli` (`src/cli.rs`, `src/cli/`). Depends on task 216d.
+Bounded context: `files` (`src/files.rs`, `src/files/`). Depends on task 216d. Like `--check`, it wraps `cli`'s outcome for stdin and the verdicts of the files.
 
 `--diff` prints, for stdin or for the files of task 216b1, the formatting changes as a unified diff and writes nothing; a rejected input is reported with its location as in `--check`. The exit codes are those of `--check`.
 
