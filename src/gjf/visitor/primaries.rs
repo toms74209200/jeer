@@ -757,7 +757,10 @@ mod tests {
                         name: &annotated.name.token,
                         class: &annotated.class,
                     }),
-                    Named::Qualident(&[], None),
+                    Named::Qualident(
+                        &annotated.qualident.segments,
+                        annotated.qualident.end.as_ref(),
+                    ),
                 ),
                 _ => panic!("{statement}"),
             };
