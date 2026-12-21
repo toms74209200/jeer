@@ -37,5 +37,15 @@ if [ $status -ne 3 ] || [ -s "$out/stdout" ]; then
 	failures=$((failures + 1))
 fi
 
+mkdir "$out/files" || exit 2
+printf 'class A{int x;}\n' >"$out/files/Spaced.java"
+printf 'class A {\n' >"$out/files/Broken.java"
+"$bin" --profile gjf "$out/files/Spaced.java" "$out/files/Broken.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 2 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/files/Spaced.java")" != "$(printf 'class A {\n  int x;\n}')" ] || [ "$(cat "$out/files/Broken.java")" != "class A {" ] || ! grep -qF "jeer: $out/files/Broken.java:1:10:" "$out/stderr"; then
+	echo "FAIL files in place: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
 [ $failures -eq 0 ] && { echo "io: all cases pass"; exit 0; }
 exit 1
