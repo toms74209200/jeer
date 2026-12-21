@@ -256,9 +256,7 @@ pub(super) fn operand_start(operand: &Operand) -> &Token {
             Started::Invocation { arguments, .. } => &arguments.open.token,
             Started::Switch(switch) => &switch.keyword.token,
         },
-        Operand::Annotated(annotations, operand, ..) => annotations
-            .first()
-            .map_or_else(|| operand_start(operand), |annotation| &annotation.at.token),
+        Operand::Annotated(.., split) => &split.annotations.0.at.token,
         Operand::AnnotatedName(name) => &name.name.token,
         Operand::Prefix(operator, _) => &operator.token,
         Operand::Postfix(operand, _) => operand_start(operand),
@@ -396,7 +394,7 @@ fn operand_kind(source: &str, operand: &Operand) -> ExpressionKind {
         },
         Operand::Parenthesized(_, rest) => (rest, ExpressionKind::Other(NodeKind::Parenthesized)),
         Operand::Headed(head, rest) => (rest, head_kind(source, head)),
-        Operand::Annotated(_, operand, ..) => (&[], operand_kind(source, operand)),
+        Operand::Annotated(..) => (&[], ExpressionKind::Other(NodeKind::MethodReference)),
         Operand::AnnotatedName(name) => (&name.rest, qualident_kind(&name.qualident)),
         Operand::Prefix(operator, _) => (
             &[],
