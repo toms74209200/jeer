@@ -1,6 +1,6 @@
 # Describe jeer in the README
 
-Bounded context: `README.md` (no `src` change). Depends on tasks 180a, 180b, 191, 216c and 216d.
+Bounded context: `README.md` (no `src` change). Depends on tasks 180a, 180b, 191, 216b2, 216c and 216d.
 
 README.md holds only the project's name and one line.
 
