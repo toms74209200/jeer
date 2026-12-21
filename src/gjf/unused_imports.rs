@@ -1,4 +1,5 @@
 mod doc_comment_parser;
+mod reference_parser;
 mod references;
 mod unicode_identifier_table;
 
@@ -10,6 +11,7 @@ use super::visitor::declarations::{
 use super::visitor::types::annotated_start;
 use super::walk::{Construct, Reader, Taken, Walk};
 use crate::lexer::token::{Token, TokenClass, TokenKind};
+use crate::lexer::unicode_escapes::Translated;
 use crate::parser;
 use crate::parser::compilation_unit::Item;
 use crate::parser::declarations::Member;
@@ -26,11 +28,12 @@ enum Imported<'a> {
 
 enum Comment<'a> {
     Javadoc(&'a str),
-    Markdown(Vec<&'a str>),
+    Markdown(Vec<String>),
 }
 
 struct Used<'a> {
     text: &'a str,
+    decoded: &'a Translated,
     tokens: &'a [Token],
 }
 
@@ -49,15 +52,16 @@ impl Used<'_> {
             std::iter::once(None).chain(trivia.iter().rev().map(|token| Some(token.kind)));
         let (doc, markdown) = trivia.iter().rev().zip(previous).fold(
             (None, None),
-            |(doc, markdown): (Option<Comment>, Option<Vec<&str>>), (token, previous)| {
+            |(doc, markdown): (Option<Comment>, Option<Vec<String>>), (token, previous)| {
                 let content = &self.text[token.start..token.end];
-                match (token.kind, content.strip_prefix("///"), previous) {
+                let decoded = self.decoded.decoded(token.start, token.end);
+                match (token.kind, decoded.strip_prefix("///"), previous) {
                     (TokenKind::Newline, _, Some(TokenKind::Newline)) => {
                         (markdown.map(Comment::Markdown).or(doc), None)
                     }
                     (TokenKind::LineComment, Some(line), _) => (
                         doc,
-                        Some([markdown.unwrap_or_default(), vec![line]].concat()),
+                        Some([markdown.unwrap_or_default(), vec![line.to_owned()]].concat()),
                     ),
                     (TokenKind::Newline, _, _) => (doc, markdown),
                     (TokenKind::JavadocComment, _, _) => (Some(Comment::Javadoc(content)), None),
@@ -69,7 +73,8 @@ impl Used<'_> {
             None => Ok(String::new()),
             Some(Comment::Javadoc(content)) => Ok(content.to_owned()),
             Some(Comment::Markdown(lines)) => {
-                doc_comment_parser::parse(&lines).map(|()| format!("///{}\n", lines.join("\n")))
+                doc_comment_parser::parse(&lines.iter().map(String::as_str).collect::<Vec<&str>>())
+                    .map(|()| format!("///{}\n", lines.join("\n")))
             }
         };
         match text {
@@ -121,6 +126,7 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
         .unit
         .walk(&Used {
             text,
+            decoded: &unit.text,
             tokens: &tokens,
         })
         .into_iter()
@@ -208,7 +214,7 @@ mod tests {
 
     #[test]
     fn when_walk_with_each_named_shape_then_returns_the_first_identifier_of_each_name() {
-        let cases: [(&str, &[&str]); 11] = [
+        let cases: [(&str, &[&str]); 12] = [
             (
                 "sealed class C extends D implements E permits F, G.H { I i; }",
                 &["D", "E", "F", "G", "I"],
@@ -232,6 +238,7 @@ mod tests {
                 &["D", "E", "Object"],
             ),
             ("class C { void f() { a.@A B.c(); } }", &["A", "a"]),
+            ("class C {\n  /// {@link \\u0042}\n  void f() {}\n}", &["B"]),
         ];
         for (source, expected) in cases {
             let unit = crate::parser::parse(source).expect("the source parses");
@@ -241,6 +248,7 @@ mod tests {
                 .unit
                 .walk(&Used {
                     text: source,
+                    decoded: &unit.text,
                     tokens: &tokens,
                 })
                 .into_iter()
