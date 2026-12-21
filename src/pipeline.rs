@@ -115,7 +115,7 @@ pub struct View {
 }
 
 impl View {
-    pub fn avoiding(text: &Text, avoided: &[char]) -> Result<View, Rejection> {
+    pub fn avoiding(text: &Text, avoided: &[char]) -> Result<View, Located> {
         let taken: HashSet<u32> = char::decode_utf16(text.units.iter().copied())
             .filter_map(Result::ok)
             .chain(avoided.iter().copied())
@@ -133,8 +133,8 @@ impl View {
                 }
                 View { block }
             })
-            .ok_or_else(|| Rejection {
-                position: Position::Placed(None),
+            .ok_or_else(|| Located {
+                line_column: None,
                 message: "no private-use block is free for the lone surrogates".to_owned(),
             })
     }
@@ -155,8 +155,8 @@ impl View {
     }
 
     fn surrogate(&self, c: char) -> Option<u16> {
-        match u32::from(c).wrapping_sub(u32::from(self.block[0])) {
-            offset @ 0..0x800 => Some(0xD800 | offset as u16),
+        match u32::from(c).wrapping_sub(u32::from(self.block[0])) as usize {
+            offset @ 0..BLOCK => Some(0xD800 | offset as u16),
             _ => None,
         }
     }
@@ -180,7 +180,7 @@ enum Lens {
 }
 
 impl Lens {
-    fn of(text: &Text) -> Result<(Lens, String), Rejection> {
+    fn of(text: &Text) -> Result<(Lens, String), Located> {
         match String::from_utf16(&text.units) {
             Ok(plain) => Ok((Lens::Identity, plain)),
             Err(_unpaired) => {
@@ -213,27 +213,26 @@ impl Lens {
 }
 
 pub trait TextStep {
-    fn apply(&self, text: &Text) -> Result<Text, Rejection>;
+    fn apply(&self, text: &Text) -> Result<Text, Located>;
 }
 
 impl<F> TextStep for F
 where
     F: Fn(&str) -> Result<String, Rejection>,
 {
-    fn apply(&self, text: &Text) -> Result<Text, Rejection> {
+    fn apply(&self, text: &Text) -> Result<Text, Located> {
         let (lens, string) = Lens::of(text)?;
         self(&string)
             .map(|formatted| lens.back(&formatted))
-            .map_err(|rejection| Rejection::from(Located::at(&string, rejection)))
+            .map_err(|rejection| Located::at(&string, rejection))
     }
 }
 
 fn compose_text(steps: Vec<Box<dyn TextStep>>) -> impl Fn(&Text) -> Result<Text, Located> {
     move |source| {
-        steps.iter().try_fold(source.clone(), |text, step| {
-            step.apply(&text)
-                .map_err(|rejection| Located::at(&text.to_string(), rejection))
-        })
+        steps
+            .iter()
+            .try_fold(source.clone(), |text, step| step.apply(&text))
     }
 }
 
@@ -243,7 +242,7 @@ impl<F> Fenced<F>
 where
     F: Fn(&Text) -> Result<Text, Located>,
 {
-    fn run(&self, text: &Text, (lens, source): (Lens, String)) -> Result<Text, Rejection> {
+    fn run(&self, text: &Text, (lens, source): (Lens, String)) -> Result<Text, Located> {
         let claimed = RefCell::new(None);
         let preserved = steps::toggle::preserving(|part: &str| {
             let formatted = self.0(&lens.back(part)).map_err(Rejection::from)?;
@@ -259,7 +258,7 @@ where
                 }
             }
         })(&source)
-        .map_err(|rejection| Rejection::from(Located::at(&source, rejection)));
+        .map_err(|rejection| Located::at(&source, rejection));
         match claimed.into_inner() {
             Some(code_points) => {
                 let view = View::avoiding(text, &code_points)?;
@@ -275,7 +274,7 @@ impl<F> TextStep for Fenced<F>
 where
     F: Fn(&Text) -> Result<Text, Located>,
 {
-    fn apply(&self, text: &Text) -> Result<Text, Rejection> {
+    fn apply(&self, text: &Text) -> Result<Text, Located> {
         self.run(text, Lens::of(text)?)
     }
 }
@@ -1126,10 +1125,10 @@ mod tests {
                 view.map(|view| view.string()(&Text {
                     units: vec![0xD800]
                 }))
-                .map_err(|rejection| (rejection.position, rejection.message)),
+                .map_err(|located| (located.line_column, located.message)),
                 expected
                     .map(String::from)
-                    .map_err(|message| (Position::Placed(None), message.to_owned())),
+                    .map_err(|message| (None, message.to_owned())),
                 "{taken} {avoided:?}",
             );
         }
@@ -1217,9 +1216,7 @@ mod tests {
             assert_eq!(
                 applied
                     .map(|text| text.units)
-                    .map_err(|rejection| Located::at("", rejection)
-                        .line_column
-                        .map(|at| (at.line, at.column))),
+                    .map_err(|located| located.line_column.map(|at| (at.line, at.column))),
                 expected,
                 "{text:?}",
             );
@@ -1301,11 +1298,7 @@ mod tests {
                 })
             };
             let line_endings = steps::line_endings::apply;
-            let unfenced = |text: &Text| {
-                line_endings
-                    .apply(&step(text)?)
-                    .map_err(|rejection| Located::at("", rejection))
-            };
+            let unfenced = |text: &Text| line_endings.apply(&step(text)?);
             let steps: Vec<Box<dyn TextStep>> =
                 vec![Box::new(line_endings), Box::new(Fenced(step))];
 
@@ -1388,11 +1381,9 @@ mod tests {
             let applied = fenced.apply(&Text { units });
 
             assert_eq!(
-                applied.map(|text| text.units).map_err(|rejection| {
-                    Located::at("", rejection)
-                        .line_column
-                        .map(|at| (at.line, at.column))
-                }),
+                applied
+                    .map(|text| text.units)
+                    .map_err(|located| located.line_column.map(|at| (at.line, at.column))),
                 expected,
             );
         }
