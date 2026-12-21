@@ -6,4 +6,4 @@ Bounded context: `gjf` (`src/gjf/javadoc/`, `src/gjf/visitor/declarations.rs`). 
 
 ## Done when
 - jeer rejects with the oracle's message at `LINE_UNDEFINED` exactly where GJF throws, and formats the comments holding these characters where GJF does, as oracle fixtures of our own show on both sides
-- `markdown::parse` stops with `Stop::NotPorted` only in `fence_info`, for task 213a3
+- `markdown::parse` stops with `Stop::NotPorted` only in `fence_info`, for task 213a3b

@@ -16,7 +16,11 @@ grep -rnE '#!?\[expect\(' --include='*.rs' "${dirs[@]}" >out/exceptions/lint.txt
 if [ -n "${BRIEF:-}" ]; then
 	scripts/check-compiles.sh >/dev/null
 	compiled=$?
-	[ $compiled -eq 1 ] && { echo "lint: fails, the code does not compile (scripts/check-compiles.sh reports why)"; exit 1; }
+	[ $compiled -eq 1 ] && {
+		echo "lint: fails, the code does not compile (scripts/check-compiles.sh reports why)"
+		echo "lint: each edit that leaves the build broken charges compiles, lint, branching-results and small-tests at once; write a module's file before its mod line, and change a signature with its callers in one edit, such as one script that writes every file it touches"
+		exit 1
+	}
 	[ $compiled -eq 0 ] || exit $compiled
 fi
 
