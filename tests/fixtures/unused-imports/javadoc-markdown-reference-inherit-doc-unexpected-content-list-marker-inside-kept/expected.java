@@ -1,0 +1,2 @@
+/// {@inheritDoc a -	}
+class A {}
