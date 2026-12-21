@@ -2,3 +2,4 @@ src/main.rs
 src/io/
 src/io.rs
 src/files/disk.rs
+src/files/git.rs

@@ -47,5 +47,47 @@ if [ $status -ne 2 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/files/Spaced.java
 	failures=$((failures + 1))
 fi
 
+repo="$out/repo"
+mkdir -p "$repo/sub" "$out/plain" || exit 2
+git -C "$repo" init -q || exit 2
+printf 'class A{int x;}\n' >"$repo/Kept.java"
+printf 'class A {}\n' >"$repo/Modified.java"
+printf 'class A {}\n' >"$repo/Deleted.java"
+printf 'class A{int x;}\n' >"$repo/Renamed.java"
+printf 'a\n' >"$repo/notes.txt"
+git -C "$repo" add -A && git -C "$repo" -c user.name=jeer -c user.email=jeer@example.com -c commit.gpgsign=false commit -qm base || exit 2
+printf 'class A{int x;}\n' >"$repo/Modified.java"
+git -C "$repo" rm -q Deleted.java || exit 2
+git -C "$repo" mv Renamed.java sub/Moved.java || exit 2
+printf 'class A{int x;}\n' >"$repo/Added.java"
+printf 'class A {\n' >"$repo/Broken.java"
+git -C "$repo" add Added.java Broken.java || exit 2
+printf 'class A{int x;}\n' >"$repo/Untracked.java"
+printf 'a  \n' >"$repo/notes.txt"
+root=$(git -C "$repo" rev-parse --show-toplevel) || exit 2
+(cd "$repo/sub" && "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+status=$?
+formatted=$(printf 'class A {\n  int x;\n}')
+if [ $status -ne 2 ] || [ -s "$out/stdout" ] || [ "$(cat "$repo/Modified.java")" != "$formatted" ] || [ "$(cat "$repo/Added.java")" != "$formatted" ] || [ "$(cat "$repo/sub/Moved.java")" != "$formatted" ] || [ "$(cat "$repo/Kept.java")" != "class A{int x;}" ] || [ "$(cat "$repo/Untracked.java")" != "class A{int x;}" ] || [ "$(cat "$repo/Broken.java")" != "class A {" ] || [ "$(cat "$repo/notes.txt")" != "a  " ] || [ -e "$repo/Deleted.java" ] || [ "$(cat "$out/stderr")" != "jeer: $root/Broken.java:1:10: reached end of file while parsing" ]; then
+	echo "FAIL changed files against HEAD: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+rm "$repo/Broken.java" || exit 2
+git -C "$repo" add -A && git -C "$repo" -c user.name=jeer -c user.email=jeer@example.com -c commit.gpgsign=false commit -qm change || exit 2
+(cd "$repo/sub" && "$bin" --profile gjf --changed=HEAD~1) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$repo/Untracked.java")" != "$formatted" ] || [ "$(cat "$repo/Kept.java")" != "class A{int x;}" ]; then
+	echo "FAIL changed files against a revision: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+(cd "$out/plain" && GIT_CEILING_DIRECTORIES="$out" "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || ! grep -qF 'jeer: git rev-parse --show-toplevel failed: fatal: not a git repository' "$out/stderr"; then
+	echo "FAIL changed files outside a repository: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
 [ $failures -eq 0 ] && { echo "io: all cases pass"; exit 0; }
 exit 1

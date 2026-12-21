@@ -1,5 +1,7 @@
 mod args;
+mod changed;
 mod disk;
+mod git;
 mod verdict;
 
 use std::path::PathBuf;
@@ -17,8 +19,17 @@ pub enum Plan {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Files {
     profile: Profile,
-    paths: Vec<PathBuf>,
+    targets: Targets,
 }
+
+#[derive(Debug, PartialEq, Eq)]
+enum Targets {
+    Paths(Vec<PathBuf>),
+    Changed(Revision),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Revision(String);
 
 pub struct Usage(String);
 
@@ -75,7 +86,7 @@ mod tests {
             std::env::temp_dir().join(format!("jeer-run-missing-{}.java", std::process::id()));
         let plan = Plan::Files(Files {
             profile: Profile::Whitespace,
-            paths: vec![missing.clone()],
+            targets: Targets::Paths(vec![missing.clone()]),
         });
 
         let outcome = run(plan, || Err("stdin was read".to_owned()));
