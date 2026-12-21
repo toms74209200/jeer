@@ -1,3 +1,4 @@
+use super::reference_parser::{Invalid, Part, read};
 use super::unicode_identifier_table::{JAVA_PART, JAVA_START, PART, START};
 use std::convert::Infallible;
 use std::num::NonZeroUsize;
@@ -97,7 +98,11 @@ enum Split<A> {
 fn split<A>(signature: &[u16], member: fn(&[u16]) -> Split<A>) -> Split<A> {
     match signature.iter().position(|&c| c == SLASH) {
         Some(0) => Split::Thrown,
-        Some(_) => Split::Unported,
+        Some(slash) => match read(Part::Module, &signature[..slash]) {
+            Ok(()) => member(&signature[slash + 1..]),
+            Err(Invalid) => Split::Thrown,
+        },
+        None if signature.is_empty() => Split::Thrown,
         None => member(signature),
     }
 }
@@ -124,18 +129,37 @@ fn member_optional(signature: &[u16]) -> Split<()> {
             .position(|&at| at == c)
             .map(|at| from + at)
     };
-    match (signature, find(OPEN_PAREN, 0)) {
-        ([HASH, HASH, ..], None) => Split::Accepted(()),
-        ([HASH, HASH, ..], Some(open)) => match find(CLOSE_PAREN, open) {
+    let hash = find(HASH, 0);
+    let open = find(OPEN_PAREN, hash.map_or(0, |hash| hash + 1));
+    let end = open.unwrap_or(signature.len());
+    let named = match (hash, open) {
+        _ if signature.is_empty() => Ok(()),
+        (None, None) => read(Part::Type, signature),
+        (None, Some(_)) => read(Part::Member, &signature[..end]),
+        (Some(hash), _) => match hash {
+            0 => Ok(()),
+            _ => read(Part::Type, &signature[..hash]),
+        }
+        .and_then(|()| match signature.get(hash + 1) {
+            Some(&HASH) => Ok(()),
+            _ => read(Part::Member, &signature[hash + 1..end]),
+        }),
+    };
+    let verdict = named.and_then(|()| match open {
+        None => Ok(()),
+        Some(open) => match find(CLOSE_PAREN, open) {
             Some(close) if close + 1 == signature.len() => {
                 match line_kind(&signature[open + 1..close]) {
-                    Line::Blank => Split::Accepted(()),
-                    _ => Split::Unported,
+                    Line::Blank => Ok(()),
+                    _ => read(Part::Parameters, &signature[open + 1..close]),
                 }
             }
-            _ => Split::Thrown,
+            _ => Err(Invalid),
         },
-        _ => Split::Unported,
+    });
+    match verdict {
+        Ok(()) => Split::Accepted(()),
+        Err(Invalid) => Split::Thrown,
     }
 }
 
@@ -1322,7 +1346,7 @@ mod tests {
             (&["{@link.}", "-\ta"], thrown.clone()),
             (&["{@link:}", "-\ta"], thrown.clone()),
             (&["{@link\u{b7}}", "-\ta"], thrown.clone()),
-            (&["{@link$}", "-\ta"], Ok(())),
+            (&["{@link$}", "-\ta"], thrown.clone()),
             (&["{@\u{2118}", "-\ta", "}"], Ok(())),
             (&["{@_", "-\ta", "}"], thrown.clone()),
             (&["{@$", "-\ta", "}"], thrown.clone()),
@@ -1556,6 +1580,8 @@ mod tests {
             ("a", Split::Unported),
             ("#a", Split::Thrown),
             ("a#b", Split::Thrown),
+            ("a./b", Split::Thrown),
+            ("a/b", Split::Unported),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
@@ -1572,7 +1598,7 @@ mod tests {
             ("##a", Split::Thrown),
             ("#a", Split::Unported),
             ("a", Split::Unported),
-            ("", Split::Unported),
+            ("", Split::Thrown),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
@@ -1586,18 +1612,34 @@ mod tests {
     #[test]
     fn when_split_with_each_signature_with_an_optional_member_then_returns_its_verdict() {
         let cases = [
+            ("", Split::Thrown),
             ("/a", Split::Thrown),
-            ("a/b", Split::Unported),
+            ("m/", Split::Accepted(())),
+            ("a.b/A", Split::Accepted(())),
+            ("a./A", Split::Thrown),
+            ("a/1", Split::Thrown),
+            ("A", Split::Accepted(())),
+            ("1", Split::Thrown),
+            ("a()", Split::Accepted(())),
+            ("1()", Split::Thrown),
+            ("a(", Split::Thrown),
+            ("#a", Split::Accepted(())),
+            ("#1", Split::Thrown),
+            ("A#a", Split::Accepted(())),
+            ("1#a", Split::Thrown),
+            ("A#1", Split::Thrown),
+            ("A##1", Split::Accepted(())),
+            ("a##", Split::Accepted(())),
             ("##a", Split::Accepted(())),
             ("##a()", Split::Accepted(())),
             ("##a( \t)", Split::Accepted(())),
             ("##a)", Split::Accepted(())),
-            ("##a(b)", Split::Unported),
+            ("##a(b)", Split::Accepted(())),
+            ("##a(1)", Split::Thrown),
             ("##a()b", Split::Thrown),
             ("##a)(", Split::Thrown),
-            ("#a", Split::Unported),
-            ("a##", Split::Unported),
-            ("a(", Split::Unported),
+            ("#a(int)", Split::Accepted(())),
+            ("#a(1)", Split::Thrown),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();

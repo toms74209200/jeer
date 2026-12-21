@@ -1,4 +1,5 @@
 mod doc_comment_parser;
+mod reference_parser;
 mod references;
 mod unicode_identifier_table;
 
