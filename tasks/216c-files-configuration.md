@@ -1,8 +1,8 @@
-# Run the configured steps from the CLI
+# Run the configured steps on the files given
 
-Bounded context: `cli` (`src/cli.rs`, `src/cli/`), wired by `src/main.rs`. Depends on tasks 216a and 216b1.
+Bounded context: `files` (`src/files.rs`, `src/files/`). Depends on tasks 216a and 216b1.
 
-The open configuration question is decided here: interpret the Spotless block of `build.gradle(.kts)` or `pom.xml`, or read a configuration file of jeer's own with a migration path. The PR reports the decision and its trade-offs. `cli` plans the configuration's path as its own data, `src/main.rs` reads it with `io`'s file read of task 216b1, and `cli` parses it at its boundary into the step list of task 216a and runs it; `--profile` stays for the fixtures.
+The open configuration question is decided here: interpret the Spotless block of `build.gradle(.kts)` or `pom.xml`, or read a configuration file of jeer's own with a migration path. The PR reports the decision and its trade-offs. `files`, which owns reading files since task 216b1, plans the configuration's path as its own data, reads it in its side-effect module, parses it at its boundary into the step list of task 216a and runs it on the files given; `--profile` stays for the fixtures and for stdin.
 
 ## Done when
 - A medium test runs jeer on a temporary project with a configuration and gets the oracle's output for the same Spotless setup
