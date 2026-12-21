@@ -8,4 +8,5 @@ This task has `typed_operand` read the annotations, the qualifier and the refere
 
 ## Done when
 - `typed_operand` formats an annotated operand from the split alone, with none of the fallbacks above, and the cases of `when_compilation_unit_with_an_annotated_operand_without_its_reference_then_returns_deferred` (`src/gjf.rs`) whose fallback goes go with it
+- gjf reads the split's `dot` of a qualified `super` and `literal` of a class literal, each covered by a test that fails when the read is removed, so task 168b4g3b leaves no split field unread
 - Every fixture and the dev corpus pass
