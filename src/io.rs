@@ -1,15 +1,5 @@
 use std::io::{Read, Write};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Request {
-    Stdin,
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Inputs {
-    pub stdin: Vec<u8>,
-}
-
 pub struct Writes<'a> {
     pub stdout: &'a str,
     pub stderr: &'a str,
@@ -18,13 +8,11 @@ pub struct Writes<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Failure(pub String);
 
-pub fn read(requests: &[Request]) -> Result<Inputs, Failure> {
+pub fn read() -> Result<Vec<u8>, Failure> {
     let mut stdin = Vec::new();
-    let read = match requests.contains(&Request::Stdin) {
-        true => std::io::stdin().read_to_end(&mut stdin).map(|_| ()),
-        false => Ok(()),
-    };
-    read.map(|()| Inputs { stdin })
+    std::io::stdin()
+        .read_to_end(&mut stdin)
+        .map(|_| stdin)
         .map_err(|e| Failure(format!("cannot read stdin: {e}")))
 }
 
