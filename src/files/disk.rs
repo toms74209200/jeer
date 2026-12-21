@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use super::Files;
 use super::verdict::{self, Verdict};
+use super::{Files, Targets, git};
 use crate::cli::Outcome;
 
 fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
@@ -18,12 +18,17 @@ fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
 
 pub fn format_in_place(files: Files) -> Outcome {
     let format = files.profile.pipeline();
-    let verdicts: Vec<Verdict<()>> = files
-        .paths
-        .iter()
-        .map(|path| settle(path, verdict::judge(&format, path, std::fs::read(path))))
-        .collect();
-    verdict::outcome(&verdicts)
+    let paths = match files.targets {
+        Targets::Paths(paths) => Ok(paths),
+        Targets::Changed(revision) => git::changed_paths(&revision),
+    };
+    paths.map_or_else(Outcome::Internal, |paths| {
+        let verdicts: Vec<Verdict<()>> = paths
+            .iter()
+            .map(|path| settle(path, verdict::judge(&format, path, std::fs::read(path))))
+            .collect();
+        verdict::outcome(&verdicts)
+    })
 }
 
 #[cfg(test)]
@@ -49,16 +54,18 @@ mod tests {
         }
         let files = Files {
             profile: Profile::Gjf,
-            paths: [
-                "Formatted.java",
-                "Spaced.java",
-                "Missing.java",
-                "folder",
-                "Broken.java",
-            ]
-            .iter()
-            .map(|name| dir.join(name))
-            .collect(),
+            targets: Targets::Paths(
+                [
+                    "Formatted.java",
+                    "Spaced.java",
+                    "Missing.java",
+                    "folder",
+                    "Broken.java",
+                ]
+                .iter()
+                .map(|name| dir.join(name))
+                .collect(),
+            ),
         };
 
         let outcome = format_in_place(files);
@@ -126,7 +133,7 @@ mod tests {
         std::fs::write(dir.join("Spaced.java"), "class A {}  ").expect("write a file");
         let files = Files {
             profile: Profile::Whitespace,
-            paths: vec![dir.join("Formatted.java"), dir.join("Spaced.java")],
+            targets: Targets::Paths(vec![dir.join("Formatted.java"), dir.join("Spaced.java")]),
         };
 
         let outcome = format_in_place(files);

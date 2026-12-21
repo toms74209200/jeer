@@ -1,42 +1,71 @@
 use std::path::PathBuf;
 
-use super::{Files, Plan, Usage};
+use super::{Files, Plan, Revision, Targets, Usage};
 use crate::cli::{self, Outcome, Response};
 
 pub const STDIN_FORM: &str = "usage: jeer --stdin --profile <profile>\n";
 pub const FILE_FORM: &str = "   or: jeer --profile <profile> <path>...\n";
+pub const CHANGED_FORM: &str = "   or: jeer --profile <profile> --changed[=<revision>]\n";
 
 fn scan<'a>(
     args: &'a [String],
     profile: Option<&'a str>,
-    paths: Vec<PathBuf>,
-) -> Result<(Option<&'a str>, Vec<PathBuf>), String> {
+    targets: Targets,
+) -> Result<(Option<&'a str>, Targets), String> {
     match args {
-        [] => Ok((profile, paths)),
-        [flag, name, rest @ ..] if flag == "--profile" => scan(rest, Some(name), paths),
+        [] => Ok((profile, targets)),
+        [flag, name, rest @ ..] if flag == "--profile" => scan(rest, Some(name), targets),
         [flag] if flag == "--profile" => Err("--profile needs a value".to_owned()),
+        [flag, rest @ ..] if flag == "--changed" || flag.starts_with("--changed=") => {
+            let revision = match flag.strip_prefix("--changed=") {
+                None => Ok("HEAD"),
+                Some(name) if name.is_empty() || name.starts_with('-') => {
+                    Err(format!("invalid revision: {flag}"))
+                }
+                Some(name) => Ok(name),
+            }?;
+            match targets {
+                Targets::Paths(paths) if !paths.is_empty() => {
+                    Err("--changed takes no path".to_owned())
+                }
+                Targets::Paths(_) | Targets::Changed(_) => scan(
+                    rest,
+                    profile,
+                    Targets::Changed(Revision(revision.to_owned())),
+                ),
+            }
+        }
         [other, ..] if other.starts_with('-') => Err(format!("unknown argument: {other}")),
-        [path, rest @ ..] => scan(
-            rest,
-            profile,
-            paths.into_iter().chain([PathBuf::from(path)]).collect(),
-        ),
+        [path, rest @ ..] => match targets {
+            Targets::Paths(paths) => scan(
+                rest,
+                profile,
+                Targets::Paths(paths.into_iter().chain([PathBuf::from(path)]).collect()),
+            ),
+            Targets::Changed(_) => Err("--changed takes no path".to_owned()),
+        },
     }
 }
 
 pub fn plan(args: &[String]) -> Result<Plan, Usage> {
     if args.iter().any(|arg| arg == "--stdin") {
-        return cli::plan(args)
-            .map(Plan::Stdin)
-            .map_err(|usage| Usage(Response::from(Outcome::from(usage)).stderr + FILE_FORM));
+        return cli::plan(args).map(Plan::Stdin).map_err(|usage| {
+            Usage(Response::from(Outcome::from(usage)).stderr + FILE_FORM + CHANGED_FORM)
+        });
     }
-    let usage = |error: String| Err(Usage(format!("jeer: {error}\n{STDIN_FORM}{FILE_FORM}")));
-    match scan(args, None, Vec::new()) {
-        Ok((_, paths)) if paths.is_empty() => usage("a path is required".to_owned()),
+    let usage = |error: String| {
+        Err(Usage(format!(
+            "jeer: {error}\n{STDIN_FORM}{FILE_FORM}{CHANGED_FORM}"
+        )))
+    };
+    match scan(args, None, Targets::Paths(Vec::new())) {
+        Ok((_, Targets::Paths(paths))) if paths.is_empty() => {
+            usage("a path is required".to_owned())
+        }
         Ok((None, _)) => usage("--profile is required".to_owned()),
-        Ok((Some(name), paths)) => name
+        Ok((Some(name), targets)) => name
             .parse()
-            .map_or_else(usage, |profile| Ok(Plan::Files(Files { profile, paths }))),
+            .map_or_else(usage, |profile| Ok(Plan::Files(Files { profile, targets }))),
         Err(error) => usage(error),
     }
 }
@@ -65,9 +94,43 @@ mod tests {
                 files,
                 Some(Files {
                     profile: Profile::Whitespace,
-                    paths: vec![PathBuf::from("A.java"), PathBuf::from("b/B.java")],
+                    targets: Targets::Paths(vec![
+                        PathBuf::from("A.java"),
+                        PathBuf::from("b/B.java")
+                    ]),
                 }),
                 "{order:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_plan_with_changed_and_a_profile_then_returns_files_changed_since_the_revision() {
+        let cases: [(&[&str], &str); 5] = [
+            (&["--profile", "whitespace", "--changed"], "HEAD"),
+            (&["--changed", "--profile", "whitespace"], "HEAD"),
+            (&["--profile", "whitespace", "--changed=main"], "main"),
+            (&["--changed=a~1", "--profile", "whitespace"], "a~1"),
+            (
+                &["--changed=main", "--profile", "whitespace", "--changed"],
+                "HEAD",
+            ),
+        ];
+        for (args, revision) in cases {
+            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+
+            let files = match plan(&args) {
+                Ok(Plan::Files(files)) => Some(files),
+                Ok(Plan::Stdin(_)) | Err(_) => None,
+            };
+
+            assert_eq!(
+                files,
+                Some(Files {
+                    profile: Profile::Whitespace,
+                    targets: Targets::Changed(Revision(revision.to_owned())),
+                }),
+                "{args:?}"
             );
         }
     }
@@ -95,9 +158,9 @@ mod tests {
     }
 
     #[test]
-    fn when_plan_with_invalid_arguments_of_either_form_then_returns_usage_with_the_error_and_both_forms()
+    fn when_plan_with_invalid_arguments_of_any_form_then_returns_usage_with_the_error_and_every_form()
      {
-        let cases: [(&[&str], &str); 10] = [
+        let cases: [(&[&str], &str); 16] = [
             (&[], "a path is required"),
             (&["--profile", "whitespace"], "a path is required"),
             (&["A.java"], "--profile is required"),
@@ -111,6 +174,24 @@ mod tests {
             ),
             (&["--profile", "--stdin"], "unknown profile: --stdin"),
             (&["--bogus", "--stdin"], "unknown argument: --bogus"),
+            (&["--changed"], "--profile is required"),
+            (&["--changed", "--profile", "nope"], "unknown profile: nope"),
+            (
+                &["--profile", "whitespace", "--changed", "A.java"],
+                "--changed takes no path",
+            ),
+            (
+                &["A.java", "--changed=main", "--profile", "whitespace"],
+                "--changed takes no path",
+            ),
+            (
+                &["--profile", "whitespace", "--changed="],
+                "invalid revision: --changed=",
+            ),
+            (
+                &["--changed=--output=x", "--profile", "whitespace"],
+                "invalid revision: --changed=--output=x",
+            ),
         ];
         for (args, error) in cases {
             let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
@@ -120,7 +201,7 @@ mod tests {
             assert_eq!(
                 usage,
                 Some(Outcome::Usage(format!(
-                    "jeer: {error}\nusage: jeer --stdin --profile <profile>\n   or: jeer --profile <profile> <path>...\n"
+                    "jeer: {error}\nusage: jeer --stdin --profile <profile>\n   or: jeer --profile <profile> <path>...\n   or: jeer --profile <profile> --changed[=<revision>]\n"
                 ))),
                 "{args:?}"
             );
