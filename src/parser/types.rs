@@ -496,7 +496,7 @@ const BOUND_KIND: OneOf = OneOf(&[
 ]);
 
 type Bound = Alt<
-    Seq<OneOf, Finished<TypeOrVoidGrammar<TypeGrammar>>>,
+    Seq<OneOf, ParsedArgumentGrammar>,
     Alt<
         Refuse<(Lexeme, ArgumentType)>,
         Alt<Refuse<(Lexeme, ArgumentType)>, Refuse<(Lexeme, ArgumentType)>>,
@@ -513,7 +513,7 @@ pub(super) type ArgumentGrammar = Map<
                     Seq<OneOf, Opt<Bound>>,
                     fn((Lexeme, Option<(Lexeme, ArgumentType)>)) -> Argument,
                 >,
-                Map<Finished<TypeOrVoidGrammar<TypeGrammar>>, fn(ArgumentType) -> Argument>,
+                Map<ParsedArgumentGrammar, fn(ArgumentType) -> Argument>,
             >,
         >,
     >,
@@ -540,7 +540,7 @@ pub(super) const ARGUMENT: ArgumentGrammar = Map(
                     Seq(
                         QUESTION,
                         Opt(Alt(
-                            Seq(BOUND_KIND, Finished(TYPE_OR_VOID)),
+                            Seq(BOUND_KIND, PARSED_ARGUMENT),
                             Alt(
                                 Refuse(
                                     TokenKind::Keyword(Keyword::Underscore),
@@ -571,7 +571,7 @@ pub(super) const ARGUMENT: ArgumentGrammar = Map(
                         bound,
                     },
                 ),
-                Map(Finished(TYPE_OR_VOID), Argument::Type),
+                Map(PARSED_ARGUMENT, Argument::Type),
             ),
         ),
     ),
@@ -598,34 +598,21 @@ const ARGUMENT_LIST: ArgumentListGrammar = Seq(ARGUMENT, Many(Seq(COMMA, ARGUMEN
 pub(super) struct Finished<T>(T);
 
 impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T> {
-    type Output = ArgumentType;
+    type Output = Selection;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ArgumentType> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Selection> {
         let (ty, rest) = self.0.run(input)?;
-        let unselected = |ty| ArgumentType {
-            ty,
-            rest: TypeRest {
-                selected: Vec::new(),
-                bracketed: None,
-            },
-        };
         match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
             (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
                 let (selected, after) = TypeRestGrammar(PushBack::Refused).run(rest)?;
-                Ok((
-                    ArgumentType {
-                        ty: TypeOrVoid::Type(ty),
-                        rest: selected,
-                    },
-                    after,
-                ))
+                Ok((Selection::Selects(ty, selected), after))
             }
             (
                 ending @ (Ending::Void(_) | Ending::Closed { .. }),
                 Some(TokenKind::Punct(Punct::Dot)),
             ) => Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
                 .run(rest)
-                .and(Ok((unselected(ending.into()), rest))),
+                .and(Ok((Selection::Plain(ending.into()), rest))),
             (_, Some(TokenKind::Punct(Punct::LBracket))) => Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::Expected(Accept::RightBracket),
@@ -635,7 +622,7 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                 }),
                 committed: true,
             }),
-            (ending, Some(_) | None) => Ok((unselected(ending.into()), rest)),
+            (ending, Some(_) | None) => Ok((Selection::Plain(ending.into()), rest)),
         }
     }
 }
@@ -731,19 +718,11 @@ pub(super) const ACCEPTED_TYPE_ARGUMENTS: AcceptedTypeArgumentsGrammar = Map(
     LISTED,
 );
 
-type ExpressionListGrammar = Seq<
-    Seq<
-        Finished<TypeOrVoidGrammar<TypeGrammar>>,
-        Many<Seq<Is, Finished<TypeOrVoidGrammar<TypeGrammar>>>>,
-    >,
-    Close,
->;
+type ExpressionListGrammar =
+    Seq<Seq<ParsedArgumentGrammar, Many<Seq<Is, ParsedArgumentGrammar>>>, Close>;
 
 const EXPRESSION_LIST: ExpressionListGrammar = Seq(
-    Seq(
-        Finished(TYPE_OR_VOID),
-        Many(Seq(COMMA, Finished(TYPE_OR_VOID))),
-    ),
+    Seq(PARSED_ARGUMENT, Many(Seq(COMMA, PARSED_ARGUMENT))),
     Close,
 );
 
@@ -1020,6 +999,35 @@ pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
     TypeOrVoid,
 > = Check(TYPE_OR_VOID, UNRESTRICTED);
 
+pub(super) type ParsedTypeGrammar = Map<
+    Seq<AnnotationsGrammar, UnrestrictedGrammar<TypeOrVoidGrammar<TypeGrammar>, TypeOrVoid>>,
+    fn((Vec<Annotation>, Unrestricted<TypeOrVoid>)) -> TypeOrVoid,
+>;
+
+pub(super) const PARSED_TYPE: ParsedTypeGrammar = Map(
+    Seq(ANNOTATIONS, UNRESTRICTED_TYPE_OR_VOID),
+    |(annotations, Unrestricted(ty))| ANNOTATED((annotations, ty)),
+);
+
+pub(super) type ParsedArgumentGrammar = Map<
+    Seq<
+        AnnotationsGrammar,
+        UnrestrictedGrammar<Finished<TypeOrVoidGrammar<TypeGrammar>>, Selection, ArgumentType>,
+    >,
+    fn((Vec<Annotation>, Unrestricted<ArgumentType>)) -> ArgumentType,
+>;
+
+const PARSED_ARGUMENT: ParsedArgumentGrammar = Map(
+    Seq(
+        ANNOTATIONS,
+        Check(Finished(TYPE_OR_VOID), UNRESTRICTED_SELECTION),
+    ),
+    |(annotations, Unrestricted(ArgumentType { ty, rest }))| ArgumentType {
+        ty: ANNOTATED((annotations, ty)),
+        rest,
+    },
+);
+
 impl From<Unrestricted<Type>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<Type>) -> Self {
         Construct::Type(ty)
@@ -1196,6 +1204,13 @@ mod tests {
                 )))
             })
         };
+        let parsed: Take = &|p| {
+            p.read(super::PARSED_TYPE).map(|output| {
+                Element::Node(p.weave(super::super::projection::project(
+                    super::super::projection::Construct::TypeOrVoid(output),
+                )))
+            })
+        };
         let thrown: Take = &|p| {
             p.read(super::THROWN_TYPE).map(|output| {
                 Element::Node(p.weave(super::super::projection::project(
@@ -1228,7 +1243,7 @@ mod tests {
                 )))
             })
         };
-        let cases: [Case; 23] = [
+        let cases: [Case; 31] = [
             ("int", ty, Ok(("(PrimitiveType)", "int"))),
             (
                 "@A int",
@@ -1301,6 +1316,33 @@ mod tests {
                 )),
             ),
             ("a.var", unrestricted, Ok(("(ClassType)", "a.var"))),
+            ("@A var", parsed, Err((3, "'var' is not allowed here"))),
+            ("yield", parsed, Err((0, "'yield' is not allowed here"))),
+            (
+                "@A record[]",
+                parsed,
+                Err((9, "'record' is not allowed here")),
+            ),
+            ("sealed", parsed, Err((0, "'sealed' is not allowed here"))),
+            ("permits", parsed, Err((0, "'permits' is not allowed here"))),
+            (
+                "@A a.var",
+                parsed,
+                Ok(("(ClassType (Annotation (QualifiedName)))", "@A a.var")),
+            ),
+            (
+                "@A var @B []",
+                parsed,
+                Ok((
+                    "(ArrayType (ClassType (Annotation (QualifiedName))) (Dimension (Annotation (QualifiedName))))",
+                    "@A var @B []",
+                )),
+            ),
+            (
+                "@A void",
+                parsed,
+                Ok(("(VoidType (Annotation (QualifiedName)))", "@A void")),
+            ),
         ];
         for (source, take, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -1419,6 +1461,29 @@ mod tests {
             ("<int.x<b>[].y>", Err((11, "> or ',' expected"))),
             ("<a<b>[].x>", Err((7, "> or ',' expected"))),
             ("<void.x>", Err((5, "> or ',' expected"))),
+            ("<var>", Err((1, "'var' is not allowed here"))),
+            ("<@A yield[]>", Err((9, "'yield' is not allowed here"))),
+            (
+                "<? extends record>",
+                Err((11, "'record' is not allowed here")),
+            ),
+            (
+                "<? super @A sealed>",
+                Err((12, "'sealed' is not allowed here")),
+            ),
+            ("<a, permits>", Err((4, "'permits' is not allowed here"))),
+            (
+                "<var[].x>",
+                Ok(Some(
+                    "(TypeArguments (ClassType (ArrayType (ClassType) (Dimension))))",
+                )),
+            ),
+            (
+                "<@A a.var, ? extends a.yield>",
+                Ok(Some(
+                    "(TypeArguments (ClassType (Annotation (QualifiedName))) (Wildcard (ClassType)))",
+                )),
+            ),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
