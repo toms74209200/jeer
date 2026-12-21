@@ -19,7 +19,7 @@ use crate::parser::grammar::Lexeme;
 use crate::parser::units::{Import, ImportTail};
 use crate::pipeline::{Position, Rejection};
 use doc_comment_parser::Thrown;
-use references::references;
+use references::{Documented, references};
 
 enum Imported<'a> {
     OnDemand,
@@ -69,16 +69,21 @@ impl Used<'_> {
                 }
             },
         );
-        let text = match markdown.map(Comment::Markdown).or(doc) {
-            None => Ok(String::new()),
-            Some(Comment::Javadoc(content)) => Ok(content.to_owned()),
+        let names = match markdown.map(Comment::Markdown).or(doc) {
+            None => Ok(Vec::new()),
+            Some(Comment::Javadoc(content)) => Ok(references(Documented::Javadoc(content))),
             Some(Comment::Markdown(lines)) => {
                 doc_comment_parser::parse(&lines.iter().map(String::as_str).collect::<Vec<&str>>())
-                    .map(|()| format!("///{}\n", lines.join("\n")))
+                    .map(|signatures| {
+                        references(Documented::Markdown {
+                            lines: &lines,
+                            signatures,
+                        })
+                    })
             }
         };
-        match text {
-            Ok(text) => references(&text).into_iter().map(Ok).collect(),
+        match names {
+            Ok(names) => names.into_iter().map(Ok).collect(),
             Err(thrown) => vec![Err(thrown)],
         }
     }

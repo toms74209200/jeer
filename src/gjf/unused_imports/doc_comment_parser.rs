@@ -94,13 +94,14 @@ enum Members {
     Required,
 }
 
-fn split(signature: &[u16], members: Members) -> Result<(), Invalid> {
+fn split(signature: &[u16], members: Members) -> Result<&[u16], Invalid> {
     match signature.iter().position(|&c| c == SLASH) {
         Some(0) => Err(Invalid),
         Some(slash) => read(Part::Module, &signature[..slash])
-            .and_then(|()| member(members, &signature[slash + 1..])),
+            .and_then(|()| member(members, &signature[slash + 1..]))
+            .map(|()| &signature[slash + 1..]),
         None if signature.is_empty() => Err(Invalid),
-        None => member(members, signature),
+        None => member(members, signature).map(|()| signature),
     }
 }
 
@@ -202,6 +203,9 @@ enum Phase {
     Body,
     Inline(NonZeroUsize),
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Signature(pub(super) String);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Thrown {
@@ -308,6 +312,7 @@ struct Parser<'a> {
     containers: Vec<Container>,
     leaf: Leaf,
     block: usize,
+    signatures: Vec<Signature>,
 }
 
 impl<'a> Parser<'a> {
@@ -696,7 +701,11 @@ impl<'a> Parser<'a> {
             return Reference::Erroneous;
         }
         match split(rest.split_at(stop).0, members) {
-            Ok(()) => Reference::Signature,
+            Ok(qualified) => {
+                self.signatures
+                    .push(Signature(String::from_utf16_lossy(qualified)));
+                Reference::Signature
+            }
             Err(Invalid) => Reference::Erroneous,
         }
     }
@@ -994,7 +1003,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
+pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
     let skipped = |line: &str| line.len() - line.trim_start_matches([' ', '\t', '\u{c}']).len();
     let indent = lines
         .iter()
@@ -1016,16 +1025,18 @@ pub fn parse(lines: &[&str]) -> Result<(), Thrown> {
         containers: Vec::new(),
         leaf: Leaf::Absent,
         block: 0,
+        signatures: Vec::new(),
     };
     parser.content(Phase::Body)?;
-    parser.block_tags()
+    parser.block_tags()?;
+    Ok(parser.signatures)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Alphabet, Identifier, Invalid, Line, Members, Thrown, identifier, line_kind, parse, split,
-        tag_name,
+        Alphabet, Identifier, Invalid, Line, Members, Signature, Thrown, identifier, line_kind,
+        parse, split, tag_name,
     };
 
     #[test]
@@ -1169,7 +1180,7 @@ mod tests {
             (&[], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1190,7 +1201,7 @@ mod tests {
             (&["- - a"], Err(Thrown::Endless)),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1225,7 +1236,7 @@ mod tests {
             ),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1251,7 +1262,7 @@ mod tests {
             (&["~a", "-\ta"], thrown.clone()),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1281,7 +1292,7 @@ mod tests {
             (&["{@\u{e9}", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1313,7 +1324,7 @@ mod tests {
             (&["{@code a}\\", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1346,7 +1357,7 @@ mod tests {
             (&["{@$", "-\ta", "}"], thrown.clone()),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1371,7 +1382,7 @@ mod tests {
             (&["{@summary a", "-\ta}"], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1405,7 +1416,7 @@ mod tests {
             (&["{a", "@summary", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1440,7 +1451,7 @@ mod tests {
             (&["{@snippet a=b", "-\t}"], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1452,7 +1463,7 @@ mod tests {
         for stop in stops {
             let first = format!("{{@snippet a=b{stop}-");
 
-            let parsed = parse(&[&first, "-\ta"]);
+            let parsed = parse(&[&first, "-\ta"]).map(drop);
 
             assert_eq!(
                 parsed,
@@ -1468,7 +1479,7 @@ mod tests {
     #[test]
     fn when_parse_with_an_unquoted_snippet_value_to_its_line_end_then_returns_the_next_line_unexamined()
      {
-        let parsed = parse(&["{@snippet a=b-", "-\ta"]);
+        let parsed = parse(&["{@snippet a=b-", "-\ta"]).map(drop);
 
         assert_eq!(parsed, Ok(()));
     }
@@ -1499,7 +1510,7 @@ mod tests {
             (&["{@index", "\"a\"}@code", "-\ta"], thrown.clone()),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1507,7 +1518,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_quoted_index_term_to_the_end_then_returns_the_rest_unexamined() {
-        let parsed = parse(&["{@summary {@index \"a", "-\ta"]);
+        let parsed = parse(&["{@summary {@index \"a", "-\ta"]).map(drop);
 
         assert_eq!(parsed, Ok(()));
     }
@@ -1518,7 +1529,7 @@ mod tests {
         for stop in stops {
             let line = format!("{{@index a{stop}-\t}}");
 
-            let parsed = parse(&line.split('\n').collect::<Vec<&str>>());
+            let parsed = parse(&line.split('\n').collect::<Vec<&str>>()).map(drop);
 
             assert_eq!(
                 parsed,
@@ -1561,9 +1572,43 @@ mod tests {
             (&["{@summary {@systemProperty }", "@code", "-\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_reference_then_returns_the_signatures_javac_accepts() {
+        let cases: [(&[&str], &[&str]); 16] = [
+            (&["{@link #a(@B int)}"], &[]),
+            (&["{@link #a(A{}class/**/Y/**/extends/**/B) -\t}"], &[]),
+            (&["{@link B}"], &["B"]),
+            (&["{@link m/B}"], &["B"]),
+            (&["{@linkplain B x}"], &["B"]),
+            (&["{@link B {@link C}}"], &["B", "C"]),
+            (&["{@value \"%d\" C#X}"], &["C#X"]),
+            (&["@see B"], &["B"]),
+            (&["x", "@throws B#a", "@throws C"], &["C"]),
+            (&["@exception C"], &["C"]),
+            (&["@uses B"], &["B"]),
+            (&["@provides B"], &["B"]),
+            (&["@serialField x B"], &["B"]),
+            (&["{@inheritDoc B}"], &["B"]),
+            (&["`{@link B}`"], &[]),
+            (&["{@foo {@link B}}"], &[]),
+        ];
+        for (lines, expected) in cases {
+            let parsed = parse(lines);
+
+            assert_eq!(
+                parsed,
+                Ok(expected
+                    .iter()
+                    .map(|signature| Signature(signature.to_string()))
+                    .collect()),
+                "{lines:?}"
+            );
         }
     }
 
@@ -1571,21 +1616,25 @@ mod tests {
     fn when_split_with_each_signature_disallowing_members_then_returns_its_verdict() {
         let cases = [
             ("a()", Err(Invalid)),
-            ("a", Ok(())),
+            ("a", Ok("a")),
             ("#a", Err(Invalid)),
             ("a#b", Err(Invalid)),
             ("a./b", Err(Invalid)),
-            ("a/b", Ok(())),
+            ("a/b", Ok("b")),
             ("1", Err(Invalid)),
-            ("m/", Ok(())),
-            ("A<B>", Ok(())),
+            ("m/", Ok("")),
+            ("A<B>", Ok("A<B>")),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
 
             let verdict = split(&units, Members::Disallowed);
 
-            assert_eq!(verdict, expected, "{signature:?}");
+            assert_eq!(
+                verdict.map(String::from_utf16_lossy),
+                expected.map(String::from),
+                "{signature:?}"
+            );
         }
     }
 
@@ -1593,17 +1642,17 @@ mod tests {
     fn when_split_with_each_signature_requiring_a_member_then_returns_its_verdict() {
         let cases = [
             ("##a", Err(Invalid)),
-            ("#a", Ok(())),
-            ("a", Ok(())),
+            ("#a", Ok("#a")),
+            ("a", Ok("a")),
             ("", Err(Invalid)),
             ("1", Err(Invalid)),
-            ("a()", Ok(())),
-            ("A#a", Ok(())),
+            ("a()", Ok("a()")),
+            ("A#a", Ok("A#a")),
             ("1#a", Err(Invalid)),
             ("#1", Err(Invalid)),
             ("A##a", Err(Invalid)),
-            ("m/", Ok(())),
-            ("#a(int)", Ok(())),
+            ("m/", Ok("")),
+            ("#a(int)", Ok("#a(int)")),
             ("#a(1)", Err(Invalid)),
         ];
         for (signature, expected) in cases {
@@ -1611,7 +1660,11 @@ mod tests {
 
             let verdict = split(&units, Members::Required);
 
-            assert_eq!(verdict, expected, "{signature:?}");
+            assert_eq!(
+                verdict.map(String::from_utf16_lossy),
+                expected.map(String::from),
+                "{signature:?}"
+            );
         }
     }
 
@@ -1620,32 +1673,32 @@ mod tests {
         let cases = [
             ("", Err(Invalid)),
             ("/a", Err(Invalid)),
-            ("m/", Ok(())),
-            ("a.b/A", Ok(())),
+            ("m/", Ok("")),
+            ("a.b/A", Ok("A")),
             ("a./A", Err(Invalid)),
             ("a/1", Err(Invalid)),
-            ("A", Ok(())),
-            ("A<B>", Ok(())),
+            ("A", Ok("A")),
+            ("A<B>", Ok("A<B>")),
             ("1", Err(Invalid)),
-            ("a()", Ok(())),
+            ("a()", Ok("a()")),
             ("1()", Err(Invalid)),
             ("a(", Err(Invalid)),
-            ("#a", Ok(())),
+            ("#a", Ok("#a")),
             ("#1", Err(Invalid)),
-            ("A#a", Ok(())),
+            ("A#a", Ok("A#a")),
             ("1#a", Err(Invalid)),
             ("A#1", Err(Invalid)),
-            ("A##1", Ok(())),
-            ("a##", Ok(())),
-            ("##a", Ok(())),
-            ("##a()", Ok(())),
-            ("##a( \t)", Ok(())),
-            ("##a)", Ok(())),
-            ("##a(b)", Ok(())),
+            ("A##1", Ok("A##1")),
+            ("a##", Ok("a##")),
+            ("##a", Ok("##a")),
+            ("##a()", Ok("##a()")),
+            ("##a( \t)", Ok("##a( \t)")),
+            ("##a)", Ok("##a)")),
+            ("##a(b)", Ok("##a(b)")),
             ("##a(1)", Err(Invalid)),
             ("##a()b", Err(Invalid)),
             ("##a)(", Err(Invalid)),
-            ("#a(int)", Ok(())),
+            ("#a(int)", Ok("#a(int)")),
             ("#a(1)", Err(Invalid)),
         ];
         for (signature, expected) in cases {
@@ -1653,7 +1706,11 @@ mod tests {
 
             let verdict = split(&units, Members::Optional);
 
-            assert_eq!(verdict, expected, "{signature:?}");
+            assert_eq!(
+                verdict.map(String::from_utf16_lossy),
+                expected.map(String::from),
+                "{signature:?}"
+            );
         }
     }
 
@@ -1706,7 +1763,7 @@ mod tests {
             (&["{@value #a", "-\t}"], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1732,7 +1789,7 @@ mod tests {
             (&["{@link ##a", "-\t}"], thrown.clone()),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1744,7 +1801,7 @@ mod tests {
         for stop in stops {
             let line = format!("{{@link ##a{stop}-\t}}");
 
-            let parsed = parse(&[&line]);
+            let parsed = parse(&[&line]).map(drop);
 
             assert_eq!(
                 parsed,
@@ -1785,7 +1842,7 @@ mod tests {
             (&["@param a", "-\ta"], thrown.clone()),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1806,7 +1863,7 @@ mod tests {
         for tag in tags {
             let line = format!("@{tag} -\ta");
 
-            let parsed = parse(&[&line]);
+            let parsed = parse(&[&line]).map(drop);
 
             assert_eq!(
                 parsed,
@@ -1832,7 +1889,7 @@ mod tests {
         for tag in tags {
             let line = format!("@{tag} b<");
 
-            let parsed = parse(&[&line, "-\ta"]);
+            let parsed = parse(&[&line, "-\ta"]).map(drop);
 
             assert_eq!(parsed, Ok(()), "{tag:?}");
         }
@@ -1847,7 +1904,7 @@ mod tests {
             for signature in signatures {
                 let line = format!("@{tag} {signature} -\ta");
 
-                let parsed = parse(&[&line]);
+                let parsed = parse(&[&line]).map(drop);
 
                 assert_eq!(
                     parsed,
@@ -1899,7 +1956,7 @@ mod tests {
             (&["@spec } -\ta"], Ok(())),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1943,7 +2000,7 @@ mod tests {
             (&["@serialField a b \u{3000}-\ta"], thrown.clone()),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let parsed = parse(lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -1967,7 +2024,7 @@ mod tests {
         for tag in tags {
             let line = format!("@{tag}@foo -\ta");
 
-            let parsed = parse(&[&line]);
+            let parsed = parse(&[&line]).map(drop);
 
             assert_eq!(
                 parsed,
@@ -1985,7 +2042,7 @@ mod tests {
         let depth = 100_000;
         let first = format!("{{@summary {}{}", "{".repeat(depth), "}".repeat(depth));
 
-        let parsed = parse(&[&first, "@summary}", "-\ta"]);
+        let parsed = parse(&[&first, "@summary}", "-\ta"]).map(drop);
 
         assert_eq!(
             parsed,

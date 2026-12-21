@@ -1,3 +1,4 @@
+use super::doc_comment_parser::Signature;
 use std::ops::ControlFlow;
 
 const PRIMITIVES: [&str; 9] = [
@@ -105,22 +106,30 @@ fn doc_text(text: &str) -> Vec<String> {
     .collect()
 }
 
-pub(super) fn references(raw: &str) -> Vec<String> {
-    let markdown = raw.starts_with("///");
-    let inner = match markdown {
-        true => raw,
-        false => raw.trim_start_matches("/**").trim_end_matches("*/"),
-    };
-    let comment = inner
-        .lines()
-        .map(|line| match markdown {
-            true => line.trim_start(),
-            false => line.trim_start().trim_start_matches('*'),
-        })
-        .collect::<Vec<&str>>()
-        .join("\n");
-    let starts = match markdown {
-        true => {
+pub(super) enum Documented<'a> {
+    Javadoc(&'a str),
+    Markdown {
+        lines: &'a [String],
+        signatures: Vec<Signature>,
+    },
+}
+
+pub(super) fn references(documented: Documented) -> Vec<String> {
+    match documented {
+        Documented::Javadoc(raw) => doc_text(
+            &raw.trim_start_matches("/**")
+                .trim_end_matches("*/")
+                .lines()
+                .map(|line| line.trim_start().trim_start_matches('*'))
+                .collect::<Vec<&str>>()
+                .join("\n"),
+        ),
+        Documented::Markdown { lines, signatures } => {
+            let comment = lines
+                .iter()
+                .map(|line| line.trim_start())
+                .collect::<Vec<&str>>()
+                .join("\n");
             let (_, starts) = comment
                 .char_indices()
                 .zip(std::iter::once(' ').chain(comment.chars()))
@@ -134,29 +143,31 @@ pub(super) fn references(raw: &str) -> Vec<String> {
                         _ => (code, starts),
                     },
                 );
-            starts
+            let linked = starts
+                .into_iter()
+                .filter_map(|at| {
+                    let end = at + 1 + comment[at + 1..].find(']')?;
+                    match comment[end + 1..].chars().next() {
+                        Some('[') => comment[end + 2..]
+                            .find(']')
+                            .map(|length| &comment[end + 2..end + 2 + length]),
+                        Some('(') => None,
+                        _ => Some(&comment[at + 1..end]),
+                    }
+                })
+                .flat_map(reference);
+            signatures
+                .iter()
+                .flat_map(|Signature(signature)| reference(signature))
+                .chain(linked)
+                .collect()
         }
-        false => Vec::new(),
-    };
-    let linked = starts
-        .into_iter()
-        .filter_map(|at| {
-            let end = at + 1 + comment[at + 1..].find(']')?;
-            match comment[end + 1..].chars().next() {
-                Some('[') => comment[end + 2..]
-                    .find(']')
-                    .map(|length| &comment[end + 2..end + 2 + length]),
-                Some('(') => None,
-                _ => Some(&comment[at + 1..end]),
-            }
-        })
-        .flat_map(reference);
-    doc_text(&comment).into_iter().chain(linked).collect()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{doc_text, reference, references};
+    use super::{Documented, Signature, doc_text, reference, references};
 
     #[test]
     fn when_reference_with_each_target_shape_then_returns_the_names_it_reads() {
@@ -211,23 +222,47 @@ mod tests {
     }
 
     #[test]
-    fn when_references_with_each_comment_flavor_then_returns_the_names_it_references() {
-        let cases: [(&str, &[&str]); 7] = [
+    fn when_references_with_a_javadoc_comment_then_returns_the_names_its_tags_reference() {
+        let cases: [(&str, &[&str]); 3] = [
             ("/** {@link B} */", &["B"]),
             ("/**\n * @see B\n */", &["B"]),
             ("/** [B] */", &[]),
-            (
-                "/// See [Doc] and [text][Other] but not `[Code]` or \\[1].\n",
-                &["Doc", "Other", "Other"],
-            ),
-            ("/// [B](https://example.com)\n", &[]),
-            ("/// [B\n", &[]),
-            ("/// {@link B} and [C]\n", &["B", "C"]),
         ];
         for (raw, expected) in cases {
-            let names = references(raw);
+            let names = references(Documented::Javadoc(raw));
 
             assert_eq!(names, expected, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn when_references_with_a_markdown_comment_then_returns_the_names_of_its_signatures_and_links()
+    {
+        let cases: [(&[&str], &[&str], &[&str]); 6] = [
+            (
+                &[" See [Doc] and [text][Other] but not `[Code]` or \\[1]."],
+                &[],
+                &["Doc", "Other", "Other"],
+            ),
+            (&[" [B](https://example.com)"], &[], &[]),
+            (&[" [B"], &[], &[]),
+            (&[" {@link B} and [C]"], &["B"], &["B", "C"]),
+            (&[" {@link #a(@B int)}"], &[], &[]),
+            (&[" a", "   [B]"], &["C#f(D)"], &["C", "D", "B"]),
+        ];
+        for (lines, signatures, expected) in cases {
+            let lines: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
+            let signatures = signatures
+                .iter()
+                .map(|signature| Signature(signature.to_string()))
+                .collect();
+
+            let names = references(Documented::Markdown {
+                lines: &lines,
+                signatures,
+            });
+
+            assert_eq!(names, expected, "{lines:?}");
         }
     }
 }
