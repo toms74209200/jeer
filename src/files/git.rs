@@ -29,5 +29,5 @@ pub fn changed_paths(revision: &Revision) -> Result<Vec<PathBuf>, String> {
         &revision.0,
         "--",
     ])?;
-    Ok(changed::java_paths(&toplevel, &names))
+    changed::java_paths(&toplevel, &names)
 }
