@@ -2,7 +2,6 @@ mod args;
 
 use args::Invocation;
 
-use crate::io;
 use crate::pipeline::Profile;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,24 +45,20 @@ impl From<Usage> for Outcome {
 }
 
 pub struct Plan {
-    pub requests: Vec<io::Request>,
     profile: Profile,
 }
 
 pub fn plan(args: &[String]) -> Result<Plan, Usage> {
     match args::parse(args) {
-        Ok(Invocation::FormatStdin(profile)) => Ok(Plan {
-            requests: vec![io::Request::Stdin],
-            profile,
-        }),
+        Ok(Invocation::FormatStdin(profile)) => Ok(Plan { profile }),
         Err(error) => Err(Usage(format!("jeer: {error}\n{}\n", args::USAGE))),
     }
 }
 
-pub fn run(plan: Plan, inputs: &io::Inputs) -> Outcome {
-    let source = String::from_utf8_lossy(&inputs.stdin);
+pub fn run(plan: Plan, stdin: &[u8]) -> Outcome {
+    let source = String::from_utf8_lossy(stdin);
     match plan.profile.pipeline()(&source) {
-        Ok(formatted) if formatted.as_bytes() == inputs.stdin => Outcome::Unchanged(formatted),
+        Ok(formatted) if formatted.as_bytes() == stdin => Outcome::Unchanged(formatted),
         Ok(formatted) => Outcome::Changed(formatted),
         Err(rejection) => Outcome::Rejected(format!("jeer: {rejection}\n")),
     }
@@ -113,14 +108,8 @@ mod tests {
                 .map(|a| (*a).to_owned())
                 .collect();
 
-            let outcome = plan(&args).map_or_else(Outcome::from, |plan| {
-                run(
-                    plan,
-                    &io::Inputs {
-                        stdin: input.as_bytes().to_vec(),
-                    },
-                )
-            });
+            let outcome =
+                plan(&args).map_or_else(Outcome::from, |plan| run(plan, input.as_bytes()));
 
             assert_eq!(outcome, expected, "{input:?}");
         }
@@ -138,14 +127,8 @@ mod tests {
                 .map(|a| (*a).to_owned())
                 .collect();
 
-            let outcome = plan(&args).map_or_else(Outcome::from, |plan| {
-                run(
-                    plan,
-                    &io::Inputs {
-                        stdin: input.as_bytes().to_vec(),
-                    },
-                )
-            });
+            let outcome =
+                plan(&args).map_or_else(Outcome::from, |plan| run(plan, input.as_bytes()));
 
             assert_eq!(outcome, Outcome::Rejected(message.to_owned()), "{input:?}");
         }
@@ -158,14 +141,7 @@ mod tests {
             .map(|a| (*a).to_owned())
             .collect();
 
-        let outcome = plan(&args).map_or_else(Outcome::from, |plan| {
-            run(
-                plan,
-                &io::Inputs {
-                    stdin: b"a\xff\n".to_vec(),
-                },
-            )
-        });
+        let outcome = plan(&args).map_or_else(Outcome::from, |plan| run(plan, b"a\xff\n"));
 
         assert_eq!(outcome, Outcome::Changed("a\u{fffd}\n".to_owned()));
     }
@@ -182,14 +158,7 @@ mod tests {
         for (args, error) in cases {
             let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
 
-            let outcome = plan(&args).map_or_else(Outcome::from, |plan| {
-                run(
-                    plan,
-                    &io::Inputs {
-                        stdin: b"".to_vec(),
-                    },
-                )
-            });
+            let outcome = plan(&args).map_or_else(Outcome::from, |plan| run(plan, b""));
 
             assert_eq!(
                 outcome,
