@@ -17,6 +17,8 @@ jobs:
             target
             out/tools
           key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock', 'scripts/ast-grep.sh', 'scripts/cargo-llvm-cov.sh') }}
+      - name: Install strace
+        run: sudo apt-get install -y strace
       - name: Run io tests
         run: scripts/test-io.sh
       - name: Run fixtures
