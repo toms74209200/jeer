@@ -236,6 +236,33 @@ fn compose_text(steps: Vec<Box<dyn TextStep>>) -> impl Fn(&Text) -> Result<Text,
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Pass {
+    text: Text,
+    last_rejecting: Option<usize>,
+}
+
+fn passing_over(steps: &[Box<dyn TextStep>]) -> impl Fn(&Text) -> Pass + '_ {
+    move |source| {
+        let unchanged = Pass {
+            text: source.clone(),
+            last_rejecting: None,
+        };
+        steps
+            .iter()
+            .enumerate()
+            .fold(unchanged, |pass, (index, step)| {
+                match step.apply(&pass.text) {
+                    Ok(text) => Pass { text, ..pass },
+                    Err(_run_again_on_the_settled_text) => Pass {
+                        last_rejecting: Some(index),
+                        ..pass
+                    },
+                }
+            })
+    }
+}
+
 struct Fenced<F>(F);
 
 impl<F> Fenced<F>
@@ -281,65 +308,89 @@ where
 
 const MAX_CYCLE: usize = 10;
 
-fn settle<F>(format: &F, source: &Text, applied: Vec<Text>) -> Result<Text, Located>
+fn settle<F>(format: &F, source: &Text, applied: Vec<Text>, last_rejecting: Option<usize>) -> Pass
 where
-    F: Fn(&Text) -> Result<Text, Located>,
+    F: Fn(&Text) -> Pass,
 {
     let last = &applied[applied.len() - 1];
     if (applied.len() == 1 && last == source) || applied.len() == MAX_CYCLE {
-        return Ok(source.clone());
+        return Pass {
+            text: source.clone(),
+            last_rejecting,
+        };
     }
-    let next = format(last)?;
-    if next == *last {
-        return Ok(next);
+    let next = format(last);
+    if next.text == *last {
+        return next;
     }
-    match applied.iter().position(|text| *text == next) {
-        Some(start) => {
-            Ok(applied[start + 1..]
-                .iter()
-                .fold(applied[start].clone(), |least, text| {
-                    match text
-                        .units
-                        .len()
-                        .cmp(&least.units.len())
-                        .then_with(|| text.units.cmp(&least.units))
-                    {
-                        Ordering::Less => text.clone(),
-                        Ordering::Equal | Ordering::Greater => least,
-                    }
-                }))
-        }
-        None => settle(format, source, applied.into_iter().chain([next]).collect()),
+    match applied.iter().position(|text| *text == next.text) {
+        Some(start) => Pass {
+            text: applied[start + 1..].iter().fold(
+                applied[start].clone(),
+                |least, text| match text
+                    .units
+                    .len()
+                    .cmp(&least.units.len())
+                    .then_with(|| text.units.cmp(&least.units))
+                {
+                    Ordering::Less => text.clone(),
+                    Ordering::Equal | Ordering::Greater => least,
+                },
+            ),
+            last_rejecting: next.last_rejecting,
+        },
+        None => settle(
+            format,
+            source,
+            applied.into_iter().chain([next.text]).collect(),
+            next.last_rejecting,
+        ),
     }
 }
 
-pub fn padded_cell<F>(format: F) -> impl Fn(&Text) -> Result<Text, Located>
+fn padded_cell<F>(format: F) -> impl Fn(&Text) -> Pass
 where
-    F: Fn(&Text) -> Result<Text, Located>,
+    F: Fn(&Text) -> Pass,
 {
     move |source| {
-        let once = format(source)?;
-        settle(&format, source, vec![once])
+        let once = format(source);
+        settle(&format, source, vec![once.text], once.last_rejecting)
     }
 }
 
 pub type Pipeline = Box<dyn Fn(&str) -> Result<String, Located>>;
 
-fn converging(steps: Vec<Box<dyn TextStep>>) -> Pipeline {
-    let format = padded_cell(compose_text(steps));
-    Box::new(move |source| format(&Text::from(source)).map(|text| text.to_string()))
+fn converging(steps: Vec<Box<dyn TextStep>>) -> impl Fn(&str) -> Result<String, Located> {
+    move |source| {
+        let settled = padded_cell(passing_over(&steps))(&Text::from(source));
+        let written = settled.text.to_string();
+        match settled.last_rejecting {
+            None => Ok(written),
+            Some(last) => {
+                let line_endings = steps::line_endings::apply;
+                let unix = line_endings.apply(&Text::from(written.as_str()))?;
+                steps
+                    .iter()
+                    .take(last + 1)
+                    .find_map(|step| step.apply(&unix).err())
+                    .map_or(Ok(written), Err)
+            }
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Profile {
     Whitespace,
     ImportOrder,
+    ImportOrderNewline,
     UnusedImports,
     Toggle,
     LexerRoundtrip,
     CstRoundtrip,
     Gjf,
     GjfReflow,
+    GjfTrim,
 }
 
 impl std::str::FromStr for Profile {
@@ -349,12 +400,14 @@ impl std::str::FromStr for Profile {
         match name {
             "whitespace" => Ok(Profile::Whitespace),
             "import-order" => Ok(Profile::ImportOrder),
+            "import-order-newline" => Ok(Profile::ImportOrderNewline),
             "unused-imports" => Ok(Profile::UnusedImports),
             "toggle" => Ok(Profile::Toggle),
             "lexer-roundtrip" => Ok(Profile::LexerRoundtrip),
             "cst-roundtrip" => Ok(Profile::CstRoundtrip),
             "gjf" => Ok(Profile::Gjf),
             "gjf-reflow" => Ok(Profile::GjfReflow),
+            "gjf-trim" => Ok(Profile::GjfTrim),
             other => Err(format!("unknown profile: {other}")),
         }
     }
@@ -403,13 +456,13 @@ impl Spotless {
     pub fn pipeline(self) -> Pipeline {
         let selected = self.steps.into_iter().map(SpotlessStep::step);
         let line_endings: Box<dyn TextStep> = Box::new(steps::line_endings::apply);
-        converging(match self.fence {
+        Box::new(converging(match self.fence {
             Fence::Unfenced => std::iter::once(line_endings).chain(selected).collect(),
             Fence::ToggleOffOn => vec![
                 line_endings,
                 Box::new(Fenced(compose_text(selected.collect()))),
             ],
-        })
+        }))
     }
 }
 
@@ -429,6 +482,11 @@ impl Profile {
                 steps: vec![SpotlessStep::ImportOrder],
             }
             .pipeline(),
+            Profile::ImportOrderNewline => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![SpotlessStep::ImportOrder, SpotlessStep::EndWithNewline],
+            }
+            .pipeline(),
             Profile::UnusedImports => Spotless {
                 fence: Fence::Unfenced,
                 steps: vec![SpotlessStep::RemoveUnusedImports],
@@ -439,7 +497,7 @@ impl Profile {
                 steps: vec![SpotlessStep::TrimTrailingWhitespace],
             }
             .pipeline(),
-            Profile::LexerRoundtrip => converging(vec![Box::new(
+            Profile::LexerRoundtrip => Box::new(compose(vec![Box::new(
                 |source: &str| -> Result<String, Rejection> {
                     lexer::scan(source)
                         .map(|lexed| {
@@ -454,8 +512,8 @@ impl Profile {
                             message: e.kind.to_string(),
                         })
                 },
-            )]),
-            Profile::CstRoundtrip => converging(vec![Box::new(
+            )])),
+            Profile::CstRoundtrip => Box::new(compose(vec![Box::new(
                 |source: &str| -> Result<String, Rejection> {
                     parser::parse(source)
                         .map(|unit| {
@@ -467,7 +525,7 @@ impl Profile {
                         })
                         .map_err(Rejection::from)
                 },
-            )]),
+            )])),
             Profile::Gjf => Spotless {
                 fence: Fence::Unfenced,
                 steps: vec![SpotlessStep::GoogleJavaFormat {
@@ -480,6 +538,16 @@ impl Profile {
                 steps: vec![SpotlessStep::GoogleJavaFormat {
                     reflow_long_strings: true,
                 }],
+            }
+            .pipeline(),
+            Profile::GjfTrim => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![
+                    SpotlessStep::GoogleJavaFormat {
+                        reflow_long_strings: false,
+                    },
+                    SpotlessStep::TrimTrailingWhitespace,
+                ],
             }
             .pipeline(),
         }
@@ -798,6 +866,18 @@ mod tests {
                 Ok("import a.A;\nimport b.B;\nclass A {}\n".to_owned()),
             ),
             (Profile::ImportOrder, "  ", Err(Some((1, 1)))),
+            (Profile::ImportOrderNewline, "  ", Ok("\n".to_owned())),
+            (
+                Profile::ImportOrderNewline,
+                "import b.B;\nimport a.A;",
+                Ok("import a.A;\nimport b.B;\n".to_owned()),
+            ),
+            (
+                Profile::GjfTrim,
+                include_str!("../tests/fixtures/gjf-trim/line-continuation-before-trailing-spaces/input.java"),
+                Ok(include_str!("../tests/fixtures/gjf-trim/line-continuation-before-trailing-spaces/expected.java").to_owned()),
+            ),
+            (Profile::GjfTrim, "class A {  \n", Err(Some((1, 10)))),
             (
                 Profile::UnusedImports,
                 "import a.B;\r\nclass A {}\r\n",
@@ -945,6 +1025,69 @@ mod tests {
     }
 
     #[test]
+    fn when_spotless_with_a_rejecting_step_then_returns_the_settled_text_or_its_first_rejection() {
+        let cases = [
+            (
+                Fence::Unfenced,
+                vec![SpotlessStep::ImportOrder, SpotlessStep::EndWithNewline],
+                "  ",
+                Ok("\n"),
+            ),
+            (
+                Fence::Unfenced,
+                vec![SpotlessStep::EndWithNewline, SpotlessStep::ImportOrder],
+                "  ",
+                Ok(""),
+            ),
+            (
+                Fence::ToggleOffOn,
+                vec![SpotlessStep::ImportOrder, SpotlessStep::EndWithNewline],
+                "  ",
+                Err((1, 1, "import order failed")),
+            ),
+            (
+                Fence::Unfenced,
+                vec![
+                    SpotlessStep::GoogleJavaFormat {
+                        reflow_long_strings: false,
+                    },
+                    SpotlessStep::TrimTrailingWhitespace,
+                ],
+                "class A {  \n",
+                Err((1, 10, "reached end of file while parsing")),
+            ),
+            (
+                Fence::Unfenced,
+                vec![
+                    SpotlessStep::ImportOrder,
+                    SpotlessStep::RemoveUnusedImports,
+                    SpotlessStep::GoogleJavaFormat {
+                        reflow_long_strings: false,
+                    },
+                ],
+                "import b.B;\n\n\nimport a.A;\nclass A {",
+                Err((3, 10, "reached end of file while parsing")),
+            ),
+        ];
+        for (fence, steps, source, expected) in cases {
+            let message = format!("{fence:?} {steps:?}");
+
+            let formatted = Spotless { fence, steps }.pipeline()(source);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(line, column, message)| Located {
+                        line_column: Some(LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{message}",
+            );
+        }
+    }
+
+    #[test]
     fn when_from_str_with_a_name_then_returns_its_profile_or_an_error() {
         let cases = [
             ("whitespace", Ok(Profile::Whitespace)),
@@ -953,6 +1096,8 @@ mod tests {
             ("gjf", Ok(Profile::Gjf)),
             ("gjf-reflow", Ok(Profile::GjfReflow)),
             ("import-order", Ok(Profile::ImportOrder)),
+            ("import-order-newline", Ok(Profile::ImportOrderNewline)),
+            ("gjf-trim", Ok(Profile::GjfTrim)),
             ("unused-imports", Ok(Profile::UnusedImports)),
             ("toggle", Ok(Profile::Toggle)),
             ("palantir", Err("unknown profile: palantir".to_owned())),
@@ -965,52 +1110,220 @@ mod tests {
     }
 
     #[test]
-    fn when_padded_cell_with_each_kind_of_sequence_then_returns_its_canonical_form() {
-        let sequences: [(&str, &[&str], &str); 5] = [
-            ("a", &["a"], "a"),
-            ("a", &["b", "b"], "b"),
-            ("a", &["b", "c", "d", "d"], "d"),
-            ("a", &["bbb", "cc", "dddd", "cc"], "cc"),
+    fn when_padded_cell_with_each_kind_of_sequence_then_returns_its_canonical_form_and_last_rejecting_step()
+     {
+        let sequences: [(&str, &[&str], &str, usize); 5] = [
+            ("a", &["a"], "a", 0),
+            ("a", &["b", "b"], "b", 1),
+            ("a", &["b", "c", "d", "d"], "d", 3),
+            ("a", &["bbb", "cc", "dddd", "cc"], "cc", 3),
             (
                 "a",
                 &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"],
                 "a",
+                9,
             ),
         ];
-        for (source, outputs, expected) in sequences {
+        for (source, outputs, expected, last_run) in sequences {
             let calls = std::cell::Cell::new(0);
             let format = |_: &Text| {
-                let output = outputs[calls.get().min(outputs.len() - 1)];
-                calls.set(calls.get() + 1);
-                Ok(Text::from(output))
+                let run = calls.get();
+                calls.set(run + 1);
+                Pass {
+                    text: Text::from(outputs[run.min(outputs.len() - 1)]),
+                    last_rejecting: Some(run),
+                }
             };
 
             let canonical = padded_cell(format)(&Text::from(source));
 
-            assert_eq!(canonical, Ok(Text::from(expected)), "{outputs:?}");
+            assert_eq!(
+                canonical,
+                Pass {
+                    text: Text::from(expected),
+                    last_rejecting: Some(last_run),
+                },
+                "{outputs:?}",
+            );
         }
     }
 
     #[test]
-    fn when_padded_cell_with_a_rejecting_pass_then_returns_the_rejection() {
-        let cases = [Some((1, 1)), None];
-        for place in cases {
-            let rejected = Located {
-                line_column: place.map(|(line, column)| LineColumn { line, column }),
-                message: "bad".to_owned(),
-            };
-            let format = |text: &Text| match text.to_string().as_str() {
-                "a" => Ok(Text::from("b")),
-                _ => Err(Located {
-                    line_column: place.map(|(line, column)| LineColumn { line, column }),
-                    message: "bad".to_owned(),
-                }),
-            };
+    fn when_passing_over_with_rejecting_steps_then_returns_the_text_of_the_others_and_the_last_one()
+    {
+        type Replacement = (&'static str, Option<&'static str>);
+        let cases: [(&[Replacement], &str, Option<usize>); 5] = [
+            (&[], "ab", None),
+            (&[("a", Some("c")), ("b", Some("d"))], "cd", None),
+            (&[("a", None), ("b", Some("d"))], "ad", Some(0)),
+            (
+                &[("a", None), ("b", Some("d")), ("d", None), ("a", Some("c"))],
+                "cd",
+                Some(2),
+            ),
+            (&[("a", Some("c")), ("a", None), ("c", None)], "cb", Some(2)),
+        ];
+        for (replacements, expected, last_rejecting) in cases {
+            let steps: Vec<Box<dyn TextStep>> = replacements
+                .iter()
+                .map(|&(from, to)| -> Box<dyn TextStep> {
+                    Box::new(move |text: &str| match (text.find(from), to) {
+                        (Some(offset), None) => Err(Rejection {
+                            position: Position::Offset(offset),
+                            message: from.to_owned(),
+                        }),
+                        (Some(_), Some(to)) => Ok(text.replace(from, to)),
+                        (None, _) => Ok(text.to_owned()),
+                    })
+                })
+                .collect();
 
-            let canonical = padded_cell(format)(&Text::from("a"));
+            let pass = passing_over(&steps)(&Text::from("ab"));
 
-            assert_eq!(canonical, Err(rejected), "{place:?}");
+            assert_eq!(
+                pass,
+                Pass {
+                    text: Text::from(expected),
+                    last_rejecting,
+                },
+                "{replacements:?}",
+            );
         }
+    }
+
+    #[test]
+    fn when_converging_with_rejecting_steps_then_returns_the_text_or_the_first_rejection_of_it() {
+        type Replacement = (&'static str, Option<&'static str>);
+        type Rejected = (usize, usize, &'static str);
+        type Case = (
+            &'static str,
+            &'static [Replacement],
+            &'static str,
+            Result<&'static str, Rejected>,
+        );
+        let cases: [Case; 11] = [
+            (
+                "a rejection goes away",
+                &[(" ", None), (" ", Some(""))],
+                " a",
+                Ok("a"),
+            ),
+            (
+                "a rejection stays, at its place in the settled text",
+                &[("a", None), (" ", Some(""))],
+                " a",
+                Err((1, 1, "a")),
+            ),
+            (
+                "a later run rejects",
+                &[("a", Some("b")), ("b", None)],
+                "a",
+                Err((1, 1, "b")),
+            ),
+            (
+                "two rejections stay",
+                &[("b", None), ("a", None), (" ", Some(""))],
+                " ab",
+                Err((1, 2, "b")),
+            ),
+            (
+                "the first of two rejections goes away",
+                &[(" ", None), ("a", None), (" ", Some(""))],
+                " a",
+                Err((1, 1, "a")),
+            ),
+            (
+                "only a text between two steps is rejected",
+                &[("a", Some("b")), ("b", None), ("b", Some("a"))],
+                "a",
+                Ok("a"),
+            ),
+            (
+                "a step before the last rejecting one rejects only the settled text",
+                &[("a", Some("b")), ("a", None), ("b", None), ("b", Some("a"))],
+                "a",
+                Err((1, 1, "a")),
+            ),
+            (
+                "a step after the last rejecting one rejects only the settled text",
+                &[("a", Some("b")), ("b", None), ("a", None), ("b", Some("a"))],
+                "a",
+                Ok("a"),
+            ),
+            (
+                "a text that never settles is rejected, but not its source",
+                &[("a", None), (".", Some(".a"))],
+                ".\r\n",
+                Ok(".\r\n"),
+            ),
+            (
+                "a text that never settles is rejected, as is its source",
+                &[(".", None), (".", Some(".a"))],
+                "\r.\r",
+                Err((2, 1, ".")),
+            ),
+            (
+                "a rejection of a carriage return",
+                &[("\r", None), ("a", None), (".", Some(".a"))],
+                ".\r\n",
+                Ok(".\r\n"),
+            ),
+        ];
+        for (name, replacements, source, expected) in cases {
+            let line_endings: Box<dyn TextStep> = Box::new(steps::line_endings::apply);
+            let steps = std::iter::once(line_endings)
+                .chain(replacements.iter().map(|&(from, to)| -> Box<dyn TextStep> {
+                    Box::new(move |text: &str| match (text.find(from), to) {
+                        (Some(offset), None) => Err(Rejection {
+                            position: Position::Offset(offset),
+                            message: from.to_owned(),
+                        }),
+                        (Some(_), Some(to)) => Ok(text.replace(from, to)),
+                        (None, _) => Ok(text.to_owned()),
+                    })
+                }))
+                .collect();
+
+            let formatted = converging(steps)(source);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(line, column, message)| Located {
+                        line_column: Some(LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{name}",
+            );
+        }
+    }
+
+    #[test]
+    fn when_converging_with_a_step_rejecting_a_lone_surrogate_then_returns_it_as_a_question_mark() {
+        let yielding = Fenced(|text: &Text| {
+            Ok(Text {
+                units: text
+                    .units
+                    .iter()
+                    .map(|&unit| match unit {
+                        0x78 => 0xD800,
+                        other => other,
+                    })
+                    .collect(),
+            })
+        });
+        let rejecting = Fenced(|text: &Text| match text.units.contains(&0xD800) {
+            true => Err(Located {
+                line_column: None,
+                message: "a lone surrogate".to_owned(),
+            }),
+            false => Ok(text.clone()),
+        });
+
+        let formatted = converging(vec![Box::new(yielding), Box::new(rejecting)])("x");
+
+        assert_eq!(formatted, Ok("?".to_owned()));
     }
 
     #[test]
@@ -1039,12 +1352,15 @@ mod tests {
             let format = |_: &Text| {
                 let output = outputs[calls.get().min(outputs.len() - 1)].clone();
                 calls.set(calls.get() + 1);
-                Ok(Text { units: output })
+                Pass {
+                    text: Text { units: output },
+                    last_rejecting: None,
+                }
             };
 
             let canonical = padded_cell(format)(&Text::from("a"));
 
-            assert_eq!(canonical, Ok(Text { units: expected }), "{outputs:?}");
+            assert_eq!(canonical.text, Text { units: expected }, "{outputs:?}");
         }
     }
 
@@ -1272,20 +1588,21 @@ mod tests {
         let steps: Vec<Box<dyn TextStep>> =
             vec![Box::new(steps::line_endings::apply), Box::new(fenced)];
 
-        let formatted = padded_cell(compose_text(steps))(&source);
+        let formatted = padded_cell(passing_over(&steps))(&source);
 
+        assert_eq!(formatted.last_rejecting, None);
         assert_eq!(
-            formatted.as_ref().map(|text| text.units.clone()),
-            Ok("a\n// spotless:off\nb "
+            formatted.text.units,
+            "a\n// spotless:off\nb "
                 .encode_utf16()
                 .chain([0xD800])
                 .chain("\n// spotless:on\n".encode_utf16())
                 .chain([0xDC00, 0x0A])
-                .collect()),
+                .collect::<Vec<u16>>(),
         );
         assert_eq!(
-            formatted.map(|text| text.to_string()),
-            Ok("a\n// spotless:off\nb ?\n// spotless:on\n?\n".to_owned()),
+            formatted.text.to_string(),
+            "a\n// spotless:off\nb ?\n// spotless:on\n?\n",
         );
     }
 
@@ -1322,29 +1639,43 @@ mod tests {
                 })
             };
             let line_endings = steps::line_endings::apply;
-            let unfenced = |text: &Text| line_endings.apply(&step(text)?);
+            let unfenced = |text: &Text| match step(text).and_then(|text| line_endings.apply(&text))
+            {
+                Ok(text) => Pass {
+                    text,
+                    last_rejecting: None,
+                },
+                Err(_rejected) => Pass {
+                    text: text.clone(),
+                    last_rejecting: Some(0),
+                },
+            };
             let steps: Vec<Box<dyn TextStep>> =
                 vec![Box::new(line_endings), Box::new(Fenced(step))];
 
             let through_the_way_back = padded_cell(unfenced)(&Text {
                 units: source.to_vec(),
             });
-            let through_the_fence = padded_cell(compose_text(steps))(&Text {
+            let through_the_fence = padded_cell(passing_over(&steps))(&Text {
                 units: source.to_vec(),
             });
 
             assert_eq!(
-                through_the_way_back
-                    .as_ref()
-                    .map(|text| (text.units.clone(), text.to_string())),
-                Ok((units.to_vec(), expected.to_owned())),
+                (
+                    through_the_way_back.text.to_string(),
+                    through_the_way_back.text.units,
+                    through_the_way_back.last_rejecting,
+                ),
+                (expected.to_owned(), units.to_vec(), None),
                 "{yielded:?}",
             );
             assert_eq!(
-                through_the_fence
-                    .as_ref()
-                    .map(|text| (text.units.clone(), text.to_string())),
-                Ok((units.to_vec(), expected.to_owned())),
+                (
+                    through_the_fence.text.to_string(),
+                    through_the_fence.text.units,
+                    through_the_fence.last_rejecting,
+                ),
+                (expected.to_owned(), units.to_vec(), None),
                 "{yielded:?}",
             );
         }
