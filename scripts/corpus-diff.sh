@@ -39,24 +39,7 @@ cargo build --quiet --release --bin jeer || exit 1
 head_bin="$bins/head"
 cp target/release/jeer "$head_bin" || exit 2
 
-base_bin="$bins/$base_sha"
-if [ ! -e "$base_bin" ]; then
-	tree=$(mktemp -d) || exit 2
-	git worktree add --quiet --detach "$tree/src" "$base_sha" || exit 2
-	if [ ! -e "$tree/src/Cargo.toml" ]; then
-		printf '#!/bin/sh\nexit 3\n' >"$base_bin"
-	elif ! (cd "$tree/src" && cargo build --quiet --release --bin jeer --target-dir "$root/out/base-target"); then
-		git worktree remove --force "$tree/src"
-		rm -rf "$tree"
-		echo "corpus-diff: the base $base_sha does not build" >&2
-		exit 2
-	else
-		cp "$root/out/base-target/release/jeer" "$base_bin" || exit 2
-	fi
-	chmod +x "$base_bin"
-	git worktree remove --force "$tree/src" || exit 2
-	rm -rf "$tree"
-fi
+base_bin=$(scripts/base-bin.sh "$base_sha") || exit 2
 
 run_one() {
 	bin=$1 corpus=$2 oracle=$3 rel=$4
