@@ -3,7 +3,7 @@ pub(super) mod traditional;
 use super::reference_parser::{Invalid, Part, Typed, names, read};
 use super::unicode_identifier_table::{JAVA_PART, JAVA_START, PART, START};
 use std::num::NonZeroUsize;
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, Range};
 
 const NEWLINE: u16 = b'\n' as u16;
 const FORM_FEED: u16 = 0x0c;
@@ -30,6 +30,8 @@ const HASH: u16 = b'#' as u16;
 const PERCENT: u16 = b'%' as u16;
 const OPEN_PAREN: u16 = b'(' as u16;
 const CLOSE_PAREN: u16 = b')' as u16;
+
+const PLACEHOLDER: &str = "\u{fffc}";
 
 enum Reader {
     Content,
@@ -71,6 +73,7 @@ enum Tail {
 
 enum Brace {
     Tag(Vec<Tree>),
+    Escape,
     Unmatched,
 }
 
@@ -224,31 +227,35 @@ enum Pre {
     Closed,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy)]
 enum Run {
-    Empty,
     Blank,
     Text,
 }
 
-#[derive(PartialEq, Eq)]
 enum Tree {
-    Text,
+    Text(Vec<Range<usize>>),
     Reference(Signature),
     UndescribedSerialField,
 }
 
 enum Parsed {
-    Transformable(Vec<Signature>),
-    Untransformable(Vec<Signature>),
+    Transformable(Vec<Tree>),
+    Untransformable(Vec<Tree>),
 }
 
 enum Step {
     Text(Phase, Run),
-    Tree(Phase, Vec<Tree>),
+    Tree(Phase, Range<usize>, Vec<Tree>),
     Element(Phase, Vec<Tree>, Pre),
-    Closed,
+    Closed(usize),
     Unterminated,
+}
+
+#[derive(Default)]
+struct Read {
+    trees: Vec<Tree>,
+    texts: Vec<Range<usize>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -261,6 +268,12 @@ impl IntoIterator for Signature {
     fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Found {
+    Reference(Signature),
+    Markdown(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -396,20 +409,15 @@ impl<'a, M: Markup> Parser<'a, M> {
         let tags = std::iter::from_fn(|| parser.block_tag().transpose())
             .collect::<Result<Vec<Vec<Tree>>, M::Failure>>()?;
         let trees: Vec<Tree> = body.into_iter().chain(tags.into_iter().flatten()).collect();
-        let parsed =
-            match trees.contains(&Tree::Text) && trees.contains(&Tree::UndescribedSerialField) {
-                true => Parsed::Untransformable,
-                false => Parsed::Transformable,
-            };
-        Ok(parsed(
-            trees
-                .into_iter()
-                .filter_map(|tree| match tree {
-                    Tree::Reference(signature) => Some(signature),
-                    Tree::Text | Tree::UndescribedSerialField => None,
-                })
-                .collect(),
-        ))
+        let holds = |held: fn(&Tree) -> bool| trees.iter().any(held);
+        Ok(
+            match holds(|tree| matches!(tree, Tree::Text(_)))
+                && holds(|tree| matches!(tree, Tree::UndescribedSerialField))
+            {
+                true => Parsed::Untransformable(trees),
+                false => Parsed::Transformable(trees),
+            },
+        )
     }
 
     fn advance(&mut self, by: usize) {
@@ -581,7 +589,6 @@ impl Markup for Markdown {
     type Failure = Thrown;
 
     fn line_start(parser: &mut Parser<Self>) -> Result<Run, Thrown> {
-        let start = parser.bp;
         parser.update()?;
         if parser.markup.leaf == Leaf::IndentedCode {
             let rest = parser.buf.get(parser.bp..).unwrap_or_default();
@@ -592,10 +599,7 @@ impl Markup for Markdown {
             );
             return Ok(Run::Text);
         }
-        Ok(match parser.bp == start {
-            true => Run::Empty,
-            false => Run::Blank,
-        })
+        Ok(Run::Blank)
     }
 
     fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Thrown> {
@@ -996,51 +1000,79 @@ impl<M: Markup> Parser<'_, M> {
     }
 
     fn content(&mut self, phase: Phase) -> Result<Vec<Tree>, M::Failure> {
+        let from = self.bp;
         let start = Step::Text(phase, M::line_start(self)?);
-        let flushed = |run: Run| (run != Run::Empty).then_some(Tree::Text);
-        let (outer, read, _) = std::iter::successors(Some(Ok(start)), |step| match step {
-            Ok(Step::Text(phase, _) | Step::Tree(phase, _) | Step::Element(phase, _, _)) => {
-                Some(self.step(*phase))
-            }
-            Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
-        })
-        .try_fold(
-            (None::<Vec<Tree>>, Vec::new(), Run::Empty),
-            |(outer, mut read, run), step| {
-                Ok(match step? {
-                    Step::Text(_, next) => (outer, read, run.max(next)),
-                    Step::Tree(_, trees) => {
-                        read.extend(flushed(run).into_iter().chain(trees));
-                        (outer, read, Run::Empty)
-                    }
-                    Step::Element(_, attributes, pre) => {
-                        read.extend(attributes);
-                        match (pre, outer) {
-                            (Pre::Open, None) => (Some(read), Vec::new(), run),
-                            (Pre::Closed, Some(mut outer)) => {
-                                outer.append(&mut read);
-                                (None, outer, run)
-                            }
-                            (Pre::Open, outer @ Some(_)) | (Pre::Closed, outer @ None) => {
-                                (outer, read, run)
+        let (outer, read, _) =
+            std::iter::successors(Some(Ok((start, self.bp))), |read| match read {
+                Ok((
+                    Step::Text(phase, _) | Step::Tree(phase, _, _) | Step::Element(phase, _, _),
+                    _,
+                )) => {
+                    let step = self.step(*phase);
+                    Some(step.map(|step| (step, self.bp)))
+                }
+                Ok((Step::Closed(_) | Step::Unterminated, _)) | Err(_) => None,
+            })
+            .try_fold(
+                (None::<Vec<Tree>>, Read::default(), from..from),
+                |(outer, mut read, text), step| {
+                    let (step, bp) = step?;
+                    Ok(match step {
+                        Step::Text(_, Run::Blank) => (outer, read, text),
+                        Step::Text(_, Run::Text) => (outer, read, text.start..bp),
+                        Step::Tree(_, tree, trees) => {
+                            read.trees.extend(trees);
+                            read.texts.push(text.start..tree.start);
+                            (outer, read, tree.end..tree.end)
+                        }
+                        Step::Element(_, attributes, pre) => {
+                            read.trees.extend(attributes);
+                            match (pre, outer) {
+                                (Pre::Open, None) => {
+                                    let inner = Read {
+                                        trees: Vec::new(),
+                                        texts: read.texts,
+                                    };
+                                    (Some(read.trees), inner, text)
+                                }
+                                (Pre::Closed, Some(outer)) => {
+                                    let trees = outer.into_iter().chain(read.trees).collect();
+                                    let merged = Read {
+                                        trees,
+                                        texts: read.texts,
+                                    };
+                                    (None, merged, text)
+                                }
+                                (Pre::Open, outer @ Some(_)) | (Pre::Closed, outer @ None) => {
+                                    (outer, read, text)
+                                }
                             }
                         }
-                    }
-                    Step::Closed => {
-                        read.extend(match (phase, run) {
-                            (Phase::Body, Run::Blank) => None,
-                            (Phase::Body | Phase::Inline(_), run) => flushed(run),
-                        });
-                        (outer, read, Run::Empty)
-                    }
-                    Step::Unterminated => (None, Vec::new(), Run::Empty),
-                })
-            },
-        )?;
-        Ok(match phase {
-            Phase::Body => outer.into_iter().flatten().chain(read).collect(),
-            Phase::Inline(_) => read,
-        })
+                        Step::Closed(end) => {
+                            read.texts.push(match phase {
+                                Phase::Body => text,
+                                Phase::Inline(_) => text.start..end,
+                            });
+                            (outer, read, bp..bp)
+                        }
+                        Step::Unterminated => (None, Read::default(), bp..bp),
+                    })
+                },
+            )?;
+        let text = match read.texts.iter().all(Range::is_empty) {
+            true => None,
+            false => Some(Tree::Text(read.texts)),
+        };
+        let outer = match phase {
+            Phase::Body => outer,
+            Phase::Inline(_) => None,
+        };
+        Ok(outer
+            .into_iter()
+            .flatten()
+            .chain(read.trees)
+            .chain(text)
+            .collect())
     }
 
     fn brace(&mut self) -> Result<Brace, M::Failure> {
@@ -1049,7 +1081,7 @@ impl<M: Markup> Parser<'_, M> {
         Ok(match buf.get(self.bp + 1..).unwrap_or_default() {
             [AT, AT, ..] => {
                 self.advance(3);
-                Brace::Unmatched
+                Brace::Escape
             }
             [AT, rest @ ..] => match tag_name(rest) {
                 Some(name) => {
@@ -1149,32 +1181,51 @@ impl<M: Markup> Parser<'_, M> {
     fn step(&mut self, phase: Phase) -> Result<Step, M::Failure> {
         let Some(&c) = self.buf.get(self.bp) else {
             return Ok(match phase {
-                Phase::Body => Step::Closed,
+                Phase::Body => Step::Closed(self.bp),
                 Phase::Inline(_) => Step::Unterminated,
             });
         };
+        let at = self.bp;
         Ok(match c {
             NEWLINE => {
                 self.advance(1);
-                Step::Text(phase, M::line_start(self)?.max(Run::Blank))
+                Step::Text(phase, M::line_start(self)?)
             }
             SPACE | TAB => {
                 self.advance(1);
                 Step::Text(phase, Run::Blank)
             }
-            OPEN_BRACE => match (self.brace()?, phase) {
-                (Brace::Unmatched, Phase::Inline(depth)) => {
-                    Step::Text(Phase::Inline(depth.saturating_add(1)), Run::Text)
+            OPEN_BRACE => {
+                let brace = self.brace()?;
+                let deeper = match phase {
+                    Phase::Inline(depth) => Phase::Inline(depth.saturating_add(1)),
+                    Phase::Body => Phase::Body,
+                };
+                match brace {
+                    Brace::Tag(read) => Step::Tree(phase, at..self.bp, read),
+                    Brace::Escape => {
+                        let rest = self.buf.get(self.bp..).unwrap_or_default();
+                        let closes = match phase {
+                            Phase::Inline(_) => {
+                                rest.iter().take_while(|&&c| c == CLOSE_BRACE).count()
+                            }
+                            Phase::Body => 0,
+                        };
+                        let resumed = match rest.get(closes) {
+                            Some(&NEWLINE) => self.bp + closes + 1,
+                            Some(_) | None => self.bp + closes,
+                        };
+                        Step::Tree(deeper, at + 1..resumed, Vec::new())
+                    }
+                    Brace::Unmatched => Step::Text(deeper, Run::Text),
                 }
-                (Brace::Unmatched, Phase::Body) => Step::Text(phase, Run::Text),
-                (Brace::Tag(read), _) => Step::Tree(phase, read),
-            },
+            }
             CLOSE_BRACE => {
                 self.newline = false;
                 self.advance(1);
                 match phase {
                     Phase::Inline(depth) => NonZeroUsize::new(depth.get() - 1)
-                        .map_or(Step::Closed, |depth| {
+                        .map_or(Step::Closed(at), |depth| {
                             Step::Text(Phase::Inline(depth), Run::Text)
                         }),
                     Phase::Body => Step::Text(phase, Run::Text),
@@ -1190,9 +1241,9 @@ impl<M: Markup> Parser<'_, M> {
                     self.advance(1);
                     self.newline = false;
                     self.advance(1);
-                    Step::Tree(phase, Vec::new())
+                    Step::Tree(phase, at..self.bp, Vec::new())
                 }
-                (true, _, _, Phase::Body) => Step::Closed,
+                (true, _, _, Phase::Body) => Step::Closed(at),
                 (false, _, _, _) | (true, _, _, Phase::Inline(_)) => {
                     self.newline = false;
                     self.advance(1);
@@ -1204,7 +1255,7 @@ impl<M: Markup> Parser<'_, M> {
     }
 }
 
-pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
+pub fn parse(lines: &[&str]) -> Result<Vec<Found>, Thrown> {
     let skipped = |line: &str| line.len() - line.trim_start_matches([' ', '\t', '\u{c}']).len();
     let indent = lines
         .iter()
@@ -1227,7 +1278,20 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
             block: 0,
         },
     )? {
-        Parsed::Transformable(signatures) => Ok(signatures),
+        Parsed::Transformable(trees) => Ok(trees
+            .into_iter()
+            .filter_map(|tree| match tree {
+                Tree::Reference(signature) => Some(Found::Reference(signature)),
+                Tree::Text(texts) => {
+                    let texts: Vec<String> = texts
+                        .into_iter()
+                        .map(|text| String::from_utf16_lossy(body.get(text).unwrap_or_default()))
+                        .collect();
+                    Some(Found::Markdown(texts.join(PLACEHOLDER)))
+                }
+                Tree::UndescribedSerialField => None,
+            })
+            .collect()),
         Parsed::Untransformable(_) => Err(Thrown::NullDescription),
     }
 }
@@ -1235,8 +1299,8 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Alphabet, Identifier, Invalid, Line, Members, Signature, Thrown, identifier, line_kind,
-        parse, split, tag_name,
+        Alphabet, Found, Identifier, Invalid, Line, Members, Signature, Thrown, identifier,
+        line_kind, parse, split, tag_name,
     };
 
     #[test]
@@ -1835,12 +1899,82 @@ mod tests {
             (&["x", "@throws B#a", "@throws C"], &["C"]),
         ];
         for (lines, expected) in cases {
-            let names = parse(lines)
-                .map(|signatures| signatures.into_iter().flatten().collect::<Vec<String>>());
+            let names = parse(lines).map(|found| {
+                found
+                    .into_iter()
+                    .filter_map(|found| match found {
+                        Found::Reference(signature) => Some(signature),
+                        Found::Markdown(_) => None,
+                    })
+                    .flatten()
+                    .collect::<Vec<String>>()
+            });
 
             assert_eq!(
                 names,
                 Ok(expected.iter().map(|name| name.to_string()).collect()),
+                "{lines:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_content_then_returns_the_markdown_text_of_its_list_with_its_trees_replaced()
+     {
+        let cases: [(&[&str], &[&str]); 38] = [
+            (&[" a [B]"], &["a [B]"]),
+            (&["a \t", " "], &["a"]),
+            (&["a", "", "    [B]", ""], &["a\n\n    [B]"]),
+            (&["a {@code [B]} b"], &["a \u{fffc} b"]),
+            (&["a{@code x}{@code y}"], &["a\u{fffc}\u{fffc}"]),
+            (&["{@code [B]}{@literal [B]}"], &[]),
+            (&["{@foo [B]}"], &[]),
+            (&["{@link C [B]}"], &["[B]"]),
+            (&["{@link C} [B]"], &["\u{fffc} [B]"]),
+            (&["{@link C [B]} x"], &["[B]", "\u{fffc} x"]),
+            (&["{@link 1 [B]}"], &["\u{fffc} [B]}"]),
+            (&["{@index C [B]}"], &["[B]"]),
+            (&["{@summary [B] }"], &["[B] "]),
+            (&["{@summary {a} [B]}"], &["{a} [B]"]),
+            (&["{@summary [B]"], &[]),
+            (&["{@summary [B] {@code x}"], &[]),
+            (&["a {@summary [B]"], &["a \u{fffc}"]),
+            (&["{@inheritDoc C [B]}"], &[]),
+            (&["{@value C x [B]}"], &["\u{fffc} [B]}"]),
+            (&["a{@@b"], &["a{\u{fffc}b"]),
+            (&["{@summary {@@} b}"], &["{\u{fffc} b"]),
+            (&["{@summary {@@}", "b}"], &["{\u{fffc}b"]),
+            (&["{@summary {@@a} b}"], &["{\u{fffc}a} b"]),
+            (&["{@summary {@@}} b"], &["{\u{fffc}", "\u{fffc} b"]),
+            (&["{@@} b"], &["{\u{fffc}} b"]),
+            (&["{@@", "b"], &["{\u{fffc}b"]),
+            (&["{@@b", "c"], &["{\u{fffc}b\nc"]),
+            (&["a", "@@b"], &["a\n\u{fffc}b"]),
+            (&["a", "@*b"], &["a\n\u{fffc}b"]),
+            (&["a*@/b"], &["a*\u{fffc}b"]),
+            (&["a", "@foo b", "@bar c"], &["a", "b", "c"]),
+            (&["@throws C [B]"], &["[B]"]),
+            (&["@throws 1 [B]"], &[]),
+            (&["@see 1 [B]"], &[]),
+            (&["@see [B]x"], &[]),
+            (&["@see \"x\" [B]"], &[]),
+            (&["@param x [B]"], &["[B]"]),
+            (&["@code [B]"], &[]),
+        ];
+        for (lines, expected) in cases {
+            let texts = parse(lines).map(|found| {
+                found
+                    .into_iter()
+                    .filter_map(|found| match found {
+                        Found::Markdown(text) => Some(text),
+                        Found::Reference(_) => None,
+                    })
+                    .collect::<Vec<String>>()
+            });
+
+            assert_eq!(
+                texts,
+                Ok(expected.iter().map(|text| text.to_string()).collect()),
                 "{lines:?}"
             );
         }

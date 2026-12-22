@@ -18,7 +18,7 @@ use crate::parser::declarations::Member;
 use crate::parser::grammar::Lexeme;
 use crate::parser::units::{Import, ImportTail};
 use crate::pipeline::{Position, Rejection};
-use doc_comment_parser::{Thrown, traditional};
+use doc_comment_parser::{Found, Thrown, traditional};
 use references::references;
 
 enum Imported<'a> {
@@ -75,7 +75,15 @@ impl Used<'_> {
             }
             Some(Comment::Markdown(lines)) => {
                 doc_comment_parser::parse(&lines.iter().map(String::as_str).collect::<Vec<&str>>())
-                    .map(|signatures| references(&lines, signatures))
+                    .map(|found| {
+                        found
+                            .into_iter()
+                            .flat_map(|found| match found {
+                                Found::Reference(signature) => signature.into_iter().collect(),
+                                Found::Markdown(markdown) => references(&markdown),
+                            })
+                            .collect()
+                    })
             }
         };
         match names {
