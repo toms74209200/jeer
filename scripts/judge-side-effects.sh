@@ -3,16 +3,14 @@ set -u
 
 [ $# -eq 1 ] || { echo "usage: judge-side-effects.sh <traces>" >&2; exit 2; }
 [ -d "$1" ] || { echo "judge-side-effects: no traces in $1; run scripts/test-small.sh" >&2; exit 2; }
-temp=${TMPDIR:-/tmp}
-temp=${temp%/}/
 target=${CARGO_TARGET_DIR:-$(git rev-parse --show-toplevel 2>/dev/null)/target}
 target=${target%/}/
 
 found=$(for trace in "$1"/*.trace; do
 	[ -e "$trace" ] || continue
-	awk -v test="$(basename "$trace" | sed 's/\.[0-9]*\.trace$//')" -v temp="$temp" -v root="$target" '
+	awk -v test="$(basename "$trace" | sed 's/\.[0-9]*\.trace$//')" -v root="$target" '
 	function allowed(path, call) {
-		if (path == "" || index(path, root) == 1 || index(path, temp) == 1) return 1
+		if (path == "" || index(path, root) == 1) return 1
 		if (call ~ /^mkdir(at)?$/ && index(root, path) == 1) return 1
 		if (path ~ /terminfo/) return 1
 		if (path == "/etc/ld.so.cache" || path == "/etc/ld.so.preload" || path ~ /^\/(usr\/)?lib(64|32|x32)?\//) return 1

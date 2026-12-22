@@ -1,4 +1,4 @@
-rule = "Every small test passes. Small tests are the unit tests in src/: no network, no files outside a temp dir, no external processes."
+rule = "Every small test passes. Small tests are the unit tests in src/: no network, no files outside the build's target dir, no external processes."
 check = "small-tests"
 transitions = ["edit", "task", "pr"]
 paths = ["scripts/brief.sh", "**.rs", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/test-small.sh", "scripts/cargo-llvm-cov.sh"]

@@ -8,7 +8,7 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 expect() {
 	expected=$1 dir=$2
-	CARGO_TARGET_DIR=/repo/target TMPDIR=/tmp "$root/scripts/judge-side-effects.sh" "$dir" >/dev/null 2>"$work/err"
+	CARGO_TARGET_DIR=/repo/target "$root/scripts/judge-side-effects.sh" "$dir" >/dev/null 2>"$work/err"
 	actual=$?
 	[ "$actual" -eq "$expected" ] || { echo "FAIL $dir: exit $actual, expected $expected"; cat "$work/err"; failures=$((failures + 1)); }
 }
