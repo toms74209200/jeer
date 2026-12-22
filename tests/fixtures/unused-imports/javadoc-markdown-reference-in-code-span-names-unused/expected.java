@@ -1,0 +1,2 @@
+/// `{@link B}`
+class A {}

@@ -1,0 +1,2 @@
+/// @see B()
+class A {}
