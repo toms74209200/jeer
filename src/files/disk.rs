@@ -92,7 +92,9 @@ where
                 }
                 Err(Unlisted { path, error }) => (path, Err(error)),
             };
-            verdict::judge(&format, &path, read).and_then(|text| change(&path, text))
+            verdict::judge(&format, read.map_err(|error| error.to_string()))
+                .named(&path)
+                .and_then(|text| change(&path, text))
         })
         .collect())
 }

@@ -26,6 +26,28 @@ impl<T> Verdict<T> {
     }
 }
 
+pub enum Judged {
+    Unchanged,
+    Changed(String),
+    Rejected(Located),
+    Unread(String),
+}
+
+impl Judged {
+    pub fn named(self, path: &Path) -> Verdict<String> {
+        match self {
+            Judged::Unchanged => Verdict::Unchanged,
+            Judged::Changed(formatted) => Verdict::Changed(formatted),
+            Judged::Rejected(rejection) => {
+                Verdict::Rejected(format!("jeer: {}:{rejection}\n", Name::from(path)))
+            }
+            Judged::Unread(error) => {
+                Verdict::Failed(format!("jeer: cannot read {}: {error}\n", Name::from(path)))
+            }
+        }
+    }
+}
+
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Worst {
     Unchanged,
@@ -34,17 +56,15 @@ enum Worst {
     Failed,
 }
 
-pub fn judge<F>(format: &F, path: &Path, read: std::io::Result<Vec<u8>>) -> Verdict<String>
+pub fn judge<F>(format: &F, read: Result<Vec<u8>, String>) -> Judged
 where
     F: Fn(&str) -> Result<String, Located>,
 {
     match read.map(|bytes| (format(&String::from_utf8_lossy(&bytes)), bytes)) {
-        Err(error) => Verdict::Failed(format!("jeer: cannot read {}: {error}\n", Name::from(path))),
-        Ok((Ok(formatted), bytes)) if formatted.as_bytes() == bytes => Verdict::Unchanged,
-        Ok((Ok(formatted), _)) => Verdict::Changed(formatted),
-        Ok((Err(rejection), _)) => {
-            Verdict::Rejected(format!("jeer: {}:{rejection}\n", Name::from(path)))
-        }
+        Err(error) => Judged::Unread(error),
+        Ok((Ok(formatted), bytes)) if formatted.as_bytes() == bytes => Judged::Unchanged,
+        Ok((Ok(formatted), _)) => Judged::Changed(formatted),
+        Ok((Err(rejection), _)) => Judged::Rejected(rejection),
     }
 }
 
@@ -94,11 +114,8 @@ mod tests {
         for (input, expected) in cases {
             let format = Profile::Whitespace.pipeline();
 
-            let verdict = judge(
-                &format,
-                Path::new("d/A.java"),
-                Ok(input.as_bytes().to_vec()),
-            );
+            let verdict =
+                judge(&format, Ok(input.as_bytes().to_vec())).named(Path::new("d/A.java"));
 
             assert_eq!(verdict, expected, "{input:?}");
         }
@@ -108,7 +125,7 @@ mod tests {
     fn when_judge_with_invalid_utf8_then_returns_it_changed_as_java_decodes_it() {
         let format = Profile::Whitespace.pipeline();
 
-        let verdict = judge(&format, Path::new("A.java"), Ok(b"a\xff\n".to_vec()));
+        let verdict = judge(&format, Ok(b"a\xff\n".to_vec())).named(Path::new("A.java"));
 
         assert_eq!(verdict, Verdict::Changed("a\u{fffd}\n".to_owned()));
     }
@@ -118,11 +135,8 @@ mod tests {
     {
         let format = Profile::LexerRoundtrip.pipeline();
 
-        let verdict = judge(
-            &format,
-            Path::new("d/A.java"),
-            Ok(b"class A {\n  /* open".to_vec()),
-        );
+        let verdict =
+            judge(&format, Ok(b"class A {\n  /* open".to_vec())).named(Path::new("d/A.java"));
 
         assert_eq!(
             verdict,
@@ -134,11 +148,7 @@ mod tests {
     fn when_judge_with_an_unreadable_file_then_returns_failed_with_path_and_reason() {
         let format = Profile::Whitespace.pipeline();
 
-        let verdict = judge(
-            &format,
-            Path::new("d/A.java"),
-            Err(std::io::Error::other("no access")),
-        );
+        let verdict = judge(&format, Err("no access".to_owned())).named(Path::new("d/A.java"));
 
         assert_eq!(
             verdict,
@@ -157,8 +167,8 @@ mod tests {
             let format = Profile::LexerRoundtrip.pipeline();
             let path = Path::new(OsStr::from_bytes(path));
 
-            let rejected = judge(&format, path, Ok(b"class A {\n  /* open".to_vec()));
-            let unread = judge(&format, path, Err(std::io::Error::other("no access")));
+            let rejected = judge(&format, Ok(b"class A {\n  /* open".to_vec())).named(path);
+            let unread = judge(&format, Err("no access".to_owned())).named(path);
 
             assert_eq!(
                 (rejected, unread),
