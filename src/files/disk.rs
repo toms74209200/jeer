@@ -106,7 +106,7 @@ pub fn run_files(files: Files, mode: Mode) -> Response {
         Mode::Format => judge_each(files, |path, judged| {
             judged
                 .named(path)
-                .and_then(|text| verdict::written(path, replace(path, &text)))
+                .and_then(|change| verdict::written(path, replace(path, &change.formatted)))
         })
         .map_or_else(Response::from, |verdicts| {
             Response::from(verdict::outcome(&verdicts))

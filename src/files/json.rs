@@ -2,7 +2,7 @@ use std::fmt::{Display, Formatter, Write};
 use std::path::Path;
 
 use super::lines::{self, Edit};
-use super::verdict::{Judged, Worst};
+use super::verdict::{Change, Judged, Worst};
 use crate::cli::Response;
 use crate::pipeline::{LineColumn, Located};
 
@@ -40,7 +40,7 @@ pub fn entry(input: &Input, judged: Judged) -> Entry {
     };
     let (worst, result) = match judged {
         Judged::Unchanged => (Worst::Unchanged, "\"status\":\"unchanged\"".to_owned()),
-        Judged::Changed { source, formatted } => {
+        Judged::Changed(Change { source, formatted }) => {
             let changes: Vec<String> = lines::edits(&source, formatted.as_bytes())
                 .into_iter()
                 .map(|Edit { old, new }| {
@@ -108,18 +108,18 @@ mod tests {
         let cases = [
             (Judged::Unchanged, r#""status":"unchanged""#, 0),
             (
-                Judged::Changed {
+                Judged::Changed(Change {
                     source: b"a\nx\nb".to_vec(),
                     formatted: "a\n\n\nb\n".to_owned(),
-                },
+                }),
                 r#""status":"changed","changes":[{"start_line":2,"line_count":2,"formatted_start_line":2,"formatted_line_count":3}]"#,
                 1,
             ),
             (
-                Judged::Changed {
+                Judged::Changed(Change {
                     source: b"x\nb\n".to_vec(),
                     formatted: "b\nc\n".to_owned(),
-                },
+                }),
                 r#""status":"changed","changes":[{"start_line":1,"line_count":1,"formatted_start_line":1,"formatted_line_count":0},{"start_line":3,"line_count":0,"formatted_start_line":2,"formatted_line_count":1}]"#,
                 1,
             ),
@@ -186,10 +186,10 @@ mod tests {
         let unchanged = || (Judged::Unchanged, r#"{"stdin":true,"status":"unchanged"}"#);
         let changed = || {
             (
-                Judged::Changed {
+                Judged::Changed(Change {
                     source: Vec::new(),
                     formatted: "a\n".to_owned(),
-                },
+                }),
                 r#"{"stdin":true,"status":"changed","changes":[{"start_line":1,"line_count":0,"formatted_start_line":1,"formatted_line_count":1}]}"#,
             )
         };
