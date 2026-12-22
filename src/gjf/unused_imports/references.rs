@@ -1,4 +1,4 @@
-use super::doc_comment_parser::Signature;
+use super::doc_comment_parser::{JAVA_WHITESPACE, Signature};
 use std::ops::ControlFlow;
 
 const PRIMITIVES: [&str; 9] = [
@@ -9,6 +9,8 @@ const IDENTIFIER: fn(char) -> bool = |c| c.is_alphanumeric() || c == '_' || c ==
 
 const IDENTIFIER_LENGTH: fn(&str) -> usize =
     |text| text.find(|c: char| !IDENTIFIER(c)).unwrap_or(text.len());
+
+const BLANKS: [char; 3] = [' ', '\t', '\u{c}'];
 
 fn reference(content: &str) -> Vec<String> {
     let end = match content.char_indices().try_fold(0usize, |depth, (at, c)| {
@@ -95,7 +97,11 @@ fn doc_text(text: &str) -> Vec<String> {
             (1 + name.len(), false, names)
         }
         ('\n', _) => (1, true, Vec::new()),
-        (c, _) => (c.len_utf8(), line_start && c.is_whitespace(), Vec::new()),
+        (c, _) => (
+            c.len_utf8(),
+            line_start && matches!(c, ' ' | '\t'),
+            Vec::new(),
+        ),
     };
     std::iter::successors(Some((0, true, Vec::new())), |&(index, line_start, _)| {
         text.get(index..)
@@ -116,14 +122,37 @@ pub(super) enum Documented<'a> {
 
 pub(super) fn references(documented: Documented) -> Vec<String> {
     match documented {
-        Documented::Javadoc(raw) => doc_text(
-            &raw.trim_start_matches("/**")
+        Documented::Javadoc(raw) => {
+            let lines: Vec<&str> = raw
+                .trim_start_matches("/**")
                 .trim_end_matches("*/")
-                .lines()
-                .map(|line| line.trim_start().trim_start_matches('*'))
-                .collect::<Vec<&str>>()
-                .join("\n"),
-        ),
+                .trim_start_matches('*')
+                .trim_start_matches(BLANKS)
+                .split(['\n', '\r'])
+                .map(|line| {
+                    let starred = line.trim_start_matches(BLANKS);
+                    match starred.starts_with('*') {
+                        true => starred.trim_start_matches('*'),
+                        false => line,
+                    }
+                })
+                .collect();
+            let indent = lines
+                .iter()
+                .filter_map(|line| {
+                    line.chars()
+                        .position(|c| !u16::try_from(u32::from(c)).is_ok_and(JAVA_WHITESPACE))
+                })
+                .min()
+                .unwrap_or(0);
+            doc_text(
+                &lines
+                    .iter()
+                    .map(|line| line.chars().skip(indent).collect::<String>())
+                    .collect::<Vec<String>>()
+                    .join("\n"),
+            )
+        }
         Documented::Markdown { lines, signatures } => {
             let comment = lines
                 .iter()
@@ -189,7 +218,7 @@ mod tests {
 
     #[test]
     fn when_doc_text_with_each_tag_then_returns_the_names_it_references() {
-        let cases: [(&str, &[&str]); 20] = [
+        let cases: [(&str, &[&str]); 23] = [
             ("{@link B}", &["B"]),
             ("{@linkplain B label}", &["B"]),
             ("{@code {@link B}}", &[]),
@@ -206,6 +235,9 @@ mod tests {
             ("@param B", &[]),
             ("text @see B", &[]),
             ("text\n  @see B", &["B"]),
+            ("text\n\t@see B", &["B"]),
+            ("text\n\u{c}@see B", &[]),
+            ("text\n\u{a0}@see B", &[]),
             ("{ @link B}", &[]),
             ("{@link B", &["B"]),
             ("a < b {@link B}", &["B"]),
@@ -220,10 +252,24 @@ mod tests {
 
     #[test]
     fn when_references_with_a_javadoc_comment_then_returns_the_names_its_tags_reference() {
-        let cases: [(&str, &[&str]); 3] = [
+        let cases: [(&str, &[&str]); 17] = [
             ("/** {@link B} */", &["B"]),
             ("/**\n * @see B\n */", &["B"]),
             ("/** [B] */", &[]),
+            ("/** x\r@see B */", &["B"]),
+            ("/** x\n\t* @see B */", &["B"]),
+            ("/** x\n\u{c}* @see B */", &["B"]),
+            ("/** x\n\u{a0}* @see B */", &[]),
+            ("/** x\n\u{c}@see B */", &[]),
+            ("/** x\n *\u{c}@see B */", &[]),
+            ("/** \u{c}@see B\n *x */", &["B"]),
+            ("/**\t\u{c}@see B\n *x */", &["B"]),
+            ("/***\u{c}@see B\n *x */", &["B"]),
+            ("/**\n * \u{c}@see B\n */", &["B"]),
+            ("/**\n * \u{c}@see B\n * x\n */", &[]),
+            ("/**\n *  x\n * \u{c}@see B\n */", &["B"]),
+            ("/** \u{2003}@see B */", &["B"]),
+            ("/** \u{a0}@see B */", &[]),
         ];
         for (raw, expected) in cases {
             let names = references(Documented::Javadoc(raw));
