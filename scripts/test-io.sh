@@ -213,7 +213,7 @@ fi
 
 mkdir "$out/taken" || exit 2
 printf 'class A{int x;}\n' >"$out/taken/Spaced.java"
-(mkdir "$out/taken/.jeer-$BASHPID.tmp" && exec "$bin" --profile gjf "$out/taken/Spaced.java") >"$out/stdout" 2>"$out/stderr"
+(mkdir "$out/taken/.jeer-$BASHPID-$(stat -c %i "$out/taken/Spaced.java").tmp" && exec "$bin" --profile gjf "$out/taken/Spaced.java") >"$out/stdout" 2>"$out/stderr"
 status=$?
 if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $out/taken/Spaced.java: File exists (os error 17)" ] || [ "$(cat "$out/taken/Spaced.java")" != 'class A{int x;}' ] || [ "$(find "$out/taken" -mindepth 1 -type d -name '.jeer-*.tmp' | wc -l)" -ne 1 ] || [ "$(ls -A "$out/taken" | wc -l)" -ne 2 ]; then
 	echo "FAIL directory in place of the temporary file: exit $status, stderr $(head -c 200 "$out/stderr")"
@@ -248,7 +248,7 @@ done
 
 strace -f -qq -o /dev/null -e 'inject=/^rename:error=EIO' -e 'inject=/^unlink:error=EROFS' "$bin" --profile gjf "$out/faults/Spaced.java" >"$out/stdout" 2>"$out/stderr"
 status=$?
-left=$(ls -A "$out/faults" | grep '^\.jeer-[0-9]*\.tmp$')
+left=$(ls -A "$out/faults" | grep '^\.jeer-[0-9]*-[0-9]*\.tmp$')
 if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $out/faults/Spaced.java: Input/output error (os error 5); cannot remove $out/faults/$left: Read-only file system (os error 30)" ] || [ "$(cat "$out/faults/Spaced.java")" != 'class A{int x;}' ]; then
 	echo "FAIL temporary file that cannot be removed: exit $status, stderr $(head -c 300 "$out/stderr")"
 	failures=$((failures + 1))
@@ -294,12 +294,25 @@ for call in ftruncate write; do
 	ln "$half/A.java" "$half/B.java" || exit 2
 	strace -f -qq -o /dev/null -P "$half/A.java" -e "inject=/^$call:error=ENOSPC" "$bin" --profile gjf "$half/A.java" >"$out/stdout" 2>"$out/stderr"
 	status=$?
-	left=$(ls -A "$half" | grep '^\.jeer-[0-9]*\.tmp$')
+	left=$(ls -A "$half" | grep '^\.jeer-[0-9]*-[0-9]*\.tmp$')
 	if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $half/A.java: No space left on device (os error 28); the whole text is kept in $half/$left" ] || [ "$(cat "$half/$left")" != "$formatted" ] || [ "$(stat -c %a "$half/$left")" != 600 ]; then
 		echo "FAIL write in place with a failing $call: exit $status, stderr $(head -c 300 "$out/stderr")"
 		failures=$((failures + 1))
 	fi
 done
+
+mkdir "$out/after" || exit 2
+after=$(cd "$out/after" && pwd -P)
+printf 'class A{int x;}\n' >"$after/A.java"
+printf 'class A{int x;}\n' >"$after/C.java"
+ln "$after/A.java" "$after/B.java" || exit 2
+strace -f -qq -o /dev/null -P "$after/A.java" -e 'inject=/^write:error=ENOSPC' "$bin" --profile gjf "$after/A.java" "$after/C.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+left=$(ls -A "$after" | grep '^\.jeer-.*\.tmp$')
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $after/A.java: No space left on device (os error 28); the whole text is kept in $after/$left" ] || [ "$(cat "$after/$left")" != "$formatted" ] || [ "$(cat "$after/C.java")" != "$formatted" ]; then
+	echo "FAIL file after a failing write in place: exit $status, stderr $(head -c 400 "$out/stderr")"
+	failures=$((failures + 1))
+fi
 
 mkdir "$out/stuck" || exit 2
 stuck=$(cd "$out/stuck" && pwd -P)
@@ -307,7 +320,7 @@ printf 'class A{int x;}\n' >"$stuck/A.java"
 ln "$stuck/A.java" "$stuck/B.java" || exit 2
 strace -f -qq -o /dev/null -e 'inject=/^unlink:error=EROFS' "$bin" --profile gjf "$stuck/A.java" >"$out/stdout" 2>"$out/stderr"
 status=$?
-left=$(ls -A "$stuck" | grep '^\.jeer-[0-9]*\.tmp$')
+left=$(ls -A "$stuck" | grep '^\.jeer-[0-9]*-[0-9]*\.tmp$')
 if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $stuck/A.java: cannot remove $stuck/$left: Read-only file system (os error 30)" ] || [ "$(cat "$stuck/B.java")" != "$formatted" ]; then
 	echo "FAIL write in place that cannot remove its temporary file: exit $status, stderr $(head -c 300 "$out/stderr")"
 	failures=$((failures + 1))

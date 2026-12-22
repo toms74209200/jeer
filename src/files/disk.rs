@@ -26,7 +26,11 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     let target = std::fs::canonicalize(path)?;
     let mut existing = OpenOptions::new().write(true).open(&target)?;
     let metadata = existing.metadata()?;
-    let temporary = target.with_file_name(format!(".jeer-{}.tmp", std::process::id()));
+    let temporary = target.with_file_name(format!(
+        ".jeer-{}-{}.tmp",
+        std::process::id(),
+        metadata.ino()
+    ));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
