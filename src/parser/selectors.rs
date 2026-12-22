@@ -372,19 +372,28 @@ const DOTTED: DottedGrammar = Alt(
 );
 
 #[derive(Clone, Copy)]
+struct UnindexedGrammar;
+
+impl Grammar for UnindexedGrammar {
+    type Output = Rest;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Rest> {
+        Alt(
+            Map(REFERENCE, Rest::Reference),
+            Map(Seq(DOT, DOTTED), |(dot, dotted)| Rest::Dotted(dot, dotted)),
+        )
+        .run(input)
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct RestSelector(pub(super) Mode);
 
 impl Grammar for RestSelector {
     type Output = Rest;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Rest> {
-        let selector = Alt(
-            Map(Indexed(self.0), Rest::Index),
-            Alt(
-                Map(REFERENCE, Rest::Reference),
-                Map(Seq(DOT, DOTTED), |(dot, dotted)| Rest::Dotted(dot, dotted)),
-            ),
-        );
+        let selector = Alt(Map(Indexed(self.0), Rest::Index), UnindexedGrammar);
         let (annotations, after) = ANNOTATIONS.run(input)?;
         selector.run(after).map_err(
             |failure| match (failure.committed, annotations.is_empty()) {
@@ -477,72 +486,63 @@ const TYPED_TAIL: TypedTailGrammar = Alt(
     ),
 );
 
-type AfterDotGrammar = Alt<
-    Map<OneOf, fn(Lexeme) -> After>,
-    Alt<
-        Map<OneOf, fn(Lexeme) -> After>,
-        Alt<
-            Map<Seq<OneOf, SuperSuffixGrammar>, fn((Lexeme, SuperSuffix)) -> After>,
-            Alt<
-                Map<InnerGrammar, fn(Inner) -> After>,
-                Alt<
-                    Map<
-                        Seq<ExpressionArgumentsGrammar, TypedTailGrammar>,
-                        fn((Explicit, Tail)) -> After,
-                    >,
-                    Map<Seq<Name, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> After>,
-                >,
-            >,
-        >,
-    >,
->;
+#[derive(Clone, Copy)]
+struct AfterDotGrammar;
 
-const AFTER_DOT: AfterDotGrammar = Alt(
-    Map(CLASS_KEYWORD, |keyword| {
-        After::Qualified(Qualified::Class(keyword))
-    }),
-    Alt(
-        Map(THIS, |keyword| After::Qualified(Qualified::This(keyword))),
+impl Grammar for AfterDotGrammar {
+    type Output = After;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, After> {
         Alt(
-            Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
-                After::Qualified(Qualified::Super(keyword, suffix))
+            Map(CLASS_KEYWORD, |keyword| {
+                After::Qualified(Qualified::Class(keyword))
             }),
             Alt(
-                Map(INNER, |created| {
-                    After::Qualified(Qualified::Created(Box::new(created)))
-                }),
+                Map(THIS, |keyword| After::Qualified(Qualified::This(keyword))),
                 Alt(
-                    Map(
-                        Seq(EXPRESSION_ARGUMENTS, TYPED_TAIL),
-                        |(arguments, tail)| match tail {
-                            Tail::Super(name, call) | Tail::Named(name, Pending::Invoked(call)) => {
-                                After::Qualified(Qualified::Invoked(Invoked {
-                                    arguments: Some(arguments),
-                                    name,
-                                    call,
-                                }))
-                            }
-                            Tail::Named(name, Pending::Continues) => {
-                                After::Segment(Segment::Typed(arguments, name))
-                            }
-                        },
-                    ),
-                    Map(
-                        Seq(Name, Opt(CallGrammar(Expression))),
-                        |(name, call)| match call {
-                            Some(call) => After::Qualified(Qualified::Invoked(Invoked {
-                                arguments: None,
-                                name,
-                                call,
-                            })),
-                            None => After::Segment(Segment::Field(name)),
-                        },
+                    Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
+                        After::Qualified(Qualified::Super(keyword, suffix))
+                    }),
+                    Alt(
+                        Map(INNER, |created| {
+                            After::Qualified(Qualified::Created(Box::new(created)))
+                        }),
+                        Alt(
+                            Map(
+                                Seq(EXPRESSION_ARGUMENTS, TYPED_TAIL),
+                                |(arguments, tail)| match tail {
+                                    Tail::Super(name, call)
+                                    | Tail::Named(name, Pending::Invoked(call)) => {
+                                        After::Qualified(Qualified::Invoked(Invoked {
+                                            arguments: Some(arguments),
+                                            name,
+                                            call,
+                                        }))
+                                    }
+                                    Tail::Named(name, Pending::Continues) => {
+                                        After::Segment(Segment::Typed(arguments, name))
+                                    }
+                                },
+                            ),
+                            Map(
+                                Seq(Name, Opt(CallGrammar(Expression))),
+                                |(name, call)| match call {
+                                    Some(call) => After::Qualified(Qualified::Invoked(Invoked {
+                                        arguments: None,
+                                        name,
+                                        call,
+                                    })),
+                                    None => After::Segment(Segment::Field(name)),
+                                },
+                            ),
+                        ),
                     ),
                 ),
             ),
-        ),
-    ),
-);
+        )
+        .run(input)
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Stepped(Mode);
@@ -561,7 +561,7 @@ impl Grammar for Stepped {
                     ),
                     |((), index)| Step::End(End::Index(index)),
                 ),
-                Map(Seq(DOT, AFTER_DOT), |(dot, after)| match after {
+                Map(Seq(DOT, AfterDotGrammar), |(dot, after)| match after {
                     After::Segment(segment) => Step::Segment(dot, segment),
                     After::Qualified(qualified) => Step::End(End::Dotted(dot, Box::new(qualified))),
                 }),
