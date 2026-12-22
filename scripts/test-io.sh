@@ -121,5 +121,89 @@ if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jee
 	failures=$((failures + 1))
 fi
 
+mkdir -p "$out/report/folder" || exit 2
+printf 'class A {}\n' >"$out/report/Formatted.java"
+printf 'class A{int x;}\n' >"$out/report/Spaced.java"
+printf 'class A {\n' >"$out/report/Broken.java"
+printf 'class A {\n' >"$out/report/stdin"
+touch -d @1000000 "$out/report/Formatted.java" "$out/report/Spaced.java" "$out/report/Broken.java" || exit 2
+unread=$( { "$bin" --profile gjf "$out/report/Formatted.java" "$out/report/Spaced.java" "$out/report/Missing.java" "$out/report/folder" "$out/report/Broken.java" >"$out/stdout" 2>"$out/stderr"; echo $?; IFS= read -r line; printf '%s' "$line"; } <"$out/report/stdin")
+status=${unread%%$'\n'*}
+unread=${unread#*$'\n'}
+if [ "$status" != 3 ] || [ "$unread" != 'class A {' ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "$(printf 'jeer: cannot read %s: No such file or directory (os error 2)\njeer: %s:1:10: reached end of file while parsing' "$out/report/Missing.java" "$out/report/Broken.java")" ] || [ "$(cat "$out/report/Formatted.java")" != 'class A {}' ] || [ "$(stat -c %Y "$out/report/Formatted.java")" != 1000000 ] || [ "$(cat "$out/report/Spaced.java")" != "$(printf 'class A {\n  int x;\n}')" ] || [ "$(stat -c %Y "$out/report/Spaced.java")" = 1000000 ] || [ "$(cat "$out/report/Broken.java")" != 'class A {' ] || [ "$(stat -c %Y "$out/report/Broken.java")" != 1000000 ]; then
+	echo "FAIL files report without reading stdin: exit $status, unread $unread, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+walk="$out/walk"
+mkdir -p "$walk/a/b" || exit 2
+printf 'class A{int x;}\n' >"$walk/A.java"
+printf 'class A{int x;}  \n' >"$walk/notes.txt"
+printf 'class A {}\n' >"$walk/a/Formatted.java"
+printf 'class A{int x;}\n' >"$walk/a/b/Nested.java"
+printf 'class A {\n' >"$walk/a/b/Broken.java"
+printf 'class A {\n' >"$walk/a/b/Ahead.java"
+printf 'class A{int x;}\n' >"$walk/a/b/B.javax"
+touch -d @1000000 "$walk/A.java" "$walk/notes.txt" "$walk/a/Formatted.java" "$walk/a/b/Nested.java" "$walk/a/b/Broken.java" "$walk/a/b/Ahead.java" "$walk/a/b/B.javax" || exit 2
+"$bin" --profile gjf "$walk" "$walk/gone" >"$out/stdout" 2>"$out/stderr"
+status=$?
+unchanged=1
+for name in notes.txt a/Formatted.java a/b/Broken.java a/b/Ahead.java a/b/B.javax; do
+	[ "$(stat -c %Y "$walk/$name")" = 1000000 ] || unchanged=0
+done
+for name in A.java a/b/Nested.java; do
+	[ "$(stat -c %Y "$walk/$name")" != 1000000 ] || unchanged=0
+done
+if [ $status -ne 3 ] || [ $unchanged -ne 1 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "$(printf 'jeer: %s:1:10: reached end of file while parsing\njeer: %s:1:10: reached end of file while parsing\njeer: cannot read %s: No such file or directory (os error 2)' "$walk/a/b/Ahead.java" "$walk/a/b/Broken.java" "$walk/gone")" ] || [ "$(cat "$walk/A.java")" != "$formatted" ] || [ "$(cat "$walk/a/b/Nested.java")" != "$formatted" ] || [ "$(cat "$walk/notes.txt")" != 'class A{int x;}  ' ] || [ "$(cat "$walk/a/Formatted.java")" != 'class A {}' ] || [ "$(cat "$walk/a/b/Broken.java")" != 'class A {' ] || [ "$(cat "$walk/a/b/B.javax")" != 'class A{int x;}' ]; then
+	echo "FAIL directory walk report: exit $status, stderr $(head -c 300 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/whitespace" || exit 2
+printf 'class A {}\n' >"$out/whitespace/Formatted.java"
+printf 'class A {}  ' >"$out/whitespace/Spaced.java"
+"$bin" --profile whitespace "$out/whitespace/Formatted.java" "$out/whitespace/Spaced.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$out/whitespace/Spaced.java")" != 'class A {}' ] || [ "$(wc -c <"$out/whitespace/Spaced.java")" -ne 11 ] || [ "$(cat "$out/whitespace/Formatted.java")" != 'class A {}' ]; then
+	echo "FAIL changed files with the whitespace profile: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/full" || exit 2
+printf 'class A{int x;}\n' >"$out/full/Spaced.java"
+written=$( (ulimit -f 0 && trap '' XFSZ && exec "$bin" --profile gjf "$out/full/Spaced.java" 2>&1 >/dev/null) )
+status=$?
+case "$written" in
+"jeer: cannot write $out/full/Spaced.java: "?*) prefixed=1 ;;
+*) prefixed=0 ;;
+esac
+if [ $status -ne 3 ] || [ $prefixed -ne 1 ] || [ "$(printf '%s\n' "$written" | wc -l)" -ne 1 ] || [ "$(ls -A "$out/full")" != Spaced.java ]; then
+	echo "FAIL failing file write: exit $status, stderr $(printf '%s' "$written" | head -c 200)"
+	failures=$((failures + 1))
+fi
+
+fill() {
+	python3 -I -c 'import sys; print("class A { int[] x = {" + ", ".join(["1"] * int(sys.argv[1])) + "}; }")' "$1" >"$2"
+}
+fastest_fill() {
+	best=''
+	for _ in 1 2 3; do
+		start=$(date +%s%N)
+		"$bin" --stdin --profile gjf <"$1" >/dev/null 2>&1
+		[ $? -eq 1 ] || return 1
+		elapsed=$(($(date +%s%N) - start))
+		[ -z "$best" ] || [ "$elapsed" -lt "$best" ] && best=$elapsed
+	done
+	echo "$best"
+}
+fill 10000 "$out/fill-small.java" && fill 40000 "$out/fill-large.java" || exit 2
+small=$(fastest_fill "$out/fill-small.java") && large=$(fastest_fill "$out/fill-large.java")
+filled=$?
+ratio=$(awk -v s="${small:-0}" -v l="${large:-0}" 'BEGIN { printf "%.1f", l / (s > 0 ? s : 1) }')
+if [ $filled -ne 0 ] || awk -v r="$ratio" 'BEGIN { exit !(r >= 10) }'; then
+	echo "FAIL large fill doc in linear time: 4x the doc took ${ratio}x the time"
+	failures=$((failures + 1))
+fi
+
 [ $failures -eq 0 ] && { echo "io: all cases pass"; exit 0; }
 exit 1

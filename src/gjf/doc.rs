@@ -1090,36 +1090,6 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_a_large_doc_then_returns_in_time_linear_in_its_size() {
-        let mut timings = Vec::new();
-        for size in [25_000usize, 100_000] {
-            let mut docs = Vec::with_capacity(size * 2);
-            for _ in 0..size {
-                docs.push(Doc::Text("tok".to_owned(), None));
-                docs.push(Doc::Break(Break {
-                    mode: BreakMode::Fill,
-                    flat: " ".to_owned(),
-                    plus_indent: Indent::Const(4),
-                    tag: None,
-                }));
-            }
-            let doc = Doc::Group(Group::new(Indent::Const(0), docs));
-            let mut best = std::time::Duration::MAX;
-            for _ in 0..3 {
-                let mut sink = JavaOutput::default();
-                let start = std::time::Instant::now();
-                solve(&doc, 100, &|t: &str, _, _, _| t.to_owned()).replay(&mut sink);
-                best = best.min(start.elapsed());
-            }
-            timings.push(best.as_secs_f64());
-        }
-
-        let ratio = timings[1] / timings[0].max(f64::EPSILON);
-
-        assert!(ratio < 10.0, "4x the doc took {ratio:.1}x the time");
-    }
-
-    #[test]
     fn when_width_before_with_each_place_of_the_marker_then_returns_gjf_width_before() {
         let zero = || Indent::Const(0);
         let cases = [

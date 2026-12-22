@@ -9,8 +9,13 @@ runner="CARGO_TARGET_$(printf '%s' "$host" | tr 'a-z-' 'A-Z_')_RUNNER"
 mkdir -p out || exit 2
 [ -n "${SMALL_LOCKED:-}" ] || exec env SMALL_LOCKED=1 flock out/small.lock "$0" "$@"
 rm -rf out/small.lcov out/traces && mkdir -p out/traces || exit 2
+# scripts/check-compiles.sh builds the tests, so this run times the tests alone; the counts of earlier runs go, the build stays.
+# A target dir set from outside is shared between trees, whose binaries would mix in one report, so it is built anew
+keep=--no-clean
+[ -z "${CARGO_TARGET_DIR:-}" ] || keep=
+[ -z "$keep" ] || scripts/cargo-llvm-cov.sh clean --profraw-only || exit 2
 env "$runner=$root/scripts/trace-exec.sh" TRACE_DIR="$root/out/traces" TERM=dumb \
-	scripts/cargo-llvm-cov.sh --quiet --bins --lcov --output-path out/small.lcov
+	scripts/cargo-llvm-cov.sh --quiet $keep --bins --lcov --output-path out/small.lcov
 status=$?
 [ $status -eq 0 ] && exit 0
 [ $status -eq 2 ] && exit 2

@@ -80,24 +80,4 @@ mod tests {
             assert_eq!(outcome, expected);
         }
     }
-
-    #[test]
-    fn when_run_with_a_files_plan_then_returns_their_report_without_reading_stdin() {
-        let missing =
-            std::env::temp_dir().join(format!("jeer-run-missing-{}.java", std::process::id()));
-        let plan = Plan::Files(Files {
-            profile: Profile::Whitespace,
-            targets: Targets::Paths(vec![missing.clone()]),
-        });
-
-        let outcome = run(plan, || Err("stdin was read".to_owned()));
-
-        assert_eq!(
-            outcome,
-            Outcome::Internal(format!(
-                "jeer: cannot read {}: No such file or directory (os error 2)\n",
-                missing.display()
-            ))
-        );
-    }
 }

@@ -8,7 +8,6 @@
 10 openat(AT_FDCWD, "/usr/share/terminfo/d/dumb", O_RDONLY|O_CLOEXEC) = 3
 10 statx(3, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_BASIC_STATS}) = 0
 10 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, exit_signal=0}, 88) = 11
-10 openat(AT_FDCWD, "/tmp/jeer-test-1/input.java", O_RDONLY|O_CLOEXEC) = 3
 10 mkdir("/repo", 0755) = -1 EEXIST (File exists)
 10 openat(AT_FDCWD, "/repo/target/llvm-cov-target/jeer-10-0_0.profraw", O_RDWR|O_CREAT, 0666) = 3
 10 openat(AT_FDCWD, "/proc/sys/vm/overcommit_memory", O_RDONLY|O_CLOEXEC) = 3
