@@ -2,7 +2,8 @@ use super::builder::Unformatted;
 use super::input;
 use super::walk::Walk;
 use crate::lexer::identifier::{self, CharClass};
-use crate::lexer::token::{Punct, TokenKind};
+use crate::lexer::token::{Punct, Token, TokenKind};
+use crate::lexer::unicode_escapes::Translated;
 use crate::lexer::{self};
 use crate::parser::Unit;
 
@@ -122,13 +123,15 @@ pub fn reorder_modifiers(source: &str) -> Result<String, Unformatted> {
         offset: error.offset,
         message: error.kind.to_string(),
     })?;
-    let input = input::build(source, &lexed.tokens);
+    Ok(in_jls_order(source, &lexed.tokens, &lexed.text))
+}
+
+pub fn in_jls_order(source: &str, tokens: &[Token], decoded: &Translated) -> String {
+    let input = input::build(source, tokens);
     let tokens: Vec<&input::Token> = input.tokens.iter().chain([&input.eof]).collect();
     let text = |index: usize| {
         let tok = &tokens[index].tok;
-        lexed
-            .text
-            .decoded(tok.position, tok.position + tok.text.len())
+        decoded.decoded(tok.position, tok.position + tok.text.len())
     };
     let order = [
         "public",
@@ -199,12 +202,12 @@ pub fn reorder_modifiers(source: &str) -> Result<String, Unformatted> {
             (begin, last.position + last.text.len(), replacement)
         })
         .collect();
-    Ok(replacements
+    replacements
         .into_iter()
         .rev()
         .fold(source.to_owned(), |text, (start, end, replacement)| {
             text[..start].to_owned() + &replacement + &text[end..]
-        }))
+        })
 }
 
 #[cfg(test)]

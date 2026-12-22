@@ -3,6 +3,7 @@ use std::cmp::Ordering;
 use super::input::{self, Tok, TokKind};
 use crate::lexer;
 use crate::lexer::identifier::{self, CharClass};
+use crate::lexer::token::Token;
 use crate::pipeline::{Position, Rejection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -145,7 +146,11 @@ pub fn reorder(text: &str) -> Result<String, Rejection> {
         position: Position::Offset(e.offset),
         message: e.kind.to_string(),
     })?;
-    let (toks, eof, _) = input::toks(text, &lexed.tokens);
+    ordered(text, &lexed.tokens)
+}
+
+pub fn ordered(text: &str, tokens: &[Token]) -> Result<String, Rejection> {
+    let (toks, eof, _) = input::toks(text, tokens);
     let all: Vec<Tok> = toks.into_iter().chain([eof]).collect();
     let at = |i: usize| all.get(i).map_or("", |tok| tok.text.as_str());
     let find = |start: usize| {
