@@ -185,6 +185,47 @@ if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat
 	failures=$((failures + 1))
 fi
 
+config="$out/config"
+mkdir -p "$config/src" || exit 2
+cp tests/fixtures/whitespace/trailing-space-before-final-newline-missing/input.java "$config/src/Steps.java" || exit 2
+printf '// copied from build.gradle.kts\ntrimTrailingWhitespace()\nendWithNewline()\n' >"$config/steps"
+"$bin" --config "$config/steps" "$config/src" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || ! cmp -s "$config/src/Steps.java" tests/fixtures/whitespace/trailing-space-before-final-newline-missing/expected.java; then
+	echo "FAIL files with a configuration of several steps: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+fenced="$out/fenced"
+mkdir "$fenced" && git -C "$fenced" init -q || exit 2
+cp tests/fixtures/toggle/off-on-keeps-whitespace/input.java "$fenced/Fenced.java" || exit 2
+printf 'trimTrailingWhitespace()\ntoggleOffOn()\n' >"$fenced/steps"
+git -C "$fenced" -c user.name=jeer -c user.email=jeer@example.com -c commit.gpgsign=false commit -q --allow-empty -m base && git -C "$fenced" add Fenced.java || exit 2
+(cd "$fenced" && "$bin" --config steps --changed) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || ! cmp -s "$fenced/Fenced.java" tests/fixtures/toggle/off-on-keeps-whitespace/expected.java; then
+	echo "FAIL changed files with a configuration of a fence: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+unusable="$out/unusable"
+mkdir "$unusable" || exit 2
+printf 'class A {}  ' >"$unusable/Spaced.java"
+printf 'trimTrailingWhitespace()\nlicenseHeader("/* c */")\n' >"$unusable/invalid"
+"$bin" --config "$unusable/invalid" "$unusable/Spaced.java" "$unusable/Missing.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 4 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: invalid configuration $unusable/invalid: line 2: unsupported step or setting: licenseHeader(\"/* c */\")" ] || [ "$(cat "$unusable/Spaced.java")" != 'class A {}  ' ]; then
+	echo "FAIL files with an invalid configuration: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+"$bin" --config "$unusable/gone" "$unusable/Spaced.java" "$unusable/Missing.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot read $unusable/gone: No such file or directory (os error 2)" ] || [ "$(cat "$unusable/Spaced.java")" != 'class A {}  ' ]; then
+	echo "FAIL files with an unreadable configuration: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
 mkdir "$out/full" || exit 2
 printf 'class A{int x;}\n' >"$out/full/Spaced.java"
 written=$( (ulimit -f 0 && trap '' XFSZ && exec "$bin" --profile gjf "$out/full/Spaced.java" 2>&1 >/dev/null) )

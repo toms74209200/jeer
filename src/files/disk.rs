@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::verdict::{self, Verdict};
 use super::walk::{self, Listing, Unlisted};
-use super::{Files, Targets, git};
+use super::{Files, Selection, Targets, configuration, git};
 use crate::cli::Outcome;
 
 fn list(path: &Path) -> std::io::Result<Listing> {
@@ -79,7 +79,13 @@ fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
 }
 
 pub fn format_in_place(files: Files) -> Outcome {
-    let format = files.profile.pipeline();
+    let format = match files.selection {
+        Selection::Profile(profile) => profile.pipeline(),
+        Selection::Configuration(path) => match configuration::parse(&path, std::fs::read(&path)) {
+            Ok(spotless) => spotless.pipeline(),
+            Err(outcome) => return outcome,
+        },
+    };
     let paths: Result<Vec<Result<PathBuf, Unlisted>>, String> = match files.targets {
         Targets::Paths(paths) => Ok(paths
             .into_iter()

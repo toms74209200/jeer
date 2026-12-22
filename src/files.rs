@@ -1,5 +1,6 @@
 mod args;
 mod changed;
+mod configuration;
 mod disk;
 mod git;
 mod verdict;
@@ -19,8 +20,14 @@ pub enum Plan {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Files {
-    profile: Profile,
+    selection: Selection,
     targets: Targets,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Selection {
+    Profile(Profile),
+    Configuration(PathBuf),
 }
 
 #[derive(Debug, PartialEq, Eq)]
