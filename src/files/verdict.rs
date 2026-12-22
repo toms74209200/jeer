@@ -28,7 +28,7 @@ impl<T> Verdict<T> {
 
 pub enum Judged {
     Unchanged,
-    Changed(String),
+    Changed { source: Vec<u8>, formatted: String },
     Rejected(Located),
     Unread(String),
 }
@@ -37,7 +37,7 @@ impl Judged {
     pub fn named(self, path: &Path) -> Verdict<String> {
         match self {
             Judged::Unchanged => Verdict::Unchanged,
-            Judged::Changed(formatted) => Verdict::Changed(formatted),
+            Judged::Changed { formatted, .. } => Verdict::Changed(formatted),
             Judged::Rejected(rejection) => {
                 Verdict::Rejected(format!("jeer: {}:{rejection}\n", Name::from(path)))
             }
@@ -49,11 +49,22 @@ impl Judged {
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Worst {
+pub enum Worst {
     Unchanged,
     Changed,
     Rejected,
     Failed,
+}
+
+impl Worst {
+    pub fn with(self, report: String) -> Outcome {
+        match self {
+            Worst::Unchanged => Outcome::Unchanged(report),
+            Worst::Changed => Outcome::Changed(report),
+            Worst::Rejected => Outcome::Rejected(report),
+            Worst::Failed => Outcome::Internal(report),
+        }
+    }
 }
 
 pub fn judge<F>(format: &F, read: Result<Vec<u8>, String>) -> Judged
@@ -63,7 +74,7 @@ where
     match read.map(|bytes| (format(&String::from_utf8_lossy(&bytes)), bytes)) {
         Err(error) => Judged::Unread(error),
         Ok((Ok(formatted), bytes)) if formatted.as_bytes() == bytes => Judged::Unchanged,
-        Ok((Ok(formatted), _)) => Judged::Changed(formatted),
+        Ok((Ok(formatted), source)) => Judged::Changed { source, formatted },
         Ok((Err(rejection), _)) => Judged::Rejected(rejection),
     }
 }
@@ -88,12 +99,7 @@ pub fn outcome<T>(verdicts: &[Verdict<T>]) -> Outcome {
             Verdict::Failed(message) => (worst.max(Worst::Failed), report + message),
         },
     );
-    match worst {
-        Worst::Unchanged => Outcome::Unchanged(report),
-        Worst::Changed => Outcome::Changed(report),
-        Worst::Rejected => Outcome::Rejected(report),
-        Worst::Failed => Outcome::Internal(report),
-    }
+    worst.with(report)
 }
 
 #[cfg(test)]

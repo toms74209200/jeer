@@ -3,10 +3,11 @@ use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
 use std::path::{Path, PathBuf};
 
+use super::json::{self, Input};
 use super::name::Name;
-use super::verdict::{self, Verdict};
+use super::verdict::{self, Judged};
 use super::walk::{self, Listing, Unlisted};
-use super::{Files, Mode, Selection, Targets, check, configuration, git};
+use super::{Files, Mode, Report, Selection, Targets, check, configuration, git};
 use crate::cli::{Outcome, Response};
 
 fn list(path: &Path) -> std::io::Result<Listing> {
@@ -61,9 +62,9 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     }
 }
 
-fn judge_each<T, F>(files: Files, change: F) -> Result<Vec<Verdict<T>>, Outcome>
+fn judge_each<T, F>(files: Files, report: F) -> Result<Vec<T>, Outcome>
 where
-    F: Fn(&Path, String) -> Verdict<T>,
+    F: Fn(&Path, Judged) -> T,
 {
     let format = match files.selection {
         Selection::Profile(profile) => profile.pipeline(),
@@ -92,22 +93,31 @@ where
                 }
                 Err(Unlisted { path, error }) => (path, Err(error)),
             };
-            verdict::judge(&format, read.map_err(|error| error.to_string()))
-                .named(&path)
-                .and_then(|text| change(&path, text))
+            report(
+                &path,
+                verdict::judge(&format, read.map_err(|error| error.to_string())),
+            )
         })
         .collect())
 }
 
 pub fn run_files(files: Files, mode: Mode) -> Response {
     match mode {
-        Mode::Format => judge_each(files, |path, text| {
-            verdict::written(path, replace(path, &text))
+        Mode::Format => judge_each(files, |path, judged| {
+            judged
+                .named(path)
+                .and_then(|text| verdict::written(path, replace(path, &text)))
         })
         .map_or_else(Response::from, |verdicts| {
             Response::from(verdict::outcome(&verdicts))
         }),
-        Mode::Check => judge_each(files, |path, _| check::line(path))
-            .map_or_else(Response::from, |verdicts| check::files(&verdicts)),
+        Mode::Check(Report::Lines) => judge_each(files, |path, judged| {
+            judged.named(path).and_then(|_| check::line(path))
+        })
+        .map_or_else(Response::from, |verdicts| check::files(&verdicts)),
+        Mode::Check(Report::Json) => judge_each(files, |path, judged| {
+            json::entry(&Input::File(path), judged)
+        })
+        .map_or_else(Response::from, json::document),
     }
 }
