@@ -151,7 +151,7 @@ fn reflow_strings(ordered: Stepped) -> Result<String, Refused> {
     let ranges = replacements.iter().map(|(range, _)| *range);
     let first_pass = reflow::apply(
         &parsed.text,
-        &format_cleaned(&parsed.text, &parsed.unit)
+        &format_cleaned(&parsed)
             .map_err(|error| located_in(&parsed.text, error))?
             .replacements(&parsed.text, ranges)
             .map_err(Refused::Rejected)?,
@@ -219,7 +219,7 @@ fn format(parsed: Parsed) -> Result<Stepped, Refused> {
         ),
     };
     let cleaned = Parsed::try_from(ordered).map_err(Refused::Rejected)?;
-    let replacements = format_cleaned(&cleaned.text, &cleaned.unit)
+    let replacements = format_cleaned(&cleaned)
         .map_err(|error| located_in(&cleaned.text, error))?
         .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
         .map_err(Refused::Rejected)?;
@@ -227,8 +227,8 @@ fn format(parsed: Parsed) -> Result<Stepped, Refused> {
     Ok(cleaned.stepped(formatted))
 }
 
-fn format_cleaned(source: &str, unit: &Unit) -> Result<Formatted, Unformatted> {
-    let input = input::build(source, &unit.tokens());
+fn format_cleaned(parsed: &Parsed) -> Result<Formatted, Unformatted> {
+    let input = input::build(&parsed.text, &parsed.tokens);
     let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = input
         .tokens
         .iter()
@@ -243,15 +243,15 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<Formatted, Unformatted> {
         .collect();
     let mut visitor = Visitor {
         builder: Builder::from(&input),
-        source,
-        decoded: &unit.text,
+        source: &parsed.text,
+        decoded: &parsed.unit.text,
         hug_points: std::collections::HashMap::new(),
         not_huggable: std::collections::HashSet::new(),
         type_annotations: std::collections::HashSet::new(),
         markdown_positions: std::collections::HashMap::new(),
         enclosing: visitor::Enclosing::Declaration,
     };
-    visitor.compilation_unit(&unit.unit)?;
+    visitor.compilation_unit(&parsed.unit.unit)?;
     let builder::Document {
         doc,
         blank_lines,
@@ -4215,10 +4215,10 @@ mod tests {
     #[test]
     fn when_format_cleaned_with_an_implicit_class_semicolon_then_returns_it_as_a_member() {
         let input = ";\nint x;\n\nvoid main() {}\n";
-        let unit = parser::parse(input).unwrap();
+        let parsed = Parsed::try_from(input.to_owned()).unwrap();
 
         let formatted =
-            format_cleaned(input, &unit).map(|formatted| formatted.lines.lines.join("\n") + "\n");
+            format_cleaned(&parsed).map(|formatted| formatted.lines.lines.join("\n") + "\n");
 
         assert_eq!(formatted, Ok(input.to_owned()));
     }
