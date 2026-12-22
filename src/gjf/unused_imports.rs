@@ -18,8 +18,8 @@ use crate::parser::declarations::Member;
 use crate::parser::grammar::Lexeme;
 use crate::parser::units::{Import, ImportTail};
 use crate::pipeline::{Position, Rejection};
-use doc_comment_parser::Thrown;
-use references::{Documented, references};
+use doc_comment_parser::{Thrown, traditional};
+use references::references;
 
 enum Imported<'a> {
     OnDemand,
@@ -70,15 +70,12 @@ impl Used<'_> {
         );
         let names = match markdown.map(Comment::Markdown).or(doc) {
             None => Ok(Vec::new()),
-            Some(Comment::Javadoc(content)) => Ok(references(Documented::Javadoc(&content))),
+            Some(Comment::Javadoc(content)) => {
+                Ok(traditional::parse(&content).into_iter().flatten().collect())
+            }
             Some(Comment::Markdown(lines)) => {
                 doc_comment_parser::parse(&lines.iter().map(String::as_str).collect::<Vec<&str>>())
-                    .map(|signatures| {
-                        references(Documented::Markdown {
-                            lines: &lines,
-                            signatures,
-                        })
-                    })
+                    .map(|signatures| references(&lines, signatures))
             }
         };
         match names {

@@ -1,3 +1,5 @@
+pub(super) mod traditional;
+
 use super::reference_parser::{Invalid, Part, Typed, names, read};
 use super::unicode_identifier_table::{JAVA_PART, JAVA_START, PART, START};
 use std::num::NonZeroUsize;
@@ -216,8 +218,15 @@ enum Phase {
     Inline(NonZeroUsize),
 }
 
+#[derive(Clone, Copy)]
+enum Pre {
+    Open,
+    Closed,
+}
+
 enum Step {
     Read(Phase, Vec<Signature>),
+    Element(Phase, Vec<Signature>, Pre),
     Closed,
     Unterminated,
 }
@@ -250,7 +259,7 @@ enum Line {
     Other,
 }
 
-pub(super) const JAVA_WHITESPACE: fn(u16) -> bool = |c| {
+const JAVA_WHITESPACE: fn(u16) -> bool = |c| {
     matches!(
         c,
         0x09..=0x0d
@@ -354,7 +363,20 @@ struct Parser<'a, M> {
     markup: M,
 }
 
-impl<M: Markup> Parser<'_, M> {
+impl<'a, M: Markup> Parser<'a, M> {
+    fn parse(buf: &'a [u16], markup: M) -> Result<Vec<Signature>, M::Failure> {
+        let mut parser = Parser {
+            buf,
+            bp: 0,
+            newline: true,
+            markup,
+        };
+        let body = parser.content(Phase::Body)?;
+        let tags = std::iter::from_fn(|| parser.block_tag().transpose())
+            .collect::<Result<Vec<Vec<Signature>>, M::Failure>>()?;
+        Ok(body.into_iter().chain(tags.into_iter().flatten()).collect())
+    }
+
     fn advance(&mut self, by: usize) {
         let end = (self.bp + by).min(self.buf.len());
         let entered = self
@@ -930,17 +952,40 @@ impl<M: Markup> Parser<'_, M> {
 
     fn content(&mut self, phase: Phase) -> Result<Vec<Signature>, M::Failure> {
         M::line_start(self)?;
-        std::iter::successors(Some(Ok(Step::Read(phase, Vec::new()))), |step| match step {
-            Ok(Step::Read(phase, _)) => Some(self.step(*phase)),
-            Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
-        })
-        .try_fold(Vec::new(), |mut read, step| match step? {
-            Step::Read(_, tag) => {
-                read.extend(tag);
-                Ok(read)
-            }
-            Step::Closed => Ok(read),
-            Step::Unterminated => Ok(Vec::new()),
+        let (outer, read) =
+            std::iter::successors(Some(Ok(Step::Read(phase, Vec::new()))), |step| match step {
+                Ok(Step::Read(phase, _) | Step::Element(phase, _, _)) => Some(self.step(*phase)),
+                Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
+            })
+            .try_fold(
+                (None::<Vec<Signature>>, Vec::new()),
+                |(outer, mut read), step| {
+                    Ok(match step? {
+                        Step::Read(_, tag) => {
+                            read.extend(tag);
+                            (outer, read)
+                        }
+                        Step::Element(_, attributes, pre) => {
+                            read.extend(attributes);
+                            match (pre, outer) {
+                                (Pre::Open, None) => (Some(read), Vec::new()),
+                                (Pre::Closed, Some(mut outer)) => {
+                                    outer.append(&mut read);
+                                    (None, outer)
+                                }
+                                (Pre::Open, outer @ Some(_)) | (Pre::Closed, outer @ None) => {
+                                    (outer, read)
+                                }
+                            }
+                        }
+                        Step::Closed => (outer, read),
+                        Step::Unterminated => (None, Vec::new()),
+                    })
+                },
+            )?;
+        Ok(match phase {
+            Phase::Body => outer.into_iter().flatten().chain(read).collect(),
+            Phase::Inline(_) => read,
         })
     }
 
@@ -1116,20 +1161,14 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
         .join("\n")
         .encode_utf16()
         .collect();
-    let mut parser = Parser {
-        buf: &body,
-        bp: 0,
-        newline: true,
-        markup: Markdown {
+    Parser::parse(
+        &body,
+        Markdown {
             containers: Vec::new(),
             leaf: Leaf::Absent,
             block: 0,
         },
-    };
-    let body = parser.content(Phase::Body)?;
-    let tags = std::iter::from_fn(|| parser.block_tag().transpose())
-        .collect::<Result<Vec<Vec<Signature>>, Thrown>>()?;
-    Ok(body.into_iter().chain(tags.into_iter().flatten()).collect())
+    )
 }
 
 #[cfg(test)]
