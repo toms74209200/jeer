@@ -1,3 +1,5 @@
+pub(super) mod traditional;
+
 use super::reference_parser::{Invalid, Part, Typed, names, read};
 use super::unicode_identifier_table::{JAVA_PART, JAVA_START, PART, START};
 use std::num::NonZeroUsize;
@@ -49,6 +51,16 @@ const READERS: [(&str, Reader); 9] = [
     ("linkplain", Reader::Link),
     ("inheritDoc", Reader::InheritDoc),
     ("value", Reader::Value),
+];
+
+enum Value {
+    Empty,
+    Quoted(u16),
+    Unquoted,
+}
+
+const UNQUOTED_ENDS: [u16; 10] = [
+    FORM_FEED, NEWLINE, TAB, SPACE, QUOTE, APOSTROPHE, BACKTICK, EQUALS, LESS, GREATER,
 ];
 
 enum Tail {
@@ -206,8 +218,15 @@ enum Phase {
     Inline(NonZeroUsize),
 }
 
+#[derive(Clone, Copy)]
+enum Pre {
+    Open,
+    Closed,
+}
+
 enum Step {
     Read(Phase, Vec<Signature>),
+    Element(Phase, Vec<Signature>, Pre),
     Closed,
     Unterminated,
 }
@@ -240,7 +259,7 @@ enum Line {
     Other,
 }
 
-pub(super) const JAVA_WHITESPACE: fn(u16) -> bool = |c| {
+const JAVA_WHITESPACE: fn(u16) -> bool = |c| {
     matches!(
         c,
         0x09..=0x0d
@@ -323,16 +342,41 @@ enum Code {
     Unclosed,
 }
 
-struct Parser<'a> {
-    buf: &'a [u16],
-    bp: usize,
-    newline: bool,
+trait Markup: Sized {
+    type Failure;
+
+    fn line_start(parser: &mut Parser<Self>) -> Result<(), Self::Failure>;
+
+    fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Self::Failure>;
+}
+
+struct Markdown {
     containers: Vec<Container>,
     leaf: Leaf,
     block: usize,
 }
 
-impl<'a> Parser<'a> {
+struct Parser<'a, M> {
+    buf: &'a [u16],
+    bp: usize,
+    newline: bool,
+    markup: M,
+}
+
+impl<'a, M: Markup> Parser<'a, M> {
+    fn parse(buf: &'a [u16], markup: M) -> Result<Vec<Signature>, M::Failure> {
+        let mut parser = Parser {
+            buf,
+            bp: 0,
+            newline: true,
+            markup,
+        };
+        let body = parser.content(Phase::Body)?;
+        let tags = std::iter::from_fn(|| parser.block_tag().transpose())
+            .collect::<Result<Vec<Vec<Signature>>, M::Failure>>()?;
+        Ok(body.into_iter().chain(tags.into_iter().flatten()).collect())
+    }
+
     fn advance(&mut self, by: usize) {
         let end = (self.bp + by).min(self.buf.len());
         let entered = self
@@ -352,7 +396,9 @@ impl<'a> Parser<'a> {
             _ => indent + 1,
         })
     }
+}
 
+impl<'a> Parser<'a, Markdown> {
     fn run(&mut self, term: u16) -> usize {
         let count = self
             .buf
@@ -366,7 +412,7 @@ impl<'a> Parser<'a> {
     }
 
     fn update(&mut self) -> Result<(), Thrown> {
-        let previous = self.leaf;
+        let previous = self.markup.leaf;
         let indent = self.indent(0);
         let buf = self.buf;
         let line = buf
@@ -392,12 +438,12 @@ impl<'a> Parser<'a> {
                 length: line.len(),
             })
         };
-        let code_indent = self.containers.last().map_or(0, |last| last.indent) + 4;
-        match self.containers.get(index).copied() {
+        let code_indent = self.markup.containers.last().map_or(0, |last| last.indent) + 4;
+        match self.markup.containers.get(index).copied() {
             None if previous == Leaf::FencedCode => Ok(()),
             None if indent >= code_indent && previous != Leaf::Paragraph => {
-                self.block += usize::from(previous != Leaf::IndentedCode);
-                self.leaf = Leaf::IndentedCode;
+                self.markup.block += usize::from(previous != Leaf::IndentedCode);
+                self.markup.leaf = Leaf::IndentedCode;
                 Ok(())
             }
             None => match kind(peek)? {
@@ -411,33 +457,33 @@ impl<'a> Parser<'a> {
                         .ok_or(Thrown::Endless)?;
                     self.advance(marker);
                     let item = self.indent(indent + marker);
-                    self.containers.push(Container {
+                    self.markup.containers.push(Container {
                         kind: ContainerKind::ListItem,
                         indent: item,
                     });
-                    self.block += 1;
+                    self.markup.block += 1;
                     self.examine(previous, indent, line, item - indent, index + 1)
                 }
                 Line::Quote => {
-                    self.containers.push(Container {
+                    self.markup.containers.push(Container {
                         kind: ContainerKind::Quote,
                         indent: indent + 1,
                     });
-                    self.block += 1;
+                    self.markup.block += 1;
                     self.examine(previous, indent, line, peek + 1, index + 1)
                 }
                 Line::Other => {
-                    self.leaf = Leaf::Paragraph;
+                    self.markup.leaf = Leaf::Paragraph;
                     Ok(())
                 }
                 Line::Blank | Line::Break => {
-                    self.leaf = Leaf::Absent;
-                    self.block += 1;
+                    self.markup.leaf = Leaf::Absent;
+                    self.markup.block += 1;
                     Ok(())
                 }
                 Line::Fence => {
-                    self.leaf = Leaf::FencedCode;
-                    self.block += 1;
+                    self.markup.leaf = Leaf::FencedCode;
+                    self.markup.block += 1;
                     Ok(())
                 }
             },
@@ -454,8 +500,8 @@ impl<'a> Parser<'a> {
                 }
                 (_, Line::Other) if previous == Leaf::Paragraph => Ok(()),
                 _ => {
-                    self.containers.truncate(index);
-                    self.block += 1;
+                    self.markup.containers.truncate(index);
+                    self.markup.block += 1;
                     self.examine(previous, indent, line, peek, index)
                 }
             },
@@ -464,23 +510,23 @@ impl<'a> Parser<'a> {
 
     fn skip_code(&mut self, term: u16) -> Result<Code, Thrown> {
         let count = self.run(term);
-        let fenced = self.leaf == Leaf::FencedCode;
-        let block = self.block;
+        let fenced = self.markup.leaf == Leaf::FencedCode;
+        let block = self.markup.block;
         while let Some(&c) = self.buf.get(self.bp) {
             match c {
                 NEWLINE => {
                     self.advance(1);
                     self.update()?;
                     match fenced {
-                        true if (self.leaf == Leaf::FencedCode
+                        true if (self.markup.leaf == Leaf::FencedCode
                             && self.buf.get(self.bp) == Some(&term)
                             && self.run(term) >= count)
-                            || self.block != block =>
+                            || self.markup.block != block =>
                         {
-                            self.leaf = Leaf::Absent;
+                            self.markup.leaf = Leaf::Absent;
                             return Ok(Code::Closed);
                         }
-                        false if self.block != block => return Ok(Code::Unclosed),
+                        false if self.markup.block != block => return Ok(Code::Unclosed),
                         true | false => {}
                     }
                 }
@@ -494,12 +540,16 @@ impl<'a> Parser<'a> {
         }
         Ok(Code::Unclosed)
     }
+}
 
-    fn line_start(&mut self) -> Result<(), Thrown> {
-        self.update()?;
-        if self.leaf == Leaf::IndentedCode {
-            let rest = self.buf.get(self.bp..).unwrap_or_default();
-            self.advance(
+impl Markup for Markdown {
+    type Failure = Thrown;
+
+    fn line_start(parser: &mut Parser<Self>) -> Result<(), Thrown> {
+        parser.update()?;
+        if parser.markup.leaf == Leaf::IndentedCode {
+            let rest = parser.buf.get(parser.bp..).unwrap_or_default();
+            parser.advance(
                 rest.iter()
                     .position(|&c| c == NEWLINE)
                     .unwrap_or(rest.len()),
@@ -508,6 +558,36 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Thrown> {
+        match c {
+            BACKSLASH => {
+                parser.advance(2);
+                parser.newline = false;
+                parser.advance(1);
+            }
+            BACKTICK | TILDE if c == BACKTICK || parser.markup.leaf == Leaf::FencedCode => {
+                parser.newline = false;
+                let fenced = parser.markup.leaf == Leaf::FencedCode;
+                let start = parser.bp;
+                match (parser.skip_code(c)?, fenced) {
+                    (Code::Unclosed, false) => {
+                        parser.bp = start;
+                        parser.newline = false;
+                        parser.advance(1);
+                    }
+                    (Code::Closed, _) | (Code::Unclosed, true) => {}
+                }
+            }
+            _ => {
+                parser.newline = false;
+                parser.advance(1);
+            }
+        }
+        Ok(Step::Read(phase, Vec::new()))
+    }
+}
+
+impl<M: Markup> Parser<'_, M> {
     fn inline_text(&mut self) {
         let rest = self.buf.get(self.bp..).unwrap_or_default();
         let close = rest
@@ -548,55 +628,52 @@ impl<'a> Parser<'a> {
         );
     }
 
-    fn snippet(&mut self) {
-        while self
-            .buf
-            .get(self.bp)
-            .is_some_and(|&c| identifier(Alphabet::Unicode, c) == Identifier::Start)
-        {
-            let name = self.buf.get(self.bp + 1..).unwrap_or_default();
-            self.advance(
-                1 + name
-                    .iter()
-                    .take_while(|&&c| {
-                        identifier(Alphabet::Unicode, c) != Identifier::Other || c == HYPHEN
-                    })
-                    .count(),
-            );
-            self.skip_whitespace();
-            if self.buf.get(self.bp) == Some(&EQUALS) {
+    fn attribute(&mut self) -> Option<Value> {
+        let (&first, name) = self.buf.get(self.bp..)?.split_first()?;
+        if identifier(Alphabet::Unicode, first) != Identifier::Start {
+            return None;
+        }
+        self.advance(
+            1 + name
+                .iter()
+                .take_while(|&&c| {
+                    identifier(Alphabet::Unicode, c) != Identifier::Other || c == HYPHEN
+                })
+                .count(),
+        );
+        self.skip_whitespace();
+        if self.buf.get(self.bp) != Some(&EQUALS) {
+            return Some(Value::Empty);
+        }
+        self.advance(1);
+        self.skip_whitespace();
+        match self.buf.get(self.bp) {
+            Some(&quote @ (QUOTE | APOSTROPHE)) => {
+                self.newline = false;
                 self.advance(1);
-                self.skip_whitespace();
-                let rest = self.buf.get(self.bp..).unwrap_or_default();
-                match rest.split_first() {
-                    Some((&quote @ (QUOTE | APOSTROPHE), value)) => {
-                        self.newline = false;
-                        self.advance(2 + value.iter().take_while(|&&c| c != quote).count());
-                    }
-                    _ => self.advance(
-                        rest.iter()
-                            .take_while(|&&c| {
-                                !matches!(
-                                    c,
-                                    CLOSE_BRACE
-                                        | COLON
-                                        | FORM_FEED
-                                        | NEWLINE
-                                        | TAB
-                                        | SPACE
-                                        | QUOTE
-                                        | APOSTROPHE
-                                        | BACKTICK
-                                        | EQUALS
-                                        | LESS
-                                        | GREATER
-                                )
-                            })
-                            .count(),
-                    ),
-                }
-                self.skip_whitespace();
+                Some(Value::Quoted(quote))
             }
+            _ => Some(Value::Unquoted),
+        }
+    }
+
+    fn snippet(&mut self) {
+        while let Some(value) = self.attribute() {
+            let rest = self.buf.get(self.bp..).unwrap_or_default();
+            match value {
+                Value::Empty => {}
+                Value::Quoted(quote) => {
+                    self.advance(1 + rest.iter().take_while(|&&c| c != quote).count());
+                }
+                Value::Unquoted => self.advance(
+                    rest.iter()
+                        .take_while(|c| {
+                            !UNQUOTED_ENDS.contains(c) && !matches!(**c, CLOSE_BRACE | COLON)
+                        })
+                        .count(),
+                ),
+            }
+            self.skip_whitespace();
         }
         match self.buf.get(self.bp) {
             Some(&CLOSE_BRACE) => self.advance(1),
@@ -737,7 +814,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn index(&mut self) -> Result<Vec<Signature>, Thrown> {
+    fn index(&mut self) -> Result<Vec<Signature>, M::Failure> {
         let term = match self.buf.get(self.bp) {
             None | Some(&CLOSE_BRACE) => Word::Missing,
             Some(&QUOTE) => self.quoted_string(),
@@ -758,7 +835,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn block_tag(&mut self) -> Result<Option<Vec<Signature>>, Thrown> {
+    fn block_tag(&mut self) -> Result<Option<Vec<Signature>>, M::Failure> {
         if self.buf.get(self.bp) != Some(&AT) {
             return Ok(None);
         }
@@ -873,23 +950,149 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn content(&mut self, phase: Phase) -> Result<Vec<Signature>, Thrown> {
-        self.line_start()?;
-        std::iter::successors(Some(Ok(Step::Read(phase, Vec::new()))), |step| match step {
-            Ok(Step::Read(phase, _)) => Some(self.step(*phase)),
-            Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
-        })
-        .try_fold(Vec::new(), |mut read, step| match step? {
-            Step::Read(_, tag) => {
-                read.extend(tag);
-                Ok(read)
-            }
-            Step::Closed => Ok(read),
-            Step::Unterminated => Ok(Vec::new()),
+    fn content(&mut self, phase: Phase) -> Result<Vec<Signature>, M::Failure> {
+        M::line_start(self)?;
+        let (outer, read) =
+            std::iter::successors(Some(Ok(Step::Read(phase, Vec::new()))), |step| match step {
+                Ok(Step::Read(phase, _) | Step::Element(phase, _, _)) => Some(self.step(*phase)),
+                Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
+            })
+            .try_fold(
+                (None::<Vec<Signature>>, Vec::new()),
+                |(outer, mut read), step| {
+                    Ok(match step? {
+                        Step::Read(_, tag) => {
+                            read.extend(tag);
+                            (outer, read)
+                        }
+                        Step::Element(_, attributes, pre) => {
+                            read.extend(attributes);
+                            match (pre, outer) {
+                                (Pre::Open, None) => (Some(read), Vec::new()),
+                                (Pre::Closed, Some(mut outer)) => {
+                                    outer.append(&mut read);
+                                    (None, outer)
+                                }
+                                (Pre::Open, outer @ Some(_)) | (Pre::Closed, outer @ None) => {
+                                    (outer, read)
+                                }
+                            }
+                        }
+                        Step::Closed => (outer, read),
+                        Step::Unterminated => (None, Vec::new()),
+                    })
+                },
+            )?;
+        Ok(match phase {
+            Phase::Body => outer.into_iter().flatten().chain(read).collect(),
+            Phase::Inline(_) => read,
         })
     }
 
-    fn step(&mut self, phase: Phase) -> Result<Step, Thrown> {
+    fn brace(&mut self) -> Result<Brace, M::Failure> {
+        self.newline = false;
+        let buf = self.buf;
+        Ok(match buf.get(self.bp + 1..).unwrap_or_default() {
+            [AT, AT, ..] => {
+                self.advance(3);
+                Brace::Unmatched
+            }
+            [AT, rest @ ..] => match tag_name(rest) {
+                Some(name) => {
+                    self.advance(2 + name.len());
+                    let read = match READERS
+                        .iter()
+                        .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+                    {
+                        Some((_, reader)) => {
+                            self.skip_whitespace();
+                            match reader {
+                                Reader::Content => {
+                                    self.content(Phase::Inline(NonZeroUsize::MIN))?
+                                }
+                                Reader::Snippet => {
+                                    self.snippet();
+                                    Vec::new()
+                                }
+                                Reader::SystemProperty => {
+                                    self.system_property();
+                                    Vec::new()
+                                }
+                                Reader::Index => self.index()?,
+                                Reader::Link => match self.reference(Members::Optional) {
+                                    Ok(reference) => {
+                                        self.skip_whitespace();
+                                        let label =
+                                            self.content(Phase::Inline(NonZeroUsize::MIN))?;
+                                        reference.into_iter().chain(label).collect()
+                                    }
+                                    Err(Invalid) => Vec::new(),
+                                },
+                                Reader::InheritDoc => match self.reference(Members::Disallowed) {
+                                    Ok(reference) => {
+                                        self.skip_whitespace();
+                                        match self.buf.get(self.bp) {
+                                            Some(&CLOSE_BRACE) => {
+                                                self.advance(1);
+                                                reference.into_iter().collect()
+                                            }
+                                            _ => {
+                                                self.inline_text();
+                                                Vec::new()
+                                            }
+                                        }
+                                    }
+                                    Err(Invalid) => Vec::new(),
+                                },
+                                Reader::Value => {
+                                    match self.buf.get(self.bp) {
+                                        Some(&PERCENT) => {
+                                            self.inline_word();
+                                            self.skip_whitespace();
+                                        }
+                                        Some(&QUOTE) => {
+                                            self.quoted_string();
+                                            self.skip_whitespace();
+                                        }
+                                        _ => {}
+                                    }
+                                    match self.reference(Members::Required) {
+                                        Ok(reference) => {
+                                            self.skip_whitespace();
+                                            let after = buf.get(self.bp);
+                                            self.advance(1);
+                                            match after {
+                                                Some(&CLOSE_BRACE) => {
+                                                    reference.into_iter().collect()
+                                                }
+                                                _ => Vec::new(),
+                                            }
+                                        }
+                                        Err(Invalid) => Vec::new(),
+                                    }
+                                }
+                            }
+                        }
+                        None => {
+                            self.inline_text();
+                            Vec::new()
+                        }
+                    };
+                    Brace::Tag(read)
+                }
+                None => {
+                    self.advance(2);
+                    Brace::Tag(Vec::new())
+                }
+            },
+            _ => {
+                self.advance(1);
+                Brace::Unmatched
+            }
+        })
+    }
+
+    fn step(&mut self, phase: Phase) -> Result<Step, M::Failure> {
         let Some(&c) = self.buf.get(self.bp) else {
             return Ok(match phase {
                 Phase::Body => Step::Closed,
@@ -899,124 +1102,20 @@ impl<'a> Parser<'a> {
         Ok(match c {
             NEWLINE => {
                 self.advance(1);
-                self.line_start()?;
+                M::line_start(self)?;
                 Step::Read(phase, Vec::new())
             }
             SPACE | TAB => {
                 self.advance(1);
                 Step::Read(phase, Vec::new())
             }
-            OPEN_BRACE => {
-                self.newline = false;
-                let buf = self.buf;
-                let brace = match buf.get(self.bp + 1..).unwrap_or_default() {
-                    [AT, AT, ..] => {
-                        self.advance(3);
-                        Brace::Unmatched
-                    }
-                    [AT, rest @ ..] => match tag_name(rest) {
-                        Some(name) => {
-                            self.advance(2 + name.len());
-                            let read = match READERS
-                                .iter()
-                                .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
-                            {
-                                Some((_, reader)) => {
-                                    self.skip_whitespace();
-                                    match reader {
-                                        Reader::Content => {
-                                            self.content(Phase::Inline(NonZeroUsize::MIN))?
-                                        }
-                                        Reader::Snippet => {
-                                            self.snippet();
-                                            Vec::new()
-                                        }
-                                        Reader::SystemProperty => {
-                                            self.system_property();
-                                            Vec::new()
-                                        }
-                                        Reader::Index => self.index()?,
-                                        Reader::Link => match self.reference(Members::Optional) {
-                                            Ok(reference) => {
-                                                self.skip_whitespace();
-                                                let label =
-                                                    self.content(Phase::Inline(NonZeroUsize::MIN))?;
-                                                reference.into_iter().chain(label).collect()
-                                            }
-                                            Err(Invalid) => Vec::new(),
-                                        },
-                                        Reader::InheritDoc => {
-                                            match self.reference(Members::Disallowed) {
-                                                Ok(reference) => {
-                                                    self.skip_whitespace();
-                                                    match self.buf.get(self.bp) {
-                                                        Some(&CLOSE_BRACE) => {
-                                                            self.advance(1);
-                                                            reference.into_iter().collect()
-                                                        }
-                                                        _ => {
-                                                            self.inline_text();
-                                                            Vec::new()
-                                                        }
-                                                    }
-                                                }
-                                                Err(Invalid) => Vec::new(),
-                                            }
-                                        }
-                                        Reader::Value => {
-                                            match self.buf.get(self.bp) {
-                                                Some(&PERCENT) => {
-                                                    self.inline_word();
-                                                    self.skip_whitespace();
-                                                }
-                                                Some(&QUOTE) => {
-                                                    self.quoted_string();
-                                                    self.skip_whitespace();
-                                                }
-                                                _ => {}
-                                            }
-                                            match self.reference(Members::Required) {
-                                                Ok(reference) => {
-                                                    self.skip_whitespace();
-                                                    let after = buf.get(self.bp);
-                                                    self.advance(1);
-                                                    match after {
-                                                        Some(&CLOSE_BRACE) => {
-                                                            reference.into_iter().collect()
-                                                        }
-                                                        _ => Vec::new(),
-                                                    }
-                                                }
-                                                Err(Invalid) => Vec::new(),
-                                            }
-                                        }
-                                    }
-                                }
-                                None => {
-                                    self.inline_text();
-                                    Vec::new()
-                                }
-                            };
-                            Brace::Tag(read)
-                        }
-                        None => {
-                            self.advance(2);
-                            Brace::Tag(Vec::new())
-                        }
-                    },
-                    _ => {
-                        self.advance(1);
-                        Brace::Unmatched
-                    }
-                };
-                match (brace, phase) {
-                    (Brace::Unmatched, Phase::Inline(depth)) => {
-                        Step::Read(Phase::Inline(depth.saturating_add(1)), Vec::new())
-                    }
-                    (Brace::Unmatched, Phase::Body) => Step::Read(phase, Vec::new()),
-                    (Brace::Tag(read), _) => Step::Read(phase, read),
+            OPEN_BRACE => match (self.brace()?, phase) {
+                (Brace::Unmatched, Phase::Inline(depth)) => {
+                    Step::Read(Phase::Inline(depth.saturating_add(1)), Vec::new())
                 }
-            }
+                (Brace::Unmatched, Phase::Body) => Step::Read(phase, Vec::new()),
+                (Brace::Tag(read), _) => Step::Read(phase, read),
+            },
             CLOSE_BRACE => {
                 self.newline = false;
                 self.advance(1);
@@ -1042,36 +1141,7 @@ impl<'a> Parser<'a> {
                     Step::Read(phase, Vec::new())
                 }
             },
-            BACKSLASH => {
-                self.advance(2);
-                self.newline = false;
-                self.advance(1);
-                Step::Read(phase, Vec::new())
-            }
-            TILDE if self.leaf != Leaf::FencedCode => {
-                self.newline = false;
-                self.advance(1);
-                Step::Read(phase, Vec::new())
-            }
-            BACKTICK | TILDE => {
-                self.newline = false;
-                let fenced = self.leaf == Leaf::FencedCode;
-                let start = self.bp;
-                match (self.skip_code(c)?, fenced) {
-                    (Code::Unclosed, false) => {
-                        self.bp = start;
-                        self.newline = false;
-                        self.advance(1);
-                    }
-                    (Code::Closed, _) | (Code::Unclosed, true) => {}
-                }
-                Step::Read(phase, Vec::new())
-            }
-            _ => {
-                self.newline = false;
-                self.advance(1);
-                Step::Read(phase, Vec::new())
-            }
+            c => M::character(self, c, phase)?,
         })
     }
 }
@@ -1091,18 +1161,14 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
         .join("\n")
         .encode_utf16()
         .collect();
-    let mut parser = Parser {
-        buf: &body,
-        bp: 0,
-        newline: true,
-        containers: Vec::new(),
-        leaf: Leaf::Absent,
-        block: 0,
-    };
-    let body = parser.content(Phase::Body)?;
-    let tags = std::iter::from_fn(|| parser.block_tag().transpose())
-        .collect::<Result<Vec<Vec<Signature>>, Thrown>>()?;
-    Ok(body.into_iter().chain(tags.into_iter().flatten()).collect())
+    Parser::parse(
+        &body,
+        Markdown {
+            containers: Vec::new(),
+            leaf: Leaf::Absent,
+            block: 0,
+        },
+    )
 }
 
 #[cfg(test)]
