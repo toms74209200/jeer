@@ -937,6 +937,109 @@ impl<M: Markup> Parser<'_, M> {
         })
     }
 
+    fn brace(&mut self) -> Result<Brace, M::Failure> {
+        self.newline = false;
+        let buf = self.buf;
+        Ok(match buf.get(self.bp + 1..).unwrap_or_default() {
+            [AT, AT, ..] => {
+                self.advance(3);
+                Brace::Unmatched
+            }
+            [AT, rest @ ..] => match tag_name(rest) {
+                Some(name) => {
+                    self.advance(2 + name.len());
+                    let read = match READERS
+                        .iter()
+                        .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+                    {
+                        Some((_, reader)) => {
+                            self.skip_whitespace();
+                            match reader {
+                                Reader::Content => {
+                                    self.content(Phase::Inline(NonZeroUsize::MIN))?
+                                }
+                                Reader::Snippet => {
+                                    self.snippet();
+                                    Vec::new()
+                                }
+                                Reader::SystemProperty => {
+                                    self.system_property();
+                                    Vec::new()
+                                }
+                                Reader::Index => self.index()?,
+                                Reader::Link => match self.reference(Members::Optional) {
+                                    Ok(reference) => {
+                                        self.skip_whitespace();
+                                        let label =
+                                            self.content(Phase::Inline(NonZeroUsize::MIN))?;
+                                        reference.into_iter().chain(label).collect()
+                                    }
+                                    Err(Invalid) => Vec::new(),
+                                },
+                                Reader::InheritDoc => match self.reference(Members::Disallowed) {
+                                    Ok(reference) => {
+                                        self.skip_whitespace();
+                                        match self.buf.get(self.bp) {
+                                            Some(&CLOSE_BRACE) => {
+                                                self.advance(1);
+                                                reference.into_iter().collect()
+                                            }
+                                            _ => {
+                                                self.inline_text();
+                                                Vec::new()
+                                            }
+                                        }
+                                    }
+                                    Err(Invalid) => Vec::new(),
+                                },
+                                Reader::Value => {
+                                    match self.buf.get(self.bp) {
+                                        Some(&PERCENT) => {
+                                            self.inline_word();
+                                            self.skip_whitespace();
+                                        }
+                                        Some(&QUOTE) => {
+                                            self.quoted_string();
+                                            self.skip_whitespace();
+                                        }
+                                        _ => {}
+                                    }
+                                    match self.reference(Members::Required) {
+                                        Ok(reference) => {
+                                            self.skip_whitespace();
+                                            let after = buf.get(self.bp);
+                                            self.advance(1);
+                                            match after {
+                                                Some(&CLOSE_BRACE) => {
+                                                    reference.into_iter().collect()
+                                                }
+                                                _ => Vec::new(),
+                                            }
+                                        }
+                                        Err(Invalid) => Vec::new(),
+                                    }
+                                }
+                            }
+                        }
+                        None => {
+                            self.inline_text();
+                            Vec::new()
+                        }
+                    };
+                    Brace::Tag(read)
+                }
+                None => {
+                    self.advance(2);
+                    Brace::Tag(Vec::new())
+                }
+            },
+            _ => {
+                self.advance(1);
+                Brace::Unmatched
+            }
+        })
+    }
+
     fn step(&mut self, phase: Phase) -> Result<Step, M::Failure> {
         let Some(&c) = self.buf.get(self.bp) else {
             return Ok(match phase {
@@ -954,117 +1057,13 @@ impl<M: Markup> Parser<'_, M> {
                 self.advance(1);
                 Step::Read(phase, Vec::new())
             }
-            OPEN_BRACE => {
-                self.newline = false;
-                let buf = self.buf;
-                let brace = match buf.get(self.bp + 1..).unwrap_or_default() {
-                    [AT, AT, ..] => {
-                        self.advance(3);
-                        Brace::Unmatched
-                    }
-                    [AT, rest @ ..] => match tag_name(rest) {
-                        Some(name) => {
-                            self.advance(2 + name.len());
-                            let read = match READERS
-                                .iter()
-                                .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
-                            {
-                                Some((_, reader)) => {
-                                    self.skip_whitespace();
-                                    match reader {
-                                        Reader::Content => {
-                                            self.content(Phase::Inline(NonZeroUsize::MIN))?
-                                        }
-                                        Reader::Snippet => {
-                                            self.snippet();
-                                            Vec::new()
-                                        }
-                                        Reader::SystemProperty => {
-                                            self.system_property();
-                                            Vec::new()
-                                        }
-                                        Reader::Index => self.index()?,
-                                        Reader::Link => match self.reference(Members::Optional) {
-                                            Ok(reference) => {
-                                                self.skip_whitespace();
-                                                let label =
-                                                    self.content(Phase::Inline(NonZeroUsize::MIN))?;
-                                                reference.into_iter().chain(label).collect()
-                                            }
-                                            Err(Invalid) => Vec::new(),
-                                        },
-                                        Reader::InheritDoc => {
-                                            match self.reference(Members::Disallowed) {
-                                                Ok(reference) => {
-                                                    self.skip_whitespace();
-                                                    match self.buf.get(self.bp) {
-                                                        Some(&CLOSE_BRACE) => {
-                                                            self.advance(1);
-                                                            reference.into_iter().collect()
-                                                        }
-                                                        _ => {
-                                                            self.inline_text();
-                                                            Vec::new()
-                                                        }
-                                                    }
-                                                }
-                                                Err(Invalid) => Vec::new(),
-                                            }
-                                        }
-                                        Reader::Value => {
-                                            match self.buf.get(self.bp) {
-                                                Some(&PERCENT) => {
-                                                    self.inline_word();
-                                                    self.skip_whitespace();
-                                                }
-                                                Some(&QUOTE) => {
-                                                    self.quoted_string();
-                                                    self.skip_whitespace();
-                                                }
-                                                _ => {}
-                                            }
-                                            match self.reference(Members::Required) {
-                                                Ok(reference) => {
-                                                    self.skip_whitespace();
-                                                    let after = buf.get(self.bp);
-                                                    self.advance(1);
-                                                    match after {
-                                                        Some(&CLOSE_BRACE) => {
-                                                            reference.into_iter().collect()
-                                                        }
-                                                        _ => Vec::new(),
-                                                    }
-                                                }
-                                                Err(Invalid) => Vec::new(),
-                                            }
-                                        }
-                                    }
-                                }
-                                None => {
-                                    self.inline_text();
-                                    Vec::new()
-                                }
-                            };
-                            Brace::Tag(read)
-                        }
-                        None => {
-                            self.advance(2);
-                            Brace::Tag(Vec::new())
-                        }
-                    },
-                    _ => {
-                        self.advance(1);
-                        Brace::Unmatched
-                    }
-                };
-                match (brace, phase) {
-                    (Brace::Unmatched, Phase::Inline(depth)) => {
-                        Step::Read(Phase::Inline(depth.saturating_add(1)), Vec::new())
-                    }
-                    (Brace::Unmatched, Phase::Body) => Step::Read(phase, Vec::new()),
-                    (Brace::Tag(read), _) => Step::Read(phase, read),
+            OPEN_BRACE => match (self.brace()?, phase) {
+                (Brace::Unmatched, Phase::Inline(depth)) => {
+                    Step::Read(Phase::Inline(depth.saturating_add(1)), Vec::new())
                 }
-            }
+                (Brace::Unmatched, Phase::Body) => Step::Read(phase, Vec::new()),
+                (Brace::Tag(read), _) => Step::Read(phase, read),
+            },
             CLOSE_BRACE => {
                 self.newline = false;
                 self.advance(1);
