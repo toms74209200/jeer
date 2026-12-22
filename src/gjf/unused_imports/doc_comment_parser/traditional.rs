@@ -1,6 +1,6 @@
 use super::{
     Alphabet, Brace, GREATER, HYPHEN, Identifier, JAVA_WHITESPACE, LESS, Markup, OPEN_BRACE,
-    Parser, Phase, Pre, SLASH, Signature, Step, UNQUOTED_ENDS, Value, identifier,
+    Parser, Phase, Pre, Run, SLASH, Signature, Step, Tree, UNQUOTED_ENDS, Value, identifier,
 };
 use std::convert::Infallible;
 
@@ -28,8 +28,8 @@ struct Html {
 impl Markup for Html {
     type Failure = Infallible;
 
-    fn line_start(_: &mut Parser<Self>) -> Result<(), Infallible> {
-        Ok(())
+    fn line_start(_: &mut Parser<Self>) -> Result<Run, Infallible> {
+        Ok(Run::Empty)
     }
 
     fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Infallible> {
@@ -41,14 +41,18 @@ impl Markup for Html {
             _ => {
                 parser.newline = false;
                 parser.advance(1);
-                Ok(Step::Read(phase, Vec::new()))
+                Ok(Step::Text(phase, Run::Text))
             }
         }
+    }
+
+    fn transform(_: &[Tree]) -> Result<(), Infallible> {
+        Ok(())
     }
 }
 
 impl Parser<'_, Html> {
-    fn attributes(&mut self) -> Result<Vec<Signature>, Infallible> {
+    fn attributes(&mut self) -> Result<Vec<Tree>, Infallible> {
         let mut read = Vec::new();
         while let Some(value) = self.attribute() {
             while let Some(&c) = self.buf.get(self.bp)
@@ -79,7 +83,7 @@ impl Parser<'_, Html> {
         Ok(read)
     }
 
-    fn html(&mut self) -> Result<Vec<Signature>, Infallible> {
+    fn html(&mut self) -> Result<Vec<Tree>, Infallible> {
         let name = |text: &[u16]| {
             let length = text
                 .iter()
@@ -243,7 +247,8 @@ mod tests {
 
     #[test]
     fn when_parse_with_each_tag_then_returns_the_names_of_its_accepted_signatures() {
-        let cases: [(&str, &[&str]); 19] = [
+        let cases: [(&str, &[&str]); 20] = [
+            ("/** x\n * @serialField x B */", &["B"]),
             ("/** {@linkplain B label} */", &["B"]),
             ("/** {@link #a(@B int)} */", &[]),
             ("/** {@value B#X x} */", &[]),

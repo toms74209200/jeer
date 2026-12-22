@@ -64,13 +64,13 @@ const UNQUOTED_ENDS: [u16; 10] = [
 ];
 
 enum Tail {
-    Description(Option<Signature>),
+    Description(Option<Tree>),
     Erroneous,
-    Tags(Option<Signature>),
+    Tags(Vec<Tree>),
 }
 
 enum Brace {
-    Tag(Vec<Signature>),
+    Tag(Vec<Tree>),
     Unmatched,
 }
 
@@ -224,9 +224,24 @@ enum Pre {
     Closed,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Run {
+    Empty,
+    Blank,
+    Text,
+}
+
+#[derive(PartialEq, Eq)]
+enum Tree {
+    Text,
+    Reference(Signature),
+    UndescribedSerialField,
+}
+
 enum Step {
-    Read(Phase, Vec<Signature>),
-    Element(Phase, Vec<Signature>, Pre),
+    Text(Phase, Run),
+    Tree(Phase, Vec<Tree>),
+    Element(Phase, Vec<Tree>, Pre),
     Closed,
     Unterminated,
 }
@@ -247,6 +262,7 @@ impl IntoIterator for Signature {
 pub enum Thrown {
     OutOfBounds { begin: usize, length: usize },
     Endless,
+    NullDescription,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -345,9 +361,11 @@ enum Code {
 trait Markup: Sized {
     type Failure;
 
-    fn line_start(parser: &mut Parser<Self>) -> Result<(), Self::Failure>;
+    fn line_start(parser: &mut Parser<Self>) -> Result<Run, Self::Failure>;
 
     fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Self::Failure>;
+
+    fn transform(trees: &[Tree]) -> Result<(), Self::Failure>;
 }
 
 struct Markdown {
@@ -373,8 +391,16 @@ impl<'a, M: Markup> Parser<'a, M> {
         };
         let body = parser.content(Phase::Body)?;
         let tags = std::iter::from_fn(|| parser.block_tag().transpose())
-            .collect::<Result<Vec<Vec<Signature>>, M::Failure>>()?;
-        Ok(body.into_iter().chain(tags.into_iter().flatten()).collect())
+            .collect::<Result<Vec<Vec<Tree>>, M::Failure>>()?;
+        let trees: Vec<Tree> = body.into_iter().chain(tags.into_iter().flatten()).collect();
+        M::transform(&trees)?;
+        Ok(trees
+            .into_iter()
+            .filter_map(|tree| match tree {
+                Tree::Reference(signature) => Some(signature),
+                Tree::Text | Tree::UndescribedSerialField => None,
+            })
+            .collect())
     }
 
     fn advance(&mut self, by: usize) {
@@ -545,7 +571,8 @@ impl<'a> Parser<'a, Markdown> {
 impl Markup for Markdown {
     type Failure = Thrown;
 
-    fn line_start(parser: &mut Parser<Self>) -> Result<(), Thrown> {
+    fn line_start(parser: &mut Parser<Self>) -> Result<Run, Thrown> {
+        let start = parser.bp;
         parser.update()?;
         if parser.markup.leaf == Leaf::IndentedCode {
             let rest = parser.buf.get(parser.bp..).unwrap_or_default();
@@ -554,8 +581,12 @@ impl Markup for Markdown {
                     .position(|&c| c == NEWLINE)
                     .unwrap_or(rest.len()),
             );
+            return Ok(Run::Text);
         }
-        Ok(())
+        Ok(match parser.bp == start {
+            true => Run::Empty,
+            false => Run::Blank,
+        })
     }
 
     fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Thrown> {
@@ -583,7 +614,14 @@ impl Markup for Markdown {
                 parser.advance(1);
             }
         }
-        Ok(Step::Read(phase, Vec::new()))
+        Ok(Step::Text(phase, Run::Text))
+    }
+
+    fn transform(trees: &[Tree]) -> Result<(), Thrown> {
+        match trees.contains(&Tree::Text) && trees.contains(&Tree::UndescribedSerialField) {
+            true => Err(Thrown::NullDescription),
+            false => Ok(()),
+        }
     }
 }
 
@@ -762,7 +800,7 @@ impl<M: Markup> Parser<'_, M> {
         }
     }
 
-    fn reference(&mut self, members: Members) -> Result<Option<Signature>, Invalid> {
+    fn reference(&mut self, members: Members) -> Result<Option<Tree>, Invalid> {
         let buf = self.buf;
         let rest = buf.get(self.bp..).unwrap_or_default();
         if rest.first() == Some(&CLOSE_BRACE) {
@@ -794,7 +832,7 @@ impl<M: Markup> Parser<'_, M> {
         if depth > 0 {
             return Err(Invalid);
         }
-        split(rest.split_at(stop).0, members).map(Some)
+        split(rest.split_at(stop).0, members).map(|signature| Some(Tree::Reference(signature)))
     }
 
     fn java_identifier(&mut self) -> Word {
@@ -814,7 +852,7 @@ impl<M: Markup> Parser<'_, M> {
         }
     }
 
-    fn index(&mut self) -> Result<Vec<Signature>, M::Failure> {
+    fn index(&mut self) -> Result<Vec<Tree>, M::Failure> {
         let term = match self.buf.get(self.bp) {
             None | Some(&CLOSE_BRACE) => Word::Missing,
             Some(&QUOTE) => self.quoted_string(),
@@ -835,7 +873,7 @@ impl<M: Markup> Parser<'_, M> {
         }
     }
 
-    fn block_tag(&mut self) -> Result<Option<Vec<Signature>>, M::Failure> {
+    fn block_tag(&mut self) -> Result<Option<Vec<Tree>>, M::Failure> {
         if self.buf.get(self.bp) != Some(&AT) {
             return Ok(None);
         }
@@ -863,7 +901,7 @@ impl<M: Markup> Parser<'_, M> {
                         Word::Read => {
                             self.skip_whitespace();
                             match self.buf.get(self.bp) {
-                                Some(&AT) | None => Tail::Tags(None),
+                                Some(&AT) | None => Tail::Tags(Vec::new()),
                                 Some(_) => Tail::Erroneous,
                             }
                         }
@@ -925,13 +963,18 @@ impl<M: Markup> Parser<'_, M> {
                             self.skip_whitespace();
                             Tail::Description(reference)
                         }
-                        Ok(reference) => Tail::Tags(reference),
+                        Ok(reference) => Tail::Tags(
+                            reference
+                                .into_iter()
+                                .chain([Tree::UndescribedSerialField])
+                                .collect(),
+                        ),
                         Err(Invalid) => Tail::Erroneous,
                     }
                 }
                 Word::Missing => Tail::Erroneous,
             },
-            Some(Some((_, Block::InlineOnly))) => Tail::Tags(None),
+            Some(Some((_, Block::InlineOnly))) => Tail::Tags(Vec::new()),
             Some(None) => Tail::Description(None),
             None => Tail::Erroneous,
         };
@@ -946,43 +989,52 @@ impl<M: Markup> Parser<'_, M> {
                 self.content(Phase::Body)?;
                 Ok(Some(Vec::new()))
             }
-            Tail::Tags(reference) => Ok(Some(reference.into_iter().collect())),
+            Tail::Tags(trees) => Ok(Some(trees)),
         }
     }
 
-    fn content(&mut self, phase: Phase) -> Result<Vec<Signature>, M::Failure> {
-        M::line_start(self)?;
-        let (outer, read) =
-            std::iter::successors(Some(Ok(Step::Read(phase, Vec::new()))), |step| match step {
-                Ok(Step::Read(phase, _) | Step::Element(phase, _, _)) => Some(self.step(*phase)),
-                Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
-            })
-            .try_fold(
-                (None::<Vec<Signature>>, Vec::new()),
-                |(outer, mut read), step| {
-                    Ok(match step? {
-                        Step::Read(_, tag) => {
-                            read.extend(tag);
-                            (outer, read)
-                        }
-                        Step::Element(_, attributes, pre) => {
-                            read.extend(attributes);
-                            match (pre, outer) {
-                                (Pre::Open, None) => (Some(read), Vec::new()),
-                                (Pre::Closed, Some(mut outer)) => {
-                                    outer.append(&mut read);
-                                    (None, outer)
-                                }
-                                (Pre::Open, outer @ Some(_)) | (Pre::Closed, outer @ None) => {
-                                    (outer, read)
-                                }
+    fn content(&mut self, phase: Phase) -> Result<Vec<Tree>, M::Failure> {
+        let start = Step::Text(phase, M::line_start(self)?);
+        let flushed = |run: Run| (run != Run::Empty).then_some(Tree::Text);
+        let (outer, read, _) = std::iter::successors(Some(Ok(start)), |step| match step {
+            Ok(Step::Text(phase, _) | Step::Tree(phase, _) | Step::Element(phase, _, _)) => {
+                Some(self.step(*phase))
+            }
+            Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
+        })
+        .try_fold(
+            (None::<Vec<Tree>>, Vec::new(), Run::Empty),
+            |(outer, mut read, run), step| {
+                Ok(match step? {
+                    Step::Text(_, next) => (outer, read, run.max(next)),
+                    Step::Tree(_, trees) => {
+                        read.extend(flushed(run).into_iter().chain(trees));
+                        (outer, read, Run::Empty)
+                    }
+                    Step::Element(_, attributes, pre) => {
+                        read.extend(attributes);
+                        match (pre, outer) {
+                            (Pre::Open, None) => (Some(read), Vec::new(), run),
+                            (Pre::Closed, Some(mut outer)) => {
+                                outer.append(&mut read);
+                                (None, outer, run)
+                            }
+                            (Pre::Open, outer @ Some(_)) | (Pre::Closed, outer @ None) => {
+                                (outer, read, run)
                             }
                         }
-                        Step::Closed => (outer, read),
-                        Step::Unterminated => (None, Vec::new()),
-                    })
-                },
-            )?;
+                    }
+                    Step::Closed => {
+                        read.extend(match (phase, run) {
+                            (Phase::Body, Run::Blank) => None,
+                            (Phase::Body | Phase::Inline(_), run) => flushed(run),
+                        });
+                        (outer, read, Run::Empty)
+                    }
+                    Step::Unterminated => (None, Vec::new(), Run::Empty),
+                })
+            },
+        )?;
         Ok(match phase {
             Phase::Body => outer.into_iter().flatten().chain(read).collect(),
             Phase::Inline(_) => read,
@@ -1102,19 +1154,18 @@ impl<M: Markup> Parser<'_, M> {
         Ok(match c {
             NEWLINE => {
                 self.advance(1);
-                M::line_start(self)?;
-                Step::Read(phase, Vec::new())
+                Step::Text(phase, M::line_start(self)?.max(Run::Blank))
             }
             SPACE | TAB => {
                 self.advance(1);
-                Step::Read(phase, Vec::new())
+                Step::Text(phase, Run::Blank)
             }
             OPEN_BRACE => match (self.brace()?, phase) {
                 (Brace::Unmatched, Phase::Inline(depth)) => {
-                    Step::Read(Phase::Inline(depth.saturating_add(1)), Vec::new())
+                    Step::Text(Phase::Inline(depth.saturating_add(1)), Run::Text)
                 }
-                (Brace::Unmatched, Phase::Body) => Step::Read(phase, Vec::new()),
-                (Brace::Tag(read), _) => Step::Read(phase, read),
+                (Brace::Unmatched, Phase::Body) => Step::Text(phase, Run::Text),
+                (Brace::Tag(read), _) => Step::Tree(phase, read),
             },
             CLOSE_BRACE => {
                 self.newline = false;
@@ -1122,23 +1173,28 @@ impl<M: Markup> Parser<'_, M> {
                 match phase {
                     Phase::Inline(depth) => NonZeroUsize::new(depth.get() - 1)
                         .map_or(Step::Closed, |depth| {
-                            Step::Read(Phase::Inline(depth), Vec::new())
+                            Step::Text(Phase::Inline(depth), Run::Text)
                         }),
-                    Phase::Body => Step::Read(phase, Vec::new()),
+                    Phase::Body => Step::Text(phase, Run::Text),
                 }
             }
-            AT => match (self.newline, self.buf.get(self.bp + 1), phase) {
-                (true, Some(&(AT | STAR)), _) => {
+            AT => match (
+                self.newline,
+                self.buf.get(self.bp + 1),
+                self.buf.get(..self.bp).and_then(<[u16]>::last),
+                phase,
+            ) {
+                (true, Some(&(AT | STAR)), _, _) | (false, Some(&SLASH), Some(&STAR), _) => {
                     self.advance(1);
                     self.newline = false;
                     self.advance(1);
-                    Step::Read(phase, Vec::new())
+                    Step::Tree(phase, Vec::new())
                 }
-                (true, _, Phase::Body) => Step::Closed,
-                (false, _, _) | (true, _, Phase::Inline(_)) => {
+                (true, _, _, Phase::Body) => Step::Closed,
+                (false, _, _, _) | (true, _, _, Phase::Inline(_)) => {
                     self.newline = false;
                     self.advance(1);
-                    Step::Read(phase, Vec::new())
+                    Step::Text(phase, Run::Text)
                 }
             },
             c => M::character(self, c, phase)?,
@@ -2183,6 +2239,85 @@ mod tests {
         ];
         for (lines, expected) in cases {
             let parsed = parse(lines).map(drop);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_text_before_an_undescribed_serial_field_then_returns_whether_a_text_node_is_read()
+     {
+        let thrown = Err(Thrown::NullDescription);
+        let cases: [(&[&str], Result<(), Thrown>); 41] = [
+            (&[], Ok(())),
+            (&["a"], thrown.clone()),
+            (&["\\ab"], thrown.clone()),
+            (&["`"], thrown.clone()),
+            (&["{"], thrown.clone()),
+            (&["}"], thrown.clone()),
+            (&["> "], thrown.clone()),
+            (&["+ "], Ok(())),
+            (&["- {@link B}"], thrown.clone()),
+            (&["- @*"], thrown.clone()),
+            (&["    a"], thrown.clone()),
+            (&["{@link B}"], Ok(())),
+            (&["{@link B} "], Ok(())),
+            (&["{@link B}a"], thrown.clone()),
+            (&["{@link B}@"], thrown.clone()),
+            (&["{@link B}{@link C}"], Ok(())),
+            (&["{@link B} {@link C}"], thrown.clone()),
+            (&["{@link B}\t{@link C}"], thrown.clone()),
+            (&["{@link B}", "{@link C}"], thrown.clone()),
+            (&["{@link B}", "", "    a"], thrown.clone()),
+            (&["{@link B c}"], thrown.clone()),
+            (&["{@link B - }"], thrown.clone()),
+            (&["{@link B#1}"], thrown.clone()),
+            (&["{@summary }"], Ok(())),
+            (&["{@summary {@link B}}"], Ok(())),
+            (&["{@summary {@link B} }"], thrown.clone()),
+            (&["{@summary {}}"], thrown.clone()),
+            (&["{@summary", "@}"], thrown.clone()),
+            (&["{@index a}"], Ok(())),
+            (&["{@index a b}"], thrown.clone()),
+            (&["{@code a}"], Ok(())),
+            (&["@@"], Ok(())),
+            (&["@*"], Ok(())),
+            (&["@*@/"], Ok(())),
+            (&["@*@a"], thrown.clone()),
+            (&["@@@/"], thrown.clone()),
+            (&["@param a"], Ok(())),
+            (&["@param a b"], thrown.clone()),
+            (&["@param 1 b"], Ok(())),
+            (&["@see \"a\""], Ok(())),
+            (&["@see <a>"], thrown.clone()),
+        ];
+        for (lines, expected) in cases {
+            let lines = [lines, &["@serialField x B"]].concat();
+
+            let parsed = parse(&lines).map(drop);
+
+            assert_eq!(parsed, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_serial_field_after_text_then_returns_whether_its_description_is_read() {
+        let thrown = Err(Thrown::NullDescription);
+        let cases: [(&[&str], Result<(), Thrown>); 9] = [
+            (&["@serialField x B"], thrown.clone()),
+            (&["@serialField x }"], thrown.clone()),
+            (&["@serialField x B}"], thrown.clone()),
+            (&["@serialField x B d"], Ok(())),
+            (&["@serialField x B "], Ok(())),
+            (&["@serialField x B", ""], Ok(())),
+            (&["@serialField x"], Ok(())),
+            (&["@serialField 1 B"], Ok(())),
+            (&["@serialField x B#a"], Ok(())),
+        ];
+        for (lines, expected) in cases {
+            let lines = [&["Text.", ""], lines].concat();
+
+            let parsed = parse(&lines).map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
