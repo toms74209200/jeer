@@ -23,7 +23,7 @@ root=$(git rev-parse --show-toplevel)
 small=$?
 coverage=0
 if [ $small -eq 0 ] || [ -f "$tree/out/small.lcov" ]; then
-	(cd "$tree" && scripts/check-diff-coverage.sh --lcov out/small.lcov)
+	(cd "$tree" && scripts/check-diff-coverage.sh out/small.lcov)
 	coverage=$?
 fi
 [ $small -eq 0 ] && [ $coverage -eq 0 ] && exit 0

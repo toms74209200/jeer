@@ -5,19 +5,10 @@ root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 base=$(git merge-base HEAD origin/master 2>/dev/null || git merge-base HEAD master) || exit 2
 mkdir -p out || exit 2
-# --lcov <file> judges the coverage a run of scripts/test-small.sh on this tree already wrote, instead of running it
-lcov=out/small.lcov
-case "$#:${1:-}" in
-0:) ;;
-2:--lcov) lcov=$2 ;;
-*) echo "usage: check-diff-coverage.sh [--lcov <file>]" >&2; exit 2 ;;
-esac
+# judges the coverage a run of scripts/test-small.sh on this tree wrote
+[ $# -eq 1 ] || { echo "usage: check-diff-coverage.sh <lcov>" >&2; exit 2; }
+lcov=$1
 [ -n "${SMALL_LOCKED:-}" ] || exec env SMALL_LOCKED=1 flock out/small.lock "$0" "$@"
-if [ $# -eq 0 ]; then
-	scripts/test-small.sh >out/diff-coverage-small.log 2>&1
-	status=$?
-	[ $status -eq 0 ] || { tail -n 20 out/diff-coverage-small.log; exit $status; }
-fi
 [ -f "$lcov" ] || { echo "check-diff-coverage: no coverage at $lcov" >&2; exit 2; }
 untracked=$(git ls-files --others --exclude-standard -- 'src/*.rs') || exit 2
 git diff -U0 --no-renames "$base" -- 'src/*.rs' >out/diff-coverage.diff || exit 2

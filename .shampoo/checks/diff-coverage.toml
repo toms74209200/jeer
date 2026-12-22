@@ -1,2 +1,0 @@
-command = "scripts/brief.sh scripts/check-diff-coverage.sh"
-size = "small"
