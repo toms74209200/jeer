@@ -4109,16 +4109,18 @@ mod tests {
 
     #[test]
     fn when_settle_with_each_result_then_returns_the_text_or_its_rejection() {
-        let refusal = || Located {
-            line_column: Some(LineColumn { line: 1, column: 2 }),
-            message: "m".to_owned(),
-        };
         let cases = [
             (Ok("formatted".to_owned()), Ok("formatted".to_owned())),
             (Err(Refused::Deferred), Ok("source".to_owned())),
             (
-                Err(Refused::Rejected(refusal())),
-                Err(Rejection::from(refusal())),
+                Err(Refused::Rejected(Located {
+                    line_column: Some(LineColumn { line: 1, column: 2 }),
+                    message: "m".to_owned(),
+                })),
+                Err(Rejection {
+                    position: Position::Placed(Some(LineColumn { line: 1, column: 2 })),
+                    message: "m".to_owned(),
+                }),
             ),
         ];
         for (result, expected) in cases {
