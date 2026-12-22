@@ -1,4 +1,4 @@
-rule = "The binary reads stdin, writes stdout and stderr, and reports a failing write with exit 3 through the io context. Through the files context it reports each file, walks directories, writes back only what changed and reports a failing write. A large fill doc formats in linear time."
+rule = "The binary reads stdin, writes stdout and stderr, and reports a failing write with exit 3 through the io context. Through the files context it reports each file, walks directories, takes the changed files from git, writes back only what changed and reports a failing write. A large fill doc formats in linear time."
 check = "io"
 transitions = ["task", "pr"]
 paths = ["scripts/brief.sh", "src/main.rs", "src/io.rs", "src/io/**", "src/cli.rs", "src/cli/**", "src/files.rs", "src/files/**", "src/gjf/doc.rs", "scripts/test-io.sh"]
