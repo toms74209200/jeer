@@ -554,8 +554,8 @@ impl<'a> Visitor<'a> {
                     Ok(positions) => Marked::Javadoc { text, positions },
                     Err(crate::gjf::javadoc::markdown::Refused::Unsupported) => Marked::Unsupported,
                     Err(crate::gjf::javadoc::markdown::Refused::UnverifiedMarker) => {
-                        return Err(Unformatted::RejectedAt(crate::pipeline::Rejection {
-                            position: crate::pipeline::Position::Placed(None),
+                        return Err(Unformatted::RejectedAt(crate::pipeline::Located {
+                            line_column: None,
                             message: "com.google.common.base.VerifyException (...)".to_owned(),
                         }));
                     }
