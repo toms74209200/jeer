@@ -71,6 +71,8 @@ pub fn parse(path: &Path, read: std::io::Result<Vec<u8>>) -> Result<Spotless, Ou
         steps: Vec::new(),
     };
     let spotless = text
+        .strip_prefix('\u{feff}')
+        .unwrap_or(&text)
         .lines()
         .map(str::trim)
         .enumerate()
@@ -94,7 +96,10 @@ pub fn parse(path: &Path, read: std::io::Result<Vec<u8>>) -> Result<Spotless, Ou
                 }),
                 Err(error) => Err(error),
             }
-            .map_err(|error| invalid(format!("line {}: {error}", index + 1)))
+            .map_err(|error| {
+                let shown = error.replace('\u{feff}', "\\u{feff}");
+                invalid(format!("line {}: {shown}", index + 1))
+            })
         })?;
     match spotless.steps.is_empty() {
         true => Err(invalid("no step to run".to_owned())),
@@ -255,7 +260,8 @@ mod tests {
     }
 
     #[test]
-    fn when_parse_with_blank_lines_comments_or_a_fence_then_returns_the_fence_around_every_step() {
+    fn when_parse_with_a_leading_bom_blank_lines_comments_or_a_fence_then_returns_the_fence_around_every_step()
+     {
         let cases = [
             ("endWithNewline()", Fence::Unfenced),
             (
@@ -264,6 +270,7 @@ mod tests {
             ),
             ("//\r\nendWithNewline()\r\n", Fence::Unfenced),
             ("toggleOffOn()\nendWithNewline()\n", Fence::ToggleOffOn),
+            ("\u{feff}endWithNewline()\n", Fence::Unfenced),
             ("endWithNewline()\ntoggleOffOn()\n", Fence::ToggleOffOn),
             (
                 "toggleOffOn()\nendWithNewline()\ntoggleOffOn()\n",
@@ -313,6 +320,27 @@ mod tests {
                 Ok(b"/* steps */\nimportOrder()\n".to_vec()),
                 Outcome::Usage(
                     "jeer: invalid configuration a/steps: line 1: unsupported step or setting: /* steps */\n"
+                        .to_owned(),
+                ),
+            ),
+            (
+                Ok("\u{feff}\u{feff}importOrder()\n".as_bytes().to_vec()),
+                Outcome::Usage(
+                    "jeer: invalid configuration a/steps: line 1: unsupported step or setting: \\u{feff}importOrder()\n"
+                        .to_owned(),
+                ),
+            ),
+            (
+                Ok("importOrder()\n\u{feff}endWithNewline()\n".as_bytes().to_vec()),
+                Outcome::Usage(
+                    "jeer: invalid configuration a/steps: line 2: unsupported step or setting: \\u{feff}endWithNewline()\n"
+                        .to_owned(),
+                ),
+            ),
+            (
+                Ok("importOrder()\u{feff}\n".as_bytes().to_vec()),
+                Outcome::Usage(
+                    "jeer: invalid configuration a/steps: line 1: unexpected text after the call: \\u{feff}\n"
                         .to_owned(),
                 ),
             ),
