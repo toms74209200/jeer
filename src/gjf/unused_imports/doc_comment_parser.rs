@@ -323,16 +323,28 @@ enum Code {
     Unclosed,
 }
 
-struct Parser<'a> {
-    buf: &'a [u16],
-    bp: usize,
-    newline: bool,
+trait Markup: Sized {
+    type Failure;
+
+    fn line_start(parser: &mut Parser<Self>) -> Result<(), Self::Failure>;
+
+    fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Self::Failure>;
+}
+
+struct Markdown {
     containers: Vec<Container>,
     leaf: Leaf,
     block: usize,
 }
 
-impl<'a> Parser<'a> {
+struct Parser<'a, M> {
+    buf: &'a [u16],
+    bp: usize,
+    newline: bool,
+    markup: M,
+}
+
+impl<M: Markup> Parser<'_, M> {
     fn advance(&mut self, by: usize) {
         let end = (self.bp + by).min(self.buf.len());
         let entered = self
@@ -352,7 +364,9 @@ impl<'a> Parser<'a> {
             _ => indent + 1,
         })
     }
+}
 
+impl<'a> Parser<'a, Markdown> {
     fn run(&mut self, term: u16) -> usize {
         let count = self
             .buf
@@ -366,7 +380,7 @@ impl<'a> Parser<'a> {
     }
 
     fn update(&mut self) -> Result<(), Thrown> {
-        let previous = self.leaf;
+        let previous = self.markup.leaf;
         let indent = self.indent(0);
         let buf = self.buf;
         let line = buf
@@ -392,12 +406,12 @@ impl<'a> Parser<'a> {
                 length: line.len(),
             })
         };
-        let code_indent = self.containers.last().map_or(0, |last| last.indent) + 4;
-        match self.containers.get(index).copied() {
+        let code_indent = self.markup.containers.last().map_or(0, |last| last.indent) + 4;
+        match self.markup.containers.get(index).copied() {
             None if previous == Leaf::FencedCode => Ok(()),
             None if indent >= code_indent && previous != Leaf::Paragraph => {
-                self.block += usize::from(previous != Leaf::IndentedCode);
-                self.leaf = Leaf::IndentedCode;
+                self.markup.block += usize::from(previous != Leaf::IndentedCode);
+                self.markup.leaf = Leaf::IndentedCode;
                 Ok(())
             }
             None => match kind(peek)? {
@@ -411,33 +425,33 @@ impl<'a> Parser<'a> {
                         .ok_or(Thrown::Endless)?;
                     self.advance(marker);
                     let item = self.indent(indent + marker);
-                    self.containers.push(Container {
+                    self.markup.containers.push(Container {
                         kind: ContainerKind::ListItem,
                         indent: item,
                     });
-                    self.block += 1;
+                    self.markup.block += 1;
                     self.examine(previous, indent, line, item - indent, index + 1)
                 }
                 Line::Quote => {
-                    self.containers.push(Container {
+                    self.markup.containers.push(Container {
                         kind: ContainerKind::Quote,
                         indent: indent + 1,
                     });
-                    self.block += 1;
+                    self.markup.block += 1;
                     self.examine(previous, indent, line, peek + 1, index + 1)
                 }
                 Line::Other => {
-                    self.leaf = Leaf::Paragraph;
+                    self.markup.leaf = Leaf::Paragraph;
                     Ok(())
                 }
                 Line::Blank | Line::Break => {
-                    self.leaf = Leaf::Absent;
-                    self.block += 1;
+                    self.markup.leaf = Leaf::Absent;
+                    self.markup.block += 1;
                     Ok(())
                 }
                 Line::Fence => {
-                    self.leaf = Leaf::FencedCode;
-                    self.block += 1;
+                    self.markup.leaf = Leaf::FencedCode;
+                    self.markup.block += 1;
                     Ok(())
                 }
             },
@@ -454,8 +468,8 @@ impl<'a> Parser<'a> {
                 }
                 (_, Line::Other) if previous == Leaf::Paragraph => Ok(()),
                 _ => {
-                    self.containers.truncate(index);
-                    self.block += 1;
+                    self.markup.containers.truncate(index);
+                    self.markup.block += 1;
                     self.examine(previous, indent, line, peek, index)
                 }
             },
@@ -464,23 +478,23 @@ impl<'a> Parser<'a> {
 
     fn skip_code(&mut self, term: u16) -> Result<Code, Thrown> {
         let count = self.run(term);
-        let fenced = self.leaf == Leaf::FencedCode;
-        let block = self.block;
+        let fenced = self.markup.leaf == Leaf::FencedCode;
+        let block = self.markup.block;
         while let Some(&c) = self.buf.get(self.bp) {
             match c {
                 NEWLINE => {
                     self.advance(1);
                     self.update()?;
                     match fenced {
-                        true if (self.leaf == Leaf::FencedCode
+                        true if (self.markup.leaf == Leaf::FencedCode
                             && self.buf.get(self.bp) == Some(&term)
                             && self.run(term) >= count)
-                            || self.block != block =>
+                            || self.markup.block != block =>
                         {
-                            self.leaf = Leaf::Absent;
+                            self.markup.leaf = Leaf::Absent;
                             return Ok(Code::Closed);
                         }
-                        false if self.block != block => return Ok(Code::Unclosed),
+                        false if self.markup.block != block => return Ok(Code::Unclosed),
                         true | false => {}
                     }
                 }
@@ -494,12 +508,16 @@ impl<'a> Parser<'a> {
         }
         Ok(Code::Unclosed)
     }
+}
 
-    fn line_start(&mut self) -> Result<(), Thrown> {
-        self.update()?;
-        if self.leaf == Leaf::IndentedCode {
-            let rest = self.buf.get(self.bp..).unwrap_or_default();
-            self.advance(
+impl Markup for Markdown {
+    type Failure = Thrown;
+
+    fn line_start(parser: &mut Parser<Self>) -> Result<(), Thrown> {
+        parser.update()?;
+        if parser.markup.leaf == Leaf::IndentedCode {
+            let rest = parser.buf.get(parser.bp..).unwrap_or_default();
+            parser.advance(
                 rest.iter()
                     .position(|&c| c == NEWLINE)
                     .unwrap_or(rest.len()),
@@ -508,6 +526,36 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Thrown> {
+        match c {
+            BACKSLASH => {
+                parser.advance(2);
+                parser.newline = false;
+                parser.advance(1);
+            }
+            BACKTICK | TILDE if c == BACKTICK || parser.markup.leaf == Leaf::FencedCode => {
+                parser.newline = false;
+                let fenced = parser.markup.leaf == Leaf::FencedCode;
+                let start = parser.bp;
+                match (parser.skip_code(c)?, fenced) {
+                    (Code::Unclosed, false) => {
+                        parser.bp = start;
+                        parser.newline = false;
+                        parser.advance(1);
+                    }
+                    (Code::Closed, _) | (Code::Unclosed, true) => {}
+                }
+            }
+            _ => {
+                parser.newline = false;
+                parser.advance(1);
+            }
+        }
+        Ok(Step::Read(phase, Vec::new()))
+    }
+}
+
+impl<M: Markup> Parser<'_, M> {
     fn inline_text(&mut self) {
         let rest = self.buf.get(self.bp..).unwrap_or_default();
         let close = rest
@@ -737,7 +785,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn index(&mut self) -> Result<Vec<Signature>, Thrown> {
+    fn index(&mut self) -> Result<Vec<Signature>, M::Failure> {
         let term = match self.buf.get(self.bp) {
             None | Some(&CLOSE_BRACE) => Word::Missing,
             Some(&QUOTE) => self.quoted_string(),
@@ -758,7 +806,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn block_tag(&mut self) -> Result<Option<Vec<Signature>>, Thrown> {
+    fn block_tag(&mut self) -> Result<Option<Vec<Signature>>, M::Failure> {
         if self.buf.get(self.bp) != Some(&AT) {
             return Ok(None);
         }
@@ -873,8 +921,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn content(&mut self, phase: Phase) -> Result<Vec<Signature>, Thrown> {
-        self.line_start()?;
+    fn content(&mut self, phase: Phase) -> Result<Vec<Signature>, M::Failure> {
+        M::line_start(self)?;
         std::iter::successors(Some(Ok(Step::Read(phase, Vec::new()))), |step| match step {
             Ok(Step::Read(phase, _)) => Some(self.step(*phase)),
             Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
@@ -889,7 +937,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn step(&mut self, phase: Phase) -> Result<Step, Thrown> {
+    fn step(&mut self, phase: Phase) -> Result<Step, M::Failure> {
         let Some(&c) = self.buf.get(self.bp) else {
             return Ok(match phase {
                 Phase::Body => Step::Closed,
@@ -899,7 +947,7 @@ impl<'a> Parser<'a> {
         Ok(match c {
             NEWLINE => {
                 self.advance(1);
-                self.line_start()?;
+                M::line_start(self)?;
                 Step::Read(phase, Vec::new())
             }
             SPACE | TAB => {
@@ -1042,36 +1090,7 @@ impl<'a> Parser<'a> {
                     Step::Read(phase, Vec::new())
                 }
             },
-            BACKSLASH => {
-                self.advance(2);
-                self.newline = false;
-                self.advance(1);
-                Step::Read(phase, Vec::new())
-            }
-            TILDE if self.leaf != Leaf::FencedCode => {
-                self.newline = false;
-                self.advance(1);
-                Step::Read(phase, Vec::new())
-            }
-            BACKTICK | TILDE => {
-                self.newline = false;
-                let fenced = self.leaf == Leaf::FencedCode;
-                let start = self.bp;
-                match (self.skip_code(c)?, fenced) {
-                    (Code::Unclosed, false) => {
-                        self.bp = start;
-                        self.newline = false;
-                        self.advance(1);
-                    }
-                    (Code::Closed, _) | (Code::Unclosed, true) => {}
-                }
-                Step::Read(phase, Vec::new())
-            }
-            _ => {
-                self.newline = false;
-                self.advance(1);
-                Step::Read(phase, Vec::new())
-            }
+            c => M::character(self, c, phase)?,
         })
     }
 }
@@ -1095,9 +1114,11 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
         buf: &body,
         bp: 0,
         newline: true,
-        containers: Vec::new(),
-        leaf: Leaf::Absent,
-        block: 0,
+        markup: Markdown {
+            containers: Vec::new(),
+            leaf: Leaf::Absent,
+            block: 0,
+        },
     };
     let body = parser.content(Phase::Body)?;
     let tags = std::iter::from_fn(|| parser.block_tag().transpose())
