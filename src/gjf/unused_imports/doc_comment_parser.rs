@@ -238,6 +238,11 @@ enum Tree {
     UndescribedSerialField,
 }
 
+enum Parsed {
+    Transformable(Vec<Signature>),
+    Untransformable(Vec<Signature>),
+}
+
 enum Step {
     Text(Phase, Run),
     Tree(Phase, Vec<Tree>),
@@ -364,8 +369,6 @@ trait Markup: Sized {
     fn line_start(parser: &mut Parser<Self>) -> Result<Run, Self::Failure>;
 
     fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Self::Failure>;
-
-    fn transform(trees: &[Tree]) -> Result<(), Self::Failure>;
 }
 
 struct Markdown {
@@ -382,7 +385,7 @@ struct Parser<'a, M> {
 }
 
 impl<'a, M: Markup> Parser<'a, M> {
-    fn parse(buf: &'a [u16], markup: M) -> Result<Vec<Signature>, M::Failure> {
+    fn parse(buf: &'a [u16], markup: M) -> Result<Parsed, M::Failure> {
         let mut parser = Parser {
             buf,
             bp: 0,
@@ -393,14 +396,20 @@ impl<'a, M: Markup> Parser<'a, M> {
         let tags = std::iter::from_fn(|| parser.block_tag().transpose())
             .collect::<Result<Vec<Vec<Tree>>, M::Failure>>()?;
         let trees: Vec<Tree> = body.into_iter().chain(tags.into_iter().flatten()).collect();
-        M::transform(&trees)?;
-        Ok(trees
-            .into_iter()
-            .filter_map(|tree| match tree {
-                Tree::Reference(signature) => Some(signature),
-                Tree::Text | Tree::UndescribedSerialField => None,
-            })
-            .collect())
+        let parsed =
+            match trees.contains(&Tree::Text) && trees.contains(&Tree::UndescribedSerialField) {
+                true => Parsed::Untransformable,
+                false => Parsed::Transformable,
+            };
+        Ok(parsed(
+            trees
+                .into_iter()
+                .filter_map(|tree| match tree {
+                    Tree::Reference(signature) => Some(signature),
+                    Tree::Text | Tree::UndescribedSerialField => None,
+                })
+                .collect(),
+        ))
     }
 
     fn advance(&mut self, by: usize) {
@@ -615,13 +624,6 @@ impl Markup for Markdown {
             }
         }
         Ok(Step::Text(phase, Run::Text))
-    }
-
-    fn transform(trees: &[Tree]) -> Result<(), Thrown> {
-        match trees.contains(&Tree::Text) && trees.contains(&Tree::UndescribedSerialField) {
-            true => Err(Thrown::NullDescription),
-            false => Ok(()),
-        }
     }
 }
 
@@ -1217,14 +1219,17 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
         .join("\n")
         .encode_utf16()
         .collect();
-    Parser::parse(
+    match Parser::parse(
         &body,
         Markdown {
             containers: Vec::new(),
             leaf: Leaf::Absent,
             block: 0,
         },
-    )
+    )? {
+        Parsed::Transformable(signatures) => Ok(signatures),
+        Parsed::Untransformable(_) => Err(Thrown::NullDescription),
+    }
 }
 
 #[cfg(test)]

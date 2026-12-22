@@ -1,6 +1,7 @@
 use super::{
     Alphabet, Brace, GREATER, HYPHEN, Identifier, JAVA_WHITESPACE, LESS, Markup, OPEN_BRACE,
-    Parser, Phase, Pre, Run, SLASH, Signature, Step, Tree, UNQUOTED_ENDS, Value, identifier,
+    Parsed, Parser, Phase, Pre, Run, SLASH, Signature, Step, Tree, UNQUOTED_ENDS, Value,
+    identifier,
 };
 use std::convert::Infallible;
 
@@ -44,10 +45,6 @@ impl Markup for Html {
                 Ok(Step::Text(phase, Run::Text))
             }
         }
-    }
-
-    fn transform(_: &[Tree]) -> Result<(), Infallible> {
-        Ok(())
     }
 }
 
@@ -207,7 +204,8 @@ pub fn parse(comment: &str) -> Vec<Signature> {
         .join("\n")
         .encode_utf16()
         .collect();
-    let Ok(signatures) = Parser::parse(&body, Html { pre: Pre::Closed });
+    let Ok(Parsed::Transformable(signatures) | Parsed::Untransformable(signatures)) =
+        Parser::parse(&body, Html { pre: Pre::Closed });
     signatures
 }
 
