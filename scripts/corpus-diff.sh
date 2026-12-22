@@ -1,9 +1,10 @@
 #!/bin/bash
 set -u
 
-usage="usage: corpus-diff.sh [dev|holdout] [--base <rev>]"
+usage="usage: corpus-diff.sh [dev|holdout] [--base <rev>] | --print-base-bin <rev>"
 role=dev
 base_rev=''
+printed_rev=''
 args=("$@")
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -11,6 +12,11 @@ while [ $# -gt 0 ]; do
 	--base)
 		[ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
 		base_rev=$2
+		shift
+		;;
+	--print-base-bin)
+		[ $# -eq 2 ] && [ ${#args[@]} -eq 2 ] && [ -n "$2" ] || { echo "$usage" >&2; exit 2; }
+		printed_rev=$2
 		shift
 		;;
 	*) echo "$usage" >&2; exit 2 ;;
@@ -23,6 +29,37 @@ cd "$root" || exit 2
 mkdir -p out || exit 2
 [ -n "${CORPUS_LOCKED:-}" ] || exec env CORPUS_LOCKED=1 flock out/corpus.lock "$0" "${args[@]}"
 profile=gjf
+bins="$root/out/corpus-bin"
+mkdir -p "$bins" || exit 2
+
+build_base_bin() {
+	base_sha=$1
+	base_bin="$bins/$base_sha"
+	if [ ! -e "$base_bin" ]; then
+		tree=$(mktemp -d) || exit 2
+		git worktree add --quiet --detach "$tree/src" "$base_sha" || exit 2
+		if [ ! -e "$tree/src/Cargo.toml" ]; then
+			printf '#!/bin/sh\nexit 3\n' >"$base_bin"
+		elif ! (cd "$tree/src" && cargo build --quiet --release --bin jeer --target-dir "$root/out/base-target"); then
+			git worktree remove --force "$tree/src"
+			rm -rf "$tree"
+			echo "corpus-diff: the base $base_sha does not build" >&2
+			exit 2
+		else
+			cp "$root/out/base-target/release/jeer" "$base_bin" || exit 2
+		fi
+		chmod +x "$base_bin"
+		git worktree remove --force "$tree/src" || exit 2
+		rm -rf "$tree"
+	fi
+}
+
+if [ -n "$printed_rev" ]; then
+	printed_sha=$(git rev-parse --verify "$printed_rev^{commit}") || exit 2
+	build_base_bin "$printed_sha"
+	echo "$base_bin"
+	exit 0
+fi
 
 scripts/fetch-corpus.sh >/dev/null || exit 2
 scripts/oracle.sh "$profile" "out/corpus/$role" "out/oracle/$profile/$role" || exit 2
@@ -33,13 +70,11 @@ if [ -z "$base_rev" ]; then
 fi
 base_sha=$(git rev-parse "$base_rev^{commit}") || exit 2
 
-bins="$root/out/corpus-bin"
-mkdir -p "$bins" || exit 2
 cargo build --quiet --release --bin jeer || exit 1
 head_bin="$bins/head"
 cp target/release/jeer "$head_bin" || exit 2
 
-base_bin=$(scripts/base-bin.sh "$base_sha") || exit 2
+build_base_bin "$base_sha"
 
 run_one() {
 	bin=$1 corpus=$2 oracle=$3 rel=$4

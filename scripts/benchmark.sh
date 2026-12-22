@@ -12,7 +12,7 @@ scripts/fetch-corpus.sh >/dev/null || exit 2
 scripts/oracle.sh gjf out/corpus/dev out/oracle/gjf/dev || exit 2
 
 base=$(git merge-base HEAD origin/master 2>/dev/null || git merge-base HEAD master) || exit 2
-base_bin=$(scripts/base-bin.sh "$base") || exit 2
+base_bin=$(scripts/corpus-diff.sh --print-base-bin "$base") || exit 2
 cargo build --quiet --release --bin jeer || exit 1
 
 # A shared mount of the work tree can take longer to start a program than jeer runs: measure on the temporary file system.
