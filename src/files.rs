@@ -13,23 +13,17 @@ mod walk;
 
 use std::path::PathBuf;
 
-use crate::cli::{self, Outcome, Response};
+use crate::cli::{self, Judgement, Outcome, Response};
 use crate::pipeline::Profile;
 use json::Input;
+use verdict::{Change, Judged};
 
 pub use args::plan;
 pub use disk::run_files;
 
 pub enum Plan {
-    Stdin(Stdin),
+    Stdin(cli::Plan, Mode),
     Files(Files, Mode),
-}
-
-pub enum Stdin {
-    Format(cli::Plan),
-    Check(cli::Plan),
-    Diff(cli::Plan),
-    Json(Profile),
 }
 
 pub enum Mode {
@@ -87,15 +81,22 @@ where
         ))
     };
     match plan {
-        Plan::Stdin(Stdin::Format(plan)) => respond(plan, read_stdin(), |_, outcome| outcome),
-        Plan::Stdin(Stdin::Check(plan)) => {
+        Plan::Stdin(plan, Mode::Format) => respond(plan, read_stdin(), |_, outcome| outcome),
+        Plan::Stdin(plan, Mode::Check(Report::Lines)) => {
             respond(plan, read_stdin(), |_, outcome| check::stdin(outcome))
         }
-        Plan::Stdin(Stdin::Diff(plan)) => respond(plan, read_stdin(), diff::stdin),
-        Plan::Stdin(Stdin::Json(profile)) => json::document(vec![json::entry(
-            &Input::Stdin,
-            verdict::judge(&profile.pipeline(), read_stdin()),
-        )]),
+        Plan::Stdin(plan, Mode::Check(Report::Diff)) => respond(plan, read_stdin(), diff::stdin),
+        Plan::Stdin(plan, Mode::Check(Report::Json)) => {
+            let judged = match read_stdin().map(|stdin| (cli::judge(plan, &stdin), stdin)) {
+                Err(error) => Judged::Unread(error),
+                Ok((Judgement::Unchanged(_), _)) => Judged::Unchanged,
+                Ok((Judgement::Changed(formatted), source)) => {
+                    Judged::Changed(Change { source, formatted })
+                }
+                Ok((Judgement::Rejected(rejection), _)) => Judged::Rejected(rejection),
+            };
+            json::document(vec![json::entry(&Input::Stdin, judged)])
+        }
         Plan::Files(files, mode) => run_files(files, mode),
     }
 }
