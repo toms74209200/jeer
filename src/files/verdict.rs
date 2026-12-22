@@ -26,18 +26,24 @@ impl<T> Verdict<T> {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Change {
+    pub source: Vec<u8>,
+    pub formatted: String,
+}
+
 pub enum Judged {
     Unchanged,
-    Changed { source: Vec<u8>, formatted: String },
+    Changed(Change),
     Rejected(Located),
     Unread(String),
 }
 
 impl Judged {
-    pub fn named(self, path: &Path) -> Verdict<String> {
+    pub fn named(self, path: &Path) -> Verdict<Change> {
         match self {
             Judged::Unchanged => Verdict::Unchanged,
-            Judged::Changed { formatted, .. } => Verdict::Changed(formatted),
+            Judged::Changed(change) => Verdict::Changed(change),
             Judged::Rejected(rejection) => {
                 Verdict::Rejected(format!("jeer: {}:{rejection}\n", Name::from(path)))
             }
@@ -74,7 +80,7 @@ where
     match read.map(|bytes| (format(&String::from_utf8_lossy(&bytes)), bytes)) {
         Err(error) => Judged::Unread(error),
         Ok((Ok(formatted), bytes)) if formatted.as_bytes() == bytes => Judged::Unchanged,
-        Ok((Ok(formatted), source)) => Judged::Changed { source, formatted },
+        Ok((Ok(formatted), source)) => Judged::Changed(Change { source, formatted }),
         Ok((Err(rejection), _)) => Judged::Rejected(rejection),
     }
 }
@@ -114,7 +120,13 @@ mod tests {
     fn when_judge_with_each_file_then_returns_its_verdict() {
         let cases = [
             ("class A {}\n", Verdict::Unchanged),
-            ("class A {}  ", Verdict::Changed("class A {}\n".to_owned())),
+            (
+                "class A {}  ",
+                Verdict::Changed(Change {
+                    source: b"class A {}  ".to_vec(),
+                    formatted: "class A {}\n".to_owned(),
+                }),
+            ),
             ("a\u{ff}\n", Verdict::Unchanged),
         ];
         for (input, expected) in cases {
@@ -133,7 +145,13 @@ mod tests {
 
         let verdict = judge(&format, Ok(b"a\xff\n".to_vec())).named(Path::new("A.java"));
 
-        assert_eq!(verdict, Verdict::Changed("a\u{fffd}\n".to_owned()));
+        assert_eq!(
+            verdict,
+            Verdict::Changed(Change {
+                source: b"a\xff\n".to_vec(),
+                formatted: "a\u{fffd}\n".to_owned(),
+            })
+        );
     }
 
     #[test]

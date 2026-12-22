@@ -10,6 +10,8 @@ pub const CHANGED_FORM: &str =
     "   or: jeer (--profile <profile> | --config <file>) --changed[=<revision>]\n";
 pub const CHECK_OPTION: &str =
     "with --check in any form: list what needs formatting, write nothing\n";
+pub const DIFF_OPTION: &str =
+    "with --diff in any form: print the changes as a unified diff, write nothing\n";
 pub const JSON_OPTION: &str =
     "with --check --format=json: report every input in one JSON document instead\n";
 
@@ -18,6 +20,7 @@ const EXCLUSIVE: &str = "--config and --profile exclude each other";
 #[derive(PartialEq, Eq)]
 enum Flag {
     Check,
+    Diff,
     Json,
 }
 
@@ -45,6 +48,7 @@ fn text(arg: &OsStr) -> Result<&str, String> {
 fn flag(arg: &OsStr) -> Option<Result<Flag, String>> {
     match arg.as_encoded_bytes() {
         b"--check" => Some(Ok(Flag::Check)),
+        b"--diff" => Some(Ok(Flag::Diff)),
         b"--format=json" => Some(Ok(Flag::Json)),
         other if other.starts_with(b"--format=") => {
             Some(text(arg).and_then(|unknown| Err(format!("unknown format: {unknown}"))))
@@ -62,11 +66,14 @@ fn argument(arg: &OsStr) -> Result<Argument<'_>, String> {
 }
 
 fn mode(flags: &[Flag]) -> Result<Mode, String> {
-    match (flags.contains(&Flag::Check), flags.contains(&Flag::Json)) {
-        (false, false) => Ok(Mode::Format),
-        (true, false) => Ok(Mode::Check(Report::Lines)),
-        (true, true) => Ok(Mode::Check(Report::Json)),
-        (false, true) => Err("--format needs --check".to_owned()),
+    let has = |flag| flags.contains(&flag);
+    match (has(Flag::Check), has(Flag::Diff), has(Flag::Json)) {
+        (false, false, false) => Ok(Mode::Format),
+        (true, false, false) => Ok(Mode::Check(Report::Lines)),
+        (true, false, true) => Ok(Mode::Check(Report::Json)),
+        (false, false, true) => Err("--format needs --check".to_owned()),
+        (_, true, false) => Ok(Mode::Check(Report::Diff)),
+        (_, true, true) => Err("--diff and --format exclude each other".to_owned()),
     }
 }
 
@@ -143,7 +150,7 @@ fn scan(
 pub fn plan(args: &[OsString]) -> Result<Plan, Usage> {
     let usage = |error: String| {
         Err(Usage(format!(
-            "jeer: {error}\n{STDIN_FORM}{FILE_FORM}{CHANGED_FORM}{CHECK_OPTION}{JSON_OPTION}"
+            "jeer: {error}\n{STDIN_FORM}{FILE_FORM}{CHANGED_FORM}{CHECK_OPTION}{DIFF_OPTION}{JSON_OPTION}"
         )))
     };
     if args.iter().any(|arg| arg == "--stdin") {
@@ -172,7 +179,7 @@ pub fn plan(args: &[OsString]) -> Result<Plan, Usage> {
                 });
         let shown = |error: cli::Usage| {
             let shown = Response::from(Outcome::from(error)).stderr;
-            Usage(shown + FILE_FORM + CHANGED_FORM + CHECK_OPTION + JSON_OPTION)
+            Usage(shown + FILE_FORM + CHANGED_FORM + CHECK_OPTION + DIFF_OPTION + JSON_OPTION)
         };
         return match mode(&flags) {
             Err(error) => usage(error),
@@ -181,6 +188,9 @@ pub fn plan(args: &[OsString]) -> Result<Plan, Usage> {
                 .map_err(shown),
             Ok(Mode::Check(Report::Lines)) => cli::plan(&texts)
                 .map(|plan| Plan::Stdin(Stdin::Check(plan)))
+                .map_err(shown),
+            Ok(Mode::Check(Report::Diff)) => cli::plan(&texts)
+                .map(|plan| Plan::Stdin(Stdin::Diff(plan)))
                 .map_err(shown),
             Ok(Mode::Check(Report::Json)) => {
                 let rest: Vec<OsString> = texts
@@ -441,6 +451,62 @@ mod tests {
     }
 
     #[test]
+    fn when_plan_with_diff_with_or_without_check_beside_paths_then_returns_files_to_compare() {
+        let cases: [&[&str]; 3] = [
+            &["--diff", "--profile", "whitespace", "A.java"],
+            &["--profile", "whitespace", "A.java", "--diff", "--check"],
+            &[
+                "--check",
+                "--diff",
+                "--profile",
+                "whitespace",
+                "A.java",
+                "--diff",
+            ],
+        ];
+        for args in cases {
+            let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+
+            let files = match plan(&args) {
+                Ok(Plan::Files(files, Mode::Check(Report::Diff))) => Some(files),
+                Ok(_) | Err(_) => None,
+            };
+
+            assert_eq!(
+                files,
+                Some(Files {
+                    selection: Selection::Profile(Profile::Whitespace),
+                    targets: Targets::Paths(vec![PathBuf::from("A.java")]),
+                }),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_plan_with_diff_anywhere_beside_stdin_then_returns_the_plan_of_cli_to_compare() {
+        let orders: [&[&str]; 3] = [
+            &["--diff", "--stdin", "--profile", "whitespace"],
+            &["--stdin", "--check", "--profile", "whitespace", "--diff"],
+            &["--profile", "whitespace", "--diff", "--stdin", "--diff"],
+        ];
+        for order in orders {
+            let args: Vec<OsString> = order.iter().map(OsString::from).collect();
+
+            let outcome = match plan(&args) {
+                Ok(Plan::Stdin(Stdin::Diff(plan))) => Some(cli::run(plan, b"class A {}  ")),
+                Ok(_) | Err(_) => None,
+            };
+
+            assert_eq!(
+                outcome,
+                Some(Outcome::Changed("class A {}\n".to_owned())),
+                "{order:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_plan_with_check_as_json_beside_paths_then_returns_files_to_report_as_json() {
         let orders: [&[&str]; 3] = [
             &[
@@ -527,7 +593,7 @@ mod tests {
     #[test]
     fn when_plan_with_invalid_arguments_of_any_form_then_returns_usage_with_the_error_and_every_form()
      {
-        let cases: [(&[&str], &str); 45] = [
+        let cases: [(&[&str], &str); 52] = [
             (&[], "a path is required"),
             (&["--profile", "whitespace"], "a path is required"),
             (&["A.java"], "--profile or --config is required"),
@@ -690,6 +756,47 @@ mod tests {
                 "unknown argument: --bogus",
             ),
             (&["--check", "--format=json"], "a path is required"),
+            (&["--diff"], "a path is required"),
+            (
+                &["--diff=x", "--profile", "whitespace", "A.java"],
+                "unknown argument: --diff=x",
+            ),
+            (&["--diff", "--stdin"], "--profile is required"),
+            (
+                &[
+                    "--diff",
+                    "--format=json",
+                    "--profile",
+                    "whitespace",
+                    "A.java",
+                ],
+                "--diff and --format exclude each other",
+            ),
+            (
+                &[
+                    "--check",
+                    "--format=json",
+                    "--diff",
+                    "--profile",
+                    "whitespace",
+                    "A.java",
+                ],
+                "--diff and --format exclude each other",
+            ),
+            (
+                &[
+                    "--stdin",
+                    "--diff",
+                    "--format=json",
+                    "--profile",
+                    "whitespace",
+                ],
+                "--diff and --format exclude each other",
+            ),
+            (
+                &["--stdin", "--profile", "--diff"],
+                "unknown profile: --diff",
+            ),
         ];
         for (args, error) in cases {
             let args: Vec<OsString> = args.iter().map(OsString::from).collect();
@@ -699,7 +806,7 @@ mod tests {
             assert_eq!(
                 usage,
                 Some(Outcome::Usage(format!(
-                    "jeer: {error}\nusage: jeer --stdin --profile <profile>\n   or: jeer (--profile <profile> | --config <file>) <path>...\n   or: jeer (--profile <profile> | --config <file>) --changed[=<revision>]\nwith --check in any form: list what needs formatting, write nothing\nwith --check --format=json: report every input in one JSON document instead\n"
+                    "jeer: {error}\nusage: jeer --stdin --profile <profile>\n   or: jeer (--profile <profile> | --config <file>) <path>...\n   or: jeer (--profile <profile> | --config <file>) --changed[=<revision>]\nwith --check in any form: list what needs formatting, write nothing\nwith --diff in any form: print the changes as a unified diff, write nothing\nwith --check --format=json: report every input in one JSON document instead\n"
                 ))),
                 "{args:?}"
             );
@@ -789,7 +896,7 @@ mod tests {
             assert_eq!(
                 usage,
                 Some(Outcome::Usage(format!(
-                    "jeer: the argument is not UTF-8: {escaped}\nusage: jeer --stdin --profile <profile>\n   or: jeer (--profile <profile> | --config <file>) <path>...\n   or: jeer (--profile <profile> | --config <file>) --changed[=<revision>]\nwith --check in any form: list what needs formatting, write nothing\nwith --check --format=json: report every input in one JSON document instead\n"
+                    "jeer: the argument is not UTF-8: {escaped}\nusage: jeer --stdin --profile <profile>\n   or: jeer (--profile <profile> | --config <file>) <path>...\n   or: jeer (--profile <profile> | --config <file>) --changed[=<revision>]\nwith --check in any form: list what needs formatting, write nothing\nwith --diff in any form: print the changes as a unified diff, write nothing\nwith --check --format=json: report every input in one JSON document instead\n"
                 ))),
                 "{args:?}"
             );

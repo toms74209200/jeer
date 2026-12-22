@@ -4,6 +4,7 @@ set -u
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 strace -qq -o /dev/null true || { echo "test-io: strace cannot trace processes here" >&2; exit 2; }
+command -v patch >/dev/null || { echo "test-io: patch not found" >&2; exit 2; }
 cargo build --quiet --release --bin jeer || exit 1
 bin="$root/target/release/jeer"
 out=$(mktemp -d) || exit 2
@@ -274,6 +275,53 @@ check_case "files with an unreadable configuration as JSON" 3 '' "jeer: cannot r
 check_case "stdin to format as JSON" 1 "$(printf '{"inputs":[\n%s\n]}' "{\"stdin\":true,$changed_json}")" '' --format=json --stdin --profile gjf <"$spaced"
 check_case "rejected stdin as JSON" 2 "$(printf '{"inputs":[\n%s\n]}' "{\"stdin\":true,$rejected_json}")" '' --format=json --stdin --profile gjf <"$checked/tree/nested/Broken.java"
 check_case "unreadable stdin as JSON" 3 "$(printf '{"inputs":[\n%s\n]}' '{"stdin":true,"status":"failed","message":"cannot read stdin: Is a directory (os error 21)"}')" '' --format=json --stdin --profile gjf <"$checked/tree"
+
+changed_diff=$(printf '@@ -1,1 +1,3 @@\n-class A{int x;}\n+class A {\n+  int x;\n+}')
+spaced_diff=$(printf -- '--- a/tree/Spaced.java\n+++ b/tree/Spaced.java\n%s' "$changed_diff")
+deep_diff=$(printf -- '--- a/tree/nested/Deep.java\n+++ b/tree/nested/Deep.java\n%s' "${changed_diff//int x/int y}")
+check_case "every kind of file as a diff" 3 "$(printf '%s\n%s' "$spaced_diff" "$deep_diff")" "$(printf 'jeer: cannot read Missing.java: No such file or directory (os error 2)\njeer: ./tree/nested/Broken.java:1:10: reached end of file while parsing')" --diff --profile gjf Missing.java ./tree
+check_case "changed files as a diff" 1 "$(printf -- '--- a%s\n+++ b%s\n%s' "$top/tree/Spaced.java" "$top/tree/Spaced.java" "$changed_diff")" '' --diff --profile gjf --changed
+check_case "a formatted file as a diff" 0 '' '' --diff --profile gjf tree/Formatted.java
+check_case "files with an unreadable configuration as a diff" 3 '' "jeer: cannot read gone: No such file or directory (os error 2)" --diff --config gone tree
+check_case "stdin to format as a diff" 1 "$(printf -- '--- a/<stdin>\n+++ b/<stdin>\n%s' "$changed_diff")" '' --diff --stdin --profile gjf <"$spaced"
+check_case "rejected stdin as a diff" 2 '' 'jeer: 1:10: reached end of file while parsing' --diff --stdin --profile gjf <"$checked/tree/nested/Broken.java"
+check_case "unreadable stdin as a diff" 3 '' 'jeer: cannot read stdin: Is a directory (os error 21)' --diff --stdin --profile gjf <"$checked/tree"
+
+mkdir "$out/latin" || exit 2
+printf 'class A{String s="\377";}\n' >"$out/latin/A.java"
+printf 'class A{int x;}\n' >"$out/latin/B.java"
+(cd "$out/latin" && "$bin" --diff --profile gjf .) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "$(printf -- '--- a/B.java\n+++ b/B.java\n%s' "$changed_diff")" ] || [ "$(cat "$out/stderr")" != 'jeer: cannot show the changes of ./A.java as a diff: invalid utf-8 sequence of 1 bytes from index 18' ]; then
+	echo "FAIL diff of a file that is not UTF-8: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+diff_case() {
+	name=$1 source=$2
+	shift 2
+	rm -rf "$out/by-jeer" "$out/by-tool" && cp -a "$source" "$out/by-jeer" && cp -a "$source" "$out/by-tool" || exit 2
+	(cd "$out/by-tool" && "$bin" --diff --profile gjf .) >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	"$bin" --profile gjf "$out/by-jeer" >/dev/null 2>&1
+	if [ $status -ne 1 ] || [ -s "$out/stderr" ] || ! diff -r "$source" "$out/by-tool" >/dev/null || ! (cd "$out/by-tool" && GIT_CEILING_DIRECTORIES="$out" "$@") <"$out/stdout" >"$out/applied" 2>&1 || ! diff -r "$out/by-jeer" "$out/by-tool" >"$out/differs"; then
+		echo "FAIL $name: exit $status, stderr $(head -c 200 "$out/stderr"), applied $(head -c 200 "$out/applied"), differs $(head -c 200 "$out/differs")"
+		failures=$((failures + 1))
+	fi
+}
+applied="$out/applied-tree"
+mkdir -p "$applied/a b" || exit 2
+python3 -I -c 'print("class A{\n" + "\n".join("  int x%d;%s" % (i, " " * (i % 9 == 0)) for i in range(99)) + "\n  }")' >"$applied/Long.java" || exit 2
+printf 'class A{int x;}' >"$applied/a b/c d.java"
+printf 'class A {\r\n  int x;\r\n  int  y;\r\n}' >"$applied/"$'t\tq"b\\.java'
+printf 'class A {\n  int x;\n}' >"$applied/"$'\346\227\245\346\234\254'.java
+printf '' >"$applied/Empty.java"
+printf 'class A {}\n' >"$applied/Formatted.java"
+{ printf 'class A{int x;}\n' >"$applied/B"$'\377'.java; } 2>/dev/null
+diff_case "diff applied by patch" "$applied" patch -p1
+printf 'class A{int x;}\n' >"$applied/a"$'\n'b.java || exit 2
+diff_case "diff applied by git" "$applied" git apply
+
 "$bin" --profile $'gj\377' A.java >"$out/stdout" 2>"$out/stderr"
 status=$?
 if [ $status -ne 4 ] || [ -s "$out/stdout" ] || [ "$(head -n 1 "$out/stderr")" != 'jeer: the argument is not UTF-8: gj\xff' ]; then

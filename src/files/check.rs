@@ -29,11 +29,20 @@ pub fn stdin(outcome: Outcome) -> Outcome {
     }
 }
 
-pub fn files(verdicts: &[Verdict<Line>]) -> Response {
+impl AsRef<str> for Line {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+pub fn files<T>(verdicts: &[Verdict<T>]) -> Response
+where
+    T: AsRef<str>,
+{
     let stdout = verdicts
         .iter()
         .filter_map(|verdict| match verdict {
-            Verdict::Changed(Line(line)) => Some(line.as_str()),
+            Verdict::Changed(shown) => Some(shown.as_ref()),
             Verdict::Unchanged | Verdict::Rejected(_) | Verdict::Failed(_) => None,
         })
         .collect();
