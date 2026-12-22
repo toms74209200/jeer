@@ -85,15 +85,11 @@ pub fn entry(input: &Input, judged: Judged) -> Entry {
 }
 
 pub fn document(entries: Vec<Entry>) -> Response {
-    let (worst, objects) =
-        entries
-            .into_iter()
-            .fold((Worst::Unchanged, Vec::new()), |(worst, objects), entry| {
-                (
-                    worst.max(entry.worst),
-                    [objects, vec![entry.object]].concat(),
-                )
-            });
+    let (worsts, objects): (Vec<Worst>, Vec<String>) = entries
+        .into_iter()
+        .map(|entry| (entry.worst, entry.object))
+        .unzip();
+    let worst = worsts.into_iter().fold(Worst::Unchanged, Worst::max);
     Response {
         stdout: format!("{{\"inputs\":[\n{}\n]}}\n", objects.join(",\n")),
         ..Response::from(worst.with(String::new()))
