@@ -11,6 +11,20 @@ pub enum Verdict<T> {
     Failed(String),
 }
 
+impl<T> Verdict<T> {
+    pub fn and_then<U, F>(self, change: F) -> Verdict<U>
+    where
+        F: FnOnce(T) -> Verdict<U>,
+    {
+        match self {
+            Verdict::Unchanged => Verdict::Unchanged,
+            Verdict::Changed(changed) => change(changed),
+            Verdict::Rejected(message) => Verdict::Rejected(message),
+            Verdict::Failed(message) => Verdict::Failed(message),
+        }
+    }
+}
+
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Worst {
     Unchanged,
@@ -33,7 +47,7 @@ where
     }
 }
 
-pub fn outcome(verdicts: &[Verdict<()>]) -> Outcome {
+pub fn outcome<T>(verdicts: &[Verdict<T>]) -> Outcome {
     let (worst, report) = verdicts.iter().fold(
         (Worst::Unchanged, String::new()),
         |(worst, report), verdict| match verdict {
@@ -116,6 +130,31 @@ mod tests {
             verdict,
             Verdict::Failed("jeer: cannot read d/A.java: no access\n".to_owned())
         );
+    }
+
+    #[test]
+    fn when_and_then_with_each_verdict_then_returns_the_next_verdict_of_a_changed_one_only() {
+        let cases = [
+            (Verdict::Unchanged, Verdict::Unchanged),
+            (
+                Verdict::Changed("a"),
+                Verdict::Failed("cannot write a".to_owned()),
+            ),
+            (
+                Verdict::Rejected("r".to_owned()),
+                Verdict::Rejected("r".to_owned()),
+            ),
+            (
+                Verdict::Failed("f".to_owned()),
+                Verdict::Failed("f".to_owned()),
+            ),
+        ];
+        for (verdict, expected) in cases {
+            let next: Verdict<()> =
+                verdict.and_then(|text| Verdict::Failed(format!("cannot write {text}")));
+
+            assert_eq!(next, expected);
+        }
     }
 
     #[test]
