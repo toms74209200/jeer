@@ -192,30 +192,9 @@ pub fn plan(args: &[OsString]) -> Result<Plan, Usage> {
             Ok(Mode::Check(Report::Diff)) => cli::plan(&texts)
                 .map(|plan| Plan::Stdin(Stdin::Diff(plan)))
                 .map_err(shown),
-            Ok(Mode::Check(Report::Json)) => {
-                let rest: Vec<OsString> = texts
-                    .iter()
-                    .filter(|text| *text != "--stdin")
-                    .map(OsString::from)
-                    .collect();
-                match scan(&rest, None, Targets::Paths(Vec::new()), Vec::new()) {
-                    Err(error) => usage(error),
-                    Ok((selection, Targets::Paths(paths), _)) if paths.is_empty() => {
-                        match selection {
-                            Some(Selection::Profile(profile)) => {
-                                Ok(Plan::Stdin(Stdin::Json(profile)))
-                            }
-                            Some(Selection::Configuration(_)) => {
-                                usage("--stdin takes no --config".to_owned())
-                            }
-                            None => usage("--profile is required".to_owned()),
-                        }
-                    }
-                    Ok((_, Targets::Paths(_) | Targets::Changed(_), _)) => {
-                        usage("--stdin takes no other input".to_owned())
-                    }
-                }
-            }
+            Ok(Mode::Check(Report::Json)) => cli::plan(&texts)
+                .map(|plan| Plan::Stdin(Stdin::Json(plan)))
+                .map_err(shown),
         };
     }
     let scanned = scan(args, None, Targets::Paths(Vec::new()), Vec::new())
@@ -552,7 +531,7 @@ mod tests {
     }
 
     #[test]
-    fn when_plan_with_check_as_json_beside_stdin_then_returns_the_profile_to_report_as_json() {
+    fn when_plan_with_check_as_json_beside_stdin_then_returns_the_plan_of_cli_to_report_as_json() {
         let orders: [&[&str]; 3] = [
             &[
                 "--stdin",
@@ -581,19 +560,23 @@ mod tests {
         for order in orders {
             let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
-            let profile = match plan(&args) {
-                Ok(Plan::Stdin(Stdin::Json(profile))) => Some(profile),
+            let outcome = match plan(&args) {
+                Ok(Plan::Stdin(Stdin::Json(plan))) => Some(cli::run(plan, b"class A {}  ")),
                 Ok(_) | Err(_) => None,
             };
 
-            assert_eq!(profile, Some(Profile::Whitespace), "{order:?}");
+            assert_eq!(
+                outcome,
+                Some(Outcome::Changed("class A {}\n".to_owned())),
+                "{order:?}"
+            );
         }
     }
 
     #[test]
     fn when_plan_with_invalid_arguments_of_any_form_then_returns_usage_with_the_error_and_every_form()
      {
-        let cases: [(&[&str], &str); 52] = [
+        let cases: [(&[&str], &str); 53] = [
             (&[], "a path is required"),
             (&["--profile", "whitespace"], "a path is required"),
             (&["A.java"], "--profile or --config is required"),
@@ -715,8 +698,12 @@ mod tests {
                 "--profile needs a value",
             ),
             (
+                &["--check", "--format=json", "--profile", "--stdin"],
+                "unknown profile: --stdin",
+            ),
+            (
                 &["--check", "--format=json", "--stdin", "--config", "steps"],
-                "--stdin takes no --config",
+                "unknown argument: --config",
             ),
             (
                 &[
@@ -727,7 +714,7 @@ mod tests {
                     "whitespace",
                     "A.java",
                 ],
-                "--stdin takes no other input",
+                "unknown argument: A.java",
             ),
             (
                 &[
@@ -738,7 +725,7 @@ mod tests {
                     "whitespace",
                     "--changed",
                 ],
-                "--stdin takes no other input",
+                "unknown argument: --changed",
             ),
             (
                 &["--check", "--format=json", "--stdin", "--profile", "nope"],
