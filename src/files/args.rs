@@ -1,7 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use super::{Files, Mode, Plan, Report, Revision, Selection, Stdin, Targets, Usage};
+use super::{Files, Mode, Plan, Report, Revision, Selection, Targets, Usage};
 use crate::cli::{self, Outcome, Response};
 
 pub const STDIN_FORM: &str = "usage: jeer --stdin --profile <profile>\n";
@@ -177,24 +177,16 @@ pub fn plan(args: &[OsString]) -> Result<Plan, Usage> {
                     }
                     (flags, texts)
                 });
-        let shown = |error: cli::Usage| {
-            let shown = Response::from(Outcome::from(error)).stderr;
-            Usage(shown + FILE_FORM + CHANGED_FORM + CHECK_OPTION + DIFF_OPTION + JSON_OPTION)
-        };
         return match mode(&flags) {
             Err(error) => usage(error),
-            Ok(Mode::Format) => cli::plan(&texts)
-                .map(|plan| Plan::Stdin(Stdin::Format(plan)))
-                .map_err(shown),
-            Ok(Mode::Check(Report::Lines)) => cli::plan(&texts)
-                .map(|plan| Plan::Stdin(Stdin::Check(plan)))
-                .map_err(shown),
-            Ok(Mode::Check(Report::Diff)) => cli::plan(&texts)
-                .map(|plan| Plan::Stdin(Stdin::Diff(plan)))
-                .map_err(shown),
-            Ok(Mode::Check(Report::Json)) => cli::plan(&texts)
-                .map(|plan| Plan::Stdin(Stdin::Json(plan)))
-                .map_err(shown),
+            Ok(mode) => cli::plan(&texts)
+                .map(|plan| Plan::Stdin(plan, mode))
+                .map_err(|error| {
+                    let shown = Response::from(Outcome::from(error)).stderr;
+                    Usage(
+                        shown + FILE_FORM + CHANGED_FORM + CHECK_OPTION + DIFF_OPTION + JSON_OPTION,
+                    )
+                }),
         };
     }
     let scanned = scan(args, None, Targets::Paths(Vec::new()), Vec::new())
@@ -333,7 +325,7 @@ mod tests {
             let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
             let outcome = match plan(&args) {
-                Ok(Plan::Stdin(Stdin::Format(plan))) => Some(cli::run(plan, b"class A {}  ")),
+                Ok(Plan::Stdin(plan, Mode::Format)) => Some(cli::run(plan, b"class A {}  ")),
                 Ok(_) | Err(_) => None,
             };
 
@@ -417,7 +409,9 @@ mod tests {
             let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
             let outcome = match plan(&args) {
-                Ok(Plan::Stdin(Stdin::Check(plan))) => Some(cli::run(plan, b"class A {}  ")),
+                Ok(Plan::Stdin(plan, Mode::Check(Report::Lines))) => {
+                    Some(cli::run(plan, b"class A {}  "))
+                }
                 Ok(_) | Err(_) => None,
             };
 
@@ -473,7 +467,9 @@ mod tests {
             let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
             let outcome = match plan(&args) {
-                Ok(Plan::Stdin(Stdin::Diff(plan))) => Some(cli::run(plan, b"class A {}  ")),
+                Ok(Plan::Stdin(plan, Mode::Check(Report::Diff))) => {
+                    Some(cli::run(plan, b"class A {}  "))
+                }
                 Ok(_) | Err(_) => None,
             };
 
@@ -561,7 +557,9 @@ mod tests {
             let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
             let outcome = match plan(&args) {
-                Ok(Plan::Stdin(Stdin::Json(plan))) => Some(cli::run(plan, b"class A {}  ")),
+                Ok(Plan::Stdin(plan, Mode::Check(Report::Json))) => {
+                    Some(cli::run(plan, b"class A {}  "))
+                }
                 Ok(_) | Err(_) => None,
             };
 
