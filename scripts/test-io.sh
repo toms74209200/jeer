@@ -264,6 +264,13 @@ check_case "stdin to format" 1 '<stdin>' '' --stdin --profile gjf <"$spaced"
 check_case "formatted stdin" 0 '' '' --stdin --profile gjf <"$checked/tree/Formatted.java"
 check_case "rejected stdin" 2 '' 'jeer: 1:10: reached end of file while parsing' --stdin --profile gjf <"$checked/tree/nested/Broken.java"
 
+"$bin" --profile $'gj\377' A.java >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 4 ] || [ -s "$out/stdout" ] || [ "$(head -n 1 "$out/stderr")" != 'jeer: the argument is not UTF-8: gj\xff' ]; then
+	echo "FAIL profile that is not UTF-8: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
 named="$out/named"
 mkdir "$named" || exit 2
 printf 'class A{int x;}\n' >"$named/A.java"
@@ -281,6 +288,20 @@ if { printf 'class A{int x;}\n' >"$named/B"$'\377'.java; } 2>/dev/null; then
 	status=$?
 	if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$named/B"$'\377'.java)" != "$formatted" ] || [ "$(cat "$named/a"$'\n'b.java)" != "$formatted" ]; then
 		echo "FAIL formatting of names that cannot be listed: exit $status, stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+	printf 'class A{int x;}\n' >"$named/A.java"
+	printf 'class A{int x;}\n' >"$named/B"$'\377'.java || exit 2
+	"$bin" --check --profile gjf "$named/B"$'\377'.java "$named/A.java" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "$named/A.java" ] || [ "$(cat "$out/stderr")" != "jeer: cannot list $named/B\xff.java as a file to format: the path is not UTF-8" ]; then
+		echo "FAIL check of a given path that is not UTF-8: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+	"$bin" --profile gjf "$named/B"$'\377'.java "$named/A.java" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$named/B"$'\377'.java)" != "$formatted" ] || [ "$(cat "$named/A.java")" != "$formatted" ]; then
+		echo "FAIL formatting of a given path that is not UTF-8: exit $status, stderr $(head -c 400 "$out/stderr")"
 		failures=$((failures + 1))
 	fi
 fi
