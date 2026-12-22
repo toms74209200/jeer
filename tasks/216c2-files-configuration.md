@@ -24,7 +24,7 @@ endWithNewline()
 
 ## The command line
 - The path is always given: jeer searches no directory for a configuration, so the working directory never changes which steps run
-- `--config` and `--profile` together, and neither of them, are argument errors, and each usage line shows the new form. `--stdin` takes `--profile` only
+- `--config` and `--profile` together, and neither of them, are argument errors, and the usage line of the paths and the one of `--changed` show both options. `--stdin` takes `--profile` only, and its usage line stays as it is
 - `files` plans the configuration's path as its own data and reads it once in its side-effect module. An invalid configuration ends with the exit code of a usage error and an unreadable one with that of an internal error, and in both cases no source file is read or written
 
 No crate is needed: the format is a fixed set of lines, parsed with std at the boundary of `files` into the `Spotless` value of task 216c1.

@@ -7,7 +7,7 @@ A configuration selects steps that no named profile lists together, so `files` h
 - `Spotless` has a public `pipeline`, and `Profile::pipeline` runs each Spotless profile through it; the roundtrip profiles keep their own steps and share the convergence and the text conversion with it
 - The google-java-format step carries `reflow_long_strings` itself and builds `gjf::Options` where it is turned into a step, so no type of `gjf` reaches `files` and `gjf` is unchanged
 
-The variants of `Profile` stay as they are: over 250 tests of `src/gjf.rs` name them. `Profile::pipeline` then returns one boxed function type for its arms, which clippy asks to name with a `type` alias.
+The variants of `Profile` stay as they are: over 250 test cases of `src/gjf.rs` name them. `Profile::pipeline` then returns one boxed function type for its arms, which clippy asks to name with a `type` alias.
 
 ## Done when
 - `Spotless` can be built and run from outside `pipeline`, and every Spotless profile runs through the same function
