@@ -122,8 +122,8 @@ pub(super) enum Documented<'a> {
 
 pub(super) fn references(documented: Documented) -> Vec<String> {
     match documented {
-        Documented::Javadoc(raw) => {
-            let lines: Vec<&str> = raw
+        Documented::Javadoc(comment) => {
+            let lines: Vec<&str> = comment
                 .trim_start_matches("/**")
                 .trim_end_matches("*/")
                 .trim_start_matches('*')
