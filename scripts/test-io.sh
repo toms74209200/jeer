@@ -76,11 +76,10 @@ printf 'class A {\n' >"$repo/Broken.java"
 git -C "$repo" add Added.java Broken.java || exit 2
 printf 'class A{int x;}\n' >"$repo/Untracked.java"
 printf 'a  \n' >"$repo/notes.txt"
-root=$(git -C "$repo" rev-parse --show-toplevel) || exit 2
 (cd "$repo/sub" && "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
 status=$?
 formatted=$(printf 'class A {\n  int x;\n}')
-if [ $status -ne 2 ] || [ -s "$out/stdout" ] || [ "$(cat "$repo/Modified.java")" != "$formatted" ] || [ "$(cat "$repo/Added.java")" != "$formatted" ] || [ "$(cat "$repo/sub/Moved.java")" != "$formatted" ] || [ "$(cat "$repo/Kept.java")" != "class A{int x;}" ] || [ "$(cat "$repo/Untracked.java")" != "class A{int x;}" ] || [ "$(cat "$repo/Broken.java")" != "class A {" ] || [ "$(cat "$repo/notes.txt")" != "a  " ] || [ -e "$repo/Deleted.java" ] || [ "$(cat "$out/stderr")" != "jeer: $root/Broken.java:1:10: reached end of file while parsing" ]; then
+if [ $status -ne 2 ] || [ -s "$out/stdout" ] || [ "$(cat "$repo/Modified.java")" != "$formatted" ] || [ "$(cat "$repo/Added.java")" != "$formatted" ] || [ "$(cat "$repo/sub/Moved.java")" != "$formatted" ] || [ "$(cat "$repo/Kept.java")" != "class A{int x;}" ] || [ "$(cat "$repo/Untracked.java")" != "class A{int x;}" ] || [ "$(cat "$repo/Broken.java")" != "class A {" ] || [ "$(cat "$repo/notes.txt")" != "a  " ] || [ -e "$repo/Deleted.java" ] || [ "$(cat "$out/stderr")" != "jeer: ../Broken.java:1:10: reached end of file while parsing" ]; then
 	echo "FAIL changed files against HEAD: exit $status, stderr $(head -c 200 "$out/stderr")"
 	failures=$((failures + 1))
 fi
@@ -120,6 +119,14 @@ mkdir "$out/empty" && git -C "$out/empty" init -q || exit 2
 status=$?
 if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: git diff --name-only --no-relative -z --diff-filter=d HEAD -- failed: fatal: bad revision 'HEAD'" ]; then
 	echo "FAIL changed files in a repository without commits: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/removed" || exit 2
+(cd "$out/removed" && rmdir "$out/removed" && "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot find the working directory: No such file or directory (os error 2)" ]; then
+	echo "FAIL changed files from a removed directory: exit $status, stderr $(head -c 200 "$out/stderr")"
 	failures=$((failures + 1))
 fi
 
@@ -237,7 +244,6 @@ printf 'trimTrailingWhitespace()\n' >"$checked/steps"
 git -C "$checked" init -q && git -C "$checked" -c user.name=jeer -c user.email=jeer@example.com -c commit.gpgsign=false commit -q --allow-empty -m base && git -C "$checked" add tree/Spaced.java || exit 2
 find "$checked/tree" -exec touch -d @1000000 {} + || exit 2
 cp -a "$checked/tree" "$out/checked-before" || exit 2
-top=$(git -C "$checked" rev-parse --show-toplevel) || exit 2
 spaced="$checked/tree/Spaced.java"
 deep="$checked/tree/nested/Deep.java"
 rejected="jeer: $checked/tree/nested/Broken.java:1:10: reached end of file while parsing"
@@ -257,7 +263,7 @@ check_case "a formatted file" 0 '' '' --profile gjf "$checked/tree/Formatted.jav
 check_case "files to format" 1 "$(printf '%s\n%s' "$deep" "$spaced")" '' --profile gjf "$deep" "$checked/tree/Formatted.java" "$spaced"
 check_case "a directory with a rejected file" 2 "$(printf '%s\n%s' "$spaced" "$deep")" "$rejected" --profile gjf "$checked/tree"
 check_case "a missing file before a directory" 3 "$(printf '%s\n%s' "$spaced" "$deep")" "$(printf '%s\n%s' "$missing" "$rejected")" --profile gjf "$checked/Missing.java" "$checked/tree"
-check_case "changed files" 1 "$top/tree/Spaced.java" '' --profile gjf --changed
+check_case "changed files" 1 "$(git -C "$checked" diff --name-only HEAD)" '' --profile gjf --changed
 check_case "changed files against an unknown revision" 3 '' "jeer: git diff --name-only --no-relative -z --diff-filter=d nosuch -- failed: fatal: bad revision 'nosuch'" --profile gjf --changed=nosuch
 check_case "files a configuration leaves unchanged" 0 '' '' --config "$checked/steps" "$checked/tree"
 check_case "files with an unreadable configuration" 3 '' "jeer: cannot read $checked/gone: No such file or directory (os error 2)" --config "$checked/gone" "$checked/tree"
@@ -269,7 +275,7 @@ changed_json='"status":"changed","changes":[{"start_line":1,"line_count":1,"form
 rejected_json='"status":"rejected","line":1,"column":10,"message":"reached end of file while parsing"'
 check_case "every kind of file as JSON" 3 "$(printf '{"inputs":[\n%s,\n%s,\n%s,\n%s,\n%s\n]}' '{"path":"Missing.java","status":"failed","message":"No such file or directory (os error 2)"}' '{"path":"tree/Formatted.java","status":"unchanged"}' "{\"path\":\"tree/Spaced.java\",$changed_json}" "{\"path\":\"tree/nested/Broken.java\",$rejected_json}" "{\"path\":\"tree/nested/Deep.java\",$changed_json}")" '' --format=json --profile gjf Missing.java tree
 check_case "rejected files as JSON" 2 "$(printf '{"inputs":[\n%s\n]}' "{\"path\":\"tree/nested/Broken.java\",$rejected_json}")" '' --format=json --profile gjf tree/nested/Broken.java
-check_case "changed files as JSON" 1 "$(printf '{"inputs":[\n%s\n]}' "{\"path\":\"$top/tree/Spaced.java\",$changed_json}")" '' --format=json --profile gjf --changed
+check_case "changed files as JSON" 1 "$(printf '{"inputs":[\n%s\n]}' "{\"path\":\"tree/Spaced.java\",$changed_json}")" '' --format=json --profile gjf --changed
 check_case "a formatted file as JSON" 0 "$(printf '{"inputs":[\n%s\n]}' '{"path":"tree/Formatted.java","status":"unchanged"}')" '' --format=json --profile gjf tree/Formatted.java
 check_case "files with an unreadable configuration as JSON" 3 '' "jeer: cannot read gone: No such file or directory (os error 2)" --format=json --config gone tree
 check_case "stdin to format as JSON" 1 "$(printf '{"inputs":[\n%s\n]}' "{\"stdin\":true,$changed_json}")" '' --format=json --stdin --profile gjf <"$spaced"
@@ -280,7 +286,7 @@ changed_diff=$(printf '@@ -1,1 +1,3 @@\n-class A{int x;}\n+class A {\n+  int x;\
 spaced_diff=$(printf -- '--- a/tree/Spaced.java\n+++ b/tree/Spaced.java\n%s' "$changed_diff")
 deep_diff=$(printf -- '--- a/tree/nested/Deep.java\n+++ b/tree/nested/Deep.java\n%s' "${changed_diff//int x/int y}")
 check_case "every kind of file as a diff" 3 "$(printf '%s\n%s' "$spaced_diff" "$deep_diff")" "$(printf 'jeer: cannot read Missing.java: No such file or directory (os error 2)\njeer: ./tree/nested/Broken.java:1:10: reached end of file while parsing')" --diff --profile gjf Missing.java ./tree
-check_case "changed files as a diff" 1 "$(printf -- '--- a%s\n+++ b%s\n%s' "$top/tree/Spaced.java" "$top/tree/Spaced.java" "$changed_diff")" '' --diff --profile gjf --changed
+check_case "changed files as a diff" 1 "$spaced_diff" '' --diff --profile gjf --changed
 check_case "a formatted file as a diff" 0 '' '' --diff --profile gjf tree/Formatted.java
 check_case "files with an unreadable configuration as a diff" 3 '' "jeer: cannot read gone: No such file or directory (os error 2)" --diff --config gone tree
 check_case "stdin to format as a diff" 1 "$(printf -- '--- a/<stdin>\n+++ b/<stdin>\n%s' "$changed_diff")" '' --diff --stdin --profile gjf <"$spaced"
@@ -321,6 +327,39 @@ printf 'class A {}\n' >"$applied/Formatted.java"
 diff_case "diff applied by patch" "$applied" patch -p1
 printf 'class A{int x;}\n' >"$applied/a"$'\n'b.java || exit 2
 diff_case "diff applied by git" "$applied" git apply
+
+versioned="$out/versioned"
+mkdir -p "$versioned/sub/deep" "$versioned/beside" || exit 2
+for name in Top.java sub/Here.java sub/deep/Below.java beside/There.java; do
+	printf 'class A{int x;}\n' >"$versioned/$name"
+done
+git -C "$versioned" init -q && git -C "$versioned" -c user.name=jeer -c user.email=jeer@example.com -c commit.gpgsign=false commit -q --allow-empty -m base && git -C "$versioned" add -A || exit 2
+ln -s versioned/sub "$out/versioned-link" || exit 2
+for from in "$versioned/sub" "$out/versioned-link"; do
+	(cd "$from" && "$bin" --check --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 1 ] || [ -s "$out/stderr" ] || [ "$(cat "$out/stdout")" != "$(printf '../Top.java\n../beside/There.java\nHere.java\ndeep/Below.java')" ]; then
+		echo "FAIL changed files from $from: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 200 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+done
+cp -a "$versioned" "$out/versioned-by-jeer" || exit 2
+ln -s versioned-by-jeer/sub "$out/versioned-by-jeer-link" || exit 2
+(cd "$out/versioned-by-jeer-link" && "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$out/versioned-by-jeer/Top.java")" != "$formatted" ]; then
+	echo "FAIL changed files formatted through a link: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+for tool in 'git apply' 'patch -p1'; do
+	rm -rf "$out/versioned-by-tool" && cp -a "$versioned" "$out/versioned-by-tool" || exit 2
+	(cd "$out/versioned-by-tool" && "$bin" --diff --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 1 ] || [ -s "$out/stderr" ] || ! (cd "$out/versioned-by-tool" && $tool) <"$out/stdout" >"$out/applied" 2>&1 || ! diff -r -x .git "$out/versioned-by-jeer" "$out/versioned-by-tool" >"$out/differs"; then
+		echo "FAIL diff of changed files applied by $tool: exit $status, stderr $(head -c 200 "$out/stderr"), applied $(head -c 200 "$out/applied"), differs $(head -c 200 "$out/differs")"
+		failures=$((failures + 1))
+	fi
+done
 
 "$bin" --profile $'gj\377' A.java >"$out/stdout" 2>"$out/stderr"
 status=$?
@@ -377,10 +416,9 @@ printf 'class A {}\n' >"$bytes/A.java"
 if { printf 'class A {}\n' >"$bytes/B"$'\377'.java; } 2>/dev/null; then
 	git -C "$bytes" add -A && git -C "$bytes" -c user.name=jeer -c user.email=jeer@example.com -c commit.gpgsign=false commit -qm base || exit 2
 	printf 'class A{int x;}\n' | tee "$bytes/A.java" >"$bytes/B"$'\377'.java || exit 2
-	top=$(git -C "$bytes" rev-parse --show-toplevel) || exit 2
 	(cd "$bytes" && "$bin" --check --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
 	status=$?
-	if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "$top/A.java" ] || [ "$(cat "$out/stderr")" != "jeer: cannot list $top/B\xff.java as a file to format: the path is not UTF-8" ]; then
+	if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "A.java" ] || [ "$(cat "$out/stderr")" != "jeer: cannot list B\xff.java as a file to format: the path is not UTF-8" ]; then
 		echo "FAIL check of a changed file whose name is not UTF-8: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 400 "$out/stderr")"
 		failures=$((failures + 1))
 	fi

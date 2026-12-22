@@ -5,6 +5,8 @@ use super::Revision;
 use super::changed;
 
 pub fn changed_paths(revision: &Revision) -> Result<Vec<PathBuf>, String> {
+    let working = std::env::current_dir()
+        .map_err(|error| format!("jeer: cannot find the working directory: {error}\n"))?;
     let git = |args: &[&str]| {
         Command::new("git")
             .args(args)
@@ -29,5 +31,5 @@ pub fn changed_paths(revision: &Revision) -> Result<Vec<PathBuf>, String> {
         &revision.0,
         "--",
     ])?;
-    Ok(changed::java_paths(&toplevel, &names))
+    Ok(changed::java_paths(&working, &toplevel, &names))
 }
