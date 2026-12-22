@@ -51,6 +51,16 @@ const READERS: [(&str, Reader); 9] = [
     ("value", Reader::Value),
 ];
 
+enum Value {
+    Empty,
+    Quoted(u16),
+    Unquoted,
+}
+
+const UNQUOTED_ENDS: [u16; 10] = [
+    FORM_FEED, NEWLINE, TAB, SPACE, QUOTE, APOSTROPHE, BACKTICK, EQUALS, LESS, GREATER,
+];
+
 enum Tail {
     Description(Option<Signature>),
     Erroneous,
@@ -596,55 +606,52 @@ impl<M: Markup> Parser<'_, M> {
         );
     }
 
-    fn snippet(&mut self) {
-        while self
-            .buf
-            .get(self.bp)
-            .is_some_and(|&c| identifier(Alphabet::Unicode, c) == Identifier::Start)
-        {
-            let name = self.buf.get(self.bp + 1..).unwrap_or_default();
-            self.advance(
-                1 + name
-                    .iter()
-                    .take_while(|&&c| {
-                        identifier(Alphabet::Unicode, c) != Identifier::Other || c == HYPHEN
-                    })
-                    .count(),
-            );
-            self.skip_whitespace();
-            if self.buf.get(self.bp) == Some(&EQUALS) {
+    fn attribute(&mut self) -> Option<Value> {
+        let (&first, name) = self.buf.get(self.bp..)?.split_first()?;
+        if identifier(Alphabet::Unicode, first) != Identifier::Start {
+            return None;
+        }
+        self.advance(
+            1 + name
+                .iter()
+                .take_while(|&&c| {
+                    identifier(Alphabet::Unicode, c) != Identifier::Other || c == HYPHEN
+                })
+                .count(),
+        );
+        self.skip_whitespace();
+        if self.buf.get(self.bp) != Some(&EQUALS) {
+            return Some(Value::Empty);
+        }
+        self.advance(1);
+        self.skip_whitespace();
+        match self.buf.get(self.bp) {
+            Some(&quote @ (QUOTE | APOSTROPHE)) => {
+                self.newline = false;
                 self.advance(1);
-                self.skip_whitespace();
-                let rest = self.buf.get(self.bp..).unwrap_or_default();
-                match rest.split_first() {
-                    Some((&quote @ (QUOTE | APOSTROPHE), value)) => {
-                        self.newline = false;
-                        self.advance(2 + value.iter().take_while(|&&c| c != quote).count());
-                    }
-                    _ => self.advance(
-                        rest.iter()
-                            .take_while(|&&c| {
-                                !matches!(
-                                    c,
-                                    CLOSE_BRACE
-                                        | COLON
-                                        | FORM_FEED
-                                        | NEWLINE
-                                        | TAB
-                                        | SPACE
-                                        | QUOTE
-                                        | APOSTROPHE
-                                        | BACKTICK
-                                        | EQUALS
-                                        | LESS
-                                        | GREATER
-                                )
-                            })
-                            .count(),
-                    ),
-                }
-                self.skip_whitespace();
+                Some(Value::Quoted(quote))
             }
+            _ => Some(Value::Unquoted),
+        }
+    }
+
+    fn snippet(&mut self) {
+        while let Some(value) = self.attribute() {
+            let rest = self.buf.get(self.bp..).unwrap_or_default();
+            match value {
+                Value::Empty => {}
+                Value::Quoted(quote) => {
+                    self.advance(1 + rest.iter().take_while(|&&c| c != quote).count());
+                }
+                Value::Unquoted => self.advance(
+                    rest.iter()
+                        .take_while(|c| {
+                            !UNQUOTED_ENDS.contains(c) && !matches!(**c, CLOSE_BRACE | COLON)
+                        })
+                        .count(),
+                ),
+            }
+            self.skip_whitespace();
         }
         match self.buf.get(self.bp) {
             Some(&CLOSE_BRACE) => self.advance(1),
