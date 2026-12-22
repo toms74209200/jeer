@@ -156,18 +156,15 @@ pub(super) fn references(documented: Documented) -> Vec<String> {
                     }
                 })
                 .flat_map(reference);
-            signatures
-                .iter()
-                .flat_map(|Signature(signature)| reference(signature))
-                .chain(linked)
-                .collect()
+            signatures.into_iter().flatten().chain(linked).collect()
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Documented, Signature, doc_text, reference, references};
+    use super::{Documented, doc_text, reference, references};
+    use crate::gjf::unused_imports::doc_comment_parser::parse;
 
     #[test]
     fn when_reference_with_each_target_shape_then_returns_the_names_it_reads() {
@@ -246,16 +243,13 @@ mod tests {
             ),
             (&[" [B](https://example.com)"], &[], &[]),
             (&[" [B"], &[], &[]),
-            (&[" {@link B} and [C]"], &["B"], &["B", "C"]),
+            (&[" {@link B} and [C]"], &["{@link B}"], &["B", "C"]),
             (&[" {@link #a(@B int)}"], &[], &[]),
-            (&[" a", "   [B]"], &["C#f(D)"], &["C", "D", "B"]),
+            (&[" a", "   [B]"], &["{@link C#f(D)}"], &["C", "D", "B"]),
         ];
         for (lines, signatures, expected) in cases {
             let lines: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
-            let signatures = signatures
-                .iter()
-                .map(|signature| Signature(signature.to_string()))
-                .collect();
+            let signatures = parse(signatures).expect("javac reads the comment");
 
             let names = references(Documented::Markdown {
                 lines: &lines,

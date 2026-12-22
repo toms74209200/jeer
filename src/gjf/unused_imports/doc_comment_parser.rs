@@ -1,4 +1,4 @@
-use super::reference_parser::{Invalid, Part, read};
+use super::reference_parser::{Invalid, Part, Typed, names, read};
 use super::unicode_identifier_table::{JAVA_PART, JAVA_START, PART, START};
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
@@ -52,8 +52,14 @@ const READERS: [(&str, Reader); 9] = [
 ];
 
 enum Tail {
-    Content,
-    Tags,
+    Description(Option<Signature>),
+    Erroneous,
+    Tags(Option<Signature>),
+}
+
+enum Brace {
+    Tag(Vec<Signature>),
+    Unmatched,
 }
 
 enum Block {
@@ -94,18 +100,17 @@ enum Members {
     Required,
 }
 
-fn split(signature: &[u16], members: Members) -> Result<&[u16], Invalid> {
+fn split(signature: &[u16], members: Members) -> Result<Signature, Invalid> {
     match signature.iter().position(|&c| c == SLASH) {
         Some(0) => Err(Invalid),
         Some(slash) => read(Part::Module, &signature[..slash])
-            .and_then(|()| member(members, &signature[slash + 1..]))
-            .map(|()| &signature[slash + 1..]),
+            .and_then(|()| member(members, &signature[slash + 1..])),
         None if signature.is_empty() => Err(Invalid),
-        None => member(members, signature).map(|()| signature),
+        None => member(members, signature),
     }
 }
 
-fn member(members: Members, signature: &[u16]) -> Result<(), Invalid> {
+fn member(members: Members, signature: &[u16]) -> Result<Signature, Invalid> {
     let find = |c: u16, from: usize| {
         signature
             .iter()
@@ -116,44 +121,41 @@ fn member(members: Members, signature: &[u16]) -> Result<(), Invalid> {
     let hash = find(HASH, 0);
     let open = find(OPEN_PAREN, hash.map_or(0, |hash| hash + 1));
     let end = open.unwrap_or(signature.len());
-    let named = match (hash, open, members) {
-        _ if signature.is_empty() => Ok(()),
-        (None, None, Members::Disallowed | Members::Optional) => read(Part::Type, signature),
+    let qualifier = match (hash, open, members) {
+        _ if signature.is_empty() => Ok(Vec::new()),
+        (None, None, Members::Disallowed | Members::Optional) => names(Typed::Type, signature),
         (_, _, Members::Disallowed) => Err(Invalid),
-        (None, _, Members::Optional | Members::Required) => read(Part::Member, &signature[..end]),
-        (Some(hash), _, Members::Optional | Members::Required) => match hash {
-            0 => Ok(()),
-            _ => read(Part::Type, &signature[..hash]),
+        (None, _, Members::Optional | Members::Required) => {
+            read(Part::Member, &signature[..end]).map(|()| Vec::new())
         }
-        .and_then(|()| match (signature.get(hash + 1), members) {
-            (Some(&HASH), Members::Optional) => Ok(()),
+        (Some(hash), _, Members::Optional | Members::Required) => match hash {
+            0 => Ok(Vec::new()),
+            _ => names(Typed::Type, &signature[..hash]),
+        }
+        .and_then(|qualifier| match (signature.get(hash + 1), members) {
+            (Some(&HASH), Members::Optional) => Ok(qualifier),
             (Some(&HASH), _) => Err(Invalid),
-            _ => read(Part::Member, &signature[hash + 1..end]),
+            _ => read(Part::Member, &signature[hash + 1..end]).map(|()| qualifier),
         }),
-    };
-    named.and_then(|()| match open {
-        None => Ok(()),
+    }?;
+    match open {
+        None => Ok(Signature(qualifier)),
         Some(open) => match find(CLOSE_PAREN, open) {
             Some(close) if close + 1 == signature.len() => {
                 match line_kind(&signature[open + 1..close]) {
-                    Line::Blank => Ok(()),
-                    _ => read(Part::Parameters, &signature[open + 1..close]),
+                    Line::Blank => Ok(Signature(qualifier)),
+                    _ => names(Typed::Parameters, &signature[open + 1..close])
+                        .map(|parameters| Signature([qualifier, parameters].concat())),
                 }
             }
             _ => Err(Invalid),
         },
-    })
+    }
 }
 
 enum Word {
     Read,
     Missing,
-}
-
-enum Reference {
-    Absent,
-    Signature,
-    Erroneous,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -204,8 +206,23 @@ enum Phase {
     Inline(NonZeroUsize),
 }
 
+enum Step {
+    Read(Phase, Vec<Signature>),
+    Closed,
+    Unterminated,
+}
+
 #[derive(Debug, PartialEq, Eq)]
-pub struct Signature(pub(super) String);
+pub struct Signature(Vec<String>);
+
+impl IntoIterator for Signature {
+    type Item = String;
+    type IntoIter = std::vec::IntoIter<String>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Thrown {
@@ -312,7 +329,6 @@ struct Parser<'a> {
     containers: Vec<Container>,
     leaf: Leaf,
     block: usize,
-    signatures: Vec<Signature>,
 }
 
 impl<'a> Parser<'a> {
@@ -668,11 +684,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn reference(&mut self, members: Members) -> Reference {
+    fn reference(&mut self, members: Members) -> Result<Option<Signature>, Invalid> {
         let buf = self.buf;
         let rest = buf.get(self.bp..).unwrap_or_default();
         if rest.first() == Some(&CLOSE_BRACE) {
-            return Reference::Absent;
+            return Ok(None);
         }
         let read = rest.iter().enumerate().try_fold(
             (0isize, self.newline),
@@ -698,16 +714,9 @@ impl<'a> Parser<'a> {
         self.newline = newline;
         self.bp += stop;
         if depth > 0 {
-            return Reference::Erroneous;
+            return Err(Invalid);
         }
-        match split(rest.split_at(stop).0, members) {
-            Ok(qualified) => {
-                self.signatures
-                    .push(Signature(String::from_utf16_lossy(qualified)));
-                Reference::Signature
-            }
-            Err(Invalid) => Reference::Erroneous,
-        }
+        split(rest.split_at(stop).0, members).map(Some)
     }
 
     fn java_identifier(&mut self) -> Word {
@@ -727,151 +736,187 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn index(&mut self) -> Result<(), Thrown> {
+    fn index(&mut self) -> Result<Vec<Signature>, Thrown> {
         let term = match self.buf.get(self.bp) {
             None | Some(&CLOSE_BRACE) => Word::Missing,
             Some(&QUOTE) => self.quoted_string(),
             Some(_) => self.inline_word(),
         };
-        if let Word::Read = term {
-            self.skip_whitespace();
-            match self.buf.get(self.bp) {
-                Some(&CLOSE_BRACE) => self.advance(1),
-                _ => self.content(Phase::Inline(NonZeroUsize::MIN))?,
+        match term {
+            Word::Read => {
+                self.skip_whitespace();
+                match self.buf.get(self.bp) {
+                    Some(&CLOSE_BRACE) => {
+                        self.advance(1);
+                        Ok(Vec::new())
+                    }
+                    _ => self.content(Phase::Inline(NonZeroUsize::MIN)),
+                }
             }
+            Word::Missing => Ok(Vec::new()),
         }
-        Ok(())
     }
 
-    fn block_tags(&mut self) -> Result<(), Thrown> {
-        while self.buf.get(self.bp) == Some(&AT) {
-            self.newline = false;
-            self.advance(1);
-            let buf = self.buf;
-            let block = tag_name(buf.get(self.bp..).unwrap_or_default()).and_then(|name| {
-                self.advance(name.len());
-                BLOCKS
-                    .iter()
-                    .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
-            });
-            let tail = match block {
-                Some((_, Block::Reference)) => {
-                    self.skip_whitespace();
-                    self.reference(Members::Disallowed);
-                    Tail::Content
+    fn block_tag(&mut self) -> Result<Option<Vec<Signature>>, Thrown> {
+        if self.buf.get(self.bp) != Some(&AT) {
+            return Ok(None);
+        }
+        self.newline = false;
+        self.advance(1);
+        let buf = self.buf;
+        let block = tag_name(buf.get(self.bp..).unwrap_or_default()).map(|name| {
+            self.advance(name.len());
+            BLOCKS
+                .iter()
+                .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
+        });
+        let tail = match block {
+            Some(Some((_, Block::Reference))) => {
+                self.skip_whitespace();
+                match self.reference(Members::Disallowed) {
+                    Ok(reference) => Tail::Description(reference),
+                    Err(Invalid) => Tail::Erroneous,
                 }
-                Some((_, Block::See)) => {
-                    self.skip_whitespace();
-                    match self.buf.get(self.bp) {
-                        Some(&QUOTE) => match self.quoted_string() {
-                            Word::Read => {
-                                self.skip_whitespace();
-                                match self.buf.get(self.bp) {
-                                    Some(&AT) | None => Tail::Tags,
-                                    Some(_) => Tail::Content,
-                                }
+            }
+            Some(Some((_, Block::See))) => {
+                self.skip_whitespace();
+                match self.buf.get(self.bp) {
+                    Some(&QUOTE) => match self.quoted_string() {
+                        Word::Read => {
+                            self.skip_whitespace();
+                            match self.buf.get(self.bp) {
+                                Some(&AT) | None => Tail::Tags(None),
+                                Some(_) => Tail::Erroneous,
                             }
-                            Word::Missing => Tail::Content,
-                        },
-                        Some(&c)
-                            if identifier(Alphabet::Java, c) == Identifier::Start || c == HASH =>
-                        {
-                            self.reference(Members::Optional);
-                            Tail::Content
                         }
-                        _ => Tail::Content,
+                        Word::Missing => Tail::Erroneous,
+                    },
+                    Some(&LESS) => Tail::Description(None),
+                    Some(&c) if identifier(Alphabet::Java, c) == Identifier::Start || c == HASH => {
+                        match self.reference(Members::Optional) {
+                            Ok(reference) => Tail::Description(reference),
+                            Err(Invalid) => Tail::Erroneous,
+                        }
+                    }
+                    _ => Tail::Erroneous,
+                }
+            }
+            Some(Some((_, Block::Spec))) => {
+                self.skip_whitespace();
+                match self.buf.get(self.bp) {
+                    Some(&CLOSE_BRACE) => Tail::Erroneous,
+                    _ => {
+                        self.inline_word();
+                        self.skip_whitespace();
+                        Tail::Description(None)
                     }
                 }
-                Some((_, Block::Spec)) => {
-                    self.skip_whitespace();
-                    self.inline_word();
-                    self.skip_whitespace();
-                    Tail::Content
-                }
-                Some((_, Block::Param)) => {
-                    self.skip_whitespace();
-                    match self.buf.get(self.bp) {
-                        Some(&LESS) => {
-                            self.advance(1);
-                            if let Word::Read = self.java_identifier()
-                                && self.buf.get(self.bp) == Some(&GREATER)
-                            {
+            }
+            Some(Some((_, Block::Param))) => {
+                self.skip_whitespace();
+                match self.buf.get(self.bp) {
+                    Some(&LESS) => {
+                        self.advance(1);
+                        match (self.java_identifier(), self.buf.get(self.bp)) {
+                            (Word::Read, Some(&GREATER)) => {
                                 self.advance(1);
                                 self.skip_whitespace();
+                                Tail::Description(None)
                             }
-                        }
-                        _ => {
-                            if let Word::Read = self.java_identifier() {
-                                self.skip_whitespace();
-                            }
+                            (Word::Read | Word::Missing, _) => Tail::Erroneous,
                         }
                     }
-                    Tail::Content
+                    _ => match self.java_identifier() {
+                        Word::Read => {
+                            self.skip_whitespace();
+                            Tail::Description(None)
+                        }
+                        Word::Missing => Tail::Erroneous,
+                    },
                 }
-                Some((_, Block::SerialField)) => match self.java_identifier() {
-                    Word::Read => {
-                        self.skip_whitespace();
-                        match self.reference(Members::Disallowed) {
-                            Reference::Signature
-                                if self.buf.get(self.bp).is_some_and(|c| {
-                                    line_kind(std::slice::from_ref(c)) == Line::Blank
-                                }) =>
-                            {
-                                self.skip_whitespace();
-                                Tail::Content
-                            }
-                            Reference::Erroneous => Tail::Content,
-                            Reference::Absent | Reference::Signature => Tail::Tags,
-                        }
-                    }
-                    Word::Missing => Tail::Content,
-                },
-                Some((_, Block::InlineOnly)) => Tail::Tags,
-                None => Tail::Content,
-            };
-            if let Tail::Content = tail {
-                self.indent(0);
-                self.content(Phase::Body)?
             }
+            Some(Some((_, Block::SerialField))) => match self.java_identifier() {
+                Word::Read => {
+                    self.skip_whitespace();
+                    match self.reference(Members::Disallowed) {
+                        Ok(reference)
+                            if self.buf.get(self.bp).is_some_and(|c| {
+                                line_kind(std::slice::from_ref(c)) == Line::Blank
+                            }) =>
+                        {
+                            self.skip_whitespace();
+                            Tail::Description(reference)
+                        }
+                        Ok(reference) => Tail::Tags(reference),
+                        Err(Invalid) => Tail::Erroneous,
+                    }
+                }
+                Word::Missing => Tail::Erroneous,
+            },
+            Some(Some((_, Block::InlineOnly))) => Tail::Tags(None),
+            Some(None) => Tail::Description(None),
+            None => Tail::Erroneous,
+        };
+        match tail {
+            Tail::Description(reference) => {
+                self.indent(0);
+                let description = self.content(Phase::Body)?;
+                Ok(Some(reference.into_iter().chain(description).collect()))
+            }
+            Tail::Erroneous => {
+                self.indent(0);
+                self.content(Phase::Body)?;
+                Ok(Some(Vec::new()))
+            }
+            Tail::Tags(reference) => Ok(Some(reference.into_iter().collect())),
         }
-        Ok(())
     }
 
-    fn content(&mut self, phase: Phase) -> Result<(), Thrown> {
+    fn content(&mut self, phase: Phase) -> Result<Vec<Signature>, Thrown> {
         self.line_start()?;
-        std::iter::successors(Some(Ok(phase)), |state| match state {
-            Ok(phase) => self.step(*phase).transpose(),
-            Err(_) => None,
+        std::iter::successors(Some(Ok(Step::Read(phase, Vec::new()))), |step| match step {
+            Ok(Step::Read(phase, _)) => Some(self.step(*phase)),
+            Ok(Step::Closed | Step::Unterminated) | Err(_) => None,
         })
-        .try_for_each(|state| state.map(|_| ()))
+        .try_fold(Vec::new(), |mut read, step| match step? {
+            Step::Read(_, tag) => {
+                read.extend(tag);
+                Ok(read)
+            }
+            Step::Closed => Ok(read),
+            Step::Unterminated => Ok(Vec::new()),
+        })
     }
 
-    fn step(&mut self, phase: Phase) -> Result<Option<Phase>, Thrown> {
+    fn step(&mut self, phase: Phase) -> Result<Step, Thrown> {
         let Some(&c) = self.buf.get(self.bp) else {
-            return Ok(None);
+            return Ok(match phase {
+                Phase::Body => Step::Closed,
+                Phase::Inline(_) => Step::Unterminated,
+            });
         };
         Ok(match c {
             NEWLINE => {
                 self.advance(1);
                 self.line_start()?;
-                Some(phase)
+                Step::Read(phase, Vec::new())
             }
             SPACE | TAB => {
                 self.advance(1);
-                Some(phase)
+                Step::Read(phase, Vec::new())
             }
             OPEN_BRACE => {
                 self.newline = false;
                 let buf = self.buf;
-                let unmatched = match buf.get(self.bp + 1..).unwrap_or_default() {
+                let brace = match buf.get(self.bp + 1..).unwrap_or_default() {
                     [AT, AT, ..] => {
                         self.advance(3);
-                        true
+                        Brace::Unmatched
                     }
                     [AT, rest @ ..] => match tag_name(rest) {
                         Some(name) => {
                             self.advance(2 + name.len());
-                            match READERS
+                            let read = match READERS
                                 .iter()
                                 .find(|(tag, _)| tag.encode_utf16().eq(name.iter().copied()))
                             {
@@ -881,28 +926,40 @@ impl<'a> Parser<'a> {
                                         Reader::Content => {
                                             self.content(Phase::Inline(NonZeroUsize::MIN))?
                                         }
-                                        Reader::Snippet => self.snippet(),
-                                        Reader::SystemProperty => self.system_property(),
-                                        Reader::Index => self.index()?,
-                                        Reader::Link => {
-                                            if let Reference::Absent | Reference::Signature =
-                                                self.reference(Members::Optional)
-                                            {
-                                                self.skip_whitespace();
-                                                self.content(Phase::Inline(NonZeroUsize::MIN))?
-                                            }
+                                        Reader::Snippet => {
+                                            self.snippet();
+                                            Vec::new()
                                         }
+                                        Reader::SystemProperty => {
+                                            self.system_property();
+                                            Vec::new()
+                                        }
+                                        Reader::Index => self.index()?,
+                                        Reader::Link => match self.reference(Members::Optional) {
+                                            Ok(reference) => {
+                                                self.skip_whitespace();
+                                                let label =
+                                                    self.content(Phase::Inline(NonZeroUsize::MIN))?;
+                                                reference.into_iter().chain(label).collect()
+                                            }
+                                            Err(Invalid) => Vec::new(),
+                                        },
                                         Reader::InheritDoc => {
                                             match self.reference(Members::Disallowed) {
-                                                Reference::Absent => self.advance(1),
-                                                Reference::Signature => {
+                                                Ok(reference) => {
                                                     self.skip_whitespace();
                                                     match self.buf.get(self.bp) {
-                                                        Some(&CLOSE_BRACE) => self.advance(1),
-                                                        _ => self.inline_text(),
+                                                        Some(&CLOSE_BRACE) => {
+                                                            self.advance(1);
+                                                            reference.into_iter().collect()
+                                                        }
+                                                        _ => {
+                                                            self.inline_text();
+                                                            Vec::new()
+                                                        }
                                                     }
                                                 }
-                                                Reference::Erroneous => {}
+                                                Err(Invalid) => Vec::new(),
                                             }
                                         }
                                         Reader::Value => {
@@ -918,41 +975,56 @@ impl<'a> Parser<'a> {
                                                 _ => {}
                                             }
                                             match self.reference(Members::Required) {
-                                                Reference::Absent => self.advance(1),
-                                                Reference::Signature => {
+                                                Ok(reference) => {
                                                     self.skip_whitespace();
-                                                    self.advance(1)
+                                                    let after = buf.get(self.bp);
+                                                    self.advance(1);
+                                                    match after {
+                                                        Some(&CLOSE_BRACE) => {
+                                                            reference.into_iter().collect()
+                                                        }
+                                                        _ => Vec::new(),
+                                                    }
                                                 }
-                                                Reference::Erroneous => {}
+                                                Err(Invalid) => Vec::new(),
                                             }
                                         }
                                     }
                                 }
-                                None => self.inline_text(),
-                            }
-                            false
+                                None => {
+                                    self.inline_text();
+                                    Vec::new()
+                                }
+                            };
+                            Brace::Tag(read)
                         }
                         None => {
                             self.advance(2);
-                            false
+                            Brace::Tag(Vec::new())
                         }
                     },
                     _ => {
                         self.advance(1);
-                        true
+                        Brace::Unmatched
                     }
                 };
-                match (unmatched, phase) {
-                    (true, Phase::Inline(depth)) => Some(Phase::Inline(depth.saturating_add(1))),
-                    (false, _) | (true, Phase::Body) => Some(phase),
+                match (brace, phase) {
+                    (Brace::Unmatched, Phase::Inline(depth)) => {
+                        Step::Read(Phase::Inline(depth.saturating_add(1)), Vec::new())
+                    }
+                    (Brace::Unmatched, Phase::Body) => Step::Read(phase, Vec::new()),
+                    (Brace::Tag(read), _) => Step::Read(phase, read),
                 }
             }
             CLOSE_BRACE => {
                 self.newline = false;
                 self.advance(1);
                 match phase {
-                    Phase::Inline(depth) => NonZeroUsize::new(depth.get() - 1).map(Phase::Inline),
-                    Phase::Body => Some(phase),
+                    Phase::Inline(depth) => NonZeroUsize::new(depth.get() - 1)
+                        .map_or(Step::Closed, |depth| {
+                            Step::Read(Phase::Inline(depth), Vec::new())
+                        }),
+                    Phase::Body => Step::Read(phase, Vec::new()),
                 }
             }
             AT => match (self.newline, self.buf.get(self.bp + 1), phase) {
@@ -960,25 +1032,25 @@ impl<'a> Parser<'a> {
                     self.advance(1);
                     self.newline = false;
                     self.advance(1);
-                    Some(phase)
+                    Step::Read(phase, Vec::new())
                 }
-                (true, _, Phase::Body) => None,
+                (true, _, Phase::Body) => Step::Closed,
                 (false, _, _) | (true, _, Phase::Inline(_)) => {
                     self.newline = false;
                     self.advance(1);
-                    Some(phase)
+                    Step::Read(phase, Vec::new())
                 }
             },
             BACKSLASH => {
                 self.advance(2);
                 self.newline = false;
                 self.advance(1);
-                Some(phase)
+                Step::Read(phase, Vec::new())
             }
             TILDE if self.leaf != Leaf::FencedCode => {
                 self.newline = false;
                 self.advance(1);
-                Some(phase)
+                Step::Read(phase, Vec::new())
             }
             BACKTICK | TILDE => {
                 self.newline = false;
@@ -992,12 +1064,12 @@ impl<'a> Parser<'a> {
                     }
                     (Code::Closed, _) | (Code::Unclosed, true) => {}
                 }
-                Some(phase)
+                Step::Read(phase, Vec::new())
             }
             _ => {
                 self.newline = false;
                 self.advance(1);
-                Some(phase)
+                Step::Read(phase, Vec::new())
             }
         })
     }
@@ -1025,11 +1097,11 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Signature>, Thrown> {
         containers: Vec::new(),
         leaf: Leaf::Absent,
         block: 0,
-        signatures: Vec::new(),
     };
-    parser.content(Phase::Body)?;
-    parser.block_tags()?;
-    Ok(parser.signatures)
+    let body = parser.content(Phase::Body)?;
+    let tags = std::iter::from_fn(|| parser.block_tag().transpose())
+        .collect::<Result<Vec<Vec<Signature>>, Thrown>>()?;
+    Ok(body.into_iter().chain(tags.into_iter().flatten()).collect())
 }
 
 #[cfg(test)]
@@ -1579,34 +1651,68 @@ mod tests {
     }
 
     #[test]
-    fn when_parse_with_each_reference_then_returns_the_signatures_javac_accepts() {
-        let cases: [(&[&str], &[&str]); 16] = [
+    fn when_parse_with_each_reference_then_returns_the_names_of_the_signatures_javac_accepts() {
+        let cases: [(&[&str], &[&str]); 52] = [
             (&["{@link #a(@B int)}"], &[]),
             (&["{@link #a(A{}class/**/Y/**/extends/**/B) -\t}"], &[]),
             (&["{@link B}"], &["B"]),
             (&["{@link m/B}"], &["B"]),
+            (&["{@link m/B()}"], &[]),
             (&["{@linkplain B x}"], &["B"]),
             (&["{@link B {@link C}}"], &["B", "C"]),
-            (&["{@value \"%d\" C#X}"], &["C#X"]),
-            (&["@see B"], &["B"]),
-            (&["x", "@throws B#a", "@throws C"], &["C"]),
-            (&["@exception C"], &["C"]),
-            (&["@uses B"], &["B"]),
-            (&["@provides B"], &["B"]),
-            (&["@serialField x B"], &["B"]),
+            (&["{@link C {@link B}"], &["C"]),
+            (&["{@link C {@inheritDoc B x}}"], &["C"]),
+            (&["{@link B"], &["B"]),
+            (&["{@summary {@link B}}"], &["B"]),
+            (&["{@summary {@link B}"], &[]),
+            (&["{@link x {a {@link B} } }"], &["x", "B"]),
+            (&["{@index x {@link B}}"], &["B"]),
+            (&["{@index x {@link B}"], &[]),
+            (&["{@index x} {@link B}"], &["B"]),
+            (&["{@value \"%d\" C#X}"], &["C"]),
+            (&["{@value %d B#x x}"], &[]),
+            (&["{@value B}"], &[]),
+            (&["{@value B x}"], &[]),
             (&["{@inheritDoc B}"], &["B"]),
+            (&["{@inheritDoc B x}"], &[]),
+            (&["{@inheritDoc} {@link B}"], &["B"]),
             (&["`{@link B}`"], &[]),
             (&["{@foo {@link B}}"], &[]),
+            (&["@see B"], &["B"]),
+            (&["@see B()"], &[]),
+            (&["@see C {@link B}"], &["C", "B"]),
+            (&["@see 1 {@link B}"], &[]),
+            (&["@see <a>{@link B}</a>"], &["B"]),
+            (&["@see \"x\" {@link B}"], &[]),
+            (&["@see \"x {@link B}"], &[]),
+            (&["@see #1 {@link B}"], &[]),
+            (&["@exception C"], &["C"]),
+            (&["@throws C {@link B}"], &["C", "B"]),
+            (&["@throws C() {@link B}"], &[]),
+            (&["@uses B"], &["B"]),
+            (&["@provides B"], &["B"]),
+            (&["@spec u {@link B}"], &["B"]),
+            (&["@spec } {@link B}"], &[]),
+            (&["@param x {@link B}"], &["B"]),
+            (&["@param 1 {@link B}"], &[]),
+            (&["@param <T> {@link B}"], &["B"]),
+            (&["@param <T {@link B}"], &[]),
+            (&["@serialField x B"], &["B"]),
+            (&["@serialField x C {@link B}"], &["C", "B"]),
+            (&["@serialField x C() {@link B}"], &[]),
+            (&["@serialField 1 {@link B}"], &[]),
+            (&["@foo {@link B}"], &["B"]),
+            (&["@ {@link B}"], &[]),
+            (&["@link {@link B}"], &[]),
+            (&["x", "@throws B#a", "@throws C"], &["C"]),
         ];
         for (lines, expected) in cases {
-            let parsed = parse(lines);
+            let names = parse(lines)
+                .map(|signatures| signatures.into_iter().flatten().collect::<Vec<String>>());
 
             assert_eq!(
-                parsed,
-                Ok(expected
-                    .iter()
-                    .map(|signature| Signature(signature.to_string()))
-                    .collect()),
+                names,
+                Ok(expected.iter().map(|name| name.to_string()).collect()),
                 "{lines:?}"
             );
         }
@@ -1614,16 +1720,16 @@ mod tests {
 
     #[test]
     fn when_split_with_each_signature_disallowing_members_then_returns_its_verdict() {
-        let cases = [
+        let cases: [(&str, Result<&[&str], Invalid>); 9] = [
             ("a()", Err(Invalid)),
-            ("a", Ok("a")),
+            ("a", Ok(&["a"])),
             ("#a", Err(Invalid)),
             ("a#b", Err(Invalid)),
             ("a./b", Err(Invalid)),
-            ("a/b", Ok("b")),
+            ("a/b", Ok(&["b"])),
             ("1", Err(Invalid)),
-            ("m/", Ok("")),
-            ("A<B>", Ok("A<B>")),
+            ("m/", Ok(&[])),
+            ("A<B>", Ok(&["A", "B"])),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
@@ -1631,8 +1737,10 @@ mod tests {
             let verdict = split(&units, Members::Disallowed);
 
             assert_eq!(
-                verdict.map(String::from_utf16_lossy),
-                expected.map(String::from),
+                verdict,
+                expected.map(|names| {
+                    Signature(names.iter().map(|name| name.to_string()).collect())
+                }),
                 "{signature:?}"
             );
         }
@@ -1640,20 +1748,21 @@ mod tests {
 
     #[test]
     fn when_split_with_each_signature_requiring_a_member_then_returns_its_verdict() {
-        let cases = [
+        let cases: [(&str, Result<&[&str], Invalid>); 14] = [
             ("##a", Err(Invalid)),
-            ("#a", Ok("#a")),
-            ("a", Ok("a")),
+            ("#a", Ok(&[])),
+            ("a", Ok(&[])),
             ("", Err(Invalid)),
             ("1", Err(Invalid)),
-            ("a()", Ok("a()")),
-            ("A#a", Ok("A#a")),
+            ("a()", Ok(&[])),
+            ("A#a", Ok(&["A"])),
             ("1#a", Err(Invalid)),
             ("#1", Err(Invalid)),
             ("A##a", Err(Invalid)),
-            ("m/", Ok("")),
-            ("#a(int)", Ok("#a(int)")),
+            ("m/", Ok(&[])),
+            ("#a(int)", Ok(&[])),
             ("#a(1)", Err(Invalid)),
+            ("A#a(B)", Ok(&["A", "B"])),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
@@ -1661,8 +1770,10 @@ mod tests {
             let verdict = split(&units, Members::Required);
 
             assert_eq!(
-                verdict.map(String::from_utf16_lossy),
-                expected.map(String::from),
+                verdict,
+                expected.map(|names| {
+                    Signature(names.iter().map(|name| name.to_string()).collect())
+                }),
                 "{signature:?}"
             );
         }
@@ -1670,36 +1781,38 @@ mod tests {
 
     #[test]
     fn when_split_with_each_signature_with_an_optional_member_then_returns_its_verdict() {
-        let cases = [
+        let cases: [(&str, Result<&[&str], Invalid>); 31] = [
             ("", Err(Invalid)),
             ("/a", Err(Invalid)),
-            ("m/", Ok("")),
-            ("a.b/A", Ok("A")),
+            ("m/", Ok(&[])),
+            ("a.b/A", Ok(&["A"])),
             ("a./A", Err(Invalid)),
             ("a/1", Err(Invalid)),
-            ("A", Ok("A")),
-            ("A<B>", Ok("A<B>")),
+            ("A", Ok(&["A"])),
+            ("A<B>", Ok(&["A", "B"])),
             ("1", Err(Invalid)),
-            ("a()", Ok("a()")),
+            ("a()", Ok(&[])),
             ("1()", Err(Invalid)),
             ("a(", Err(Invalid)),
-            ("#a", Ok("#a")),
+            ("#a", Ok(&[])),
             ("#1", Err(Invalid)),
-            ("A#a", Ok("A#a")),
+            ("A#a", Ok(&["A"])),
             ("1#a", Err(Invalid)),
             ("A#1", Err(Invalid)),
-            ("A##1", Ok("A##1")),
-            ("a##", Ok("a##")),
-            ("##a", Ok("##a")),
-            ("##a()", Ok("##a()")),
-            ("##a( \t)", Ok("##a( \t)")),
-            ("##a)", Ok("##a)")),
-            ("##a(b)", Ok("##a(b)")),
+            ("A##1", Ok(&["A"])),
+            ("a##", Ok(&["a"])),
+            ("##a", Ok(&[])),
+            ("##a()", Ok(&[])),
+            ("##a( \t)", Ok(&[])),
+            ("##a)", Ok(&[])),
+            ("##a(b)", Ok(&["b"])),
             ("##a(1)", Err(Invalid)),
             ("##a()b", Err(Invalid)),
             ("##a)(", Err(Invalid)),
-            ("#a(int)", Ok("#a(int)")),
+            ("#a(int)", Ok(&[])),
             ("#a(1)", Err(Invalid)),
+            ("m/a()", Ok(&[])),
+            ("A#a(B c)", Ok(&["A", "B"])),
         ];
         for (signature, expected) in cases {
             let units: Vec<u16> = signature.encode_utf16().collect();
@@ -1707,8 +1820,10 @@ mod tests {
             let verdict = split(&units, Members::Optional);
 
             assert_eq!(
-                verdict.map(String::from_utf16_lossy),
-                expected.map(String::from),
+                verdict,
+                expected.map(|names| {
+                    Signature(names.iter().map(|name| name.to_string()).collect())
+                }),
                 "{signature:?}"
             );
         }
