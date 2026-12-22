@@ -26,8 +26,8 @@ enum Imported<'a> {
     Single(&'a str),
 }
 
-enum Comment<'a> {
-    Javadoc(&'a str),
+enum Comment {
+    Javadoc(String),
     Markdown(Vec<String>),
 }
 
@@ -53,7 +53,6 @@ impl Used<'_> {
         let (doc, markdown) = trivia.iter().rev().zip(previous).fold(
             (None, None),
             |(doc, markdown): (Option<Comment>, Option<Vec<String>>), (token, previous)| {
-                let content = &self.text[token.start..token.end];
                 let decoded = self.decoded.decoded(token.start, token.end);
                 match (token.kind, decoded.strip_prefix("///"), previous) {
                     (TokenKind::Newline, _, Some(TokenKind::Newline)) => {
@@ -64,14 +63,14 @@ impl Used<'_> {
                         Some([markdown.unwrap_or_default(), vec![line.to_owned()]].concat()),
                     ),
                     (TokenKind::Newline, _, _) => (doc, markdown),
-                    (TokenKind::JavadocComment, _, _) => (Some(Comment::Javadoc(content)), None),
+                    (TokenKind::JavadocComment, _, _) => (Some(Comment::Javadoc(decoded)), None),
                     _ => (markdown.map(Comment::Markdown).or(doc), None),
                 }
             },
         );
         let names = match markdown.map(Comment::Markdown).or(doc) {
             None => Ok(Vec::new()),
-            Some(Comment::Javadoc(content)) => Ok(references(Documented::Javadoc(content))),
+            Some(Comment::Javadoc(content)) => Ok(references(Documented::Javadoc(&content))),
             Some(Comment::Markdown(lines)) => {
                 doc_comment_parser::parse(&lines.iter().map(String::as_str).collect::<Vec<&str>>())
                     .map(|signatures| {
@@ -219,7 +218,7 @@ mod tests {
 
     #[test]
     fn when_walk_with_each_named_shape_then_returns_the_first_identifier_of_each_name() {
-        let cases: [(&str, &[&str]); 12] = [
+        let cases: [(&str, &[&str]); 14] = [
             (
                 "sealed class C extends D implements E permits F, G.H { I i; }",
                 &["D", "E", "F", "G", "I"],
@@ -244,6 +243,14 @@ mod tests {
             ),
             ("class C { void f() { a.@A B.c(); } }", &["A", "a"]),
             ("class C {\n  /// {@link \\u0042}\n  void f() {}\n}", &["B"]),
+            (
+                "class C {\n  /** {@link \\u0042} */\n  void f() {}\n}",
+                &["B"],
+            ),
+            (
+                "class C {\n  /** {@link \\\\u0042} */\n  void f() {}\n}",
+                &[],
+            ),
         ];
         for (source, expected) in cases {
             let unit = crate::parser::parse(source).expect("the source parses");

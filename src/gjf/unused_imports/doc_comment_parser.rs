@@ -240,21 +240,22 @@ enum Line {
     Other,
 }
 
+pub(super) const JAVA_WHITESPACE: fn(u16) -> bool = |c| {
+    matches!(
+        c,
+        0x09..=0x0d
+            | 0x1c..=0x20
+            | 0x1680
+            | 0x2000..=0x2006
+            | 0x2008..=0x200a
+            | 0x2028
+            | 0x2029
+            | 0x205f
+            | 0x3000
+    )
+};
+
 fn line_kind(line: &[u16]) -> Line {
-    let java_whitespace = |c: &u16| {
-        matches!(
-            c,
-            0x09..=0x0d
-                | 0x1c..=0x20
-                | 0x1680
-                | 0x2000..=0x2006
-                | 0x2008..=0x200a
-                | 0x2028
-                | 0x2029
-                | 0x205f
-                | 0x3000
-        )
-    };
     let dots = |text: &[u16]| {
         text.iter()
             .all(|c| !matches!(c, 0x0a | 0x0d | 0x85 | 0x2028 | 0x2029))
@@ -288,7 +289,7 @@ fn line_kind(line: &[u16]) -> Line {
         && matches!(line[digits..].split_first(), Some((&(0x29 | 0x2e), rest)) if spaced(rest));
     let quote = matches!(line.split_first(), Some((&0x3e, rest)) if dots(rest));
     match () {
-        () if line.iter().all(java_whitespace) => Line::Blank,
+        () if line.iter().copied().all(JAVA_WHITESPACE) => Line::Blank,
         () if atx || setext || thematic => Line::Break,
         () if fence => Line::Fence,
         () if bullet || ordered => Line::ListItem,
