@@ -226,6 +226,44 @@ if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jee
 	failures=$((failures + 1))
 fi
 
+checked="$out/checked"
+mkdir -p "$checked/tree/nested" || exit 2
+printf 'class A {}\n' >"$checked/tree/Formatted.java"
+printf 'class A{int x;}\n' >"$checked/tree/Spaced.java"
+printf 'class A{int y;}\n' >"$checked/tree/nested/Deep.java"
+printf 'class A {\n' >"$checked/tree/nested/Broken.java"
+printf 'trimTrailingWhitespace()\n' >"$checked/steps"
+git -C "$checked" init -q && git -C "$checked" -c user.name=jeer -c user.email=jeer@example.com -c commit.gpgsign=false commit -q --allow-empty -m base && git -C "$checked" add tree/Spaced.java || exit 2
+find "$checked/tree" -exec touch -d @1000000 {} + || exit 2
+cp -a "$checked/tree" "$out/checked-before" || exit 2
+top=$(git -C "$checked" rev-parse --show-toplevel) || exit 2
+spaced="$checked/tree/Spaced.java"
+deep="$checked/tree/nested/Deep.java"
+rejected="jeer: $checked/tree/nested/Broken.java:1:10: reached end of file while parsing"
+missing="jeer: cannot read $checked/Missing.java: No such file or directory (os error 2)"
+check_case() {
+	name=$1 code=$2 listed=$3 reported=$4
+	shift 4
+	(cd "$checked" && "$bin" --check "$@") >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne "$code" ] || [ "$(cat "$out/stdout")" != "$listed" ] || [ "$(cat "$out/stderr")" != "$reported" ] || ! diff -r "$out/checked-before" "$checked/tree" >/dev/null || [ "$(cd "$checked/tree" && find . -printf '%p %T@ %i\n' | sort)" != "$kept" ]; then
+		echo "FAIL check of $name: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 200 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+}
+kept=$(cd "$checked/tree" && find . -printf '%p %T@ %i\n' | sort)
+check_case "a formatted file" 0 '' '' --profile gjf "$checked/tree/Formatted.java"
+check_case "files to format" 1 "$(printf '%s\n%s' "$deep" "$spaced")" '' --profile gjf "$deep" "$checked/tree/Formatted.java" "$spaced"
+check_case "a directory with a rejected file" 2 "$(printf '%s\n%s' "$spaced" "$deep")" "$rejected" --profile gjf "$checked/tree"
+check_case "a missing file before a directory" 3 "$(printf '%s\n%s' "$spaced" "$deep")" "$(printf '%s\n%s' "$missing" "$rejected")" --profile gjf "$checked/Missing.java" "$checked/tree"
+check_case "changed files" 1 "$top/tree/Spaced.java" '' --profile gjf --changed
+check_case "changed files against an unknown revision" 3 '' "jeer: git diff --name-only --no-relative -z --diff-filter=d nosuch -- failed: fatal: bad revision 'nosuch'" --profile gjf --changed=nosuch
+check_case "files a configuration leaves unchanged" 0 '' '' --config "$checked/steps" "$checked/tree"
+check_case "files with an unreadable configuration" 3 '' "jeer: cannot read $checked/gone: No such file or directory (os error 2)" --config "$checked/gone" "$checked/tree"
+check_case "stdin to format" 1 '<stdin>' '' --stdin --profile gjf <"$spaced"
+check_case "formatted stdin" 0 '' '' --stdin --profile gjf <"$checked/tree/Formatted.java"
+check_case "rejected stdin" 2 '' 'jeer: 1:10: reached end of file while parsing' --stdin --profile gjf <"$checked/tree/nested/Broken.java"
+
 mkdir "$out/full" || exit 2
 printf 'class A{int x;}\n' >"$out/full/Spaced.java"
 written=$( (ulimit -f 0 && trap '' XFSZ && exec "$bin" --profile gjf "$out/full/Spaced.java" 2>&1 >/dev/null) )
