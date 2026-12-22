@@ -20,20 +20,15 @@ fn call(line: &str) -> Result<Call, String> {
                 .ok_or_else(|| {
                     format!("{name} is supported only as {name}(\"2.0.0\"), not as {line}")
                 })?;
-            match tail.strip_prefix(".reflowLongStrings()") {
-                Some(tail) => (
-                    Call::Step(SpotlessStep::GoogleJavaFormat {
-                        reflow_long_strings: true,
-                    }),
-                    tail,
-                ),
-                None => (
-                    Call::Step(SpotlessStep::GoogleJavaFormat {
-                        reflow_long_strings: false,
-                    }),
-                    tail,
-                ),
-            }
+            let (reflow_long_strings, tail) = tail
+                .strip_prefix(".reflowLongStrings()")
+                .map_or((false, tail), |tail| (true, tail));
+            (
+                Call::Step(SpotlessStep::GoogleJavaFormat {
+                    reflow_long_strings,
+                }),
+                tail,
+            )
         }
         _ => {
             let call = match name {
