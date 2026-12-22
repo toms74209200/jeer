@@ -23,7 +23,7 @@ use visitor::Visitor;
 use crate::parser::{self, Unit};
 use crate::pipeline::{self, Located, Position, Rejection};
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub reflow_long_strings: bool,
 }
