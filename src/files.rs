@@ -2,6 +2,7 @@ mod args;
 mod changed;
 mod check;
 mod configuration;
+mod diff;
 mod disk;
 mod git;
 mod json;
@@ -27,6 +28,7 @@ pub enum Plan {
 pub enum Stdin {
     Format(cli::Plan),
     Check(cli::Plan),
+    Diff(cli::Plan),
     Json(Profile),
 }
 
@@ -37,6 +39,7 @@ pub enum Mode {
 
 pub enum Report {
     Lines,
+    Diff,
     Json,
 }
 
@@ -74,17 +77,21 @@ where
     R: FnOnce() -> Result<Vec<u8>, String>,
     F: FnOnce(Files, Mode) -> Response,
 {
-    let outcome = |plan, read: Result<Vec<u8>, String>| {
-        read.map_or_else(
+    let respond = |plan, read: Result<Vec<u8>, String>, report: fn(Vec<u8>, Outcome) -> Outcome| {
+        Response::from(read.map_or_else(
             |error| Outcome::Internal(format!("jeer: {error}\n")),
-            |stdin| cli::run(plan, &stdin),
-        )
+            |stdin| {
+                let outcome = cli::run(plan, &stdin);
+                report(stdin, outcome)
+            },
+        ))
     };
     match plan {
-        Plan::Stdin(Stdin::Format(plan)) => Response::from(outcome(plan, read_stdin())),
+        Plan::Stdin(Stdin::Format(plan)) => respond(plan, read_stdin(), |_, outcome| outcome),
         Plan::Stdin(Stdin::Check(plan)) => {
-            Response::from(check::stdin(outcome(plan, read_stdin())))
+            respond(plan, read_stdin(), |_, outcome| check::stdin(outcome))
         }
+        Plan::Stdin(Stdin::Diff(plan)) => respond(plan, read_stdin(), diff::stdin),
         Plan::Stdin(Stdin::Json(profile)) => json::document(vec![json::entry(
             &Input::Stdin,
             verdict::judge(&profile.pipeline(), read_stdin()),
@@ -125,6 +132,26 @@ mod tests {
             (vec!["--check"], Ok(b"class A {}\n".to_vec()), ("", "", 0)),
             (
                 vec!["--check"],
+                Err("cannot read stdin: closed".to_owned()),
+                ("", "jeer: cannot read stdin: closed\n", 3),
+            ),
+            (
+                vec!["--diff"],
+                Ok(b"class A {}  ".to_vec()),
+                (
+                    "--- a/<stdin>\n+++ b/<stdin>\n@@ -1,1 +1,1 @@\n-class A {}  \n\\ No newline at end of file\n+class A {}\n",
+                    "",
+                    1,
+                ),
+            ),
+            (vec!["--diff"], Ok(b"class A {}\n".to_vec()), ("", "", 0)),
+            (
+                vec!["--diff", "--profile", "lexer-roundtrip"],
+                Ok(b"class A {\n  /* open".to_vec()),
+                ("", "jeer: 2:3: unclosed comment\n", 2),
+            ),
+            (
+                vec!["--diff"],
                 Err("cannot read stdin: closed".to_owned()),
                 ("", "jeer: cannot read stdin: closed\n", 3),
             ),
@@ -197,9 +224,10 @@ mod tests {
 
     #[test]
     fn when_run_with_a_files_plan_then_returns_the_response_to_its_files_in_its_mode() {
-        let cases: [(&[&str], &str); 3] = [
+        let cases: [(&[&str], &str); 4] = [
             (&[], "formatted"),
             (&["--check"], "checked"),
+            (&["--diff"], "compared"),
             (&["--check", "--format=json"], "checked as JSON"),
         ];
         for (check, expected) in cases {
@@ -219,6 +247,7 @@ mod tests {
                             let done = match mode {
                                 Mode::Format => "formatted",
                                 Mode::Check(Report::Lines) => "checked",
+                                Mode::Check(Report::Diff) => "compared",
                                 Mode::Check(Report::Json) => "checked as JSON",
                             };
                             Response::from(Outcome::Changed(format!("{done} {:?}", files.targets)))
