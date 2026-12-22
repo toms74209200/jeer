@@ -1,0 +1,2 @@
+/// {@literal [B]}
+class A {}

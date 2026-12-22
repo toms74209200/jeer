@@ -1,0 +1,2 @@
+/// {@code [B]}
+class A {}

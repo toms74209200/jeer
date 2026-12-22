@@ -1,4 +1,4 @@
-use super::doc_comment_parser::{Members, Signature, split};
+use super::doc_comment_parser::{Members, split};
 use super::reference_parser::Invalid;
 
 const LABEL_LIMIT: usize = 999;
@@ -18,9 +18,9 @@ fn label(text: &str) -> Option<&str> {
     }
 }
 
-pub(super) fn references(lines: &[String], signatures: Vec<Signature>) -> Vec<String> {
-    let comment = lines
-        .iter()
+pub(super) fn references(markdown: &str) -> Vec<String> {
+    let comment = markdown
+        .split('\n')
         .map(|line| line.trim_start_matches(|c: char| c.is_whitespace() || c == '>'))
         .collect::<Vec<&str>>()
         .join("\n");
@@ -37,7 +37,7 @@ pub(super) fn references(lines: &[String], signatures: Vec<Signature>) -> Vec<St
                 _ => (code, starts),
             },
         );
-    let linked = starts
+    starts
         .into_iter()
         .filter_map(|at| {
             let text = label(&comment[at + 1..])?;
@@ -58,14 +58,13 @@ pub(super) fn references(lines: &[String], signatures: Vec<Signature>) -> Vec<St
                 Ok(signature) => signature.into_iter().collect(),
                 Err(Invalid) => Vec::new(),
             }
-        });
-    signatures.into_iter().flatten().chain(linked).collect()
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{label, references};
-    use crate::gjf::unused_imports::doc_comment_parser::parse;
 
     #[test]
     fn when_label_with_each_bracket_or_escape_then_returns_the_text_before_its_close() {
@@ -86,42 +85,36 @@ mod tests {
     }
 
     #[test]
-    fn when_references_with_a_markdown_comment_then_returns_the_names_of_its_signatures_and_links()
-    {
-        let cases: [(&[&str], &[&str], &[&str]); 21] = [
+    fn when_references_with_a_markdown_text_then_returns_the_names_of_its_links() {
+        let cases: [(&str, &[&str]); 20] = [
             (
-                &[" See [Doc] and [text][Other] but not `[Code]` or \\[1]."],
-                &[],
+                " See [Doc] and [text][Other] but not `[Code]` or \\[1].",
                 &["Doc", "Other", "Other"],
             ),
-            (&[" [B](https://example.com)"], &[], &[]),
-            (&[" [B"], &[], &[]),
-            (&[" {@link B} and [C]"], &["{@link B}"], &["B", "C"]),
-            (&[" {@link #a(@B int)}"], &[], &[]),
-            (&[" [B()]"], &[], &[]),
-            (&[" [#a(@B int)] [C]"], &[], &["C"]),
-            (&[" [x][#a(@B int)]"], &[], &[]),
-            (&[" [B c]"], &[], &[]),
-            (&[" [B#f(C d, E<F>)]"], &[], &["B", "C", "E", "F"]),
-            (&[r" [B#f(C\[\])]"], &[], &["B", "C"]),
-            (&[" [B#f(C[])]"], &[], &[]),
-            (&[" [m/B]"], &[], &["B"]),
-            (&[" [B][]"], &[], &["B"]),
-            (&[" [B][C[]]"], &[], &["B"]),
-            (&[" [1][B]"], &[], &["B", "B"]),
-            (&[" [B][C d]"], &[], &[]),
-            (&[" [B#f(C,", "   D)]"], &[], &["B", "C", "D"]),
-            (&[" > [B#f(C,", " > D)]"], &[], &["B", "C", "D"]),
-            (&[" [m/#f]"], &[], &[]),
-            (&[" a", "   [B]"], &["{@link C#f(D)}"], &["C", "D", "B"]),
+            (" [B](https://example.com)", &[]),
+            (" [B", &[]),
+            (" \u{fffc} and [C]", &["C"]),
+            (" [B()]", &[]),
+            (" [#a(@B int)] [C]", &["C"]),
+            (" [x][#a(@B int)]", &[]),
+            (" [B c]", &[]),
+            (" [B#f(C d, E<F>)]", &["B", "C", "E", "F"]),
+            (r" [B#f(C\[\])]", &["B", "C"]),
+            (" [B#f(C[])]", &[]),
+            (" [m/B]", &["B"]),
+            (" [B][]", &["B"]),
+            (" [B][C[]]", &["B"]),
+            (" [1][B]", &["B", "B"]),
+            (" [B][C d]", &[]),
+            (" [B#f(C,\n   D)]", &["B", "C", "D"]),
+            (" > [B#f(C,\n > D)]", &["B", "C", "D"]),
+            (" [m/#f]", &[]),
+            (" a\n   [B]", &["B"]),
         ];
-        for (lines, signatures, expected) in cases {
-            let lines: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
-            let signatures = parse(signatures).expect("javac reads the comment");
+        for (markdown, expected) in cases {
+            let names = references(markdown);
 
-            let names = references(&lines, signatures);
-
-            assert_eq!(names, expected, "{lines:?}");
+            assert_eq!(names, expected, "{markdown:?}");
         }
     }
 
@@ -135,9 +128,9 @@ mod tests {
         ];
         for (first, more, expected) in cases {
             let label = format!("B#f(C {first}{})", "a".repeat(more));
-            let lines = [format!(" [x][{label}]")];
+            let markdown = format!(" [x][{label}]");
 
-            let names = references(&lines, Vec::new());
+            let names = references(&markdown);
 
             assert_eq!(names, expected, "{first:?} {more}");
         }

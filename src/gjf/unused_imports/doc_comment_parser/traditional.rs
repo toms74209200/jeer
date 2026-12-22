@@ -30,7 +30,7 @@ impl Markup for Html {
     type Failure = Infallible;
 
     fn line_start(_: &mut Parser<Self>) -> Result<Run, Infallible> {
-        Ok(Run::Empty)
+        Ok(Run::Blank)
     }
 
     fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Infallible> {
@@ -66,7 +66,7 @@ impl Parser<'_, Html> {
                     }
                     OPEN_BRACE => match self.brace()? {
                         Brace::Tag(tag) => read.extend(tag),
-                        Brace::Unmatched => {}
+                        Brace::Escape | Brace::Unmatched => {}
                     },
                     _ => self.advance(1),
                 }
@@ -204,9 +204,15 @@ pub fn parse(comment: &str) -> Vec<Signature> {
         .join("\n")
         .encode_utf16()
         .collect();
-    let Ok(Parsed::Transformable(signatures) | Parsed::Untransformable(signatures)) =
+    let Ok(Parsed::Transformable(trees) | Parsed::Untransformable(trees)) =
         Parser::parse(&body, Html { pre: Pre::Closed });
-    signatures
+    trees
+        .into_iter()
+        .filter_map(|tree| match tree {
+            Tree::Reference(signature) => Some(signature),
+            Tree::Text(_) | Tree::UndescribedSerialField => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]
