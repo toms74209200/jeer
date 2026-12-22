@@ -264,6 +264,16 @@ check_case "stdin to format" 1 '<stdin>' '' --stdin --profile gjf <"$spaced"
 check_case "formatted stdin" 0 '' '' --stdin --profile gjf <"$checked/tree/Formatted.java"
 check_case "rejected stdin" 2 '' 'jeer: 1:10: reached end of file while parsing' --stdin --profile gjf <"$checked/tree/nested/Broken.java"
 
+changed_json='"status":"changed","changes":[{"start_line":1,"line_count":1,"formatted_start_line":1,"formatted_line_count":3}]'
+rejected_json='"status":"rejected","line":1,"column":10,"message":"reached end of file while parsing"'
+check_case "every kind of file as JSON" 3 "$(printf '{"inputs":[\n%s,\n%s,\n%s,\n%s,\n%s\n]}' '{"path":"Missing.java","status":"failed","message":"No such file or directory (os error 2)"}' '{"path":"tree/Formatted.java","status":"unchanged"}' "{\"path\":\"tree/Spaced.java\",$changed_json}" "{\"path\":\"tree/nested/Broken.java\",$rejected_json}" "{\"path\":\"tree/nested/Deep.java\",$changed_json}")" '' --format=json --profile gjf Missing.java tree
+check_case "rejected files as JSON" 2 "$(printf '{"inputs":[\n%s\n]}' "{\"path\":\"tree/nested/Broken.java\",$rejected_json}")" '' --format=json --profile gjf tree/nested/Broken.java
+check_case "changed files as JSON" 1 "$(printf '{"inputs":[\n%s\n]}' "{\"path\":\"$top/tree/Spaced.java\",$changed_json}")" '' --format=json --profile gjf --changed
+check_case "a formatted file as JSON" 0 "$(printf '{"inputs":[\n%s\n]}' '{"path":"tree/Formatted.java","status":"unchanged"}')" '' --format=json --profile gjf tree/Formatted.java
+check_case "files with an unreadable configuration as JSON" 3 '' "jeer: cannot read gone: No such file or directory (os error 2)" --format=json --config gone tree
+check_case "stdin to format as JSON" 1 "$(printf '{"inputs":[\n%s\n]}' "{\"stdin\":true,$changed_json}")" '' --format=json --stdin --profile gjf <"$spaced"
+check_case "rejected stdin as JSON" 2 "$(printf '{"inputs":[\n%s\n]}' "{\"stdin\":true,$rejected_json}")" '' --format=json --stdin --profile gjf <"$checked/tree/nested/Broken.java"
+check_case "unreadable stdin as JSON" 3 "$(printf '{"inputs":[\n%s\n]}' '{"stdin":true,"status":"failed","message":"cannot read stdin: Is a directory (os error 21)"}')" '' --format=json --stdin --profile gjf <"$checked/tree"
 "$bin" --profile $'gj\377' A.java >"$out/stdout" 2>"$out/stderr"
 status=$?
 if [ $status -ne 4 ] || [ -s "$out/stdout" ] || [ "$(head -n 1 "$out/stderr")" != 'jeer: the argument is not UTF-8: gj\xff' ]; then
@@ -282,6 +292,13 @@ if { printf 'class A{int x;}\n' >"$named/B"$'\377'.java; } 2>/dev/null; then
 	status=$?
 	if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "$named/A.java" ] || [ "$(cat "$out/stderr")" != "$(printf 'jeer: cannot list %s as a file to format: the path is not UTF-8\njeer: cannot list %s as a file to format: the path has a line break' "$named/B\xff.java" "$named/a\nb.java")" ] || [ "$(cat "$named/a"$'\n'b.java)" != 'class A{int x;}' ]; then
 		echo "FAIL check of names that cannot be listed: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+	"$bin" --check --format=json --profile gjf "$named" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	listed=$(python3 -I -c 'import json, os, sys; print(*[ascii(os.path.basename(bytes(i["path_bytes"]) if "path_bytes" in i else i["path"])) + " " + i["status"] for i in json.load(open(sys.argv[1]))["inputs"]], sep="\n")' "$out/stdout")
+	if [ $status -ne 1 ] || [ -s "$out/stderr" ] || [ "$listed" != "$(printf '%s\n' "'A.java' changed" "b'B\\xff.java' changed" "b'C\\xff.java' unchanged" "'a\\nb.java' changed" "'c\\nd.java' unchanged")" ]; then
+		echo "FAIL check as JSON of names that cannot be listed: exit $status, inputs $listed, stderr $(head -c 400 "$out/stderr")"
 		failures=$((failures + 1))
 	fi
 	"$bin" --profile gjf "$named" >"$out/stdout" 2>"$out/stderr"

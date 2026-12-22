@@ -4,6 +4,8 @@ mod check;
 mod configuration;
 mod disk;
 mod git;
+mod json;
+mod lines;
 mod name;
 mod verdict;
 mod walk;
@@ -12,23 +14,30 @@ use std::path::PathBuf;
 
 use crate::cli::{self, Outcome, Response};
 use crate::pipeline::Profile;
+use json::Input;
 
 pub use args::plan;
 pub use disk::run_files;
 
-pub struct Plan {
-    mode: Mode,
-    source: Source,
+pub enum Plan {
+    Stdin(Stdin),
+    Files(Files, Mode),
+}
+
+pub enum Stdin {
+    Format(cli::Plan),
+    Check(cli::Plan),
+    Json(Profile),
 }
 
 pub enum Mode {
     Format,
-    Check,
+    Check(Report),
 }
 
-enum Source {
-    Stdin(cli::Plan),
-    Files(Files),
+pub enum Report {
+    Lines,
+    Json,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -65,18 +74,22 @@ where
     R: FnOnce() -> Result<Vec<u8>, String>,
     F: FnOnce(Files, Mode) -> Response,
 {
-    match plan.source {
-        Source::Stdin(stdin_plan) => {
-            let outcome = read_stdin().map_or_else(
-                |error| Outcome::Internal(format!("jeer: {error}\n")),
-                |stdin| cli::run(stdin_plan, &stdin),
-            );
-            Response::from(match plan.mode {
-                Mode::Format => outcome,
-                Mode::Check => check::stdin(outcome),
-            })
+    let outcome = |plan, read: Result<Vec<u8>, String>| {
+        read.map_or_else(
+            |error| Outcome::Internal(format!("jeer: {error}\n")),
+            |stdin| cli::run(plan, &stdin),
+        )
+    };
+    match plan {
+        Plan::Stdin(Stdin::Format(plan)) => Response::from(outcome(plan, read_stdin())),
+        Plan::Stdin(Stdin::Check(plan)) => {
+            Response::from(check::stdin(outcome(plan, read_stdin())))
         }
-        Source::Files(files) => run_files(files, plan.mode),
+        Plan::Stdin(Stdin::Json(profile)) => json::document(vec![json::entry(
+            &Input::Stdin,
+            verdict::judge(&profile.pipeline(), read_stdin()),
+        )]),
+        Plan::Files(files, mode) => run_files(files, mode),
     }
 }
 
@@ -115,6 +128,42 @@ mod tests {
                 Err("cannot read stdin: closed".to_owned()),
                 ("", "jeer: cannot read stdin: closed\n", 3),
             ),
+            (
+                vec!["--check", "--format=json"],
+                Ok(b"class A {}\n".to_vec()),
+                (
+                    "{\"inputs\":[\n{\"stdin\":true,\"status\":\"unchanged\"}\n]}\n",
+                    "",
+                    0,
+                ),
+            ),
+            (
+                vec!["--check", "--format=json"],
+                Ok(b"class A {}  ".to_vec()),
+                (
+                    "{\"inputs\":[\n{\"stdin\":true,\"status\":\"changed\",\"changes\":[{\"start_line\":1,\"line_count\":1,\"formatted_start_line\":1,\"formatted_line_count\":1}]}\n]}\n",
+                    "",
+                    1,
+                ),
+            ),
+            (
+                vec!["--check", "--format=json", "--profile", "lexer-roundtrip"],
+                Ok(b"class A {\n  /* open".to_vec()),
+                (
+                    "{\"inputs\":[\n{\"stdin\":true,\"status\":\"rejected\",\"line\":2,\"column\":3,\"message\":\"unclosed comment\"}\n]}\n",
+                    "",
+                    2,
+                ),
+            ),
+            (
+                vec!["--check", "--format=json"],
+                Err("cannot read stdin: closed".to_owned()),
+                (
+                    "{\"inputs\":[\n{\"stdin\":true,\"status\":\"failed\",\"message\":\"cannot read stdin: closed\"}\n]}\n",
+                    "",
+                    3,
+                ),
+            ),
         ];
         for (check, read, (stdout, stderr, code)) in cases {
             let args: Vec<OsString> = ["--stdin", "--profile", "whitespace"]
@@ -148,7 +197,11 @@ mod tests {
 
     #[test]
     fn when_run_with_a_files_plan_then_returns_the_response_to_its_files_in_its_mode() {
-        let cases: [(&[&str], &str); 2] = [(&[], "formatted"), (&["--check"], "checked")];
+        let cases: [(&[&str], &str); 3] = [
+            (&[], "formatted"),
+            (&["--check"], "checked"),
+            (&["--check", "--format=json"], "checked as JSON"),
+        ];
         for (check, expected) in cases {
             let args: Vec<OsString> = ["--profile", "whitespace", "A.java"]
                 .iter()
@@ -165,7 +218,8 @@ mod tests {
                         |files, mode| {
                             let done = match mode {
                                 Mode::Format => "formatted",
-                                Mode::Check => "checked",
+                                Mode::Check(Report::Lines) => "checked",
+                                Mode::Check(Report::Json) => "checked as JSON",
                             };
                             Response::from(Outcome::Changed(format!("{done} {:?}", files.targets)))
                         },
