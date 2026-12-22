@@ -45,7 +45,7 @@ pub struct Group {
     range: Range,
 }
 
-pub type Range = Option<(usize, usize)>;
+pub type Range = Option<(Option<usize>, usize)>;
 
 pub(super) fn union(a: Range, b: Range) -> Range {
     match (a, b) {
@@ -197,9 +197,13 @@ impl Doc {
             (false, Some(reformatted)) => reformatted,
             (false, None) => text.to_owned(),
         };
-        let width = match first_break(text) {
-            Some(second_line) => second_line,
-            None => flat.chars().map(char::len_utf16).sum(),
+        let width = match (
+            text.starts_with("//") || text.starts_with("/*"),
+            first_break(text),
+        ) {
+            (true, Some(second_line)) => second_line,
+            (false, Some(_)) => MAX_LINE_WIDTH,
+            (_, None) => flat.chars().map(char::len_utf16).sum(),
         };
         Doc::Comment {
             text: text.to_owned(),
@@ -633,7 +637,7 @@ pub fn solve(doc: &Doc, max_width: usize, comments: &dyn Comments) -> Layout {
 
 #[cfg(test)]
 mod tests {
-    use super::super::output::JavaOutput;
+    use super::super::output::{JavaOutput, Lines};
     use super::*;
 
     #[test]
@@ -1037,7 +1041,7 @@ mod tests {
 
             solve(&doc, max_width, &|t: &str, _, _, _| t.to_owned()).replay(&mut sink);
 
-            assert_eq!(String::from(sink), format!("{expected}\n"), "{name}");
+            assert_eq!(Lines::from(sink).lines.join("\n"), expected, "{name}");
         }
     }
 
@@ -1055,6 +1059,9 @@ mod tests {
             ("/*int=*/", "/* int= */", 10),
             ("/* a\n b */", "/* a\n b */", 5),
             ("/* a\r\n b */", "/* a\r\n b */", 6),
+            ("/// a\n/// b", "// / a\n/// b", 6),
+            ("\n", "\n", MAX_LINE_WIDTH),
+            (" \u{c}", " \u{c}", 2),
         ];
         for (text, flat, width) in cases {
             let comment = Doc::comment(text, 0, None);
@@ -1086,7 +1093,10 @@ mod tests {
         })
         .replay(&mut sink);
 
-        assert_eq!(String::from(sink), "f(/*x*/@2\n    a_long_argument)\n");
+        assert_eq!(
+            Lines::from(sink).lines,
+            ["f(/*x*/@2", "    a_long_argument)"]
+        );
     }
 
     #[test]

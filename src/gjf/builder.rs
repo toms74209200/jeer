@@ -499,7 +499,7 @@ impl<'a> Builder<'a> {
                     levels[append].items.push(Item::Doc(Doc::Break(separator)));
                 }
                 Event::Token { token, lines, .. } => {
-                    let range = Some((token.index, token.index + 1));
+                    let range = Some((Some(token.index), token.index + 1));
                     let doc = match lines {
                         Some(lines) => Doc::Lines(lines.clone(), range),
                         None => Doc::Text(token.tok.text.clone(), range),
@@ -507,7 +507,7 @@ impl<'a> Builder<'a> {
                     levels[append].items.push(Item::Doc(doc));
                 }
                 Event::Tok(tok) => {
-                    let range = tok.index().map(|index| (index, index + 1));
+                    let range = Some((tok.index(), tok.index().map_or(0, |index| index + 1)));
                     levels[append].items.push(Item::Doc(Doc::comment(
                         &tok.text,
                         tok.position,
@@ -629,7 +629,7 @@ mod tests {
     use super::super::comments;
     use super::super::doc;
     use super::super::input;
-    use super::super::output::{JavaOutput, Pending};
+    use super::super::output::{JavaOutput, Lines, Pending};
     use super::*;
     use crate::lexer;
 
@@ -734,7 +734,7 @@ mod tests {
                         eof: input.eof.index,
                     };
                     layout.replay(&mut output);
-                    String::from(output)
+                    Lines::from(output).lines.join("\n") + "\n"
                 },
             );
             assert_eq!(rendered, Ok(expected.to_owned()), "{source:?}");
