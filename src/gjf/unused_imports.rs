@@ -12,11 +12,11 @@ use super::visitor::types::annotated_start;
 use super::walk::{Construct, Reader, Taken, Walk};
 use crate::lexer::token::{Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
-use crate::parser;
 use crate::parser::compilation_unit::Item;
 use crate::parser::declarations::Member;
 use crate::parser::grammar::Lexeme;
 use crate::parser::units::{Import, ImportTail};
+use crate::parser::{self, Unit};
 use crate::pipeline::{Position, Rejection};
 use doc_comment_parser::{Found, Thrown, traditional};
 use references::references;
@@ -130,13 +130,16 @@ impl Reader for Used<'_> {
 
 pub fn remove(text: &str) -> Result<String, Rejection> {
     let unit = parser::parse(text).map_err(Rejection::from)?;
-    let tokens = unit.tokens();
+    kept(text, &unit, &unit.tokens())
+}
+
+pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejection> {
     let used: HashSet<String> = unit
         .unit
         .walk(&Used {
             text,
             decoded: &unit.text,
-            tokens: &tokens,
+            tokens,
         })
         .into_iter()
         .collect::<Result<HashSet<String>, Thrown>>()

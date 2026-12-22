@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::doc::{Break, BreakMode, BreakTag, Choice, Doc, Group, HeaderMark, HugPoint, Indent};
 use super::input::{CommentKind, Input, Tok, TokKind, Token};
 use super::output::BlankLine;
-use crate::pipeline::Rejection;
+use crate::pipeline::Located;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reality {
@@ -67,7 +67,7 @@ pub struct Document {
 pub enum Unformatted {
     Deferred,
     Rejected { offset: usize, message: String },
-    RejectedAt(Rejection),
+    RejectedAt(Located),
 }
 
 #[derive(Debug, Clone)]

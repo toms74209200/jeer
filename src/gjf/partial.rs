@@ -1,8 +1,8 @@
-use super::builder::{Region, Unformatted};
+use super::builder::Region;
 use super::input::{Input, Token};
 use super::output::Lines;
 use super::reflow::Replacement;
-use crate::pipeline::{Position, Rejection};
+use crate::pipeline::Located;
 
 pub struct Formatted {
     pub input: Input,
@@ -15,7 +15,7 @@ impl Formatted {
         &self,
         text: &str,
         ranges: impl Iterator<Item = (usize, usize)>,
-    ) -> Result<Vec<Replacement>, Unformatted> {
+    ) -> Result<Vec<Replacement>, Located> {
         let tokens = || self.input.tokens.iter().chain([&self.input.eof]);
         let region = |k: usize| {
             self.regions
@@ -47,13 +47,11 @@ impl Formatted {
             merged
         });
         let lines = &self.lines.lines;
-        let no_line = |endpoint: &str| {
-            Unformatted::RejectedAt(Rejection {
-                position: Position::Placed(None),
-                message: format!(
-                    r#"Cannot invoke "com.google.common.collect.Range.{endpoint}()" because the return value of "java.util.Map.get(Object)" is null (...)"#
-                ),
-            })
+        let no_line = |endpoint: &str| Located {
+            line_column: None,
+            message: format!(
+                r#"Cannot invoke "com.google.common.collect.Range.{endpoint}()" because the return value of "java.util.Map.get(Object)" is null (...)"#
+            ),
         };
         let token_of = |k: usize| {
             tokens().find(|token| {
@@ -121,8 +119,8 @@ impl Formatted {
 
 #[cfg(test)]
 mod tests {
-    use super::{Position, Rejection, Unformatted};
-    use crate::parser;
+    use super::Located;
+    use crate::gjf::{Parsed, format_cleaned};
 
     #[test]
     fn when_replacements_with_character_ranges_then_returns_what_gjf_replaces_on_its_regions() {
@@ -209,8 +207,8 @@ mod tests {
             ),
         ];
         for (source, ranges, expected) in cases {
-            let unit = parser::parse(source).ok();
-            let formatted = unit.and_then(|unit| crate::gjf::format_cleaned(source, &unit).ok());
+            let parsed = Parsed::try_from(source.to_owned()).ok();
+            let formatted = parsed.and_then(|parsed| format_cleaned(&parsed).ok());
 
             let replacements =
                 formatted.map(|formatted| formatted.replacements(source, ranges.iter().copied()));
@@ -336,8 +334,8 @@ mod tests {
             ),
         ];
         for (source, ranges, expected) in cases {
-            let unit = parser::parse(source).ok();
-            let formatted = unit.and_then(|unit| crate::gjf::format_cleaned(source, &unit).ok());
+            let parsed = Parsed::try_from(source.to_owned()).ok();
+            let formatted = parsed.and_then(|parsed| format_cleaned(&parsed).ok());
 
             let replacements =
                 formatted.map(|formatted| formatted.replacements(source, ranges.iter().copied()));
@@ -362,8 +360,8 @@ mod tests {
             ("class A {}\n\n", (11, 12), ((10, 12), "\n")),
         ];
         for (source, range, (replaced, text)) in cases {
-            let unit = parser::parse(source).ok();
-            let formatted = unit.and_then(|unit| crate::gjf::format_cleaned(source, &unit).ok());
+            let parsed = Parsed::try_from(source.to_owned()).ok();
+            let formatted = parsed.and_then(|parsed| format_cleaned(&parsed).ok());
 
             let replacements =
                 formatted.map(|formatted| formatted.replacements(source, std::iter::once(range)));
@@ -385,8 +383,8 @@ mod tests {
             ("// x\n\u{c}", "upperEndpoint"),
         ];
         for (source, endpoint) in cases {
-            let unit = parser::parse(source).ok();
-            let formatted = unit.and_then(|unit| crate::gjf::format_cleaned(source, &unit).ok());
+            let parsed = Parsed::try_from(source.to_owned()).ok();
+            let formatted = parsed.and_then(|parsed| format_cleaned(&parsed).ok());
 
             let replacements = formatted.map(|formatted| {
                 formatted.replacements(source, std::iter::once((0, source.len())))
@@ -394,12 +392,12 @@ mod tests {
 
             assert_eq!(
                 replacements,
-                Some(Err(Unformatted::RejectedAt(Rejection {
-                    position: Position::Placed(None),
+                Some(Err(Located {
+                    line_column: None,
                     message: format!(
                         r#"Cannot invoke "com.google.common.collect.Range.{endpoint}()" because the return value of "java.util.Map.get(Object)" is null (...)"#
                     ),
-                }))),
+                })),
                 "{source:?}"
             );
         }

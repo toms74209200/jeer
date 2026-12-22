@@ -20,12 +20,74 @@ use output::{JavaOutput, Lines, Pending};
 use partial::Formatted;
 use visitor::Visitor;
 
+use crate::lexer::token::Token;
 use crate::parser::{self, Unit};
-use crate::pipeline::{self, Located, Position, Rejection};
+use crate::pipeline::{Located, Position, Rejection};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub reflow_long_strings: bool,
+}
+
+struct Parsed {
+    text: String,
+    unit: Unit,
+    tokens: Vec<Token>,
+}
+
+enum Stepped {
+    Parsed(Box<Parsed>),
+    Unparsed(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Refused {
+    Deferred,
+    Rejected(Located),
+}
+
+impl TryFrom<String> for Parsed {
+    type Error = Located;
+
+    fn try_from(text: String) -> Result<Self, Located> {
+        match parser::parse(&text) {
+            Ok(unit) => Ok(Parsed {
+                tokens: unit.tokens(),
+                text,
+                unit,
+            }),
+            Err(error) => Err(Located::at(&text, Rejection::from(error))),
+        }
+    }
+}
+
+impl TryFrom<Stepped> for Parsed {
+    type Error = Located;
+
+    fn try_from(stepped: Stepped) -> Result<Self, Located> {
+        match stepped {
+            Stepped::Parsed(parsed) => Ok(*parsed),
+            Stepped::Unparsed(text) => Parsed::try_from(text),
+        }
+    }
+}
+
+impl From<Stepped> for String {
+    fn from(stepped: Stepped) -> Self {
+        match stepped {
+            Stepped::Parsed(parsed) => parsed.text,
+            Stepped::Unparsed(text) => text,
+        }
+    }
+}
+
+impl Parsed {
+    fn stepped(self, text: String) -> Stepped {
+        match text == self.text {
+            true => Stepped::Parsed(Box::new(self)),
+            false => Stepped::Unparsed(text),
+        }
+    }
 }
 
 pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
@@ -33,79 +95,79 @@ pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
         let Options {
             reflow_long_strings,
         } = options;
-        let unit = parser::parse(text).map_err(Rejection::from)?;
-        match format(text, &unit) {
+        match format(Parsed::try_from(text.to_owned())?) {
             Ok(formatted) => {
-                let ordered = pipeline::compose(vec![
-                    Box::new(unused_imports::remove),
-                    Box::new(imports::reorder),
-                ])(&formatted)
-                .map_err(Rejection::from)?;
+                let ordered = order_imports(formatted)?;
                 match reflow_long_strings {
-                    true => match reflow_strings(&ordered) {
-                        Err(Unformatted::Rejected { offset, message }) => {
-                            Err(Rejection::from(Located::at(
-                                &ordered,
-                                Rejection {
-                                    position: Position::Offset(offset),
-                                    message,
-                                },
-                            )))
-                        }
-                        reflowed => settle(text, reflowed),
-                    },
-                    false => Ok(ordered),
+                    true => settle(text, reflow_strings(ordered)),
+                    false => Ok(String::from(ordered)),
                 }
             }
-            unformatted => settle(text, unformatted),
+            Err(refused) => settle(text, Err(refused)),
         }
     }
 }
 
-fn settle(text: &str, result: Result<String, Unformatted>) -> Result<String, Rejection> {
+fn settle(text: &str, result: Result<String, Refused>) -> Result<String, Rejection> {
     match result {
         Ok(formatted) => Ok(formatted),
-        Err(Unformatted::Deferred) => Ok(text.to_owned()),
-        Err(Unformatted::Rejected { offset, message }) => Err(Rejection {
-            position: Position::Offset(offset),
-            message,
-        }),
-        Err(Unformatted::RejectedAt(rejection)) => Err(rejection),
+        Err(Refused::Deferred) => Ok(text.to_owned()),
+        Err(Refused::Rejected(located)) => Err(Rejection::from(located)),
+    }
+}
+
+fn order_imports(formatted: Stepped) -> Result<Stepped, Rejection> {
+    let parsed = Parsed::try_from(formatted)?;
+    let kept = unused_imports::kept(&parsed.text, &parsed.unit, &parsed.tokens)?;
+    let located = |text: &str, rejection| Rejection::from(Located::at(text, rejection));
+    match parsed.stepped(kept) {
+        Stepped::Parsed(parsed) => {
+            let ordered = imports::ordered(&parsed.text, &parsed.tokens)
+                .map_err(|rejection| located(&parsed.text, rejection))?;
+            Ok(parsed.stepped(ordered))
+        }
+        Stepped::Unparsed(text) => imports::reorder(&text)
+            .map(Stepped::Unparsed)
+            .map_err(|rejection| located(&text, rejection)),
     }
 }
 
 const TERRIBLY_WRONG: &str = "Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because";
 
-fn reflow_strings(text: &str) -> Result<String, Unformatted> {
+fn reflow_strings(ordered: Stepped) -> Result<String, Refused> {
+    let text = match &ordered {
+        Stepped::Parsed(parsed) => &parsed.text,
+        Stepped::Unparsed(text) => text,
+    };
     let too_long = text.lines().any(|line| line.encode_utf16().count() > 100);
     if !too_long {
-        return Ok(text.to_owned());
+        return Ok(String::from(ordered));
     }
-    let parsed = |text: &str| {
-        parser::parse(text).map_err(|error| {
-            Unformatted::RejectedAt(Rejection::from(Located::at(text, Rejection::from(error))))
-        })
-    };
-    let unit = parsed(text)?;
-    let replacements = reflow::wrap(text, &unit.unit);
+    let parsed = Parsed::try_from(ordered).map_err(Refused::Rejected)?;
+    let replacements = reflow::wrap(&parsed.text, &parsed.unit.unit);
     if replacements.is_empty() {
-        return Ok(text.to_owned());
+        return Ok(parsed.text);
     }
     let ranges = replacements.iter().map(|(range, _)| *range);
     let first_pass = reflow::apply(
-        text,
-        &format_cleaned(text, &unit)?.replacements(text, ranges)?,
+        &parsed.text,
+        &format_cleaned(&parsed)
+            .map_err(|error| located_in(&parsed.text, error))?
+            .replacements(&parsed.text, ranges)
+            .map_err(Refused::Rejected)?,
     );
-    let (input, unit, replacements) = match first_pass == text {
-        true => (first_pass, unit, replacements),
-        false => {
-            let reparsed = parsed(&first_pass)?;
-            let replacements = reflow::wrap(&first_pass, &reparsed.unit);
-            (first_pass, reparsed, replacements)
+    let (parsed, replacements) = match parsed.stepped(first_pass) {
+        Stepped::Parsed(parsed) => (*parsed, replacements),
+        Stepped::Unparsed(first_pass) => {
+            let parsed = Parsed::try_from(first_pass).map_err(Refused::Rejected)?;
+            let replacements = reflow::wrap(&parsed.text, &parsed.unit.unit);
+            (parsed, replacements)
         }
     };
-    let text = input.as_str();
-    let wrapped = reflow::apply(text, &replacements);
+    let wrapped = reflow::apply(&parsed.text, &replacements);
+    if wrapped == parsed.text {
+        return Ok(wrapped);
+    }
     let reparsed = parser::parse(&wrapped).map_err(|error| {
         let Rejection { position, message } = Rejection::from(error);
         let diagnostic = Located::at(
@@ -115,53 +177,58 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
                 message: format!("error: {message}"),
             },
         );
-        Unformatted::RejectedAt(Rejection {
-            position: Position::Placed(None),
+        Refused::Rejected(Located {
+            line_column: None,
             message: format!(
                 "{TERRIBLY_WRONG} it would produce code that does not parse ({diagnostic}). (...)"
             ),
         })
     })?;
-    match reflow::folded(text, &unit) == reflow::folded(&wrapped, &reparsed) {
+    match reflow::folded(&parsed.text, &parsed.unit) == reflow::folded(&wrapped, &reparsed) {
         true => Ok(wrapped),
-        false => Err(Unformatted::RejectedAt(Rejection {
-            position: Position::Placed(None),
+        false => Err(Refused::Rejected(Located {
+            line_column: None,
             message: format!("{TERRIBLY_WRONG} it would unexpectedly change the AST. (...)"),
         })),
     }
 }
 
-fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
-    let cleaned = cleanups::reorder_modifiers(&cleanups::ast_cleanups(source, unit))?;
-    let applied = |text: &str, formatted: &Formatted| {
-        formatted
-            .replacements(text, std::iter::once((0, text.len())))
-            .map(|replacements| reflow::apply(text, &replacements))
-    };
-    match cleaned == source {
-        true => format_cleaned(source, unit).and_then(|formatted| applied(source, &formatted)),
-        false => {
-            let in_cleaned = |rejection: Rejection| {
-                Unformatted::RejectedAt(Rejection::from(Located::at(&cleaned, rejection)))
-            };
-            crate::parser::parse(&cleaned)
-                .map_err(|error| in_cleaned(Rejection::from(error)))
-                .and_then(|reparsed| {
-                    format_cleaned(&cleaned, &reparsed).map_err(|error| match error {
-                        Unformatted::Rejected { offset, message } => in_cleaned(Rejection {
-                            position: Position::Offset(offset),
-                            message,
-                        }),
-                        Unformatted::Deferred | Unformatted::RejectedAt { .. } => error,
-                    })
-                })
-                .and_then(|formatted| applied(&cleaned, &formatted))
-        }
+fn located_in(text: &str, unformatted: Unformatted) -> Refused {
+    match unformatted {
+        Unformatted::Rejected { offset, message } => Refused::Rejected(Located::at(
+            text,
+            Rejection {
+                position: Position::Offset(offset),
+                message,
+            },
+        )),
+        Unformatted::Deferred => Refused::Deferred,
+        Unformatted::RejectedAt(located) => Refused::Rejected(located),
     }
 }
 
-fn format_cleaned(source: &str, unit: &Unit) -> Result<Formatted, Unformatted> {
-    let input = input::build(source, &unit.tokens());
+fn format(parsed: Parsed) -> Result<Stepped, Refused> {
+    let clean = cleanups::ast_cleanups(&parsed.text, &parsed.unit);
+    let ordered = match parsed.stepped(clean) {
+        Stepped::Parsed(parsed) => {
+            let ordered = cleanups::in_jls_order(&parsed.text, &parsed.tokens, &parsed.unit.text);
+            parsed.stepped(ordered)
+        }
+        Stepped::Unparsed(text) => Stepped::Unparsed(
+            cleanups::reorder_modifiers(&text).map_err(|error| located_in(&text, error))?,
+        ),
+    };
+    let cleaned = Parsed::try_from(ordered).map_err(Refused::Rejected)?;
+    let replacements = format_cleaned(&cleaned)
+        .map_err(|error| located_in(&cleaned.text, error))?
+        .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
+        .map_err(Refused::Rejected)?;
+    let formatted = reflow::apply(&cleaned.text, &replacements);
+    Ok(cleaned.stepped(formatted))
+}
+
+fn format_cleaned(parsed: &Parsed) -> Result<Formatted, Unformatted> {
+    let input = input::build(&parsed.text, &parsed.tokens);
     let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = input
         .tokens
         .iter()
@@ -176,15 +243,15 @@ fn format_cleaned(source: &str, unit: &Unit) -> Result<Formatted, Unformatted> {
         .collect();
     let mut visitor = Visitor {
         builder: Builder::from(&input),
-        source,
-        decoded: &unit.text,
+        source: &parsed.text,
+        decoded: &parsed.unit.text,
         hug_points: std::collections::HashMap::new(),
         not_huggable: std::collections::HashSet::new(),
         type_annotations: std::collections::HashSet::new(),
         markdown_positions: std::collections::HashMap::new(),
         enclosing: visitor::Enclosing::Declaration,
     };
-    visitor.compilation_unit(&unit.unit)?;
+    visitor.compilation_unit(&parsed.unit.unit)?;
     let builder::Document {
         doc,
         blank_lines,
@@ -1899,9 +1966,9 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let unit = parser::parse(input).ok();
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let formatted = unit.map(|unit| format(input, &unit));
+            let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
             assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
         }
@@ -3684,14 +3751,11 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let unit = parser::parse(input).ok();
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let message = match unit.map(|unit| format(input, &unit)) {
-                Some(Err(
-                    Unformatted::Rejected { message, .. }
-                    | Unformatted::RejectedAt(Rejection { message, .. }),
-                )) => message,
-                Some(Ok(_) | Err(Unformatted::Deferred)) | None => String::new(),
+            let message = match parsed.map(|parsed| format(parsed).map(String::from)) {
+                Some(Err(Refused::Rejected(Located { message, .. }))) => message,
+                Some(Ok(_) | Err(Refused::Deferred)) | None => String::new(),
             };
 
             assert!(
@@ -3704,9 +3768,9 @@ mod tests {
     #[test]
     fn when_format_with_javadoc_text_then_returns_the_oracle_output() {
         let input = "class A {\n  /**\n   * <p>Leading paragraph with a well-\n   * known word, a dash-\n   * and pair, plus foo @bar here, x\u{b2}-\n   * foo, \u{1d400}-\n   * bar, \u{e9}-\n   * tude.\n   *\n   * Inferred paragraph.</p>\n   * <p class=\"x\">Classed.\n   *\n   * @param <T> the type parameter whose description is long enough that it has to wrap onto another line\n   * @param a the a\n   *\n   * still a\n   */\n  <T> void f(int a) {}\n\n  /** @hide */\n  int w;\n\n  /** a\u{2028}b */\n  int v;\n\n  int x; /** trailing */\n\n  int y, /** b */ z;\n\n  void g(int a) {\n    g(a, /** b */ 1);\n  }\n}\n";
-        let unit = parser::parse(input).ok();
+        let parsed = Parsed::try_from(input.to_owned()).ok();
 
-        let formatted = unit.map(|unit| format(input, &unit));
+        let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
         let expected = "class A {\n  /**\n   * Leading paragraph with a well-known word, a dash- and pair, plus foo @bar here, x\u{b2}- foo, \u{1d400}-\n   * bar, \u{e9}-tude.\n   *\n   * <p>Inferred paragraph.\n   *\n   * <p class=\"x\">Classed.\n   *\n   * @param <T> the type parameter whose description is long enough that it has to wrap onto another\n   *     line\n   * @param a the a\n   *     <p>still a\n   */\n  <T> void f(int a) {}\n\n  /** @hide */\n  int w;\n\n  /**\n   * a\u{2028}b\n   */\n  int v;\n\n  int x;\n\n  /** trailing */\n  int y,\n      /** b */\n      z;\n\n  void g(int a) {\n    g(\n        a,\n        /** b */\n        1);\n  }\n}\n";
         assert_eq!(formatted, Some(Ok(expected.to_owned())));
@@ -3715,9 +3779,9 @@ mod tests {
     #[test]
     fn when_format_with_javadoc_markup_then_returns_the_oracle_output() {
         let input = "class B {\n  /**\n   * Outer:\n   * <ul>\n   * <li>first item text that is long enough to wrap past the line limit of one hundred columns here\n   * <li>nested:\n   *   <ol>\n   *   <li>inner\n   *   </ol>\n   * </li>\n   * </ul>\n   * After {@link Map#get(Object) the {nested} braces} and <code>x  y\n   * z</code> plus { lone } and {@code a}.\n   * See {@link a {@snippet b} c} and a break<br clear=\"all\">here.\n   *\n   * <pre>{@code\n   *     int a = 1;\n   *       int b;\n   * }</pre>\n   *\n   * <pre>\n   * {@code\n   *   tail();}\n   * </pre>\n   *\n   * <pre>{@code}</pre>\n   *\n   * <pre>{@code\n   *   x\n   * } more\n   * </pre>\n   *\n   * <pre>\n   *   plain <code>c</code> d\n   * </pre>\n   *\n   * @param a uses <ul><li>one</ul>\n   */\n  void f(int a) {}\n\n  /** Unbalanced <pre> then @return x */\n  int g() { return 0; }\n\n  /**\n   *   Open {@code\n   * @return x}\n   */\n  int h() { return 0; }\n}\n";
-        let unit = parser::parse(input).ok();
+        let parsed = Parsed::try_from(input.to_owned()).ok();
 
-        let formatted = unit.map(|unit| format(input, &unit));
+        let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
         let expected = "class B {\n  /**\n   * Outer:\n   *\n   * <ul>\n   *   <li>first item text that is long enough to wrap past the line limit of one hundred columns\n   *       here\n   *   <li>nested:\n   *       <ol>\n   *         <li>inner\n   *       </ol>\n   * </ul>\n   *\n   * After {@link Map#get(Object) the {nested} braces} and <code>x  y\n   * z</code> plus { lone } and {@code a}. See {@link a {@snippet b} c} and a break<br clear=\"all\">\n   * here.\n   *\n   * <pre>{@code\n   * int a = 1;\n   *   int b;\n   * }</pre>\n   *\n   * <pre>{@code\n   * tail();\n   * }</pre>\n   *\n   * <pre>{@code}</pre>\n   *\n   * <pre>{@code\n   *   x\n   * } more\n   * </pre>\n   *\n   * <pre>\n   *   plain <code>c</code> d\n   * </pre>\n   *\n   * @param a uses\n   *     <ul>\n   *       <li>one\n   *     </ul>\n   */\n  void f(int a) {}\n\n  /** Unbalanced <pre> then @return x */\n  int g() {\n    return 0;\n  }\n\n  /**\n   *   Open {@code\n   * @return x}\n   */\n  int h() {\n    return 0;\n  }\n}\n";
         assert_eq!(formatted, Some(Ok(expected.to_owned())));
@@ -3726,9 +3790,9 @@ mod tests {
     #[test]
     fn when_format_with_slash_slash_slash_comments_then_returns_the_oracle_output() {
         let input = "class A {\n  void f() {\n    g(); ///\n    g(); //w\n    g(); ///ab\n    g(); ////ab\n    ///one\n    ///two\n    g();\n///three\n///four\n    g();\n    ///x\n    int a = 1;\n    /// local doc\n    int b = 2;\n  }\n\n  ///y\n  int c, d;\n\n  /// many doc\n  int e, f;\n\n  int x; ///w\n  int y;\n\n  ///x\n  int z;\n\n  ////long four slashes at a declaration\n  void h() {}\n}\n";
-        let unit = parser::parse(input).ok();
+        let parsed = Parsed::try_from(input.to_owned()).ok();
 
-        let formatted = unit.map(|unit| format(input, &unit));
+        let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
         let expected = "class A {\n  void f() {\n    g(); ///\n    g(); // w\n    g();\n    /// ab\n    g(); //// ab\n         /// one\n         /// two\n    g();\n    /// three\n    /// four\n    g();\n    /// x\n    int a = 1;\n    /// local doc\n    int b = 2;\n  }\n\n  /// y\n  int c, d;\n\n  /// many doc\n  int e, f;\n\n  int x; // /w\n  int y;\n\n  ///x\n  int z;\n\n  ////long four slashes at a declaration\n  void h() {}\n}\n";
         assert_eq!(formatted, Some(Ok(expected.to_owned())));
@@ -3737,9 +3801,9 @@ mod tests {
     #[test]
     fn when_format_with_type_use_annotations_then_returns_the_oracle_output() {
         let input = "import java.util.Map;\nimport org.jspecify.annotations.NonNull;\nimport org.jspecify.annotations.Nullable;\n\n@Deprecated @Nullable class B {\n  @Nullable @NonNull Object f() { return null; }\n  @Deprecated @Nullable <T> T g() { return null; }\n  @Nullable Object a, b;\n  void p(@Nullable Map<String, Map<String, Map<String, Map<String, String>>>> someLongParameterName) {}\n  @Deprecated @Nullable B() {}\n  @Deprecated @Nullable enum E { X }\n  @Deprecated @Nullable @interface I {}\n  void h() { try { h(); } catch (@Nullable RuntimeException | Error e) {} }\n}\n";
-        let unit = parser::parse(input).ok();
+        let parsed = Parsed::try_from(input.to_owned()).ok();
 
-        let formatted = unit.map(|unit| format(input, &unit));
+        let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
         let expected = "import java.util.Map;\nimport org.jspecify.annotations.NonNull;\nimport org.jspecify.annotations.Nullable;\n\n@Deprecated\n@Nullable\nclass B {\n  @Nullable @NonNull Object f() {\n    return null;\n  }\n\n  @Deprecated\n  @Nullable <T> T g() {\n    return null;\n  }\n\n  @Nullable Object a, b;\n\n  void p(\n      @Nullable Map<String, Map<String, Map<String, Map<String, String>>>> someLongParameterName) {}\n\n  @Deprecated\n  @Nullable\n  B() {}\n\n  @Deprecated\n  @Nullable\n  enum E {\n    X\n  }\n\n  @Deprecated\n  @Nullable\n  @interface I {}\n\n  void h() {\n    try {\n      h();\n    } catch (@Nullable RuntimeException | Error e) {\n    }\n  }\n}\n";
         assert_eq!(formatted, Some(Ok(expected.to_owned())));
@@ -3748,9 +3812,9 @@ mod tests {
     #[test]
     fn when_format_with_text_blocks_then_returns_the_oracle_output() {
         let input = "class A {\n  String a = \"\"\"\n  x\"\"\";\n  String b = \"\"\"\n    one\n\n    two   \n\"\"\";\n  String c = \"\"\"   \n      deep\n    \"\"\";\n}\n";
-        let unit = parser::parse(input).ok();
+        let parsed = Parsed::try_from(input.to_owned()).ok();
 
-        let formatted = unit.map(|unit| format(input, &unit));
+        let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
         let expected = "class A {\n  String a =\n      \"\"\"\n      x\\\n      \"\"\";\n  String b =\n\"\"\"\n    one\n\n    two\n\"\"\";\n  String c =\n      \"\"\"\n        deep\n      \"\"\";\n}\n";
         assert_eq!(formatted, Some(Ok(expected.to_owned())));
@@ -3759,9 +3823,9 @@ mod tests {
     #[test]
     fn when_format_with_text_block_whitespace_then_returns_the_oracle_output() {
         let input = "class A {\n  String s0 = \"\"\"\n\u{85}    a\u{85}\n    b\n    \"\"\";\n  String s1 = \"\"\"\n\u{a0}    a\u{a0}\n    b\n    \"\"\";\n  String s2 = \"\"\"\n\u{2007}    a\u{2007}\n    b\n    \"\"\";\n  String s3 = \"\"\"\n\u{202f}    a\u{202f}\n    b\n    \"\"\";\n  String s4 = \"\"\"\n\u{1c}    a\u{1c}\n    b\n    \"\"\";\n  String s5 = \"\"\"\n\u{1f}    a\u{1f}\n    b\n    \"\"\";\n  String s6 = \"\"\"\n\u{3000}    a\u{3000}\n    b\n    \"\"\";\n  String s7 = \"\"\"\n\t    a\t\n    b\n    \"\"\";\n}\n";
-        let unit = parser::parse(input).ok();
+        let parsed = Parsed::try_from(input.to_owned()).ok();
 
-        let formatted = unit.map(|unit| format(input, &unit));
+        let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
         let expected = "class A {\n  String s0 =\n\"\"\"\n\u{85}    a\u{85}\n    b\n\"\"\";\n  String s1 =\n\"\"\"\n\u{a0}    a\u{a0}\n    b\n\"\"\";\n  String s2 =\n\"\"\"\n\u{2007}    a\u{2007}\n    b\n\"\"\";\n  String s3 =\n\"\"\"\n\u{202f}    a\u{202f}\n    b\n\"\"\";\n  String s4 =\n      \"\"\"\n       a\n      b\n      \"\"\";\n  String s5 =\n      \"\"\"\n       a\n      b\n      \"\"\";\n  String s6 =\n      \"\"\"\n       a\n      b\n      \"\"\";\n  String s7 =\n      \"\"\"\n       a\n      b\n      \"\"\";\n}\n";
         assert_eq!(formatted, Some(Ok(expected.to_owned())));
@@ -3770,9 +3834,9 @@ mod tests {
     #[test]
     fn when_format_with_records_then_returns_the_oracle_output() {
         let input = "import java.io.Serializable;\nimport java.util.List;\nclass A {\n  record Empty() {}\n  record Box<T>(T value) {}\n  record Var(int first, String... rest) implements Comparable<Var>, Serializable {\n    Var {\n      first = first + 1;\n    }\n    public int compareTo(Var other) { return 0; }\n  }\n  record LongHeader(List<String> someVeryLongComponentName, List<String> anotherVeryLongComponentName) {}\n  @Deprecated record Annotated(@Deprecated int value) {}\n  record Gen<T extends Comparable<T>>(T value) implements Comparable<Gen<T>> {\n    public int compareTo(Gen<T> other) { return 0; }\n  }\n}\n";
-        let unit = parser::parse(input).ok();
+        let parsed = Parsed::try_from(input.to_owned()).ok();
 
-        let formatted = unit.map(|unit| format(input, &unit));
+        let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
         let expected = "import java.io.Serializable;\nimport java.util.List;\n\nclass A {\n  record Empty() {}\n\n  record Box<T>(T value) {}\n\n  record Var(int first, String... rest) implements Comparable<Var>, Serializable {\n    Var {\n      first = first + 1;\n    }\n\n    public int compareTo(Var other) {\n      return 0;\n    }\n  }\n\n  record LongHeader(\n      List<String> someVeryLongComponentName, List<String> anotherVeryLongComponentName) {}\n\n  @Deprecated\n  record Annotated(@Deprecated int value) {}\n\n  record Gen<T extends Comparable<T>>(T value) implements Comparable<Gen<T>> {\n    public int compareTo(Gen<T> other) {\n      return 0;\n    }\n  }\n}\n";
         assert_eq!(formatted, Some(Ok(expected.to_owned())));
@@ -3781,9 +3845,9 @@ mod tests {
     #[test]
     fn when_format_with_switch_expressions_then_returns_the_oracle_output() {
         let input = "class A {\n  int f(Object o) {\n    if (o instanceof final String s) {}\n    if (o instanceof SomeVeryLongRecordName(SomeOtherLongRecordName(var firstComponent, var secondComponent), _)) {}\n    g(switch (o) { case Integer i -> i; default -> 0; }, 1);\n    return switch (o) {\n      case Integer i, Long l when o.hashCode() > 0 -> 1;\n      case String s -> {\n        yield s.length() + 1;\n      }\n      default -> throw new IllegalStateException();\n    };\n  }\n}\n";
-        let unit = parser::parse(input).ok();
+        let parsed = Parsed::try_from(input.to_owned()).ok();
 
-        let formatted = unit.map(|unit| format(input, &unit));
+        let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
         let expected = "class A {\n  int f(Object o) {\n    if (o instanceof final String s) {}\n    if (o\n        instanceof\n        SomeVeryLongRecordName(\n            SomeOtherLongRecordName(var firstComponent, var secondComponent),\n            _)) {}\n    g(\n        switch (o) {\n          case Integer i -> i;\n          default -> 0;\n        },\n        1);\n    return switch (o) {\n      case Integer i, Long l when o.hashCode() > 0 -> 1;\n      case String s -> {\n        yield s.length() + 1;\n      }\n      default -> throw new IllegalStateException();\n    };\n  }\n}\n";
         assert_eq!(formatted, Some(Ok(expected.to_owned())));
@@ -3799,9 +3863,9 @@ mod tests {
             ("module m {}\n", "module m {}\n"),
         ];
         for (input, expected) in cases {
-            let unit = parser::parse(input).ok();
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let formatted = unit.map(|unit| format(input, &unit));
+            let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
             assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
         }
@@ -3903,14 +3967,14 @@ mod tests {
             "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/expected.error"
         );
 
-        let reflowed = reflow_strings(input);
+        let reflowed = reflow_strings(Stepped::Unparsed(input.to_owned()));
 
         let expected = error
             .strip_prefix("LINE_UNDEFINED google-java-format(com.google.googlejavaformat.java.FormatterException) error: ")
             .and_then(|message| message.strip_suffix('\n'))
             .map(|message| {
-                Unformatted::RejectedAt(Rejection {
-                    position: Position::Placed(None),
+                Refused::Rejected(Located {
+                    line_column: None,
                     message: message.to_owned(),
                 })
             });
@@ -3921,18 +3985,191 @@ mod tests {
     fn when_reflow_strings_with_unparsable_text_then_returns_the_parse_diagnostic_in_it() {
         let input = format!("class A {{ int x = ; // {}\n", "y".repeat(100));
 
-        let reflowed = reflow_strings(&input);
+        let reflowed = reflow_strings(Stepped::Unparsed(input));
 
         assert_eq!(
             reflowed,
-            Err(Unformatted::RejectedAt(Rejection {
-                position: Position::Placed(Some(LineColumn {
+            Err(Refused::Rejected(Located {
+                line_column: Some(LineColumn {
                     line: 1,
                     column: 19
-                })),
+                }),
                 message: "illegal start of expression".to_owned(),
             }))
         );
+    }
+
+    #[test]
+    fn when_format_with_a_text_then_returns_its_output_parsed_if_the_cleanups_gave_it() {
+        let cases = [
+            ("class A {}\n", true, "class A {}\n"),
+            ("class A { }\n", false, "class A {}\n"),
+            (
+                "class A {\n  int x;\n  ;\n}\n",
+                true,
+                "class A {\n  int x;\n}\n",
+            ),
+            (
+                "class A {\n  static public A<A<B>> x;\n}\n",
+                true,
+                "class A {\n  public static A<A<B>> x;\n}\n",
+            ),
+            (
+                "class A {\n  static public int x;;\n}\n",
+                true,
+                "class A {\n  public static int x;\n}\n",
+            ),
+        ];
+        for (input, is_parsed, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(parsed).map(|formatted| match formatted {
+                    Stepped::Parsed(parsed) => (true, parsed.text),
+                    Stepped::Unparsed(text) => (false, text),
+                })
+            });
+
+            assert_eq!(
+                formatted,
+                Some(Ok((is_parsed, expected.to_owned()))),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_order_imports_with_a_text_then_returns_its_output_parsed_if_the_text_stays() {
+        let cases = [
+            (
+                "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
+                "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
+                true,
+            ),
+            (
+                "import b.B;\nimport a.A;\n\nclass C {\n  A<A<B>> a;\n}\n",
+                "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
+                false,
+            ),
+            (
+                "import b.B;\nimport c.C;\nimport a.A;\n\nclass D {\n  A<A<B>> a;\n}\n",
+                "import a.A;\nimport b.B;\n\nclass D {\n  A<A<B>> a;\n}\n",
+                false,
+            ),
+        ];
+        for (input, expected, is_parsed) in cases {
+            let ordered = order_imports(Stepped::Unparsed(input.to_owned()));
+
+            let kept = ordered.map(|ordered| match ordered {
+                Stepped::Parsed(parsed) => (true, parsed.text),
+                Stepped::Unparsed(text) => (false, text),
+            });
+            assert_eq!(kept, Ok((is_parsed, expected.to_owned())), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_order_imports_with_a_text_a_step_rejects_then_returns_its_place_in_the_text_it_read() {
+        let place = |line, column| Position::Placed(Some(LineColumn { line, column }));
+        let cases = [
+            (
+                "\nclass A { int x = ; }\n",
+                place(2, 19),
+                "illegal start of expression",
+            ),
+            (
+                "import a.A;\n/* c */\nimport b.B;\n\nclass C {\n  A<B> a;\n}\n",
+                place(1, 1),
+                "Imports not contiguous (perhaps a comment separates them?)",
+            ),
+            (
+                "import a.A;\nimport c.C;\n/* c */\nimport b.B;\n\nclass D {\n  A<B> a;\n}\n",
+                place(1, 1),
+                "Imports not contiguous (perhaps a comment separates them?)",
+            ),
+            (
+                "import a.B;\n\n/// -\ta\nclass A {}\n",
+                Position::Placed(None),
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+        ];
+        for (input, position, message) in cases {
+            let ordered = order_imports(Stepped::Unparsed(input.to_owned())).map(String::from);
+
+            assert_eq!(
+                ordered,
+                Err(Rejection {
+                    position,
+                    message: message.to_owned(),
+                }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_settle_with_each_result_then_returns_the_text_or_its_rejection() {
+        let cases = [
+            (Ok("formatted".to_owned()), Ok("formatted".to_owned())),
+            (Err(Refused::Deferred), Ok("source".to_owned())),
+            (
+                Err(Refused::Rejected(Located {
+                    line_column: Some(LineColumn { line: 1, column: 2 }),
+                    message: "m".to_owned(),
+                })),
+                Err(Rejection {
+                    position: Position::Placed(Some(LineColumn { line: 1, column: 2 })),
+                    message: "m".to_owned(),
+                }),
+            ),
+        ];
+        for (result, expected) in cases {
+            let settled = settle("source", result);
+
+            assert_eq!(settled, expected);
+        }
+    }
+
+    #[test]
+    fn when_located_in_with_each_unformatted_then_returns_its_offset_as_a_place_in_the_text() {
+        let text = "class A {}\n  #\n";
+        let cases = [
+            (
+                cleanups::reorder_modifiers(text).err(),
+                Some(Refused::Rejected(Located {
+                    line_column: Some(LineColumn { line: 2, column: 3 }),
+                    message: "illegal character: '#'".to_owned(),
+                })),
+            ),
+            (Some(Unformatted::Deferred), Some(Refused::Deferred)),
+            (
+                Some(Unformatted::RejectedAt(Located {
+                    line_column: None,
+                    message: "m".to_owned(),
+                })),
+                Some(Refused::Rejected(Located {
+                    line_column: None,
+                    message: "m".to_owned(),
+                })),
+            ),
+        ];
+        for (unformatted, expected) in cases {
+            let located = unformatted.map(|unformatted| located_in(text, unformatted));
+
+            assert_eq!(located, expected);
+        }
+    }
+
+    #[test]
+    fn when_reflow_strings_with_a_long_literal_that_stays_then_returns_the_text() {
+        let input = format!(
+            "class A {{\n  String s =\n      \"{}\";\n}}\n",
+            "x".repeat(100)
+        );
+
+        let reflowed = reflow_strings(Stepped::Unparsed(input.clone()));
+
+        assert_eq!(reflowed, Ok(input));
     }
 
     #[test]
@@ -3969,12 +4206,9 @@ mod tests {
             )
         });
         for source in cases {
-            let ordered = pipeline::compose(vec![
-                Box::new(unused_imports::remove),
-                Box::new(imports::reorder),
-            ])(&source);
+            let ordered = order_imports(Stepped::Unparsed(source.clone()));
 
-            let rejected = ordered.map(|text| parser::parse(&text).err());
+            let rejected = ordered.map(|ordered| parser::parse(&String::from(ordered)).err());
 
             assert_eq!(rejected, Ok(None), "{source:?}");
         }
@@ -3983,10 +4217,10 @@ mod tests {
     #[test]
     fn when_format_cleaned_with_an_implicit_class_semicolon_then_returns_it_as_a_member() {
         let input = ";\nint x;\n\nvoid main() {}\n";
-        let unit = parser::parse(input).unwrap();
+        let parsed = Parsed::try_from(input.to_owned()).unwrap();
 
         let formatted =
-            format_cleaned(input, &unit).map(|formatted| formatted.lines.lines.join("\n") + "\n");
+            format_cleaned(&parsed).map(|formatted| formatted.lines.lines.join("\n") + "\n");
 
         assert_eq!(formatted, Ok(input.to_owned()));
     }
@@ -4024,14 +4258,11 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let unit = parser::parse(input).ok();
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let message = match unit.map(|unit| format(input, &unit)) {
-                Some(Err(
-                    Unformatted::Rejected { message, .. }
-                    | Unformatted::RejectedAt(Rejection { message, .. }),
-                )) => message,
-                Some(Ok(_) | Err(Unformatted::Deferred)) | None => String::new(),
+            let message = match parsed.map(|parsed| format(parsed).map(String::from)) {
+                Some(Err(Refused::Rejected(Located { message, .. }))) => message,
+                Some(Ok(_) | Err(Refused::Deferred)) | None => String::new(),
             };
 
             assert_eq!(message, expected, "{input}");
@@ -4081,9 +4312,9 @@ mod tests {
             "record R(var.x var) {}\n",
         ];
         for input in cases {
-            let unit = parser::parse(input).ok();
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let formatted = unit.map(|unit| format(input, &unit));
+            let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
             assert_eq!(formatted, Some(Ok(input.to_owned())), "{input}");
         }
@@ -4093,11 +4324,11 @@ mod tests {
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
         let cases = ["/// `a \u{2028}b`\nclass A {}\n"];
         for input in cases {
-            let unit = parser::parse(input).ok();
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let formatted = unit.map(|unit| format(input, &unit));
+            let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
-            assert_eq!(formatted, Some(Err(Unformatted::Deferred)), "{input}");
+            assert_eq!(formatted, Some(Err(Refused::Deferred)), "{input}");
         }
     }
 
@@ -4285,12 +4516,12 @@ mod tests {
             include_str!("../tests/fixtures/gjf/void-interface-extends-after-comment/input.java"),
         ];
         for input in inputs {
-            let unit = parser::parse(input).ok();
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let formatted = unit.map(|unit| format(input, &unit));
+            let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
             assert!(
-                !matches!(formatted, Some(Err(Unformatted::Deferred))),
+                !matches!(formatted, Some(Err(Refused::Deferred))),
                 "{input}"
             );
         }
@@ -6880,9 +7111,9 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let unit = parser::parse(input).ok();
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let formatted = unit.map(|unit| format(input, &unit));
+            let formatted = parsed.map(|parsed| format(parsed).map(String::from));
 
             assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
         }
