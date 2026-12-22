@@ -106,13 +106,13 @@ const BLOCKS: [(&str, Block); 19] = [
 ];
 
 #[derive(Clone, Copy)]
-enum Members {
+pub(super) enum Members {
     Disallowed,
     Optional,
     Required,
 }
 
-fn split(signature: &[u16], members: Members) -> Result<Signature, Invalid> {
+pub(super) fn split(signature: &[u16], members: Members) -> Result<Signature, Invalid> {
     match signature.iter().position(|&c| c == SLASH) {
         Some(0) => Err(Invalid),
         Some(slash) => read(Part::Module, &signature[..slash])

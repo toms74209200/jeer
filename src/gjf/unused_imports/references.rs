@@ -1,57 +1,27 @@
-use super::doc_comment_parser::Signature;
-use std::ops::ControlFlow;
+use super::doc_comment_parser::{Members, Signature, split};
+use super::reference_parser::Invalid;
 
-const PRIMITIVES: [&str; 9] = [
-    "boolean", "byte", "short", "int", "long", "char", "float", "double", "void",
-];
+const LABEL_LIMIT: usize = 999;
 
-const IDENTIFIER: fn(char) -> bool = |c| c.is_alphanumeric() || c == '_' || c == '$';
-
-const IDENTIFIER_LENGTH: fn(&str) -> usize =
-    |text| text.find(|c: char| !IDENTIFIER(c)).unwrap_or(text.len());
-
-fn reference(content: &str) -> Vec<String> {
-    let end = match content.char_indices().try_fold(0usize, |depth, (at, c)| {
-        let depth = match c {
-            '(' => depth + 1,
-            ')' => depth.saturating_sub(1),
-            _ => depth,
-        };
-        match depth == 0 && c.is_whitespace() {
-            true => ControlFlow::Break(at),
-            false => ControlFlow::Continue(depth),
-        }
-    }) {
-        ControlFlow::Break(at) => at,
-        ControlFlow::Continue(_) => content.len(),
-    };
-    let target = &content[..end];
-    let (qualifier, member) = target.split_once('#').unwrap_or((target, ""));
-    let head = &qualifier[..IDENTIFIER_LENGTH(qualifier)];
-    let named = head
-        .chars()
-        .next()
-        .filter(|c| c.is_alphabetic() || *c == '_' || *c == '$')
-        .map(|_| head.to_owned());
-    let parameters = member
-        .split_once('(')
-        .map_or("", |(_, parameters)| parameters.trim_end_matches(')'));
-    let types = parameters
+fn label(text: &str) -> Option<&str> {
+    let bracket = text
         .char_indices()
-        .zip(std::iter::once(' ').chain(parameters.chars()))
-        .filter(|&((_, c), previous)| IDENTIFIER(c) && !IDENTIFIER(previous) && previous != '.')
-        .map(|((at, _), _)| &parameters[at..at + IDENTIFIER_LENGTH(&parameters[at..])])
-        .filter(|word| {
-            !PRIMITIVES.contains(word) && !word.starts_with(|c: char| c.is_ascii_digit())
+        .scan(false, |escaping, (at, c)| {
+            let escaped = *escaping;
+            *escaping = c == '\\' && !escaped;
+            Some((at, c, escaped))
         })
-        .map(str::to_owned);
-    named.into_iter().chain(types).collect()
+        .find(|&(_, c, escaped)| !escaped && matches!(c, '[' | ']'));
+    match bracket {
+        Some((at, ']', _)) => Some(&text[..at]),
+        Some(_) | None => None,
+    }
 }
 
 pub(super) fn references(lines: &[String], signatures: Vec<Signature>) -> Vec<String> {
     let comment = lines
         .iter()
-        .map(|line| line.trim_start())
+        .map(|line| line.trim_start_matches(|c: char| c.is_whitespace() || c == '>'))
         .collect::<Vec<&str>>()
         .join("\n");
     let (_, starts) = comment
@@ -70,49 +40,55 @@ pub(super) fn references(lines: &[String], signatures: Vec<Signature>) -> Vec<St
     let linked = starts
         .into_iter()
         .filter_map(|at| {
-            let end = at + 1 + comment[at + 1..].find(']')?;
-            match comment[end + 1..].chars().next() {
-                Some('[') => comment[end + 2..]
-                    .find(']')
-                    .map(|length| &comment[end + 2..end + 2 + length]),
-                Some('(') => None,
-                _ => Some(&comment[at + 1..end]),
+            let text = label(&comment[at + 1..])?;
+            let rest = &comment[at + 1 + text.len() + 1..];
+            let reference = rest
+                .strip_prefix('[')
+                .and_then(label)
+                .filter(|reference| reference.encode_utf16().count() <= LABEL_LIMIT);
+            match reference {
+                _ if rest.starts_with('(') => None,
+                None | Some("") => Some(text),
+                Some(reference) => Some(reference),
             }
         })
-        .flat_map(reference);
+        .flat_map(|reference| {
+            let signature: Vec<u16> = reference.replace(r"\[\]", "[]").encode_utf16().collect();
+            match split(&signature, Members::Optional) {
+                Ok(signature) => signature.into_iter().collect(),
+                Err(Invalid) => Vec::new(),
+            }
+        });
     signatures.into_iter().flatten().chain(linked).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{reference, references};
+    use super::{label, references};
     use crate::gjf::unused_imports::doc_comment_parser::parse;
 
     #[test]
-    fn when_reference_with_each_target_shape_then_returns_the_names_it_reads() {
-        let cases: [(&str, &[&str]); 10] = [
-            ("B", &["B"]),
-            ("B label", &["B"]),
-            ("java.util.List", &["java"]),
-            ("#f(Map, java.util.Set)", &["Map", "java"]),
-            ("B#f(int, C[], 2x)", &["B", "C"]),
-            ("B#f(C D)", &["B", "C", "D"]),
-            ("B#f(C) D", &["B", "C"]),
-            ("B) C", &["B"]),
-            ("1B", &[]),
-            ("\"B\"", &[]),
+    fn when_label_with_each_bracket_or_escape_then_returns_the_text_before_its_close() {
+        let cases = [
+            ("B] c", Some("B")),
+            ("]", Some("")),
+            (r"\[\]]", Some(r"\[\]")),
+            (r"\\]]", Some(r"\\")),
+            ("a [B]]", None),
+            ("B", None),
+            (r"B\]", None),
         ];
-        for (content, expected) in cases {
-            let names = reference(content);
+        for (text, expected) in cases {
+            let label = label(text);
 
-            assert_eq!(names, expected, "{content:?}");
+            assert_eq!(label, expected, "{text:?}");
         }
     }
 
     #[test]
     fn when_references_with_a_markdown_comment_then_returns_the_names_of_its_signatures_and_links()
     {
-        let cases: [(&[&str], &[&str], &[&str]); 6] = [
+        let cases: [(&[&str], &[&str], &[&str]); 21] = [
             (
                 &[" See [Doc] and [text][Other] but not `[Code]` or \\[1]."],
                 &[],
@@ -122,6 +98,21 @@ mod tests {
             (&[" [B"], &[], &[]),
             (&[" {@link B} and [C]"], &["{@link B}"], &["B", "C"]),
             (&[" {@link #a(@B int)}"], &[], &[]),
+            (&[" [B()]"], &[], &[]),
+            (&[" [#a(@B int)] [C]"], &[], &["C"]),
+            (&[" [x][#a(@B int)]"], &[], &[]),
+            (&[" [B c]"], &[], &[]),
+            (&[" [B#f(C d, E<F>)]"], &[], &["B", "C", "E", "F"]),
+            (&[r" [B#f(C\[\])]"], &[], &["B", "C"]),
+            (&[" [B#f(C[])]"], &[], &[]),
+            (&[" [m/B]"], &[], &["B"]),
+            (&[" [B][]"], &[], &["B"]),
+            (&[" [B][C[]]"], &[], &["B"]),
+            (&[" [1][B]"], &[], &["B", "B"]),
+            (&[" [B][C d]"], &[], &[]),
+            (&[" [B#f(C,", "   D)]"], &[], &["B", "C", "D"]),
+            (&[" > [B#f(C,", " > D)]"], &[], &["B", "C", "D"]),
+            (&[" [m/#f]"], &[], &[]),
             (&[" a", "   [B]"], &["{@link C#f(D)}"], &["C", "D", "B"]),
         ];
         for (lines, signatures, expected) in cases {
@@ -131,6 +122,24 @@ mod tests {
             let names = references(&lines, signatures);
 
             assert_eq!(names, expected, "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn when_references_with_a_second_label_at_the_length_limit_then_returns_the_names_of_the_label_commonmark_reads()
+     {
+        let cases: [(char, usize, &[&str]); 3] = [
+            ('a', 991, &["B", "C", "B", "C"]),
+            ('a', 992, &["x", "B", "C"]),
+            ('\u{10400}', 991, &["x", "B", "C"]),
+        ];
+        for (first, more, expected) in cases {
+            let label = format!("B#f(C {first}{})", "a".repeat(more));
+            let lines = [format!(" [x][{label}]")];
+
+            let names = references(&lines, Vec::new());
+
+            assert_eq!(names, expected, "{first:?} {more}");
         }
     }
 }
