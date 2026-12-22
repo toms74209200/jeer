@@ -17,7 +17,15 @@ spotless {
         when (profile) {
             "gjf" -> googleJavaFormat("2.0.0")
             "gjf-reflow" -> googleJavaFormat("2.0.0").reflowLongStrings()
+            "gjf-trim" -> {
+                googleJavaFormat("2.0.0")
+                trimTrailingWhitespace()
+            }
             "import-order" -> importOrder()
+            "import-order-newline" -> {
+                importOrder()
+                endWithNewline()
+            }
             "unused-imports" -> removeUnusedImports()
             "toggle" -> {
                 toggleOffOn()
