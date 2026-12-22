@@ -872,6 +872,11 @@ mod tests {
                 "import b.B;\nimport a.A;",
                 Ok("import a.A;\nimport b.B;\n".to_owned()),
             ),
+            (
+                Profile::GjfTrim,
+                include_str!("../tests/fixtures/gjf-trim/line-continuation-before-trailing-spaces/input.java"),
+                Ok(include_str!("../tests/fixtures/gjf-trim/line-continuation-before-trailing-spaces/expected.java").to_owned()),
+            ),
             (Profile::GjfTrim, "class A {  \n", Err(Some((1, 10)))),
             (
                 Profile::UnusedImports,
