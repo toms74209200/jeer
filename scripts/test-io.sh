@@ -306,6 +306,51 @@ if { printf 'class A{int x;}\n' >"$named/B"$'\377'.java; } 2>/dev/null; then
 	fi
 fi
 
+refusals="$out/refusals"
+mkdir "$refusals" || exit 2
+printf 'class A {\n' >"$refusals/a"$'\n'b.java || exit 2
+printf 'class A {\n' >"$refusals/"$'\346\227\245\346\234\254'.java || exit 2
+refused=$(printf 'jeer: %s:1:10: reached end of file while parsing\njeer: %s:1:10: reached end of file while parsing' "$refusals/a\nb.java" "$refusals/"$'\346\227\245\346\234\254'.java)
+if { printf 'class A {\n' >"$refusals/B"$'\377'.java; } 2>/dev/null; then
+	refused=$(printf 'jeer: %s:1:10: reached end of file while parsing\n%s' "$refusals/B\xff.java" "$refused")
+fi
+for mode in '' --check; do
+	"$bin" $mode --profile gjf "$refusals" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 2 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "$refused" ]; then
+		echo "FAIL rejected files with names to escape with mode '$mode': exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 600 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+done
+
+"$bin" --config "$refusals/no"$'\n'steps "$refusals" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot read $refusals/no\nsteps: No such file or directory (os error 2)" ]; then
+	echo "FAIL unreadable configuration with a line break in its name: exit $status, stderr $(head -c 300 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+broken_case() {
+	name=$1 links=$2 before=$3 after=$4
+	shift 4
+	broken="$out/$name"$'\n'dir
+	mkdir "$broken" || exit 2
+	broken=$(cd "$broken" && pwd -P)
+	printf 'class A{int x;}\n' >"$broken/A.java"
+	[ "$links" -eq 1 ] || ln "$broken/A.java" "$broken/B.java" || exit 2
+	strace -f -qq -o /dev/null "$@" "$bin" --profile gjf "$broken/A.java" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	left=$(ls -A "$broken" | grep '^\.jeer-[0-9]*-[0-9]*\.tmp$')
+	shown=${broken//$'\n'/\\n}
+	if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $shown/A.java: $before $shown/$left$after" ]; then
+		echo "FAIL $name in a directory with a line break in its name: exit $status, stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+}
+broken_case "failing rename" 1 'Input/output error (os error 5); cannot remove' ': Read-only file system (os error 30)' -e 'inject=/^rename:error=EIO' -e 'inject=/^unlink:error=EROFS'
+broken_case "failing write in place" 2 'No space left on device (os error 28); the whole text is kept in' '' -e 'inject=/^ftruncate:error=ENOSPC'
+broken_case "failing removal" 2 'cannot remove' ': Read-only file system (os error 30)' -e 'inject=/^unlink:error=EROFS'
+
 mkdir "$out/full" || exit 2
 printf 'class A{int x;}\n' >"$out/full/Spaced.java"
 written=$( (ulimit -f 0 && trap '' XFSZ && exec "$bin" --profile gjf "$out/full/Spaced.java" 2>&1 >/dev/null) )
