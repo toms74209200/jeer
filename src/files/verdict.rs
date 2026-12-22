@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use super::name::Name;
 use crate::cli::Outcome;
 use crate::pipeline::Located;
 
@@ -38,12 +39,22 @@ where
     F: Fn(&str) -> Result<String, Located>,
 {
     match read.map(|bytes| (format(&String::from_utf8_lossy(&bytes)), bytes)) {
-        Err(error) => Verdict::Failed(format!("jeer: cannot read {}: {error}\n", path.display())),
+        Err(error) => Verdict::Failed(format!("jeer: cannot read {}: {error}\n", Name::from(path))),
         Ok((Ok(formatted), bytes)) if formatted.as_bytes() == bytes => Verdict::Unchanged,
         Ok((Ok(formatted), _)) => Verdict::Changed(formatted),
         Ok((Err(rejection), _)) => {
-            Verdict::Rejected(format!("jeer: {}:{rejection}\n", path.display()))
+            Verdict::Rejected(format!("jeer: {}:{rejection}\n", Name::from(path)))
         }
+    }
+}
+
+pub fn written(path: &Path, write: std::io::Result<()>) -> Verdict<()> {
+    match write {
+        Ok(()) => Verdict::Changed(()),
+        Err(error) => Verdict::Failed(format!(
+            "jeer: cannot write {}: {error}\n",
+            Name::from(path)
+        )),
     }
 }
 
@@ -67,6 +78,9 @@ pub fn outcome<T>(verdicts: &[Verdict<T>]) -> Outcome {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
     use super::*;
     use crate::pipeline::Profile;
 
@@ -130,6 +144,57 @@ mod tests {
             verdict,
             Verdict::Failed("jeer: cannot read d/A.java: no access\n".to_owned())
         );
+    }
+
+    #[test]
+    fn when_judge_with_a_path_that_is_not_one_line_of_utf8_then_returns_its_message_with_it_escaped()
+     {
+        let cases: [(&[u8], &str); 2] = [
+            (b"d/B\xff.java", "d/B\\xff.java"),
+            (b"d/a\nb.java", "d/a\\nb.java"),
+        ];
+        for (path, escaped) in cases {
+            let format = Profile::LexerRoundtrip.pipeline();
+            let path = Path::new(OsStr::from_bytes(path));
+
+            let rejected = judge(&format, path, Ok(b"class A {\n  /* open".to_vec()));
+            let unread = judge(&format, path, Err(std::io::Error::other("no access")));
+
+            assert_eq!(
+                (rejected, unread),
+                (
+                    Verdict::Rejected(format!("jeer: {escaped}:2:3: unclosed comment\n")),
+                    Verdict::Failed(format!("jeer: cannot read {escaped}: no access\n")),
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn when_written_with_each_result_then_returns_changed_or_failed_naming_the_path() {
+        let cases: [(&[u8], std::io::Result<()>, Verdict<()>); 4] = [
+            (b"d/A.java", Ok(()), Verdict::Changed(())),
+            (
+                "d/\u{65e5}\u{672c}.java".as_bytes(),
+                Err(std::io::Error::other("full")),
+                Verdict::Failed("jeer: cannot write d/\u{65e5}\u{672c}.java: full\n".to_owned()),
+            ),
+            (
+                b"d/B\xff.java",
+                Err(std::io::Error::other("full")),
+                Verdict::Failed("jeer: cannot write d/B\\xff.java: full\n".to_owned()),
+            ),
+            (
+                b"d/a\nb.java",
+                Err(std::io::Error::other("full")),
+                Verdict::Failed("jeer: cannot write d/a\\nb.java: full\n".to_owned()),
+            ),
+        ];
+        for (path, write, expected) in cases {
+            let verdict = written(Path::new(OsStr::from_bytes(path)), write);
+
+            assert_eq!(verdict, expected);
+        }
     }
 
     #[test]

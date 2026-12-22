@@ -4,6 +4,7 @@ mod check;
 mod configuration;
 mod disk;
 mod git;
+mod name;
 mod verdict;
 mod walk;
 
