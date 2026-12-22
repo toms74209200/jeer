@@ -238,9 +238,14 @@ def over_corpus(run):
     for left in ("build", "work"):
         shutil.rmtree(os.path.join(gradle, left), ignore_errors=True)
     shutil.copytree(os.path.join(work, "pristine"), os.path.join(gradle, "work"))
-    wall, cpu = run()
-    compared = subprocess.run(["diff", "-rq", os.path.join(work, "expected"), os.path.join(gradle, "work")], stdout=subprocess.DEVNULL)
-    return wall, cpu, compared.returncode == 0
+    return run()
+
+
+def giving_oracle_output(who, run):
+    result = over_corpus(run)
+    if subprocess.run(["diff", "-rq", os.path.join(work, "expected"), os.path.join(gradle, "work")], stdout=subprocess.DEVNULL).returncode != 0:
+        broken("%s did not give the oracle's output for the whole corpus" % who)
+    return result
 
 
 def spotless_apply():
@@ -260,24 +265,10 @@ def spotless_apply():
     return wall, usage.ru_utime + usage.ru_stime
 
 
-def spotless():
-    wall, client_cpu, matches = over_corpus(spotless_apply)
-    if not matches:
-        broken("Spotless did not give the oracle's output for the whole corpus")
-    return wall, client_cpu
-
-
 def spotless_with_daemon():
     before = daemon_cpu()
-    wall, client_cpu = spotless()
+    wall, client_cpu = spotless_apply()
     return wall, client_cpu + daemon_cpu() - before
-
-
-def jeer_over_corpus(side):
-    wall, cpu, matches = over_corpus(lambda: finished([jeer[side], "--profile", "gjf", os.path.join(gradle, "work")]))
-    if side == "head" and not matches:
-        broken("jeer did not give the oracle's output for the whole corpus")
-    return wall, cpu
 
 
 def whole_corpus(files):
@@ -285,9 +276,15 @@ def whole_corpus(files):
         os.mkdir(os.path.join(work, target))
         for index, name in enumerate(files):
             shutil.copyfile(os.path.join(tree, name), os.path.join(work, target, "F%05d.java" % index))
-    runs = {"spotless": spotless_with_daemon} | {side: lambda side=side: jeer_over_corpus(side) for side in SIDES}
+    apply = {side: lambda side=side: finished([jeer[side], "--profile", "gjf", os.path.join(gradle, "work")]) for side in SIDES}
+    # The base may differ from the oracle where the current tree fixes it.
+    runs = {
+        "spotless": lambda: giving_oracle_output("Spotless", spotless_with_daemon),
+        "base": lambda: over_corpus(apply["base"]),
+        "head": lambda: giving_oracle_output("jeer", apply["head"]),
+    }
     try:
-        warmups = [spotless()[0] for _ in range(SPOTLESS_WARMUPS)]
+        warmups = [giving_oracle_output("Spotless", spotless_apply)[0] for _ in range(SPOTLESS_WARMUPS)]
         before = os.getloadavg()[0]
         measured = rotating(SPOTLESS_ROUNDS, runs)
         after = os.getloadavg()[0]
