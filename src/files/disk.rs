@@ -3,6 +3,7 @@ use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
 use std::path::{Path, PathBuf};
 
+use super::name::Name;
 use super::verdict::{self, Verdict};
 use super::walk::{self, Listing, Unlisted};
 use super::{Files, Mode, Selection, Targets, check, configuration, git};
@@ -36,12 +37,10 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
         .create_new(true)
         .mode(0o600)
         .open(&temporary)?;
+    let named = Name::from(temporary.as_path());
     let discard = |error| match std::fs::remove_file(&temporary) {
         Ok(()) => error,
-        Err(left) => std::io::Error::other(format!(
-            "{error}; cannot remove {}: {left}",
-            temporary.display()
-        )),
+        Err(left) => std::io::Error::other(format!("{error}; cannot remove {named}: {left}")),
     };
     file.write_all(text.as_bytes()).map_err(discard)?;
     match metadata.nlink() {
@@ -54,14 +53,10 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
                 .set_len(0)
                 .and_then(|()| existing.write_all(text.as_bytes()))
                 .map_err(|error| {
-                    std::io::Error::other(format!(
-                        "{error}; the whole text is kept in {}",
-                        temporary.display()
-                    ))
+                    std::io::Error::other(format!("{error}; the whole text is kept in {named}"))
                 })?;
-            std::fs::remove_file(&temporary).map_err(|left| {
-                std::io::Error::other(format!("cannot remove {}: {left}", temporary.display()))
-            })
+            std::fs::remove_file(&temporary)
+                .map_err(|left| std::io::Error::other(format!("cannot remove {named}: {left}")))
         }
     }
 }
@@ -105,12 +100,7 @@ where
 pub fn run_files(files: Files, mode: Mode) -> Response {
     match mode {
         Mode::Format => judge_each(files, |path, text| {
-            replace(path, &text).map_or_else(
-                |error| {
-                    Verdict::Failed(format!("jeer: cannot write {}: {error}\n", path.display()))
-                },
-                Verdict::Changed,
-            )
+            verdict::written(path, replace(path, &text))
         })
         .map_or_else(Response::from, |verdicts| {
             Response::from(verdict::outcome(&verdicts))

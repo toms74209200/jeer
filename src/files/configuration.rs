@@ -1,6 +1,7 @@
 use std::mem::discriminant;
 use std::path::Path;
 
+use super::name::Name;
 use crate::cli::Outcome;
 use crate::pipeline::{Fence, Spotless, SpotlessStep};
 
@@ -56,15 +57,11 @@ fn call(line: &str) -> Result<Call, String> {
 }
 
 pub fn parse(path: &Path, read: std::io::Result<Vec<u8>>) -> Result<Spotless, Outcome> {
-    let invalid = |error: String| {
-        Outcome::Usage(format!(
-            "jeer: invalid configuration {}: {error}\n",
-            path.display()
-        ))
-    };
-    let bytes = read.map_err(|error| {
-        Outcome::Internal(format!("jeer: cannot read {}: {error}\n", path.display()))
-    })?;
+    let name = Name::from(path);
+    let invalid =
+        |error: String| Outcome::Usage(format!("jeer: invalid configuration {name}: {error}\n"));
+    let bytes =
+        read.map_err(|error| Outcome::Internal(format!("jeer: cannot read {name}: {error}\n")))?;
     let text = String::from_utf8(bytes).map_err(|error| invalid(format!("not UTF-8: {error}")))?;
     let unfenced = Spotless {
         fence: Fence::Unfenced,
@@ -109,6 +106,9 @@ pub fn parse(path: &Path, read: std::io::Result<Vec<u8>>) -> Result<Spotless, Ou
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
     use super::*;
 
     #[test]
@@ -372,6 +372,30 @@ mod tests {
             let parsed = parse(Path::new("a/steps"), read);
 
             assert_eq!(parsed, Err(expected));
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_path_that_is_not_one_line_of_utf8_then_returns_the_error_with_it_escaped()
+    {
+        let cases: [(&[u8], &str); 2] = [(b"a/s\xff", "a/s\\xff"), (b"a/s\nt", "a/s\\nt")];
+        for (path, escaped) in cases {
+            let path = Path::new(OsStr::from_bytes(path));
+
+            let invalid = parse(path, Ok(Vec::new()));
+            let unread = parse(path, Err(std::io::Error::other("gone")));
+
+            assert_eq!(
+                (invalid, unread),
+                (
+                    Err(Outcome::Usage(format!(
+                        "jeer: invalid configuration {escaped}: no step to run\n"
+                    ))),
+                    Err(Outcome::Internal(format!(
+                        "jeer: cannot read {escaped}: gone\n"
+                    ))),
+                )
+            );
         }
     }
 }

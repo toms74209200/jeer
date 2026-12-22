@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use super::name::Name;
 use super::verdict::{self, Verdict};
 use crate::cli::{Outcome, Response};
 
@@ -7,16 +8,16 @@ use crate::cli::{Outcome, Response};
 pub struct Line(String);
 
 pub fn line(path: &Path) -> Verdict<Line> {
+    let name = Name::from(path);
     let unlistable = |reason| {
         Verdict::Failed(format!(
-            "jeer: cannot list {} as a file to format: {reason}\n",
-            path.as_os_str().as_encoded_bytes().escape_ascii()
+            "jeer: cannot list {name} as a file to format: {reason}\n"
         ))
     };
-    match path.to_str() {
-        None => unlistable("the path is not UTF-8"),
-        Some(name) if name.contains(['\n', '\r']) => unlistable("the path has a line break"),
-        Some(name) => Verdict::Changed(Line(format!("{name}\n"))),
+    match &name {
+        Name::NotUtf8(_) => unlistable("the path is not UTF-8"),
+        Name::LineBreak(_) => unlistable("the path has a line break"),
+        Name::OneLine(_) => Verdict::Changed(Line(format!("{name}\n"))),
     }
 }
 

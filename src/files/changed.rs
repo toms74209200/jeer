@@ -1,13 +1,18 @@
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+
+use super::name::Name;
 
 pub fn java_paths(toplevel: &[u8], names: &[u8]) -> Result<Vec<PathBuf>, String> {
     let decode = |bytes: &[u8]| {
-        std::str::from_utf8(bytes).map(PathBuf::from).map_err(|_| {
-            format!(
-                "jeer: git reported a path that is not UTF-8: {}\n",
-                String::from_utf8_lossy(bytes)
-            )
-        })
+        let path = Path::new(OsStr::from_bytes(bytes));
+        match Name::from(path) {
+            name @ Name::NotUtf8(_) => Err(format!(
+                "jeer: git reported a path that is not UTF-8: {name}\n"
+            )),
+            Name::OneLine(_) | Name::LineBreak(_) => Ok(path.to_owned()),
+        }
     };
     let root = decode(toplevel.strip_suffix(b"\n").unwrap_or(toplevel))?;
     names
@@ -23,7 +28,7 @@ mod tests {
 
     #[test]
     fn when_java_paths_with_the_names_git_reports_then_returns_the_java_ones_under_the_toplevel() {
-        let cases: [(&[u8], &[u8], &[&str]); 6] = [
+        let cases: [(&[u8], &[u8], &[&str]); 7] = [
             (b"/r\n", b"", &[]),
             (b"/r\n", b"A.java\0", &["/r/A.java"]),
             (
@@ -33,6 +38,7 @@ mod tests {
             ),
             (b"/r\n", b"build.gradle\0a.javax\0", &[]),
             (b"/r", b"A.java\0", &["/r/A.java"]),
+            (b"/r\n", b"a\nb.java\0", &["/r/a\nb.java"]),
             (b"/r\n", b"a\xff.txt\0A.java\0", &["/r/A.java"]),
         ];
         for (toplevel, names, expected) in cases {
@@ -48,9 +54,10 @@ mod tests {
 
     #[test]
     fn when_java_paths_with_a_name_or_toplevel_not_utf8_then_returns_the_error_naming_it() {
-        let cases: [(&[u8], &[u8], &str); 2] = [
-            (b"/r\n", b"A.java\0a\xff.java\0", "a\u{fffd}.java"),
-            (b"/r\xff\n", b"A.java\0", "/r\u{fffd}"),
+        let cases: [(&[u8], &[u8], &str); 3] = [
+            (b"/r\n", b"A.java\0a\xff.java\0", "a\\xff.java"),
+            (b"/r\n", b"a\n\xff.java\0", "a\\n\\xff.java"),
+            (b"/r\xff\n", b"A.java\0", "/r\\xff"),
         ];
         for (toplevel, names, shown) in cases {
             let paths = java_paths(toplevel, names);
