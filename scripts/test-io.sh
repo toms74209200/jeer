@@ -328,6 +328,37 @@ diff_case "diff applied by patch" "$applied" patch -p1
 printf 'class A{int x;}\n' >"$applied/a"$'\n'b.java || exit 2
 diff_case "diff applied by git" "$applied" git apply
 
+once="$out/once"
+mkdir -p "$once/d" "$once/l" || exit 2
+printf 'class A{int x;}\n' | tee "$once/A.java" >"$once/d/B.java" || exit 2
+ln -s ../A.java "$once/l/L.java" && ln -s d "$once/linked" || exit 2
+once_case() {
+	name=$1
+	shift
+	rm -rf "$out/once-by-jeer" && cp -a "$once" "$out/once-by-jeer" || exit 2
+	(cd "$out/once-by-jeer" && "$bin" --profile gjf "$@") >/dev/null 2>&1
+	for tool in 'git apply' 'patch -p1'; do
+		rm -rf "$out/once-by-tool" && cp -a "$once" "$out/once-by-tool" || exit 2
+		(cd "$out/once-by-tool" && "$bin" --diff --profile gjf "$@") >"$out/stdout" 2>"$out/stderr"
+		status=$?
+		if [ $status -ne 1 ] || [ -s "$out/stderr" ] || ! (cd "$out/once-by-tool" && GIT_CEILING_DIRECTORIES="$out" $tool) <"$out/stdout" >"$out/applied" 2>&1 || diff -r "$once" "$out/once-by-tool" >/dev/null || ! diff -r --no-dereference "$out/once-by-jeer" "$out/once-by-tool" >"$out/differs"; then
+			echo "FAIL diff of $name applied by $tool: exit $status, stderr $(head -c 200 "$out/stderr"), applied $(head -c 200 "$out/applied"), differs $(head -c 200 "$out/differs")"
+			failures=$((failures + 1))
+		fi
+	done
+}
+once_case "a file given twice" A.java ./A.java
+once_case "a file beside its directory" d/B.java d
+once_case "a file reached directly and through a linked directory" linked d
+once_case "a link to a file" l/L.java
+once_case "a tree with links" .
+(cd "$once" && "$bin" --diff --profile gjf <(printf 'class A{int x;}\n')) >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stderr" ] || [ "$(tail -n +3 "$out/stdout")" != "$changed_diff" ]; then
+	echo "FAIL diff of a pipe: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
 versioned="$out/versioned"
 mkdir -p "$versioned/sub/deep" "$versioned/beside" || exit 2
 for name in Top.java sub/Here.java sub/deep/Below.java beside/There.java; do

@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 
 use super::json::{self, Input};
 use super::name::Name;
-use super::verdict::{self, Judged, Verdict};
+use super::verdict::{self, Judged};
 use super::walk::{self, Listing, Unlisted};
-use super::{Files, Mode, Report, Selection, Targets, check, configuration, diff, git};
+use super::{Files, Mode, Report, Selection, Targets, check, configuration, git, shown};
 use crate::cli::{Outcome, Response};
 
 fn list(path: &Path) -> std::io::Result<Listing> {
@@ -117,10 +117,17 @@ pub fn run_files(files: Files, mode: Mode) -> Response {
         .map_or_else(Response::from, |verdicts| check::files(&verdicts)),
         Mode::Check(Report::Diff) => judge_each(files, |path, judged| {
             judged.named(path).and_then(|change| {
-                diff::unified(path, &change).map_or_else(Verdict::Failed, Verdict::Changed)
+                shown::shown(
+                    path,
+                    std::fs::canonicalize(path),
+                    std::env::current_dir(),
+                    &change,
+                )
             })
         })
-        .map_or_else(Response::from, |verdicts| check::files(&verdicts)),
+        .map_or_else(Response::from, |verdicts| {
+            check::files(&shown::each_once(verdicts))
+        }),
         Mode::Check(Report::Json) => judge_each(files, |path, judged| {
             json::entry(&Input::File(path), judged)
         })
