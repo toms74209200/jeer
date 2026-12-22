@@ -254,6 +254,65 @@ if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out
 	failures=$((failures + 1))
 fi
 
+mkdir "$out/owned" || exit 2
+printf 'class A{int x;}\n' >"$out/owned/Spaced.java"
+chmod 640 "$out/owned/Spaced.java" || exit 2
+owner=$(stat -c '%u, %g' "$out/owned/Spaced.java")
+strace -f -qq -o "$out/trace" -e 'trace=/^(fchown|rename)' "$bin" --profile gjf "$out/owned/Spaced.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+calls=$(sed -n 's/^[0-9]* *\(fchown\)([0-9]*, \(.*\)) *= 0$/\1 \2/p; s/^[0-9]* *\(rename\).* = 0$/\1/p' "$out/trace")
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$calls" != "$(printf 'fchown %s\nrename' "$owner")" ] || [ "$(cat "$out/owned/Spaced.java")" != "$formatted" ] || [ "$(stat -c %a "$out/owned/Spaced.java")" != 640 ] || [ "$(ls -A "$out/owned")" != Spaced.java ]; then
+	echo "FAIL replacement that keeps the owner: exit $status, calls $calls, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/twins" || exit 2
+printf 'class A{int x;}\n' >"$out/twins/A.java"
+chmod 640 "$out/twins/A.java" && ln "$out/twins/A.java" "$out/twins/B.java" || exit 2
+inode=$(stat -c %i "$out/twins/A.java")
+"$bin" --profile gjf "$out/twins/A.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$out/twins/A.java")" != "$formatted" ] || [ "$(cat "$out/twins/B.java")" != "$formatted" ] || [ "$(stat -c '%i %h %a' "$out/twins/A.java")" != "$inode 2 640" ] || [ "$(ls -A "$out/twins")" != "$(printf 'A.java\nB.java')" ]; then
+	echo "FAIL file with two links: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/refused" || exit 2
+{ printf 'class A{int x;}'; printf '%100s\n' ''; } >"$out/refused/Spaced.java"
+inode=$(stat -c %i "$out/refused/Spaced.java")
+strace -f -qq -o /dev/null -e 'inject=/^fchown:error=EPERM' "$bin" --profile gjf "$out/refused/Spaced.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$out/refused/Spaced.java")" != "$formatted" ] || [ "$(stat -c %i "$out/refused/Spaced.java")" != "$inode" ] || [ "$(ls -A "$out/refused")" != Spaced.java ]; then
+	echo "FAIL replacement with a refused change of owner: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+for call in ftruncate write; do
+	mkdir "$out/half-$call" || exit 2
+	half=$(cd "$out/half-$call" && pwd -P)
+	printf 'class A{int x;}\n' >"$half/A.java"
+	ln "$half/A.java" "$half/B.java" || exit 2
+	strace -f -qq -o /dev/null -P "$half/A.java" -e "inject=/^$call:error=ENOSPC" "$bin" --profile gjf "$half/A.java" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	left=$(ls -A "$half" | grep '^\.jeer-[0-9]*\.tmp$')
+	if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $half/A.java: No space left on device (os error 28); the whole text is kept in $half/$left" ] || [ "$(cat "$half/$left")" != "$formatted" ] || [ "$(stat -c %a "$half/$left")" != 600 ]; then
+		echo "FAIL write in place with a failing $call: exit $status, stderr $(head -c 300 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+done
+
+mkdir "$out/stuck" || exit 2
+stuck=$(cd "$out/stuck" && pwd -P)
+printf 'class A{int x;}\n' >"$stuck/A.java"
+ln "$stuck/A.java" "$stuck/B.java" || exit 2
+strace -f -qq -o /dev/null -e 'inject=/^unlink:error=EROFS' "$bin" --profile gjf "$stuck/A.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+left=$(ls -A "$stuck" | grep '^\.jeer-[0-9]*\.tmp$')
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $stuck/A.java: cannot remove $stuck/$left: Read-only file system (os error 30)" ] || [ "$(cat "$stuck/B.java")" != "$formatted" ]; then
+	echo "FAIL write in place that cannot remove its temporary file: exit $status, stderr $(head -c 300 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
 fill() {
 	python3 -I -c 'import sys; print("class A { int[] x = {" + ", ".join(["1"] * int(sys.argv[1])) + "}; }")' "$1" >"$2"
 }

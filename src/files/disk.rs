@@ -1,5 +1,6 @@
-use std::fs::{DirEntry, File, OpenOptions};
+use std::fs::{DirEntry, OpenOptions};
 use std::io::Write;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
 use std::path::{Path, PathBuf};
 
 use super::verdict::{self, Verdict};
@@ -23,23 +24,42 @@ fn list(path: &Path) -> std::io::Result<Listing> {
 
 fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     let target = std::fs::canonicalize(path)?;
-    let permissions = OpenOptions::new()
-        .write(true)
-        .open(&target)?
-        .metadata()?
-        .permissions();
+    let mut existing = OpenOptions::new().write(true).open(&target)?;
+    let metadata = existing.metadata()?;
     let temporary = target.with_file_name(format!(".jeer-{}.tmp", std::process::id()));
-    let mut file = File::create_new(&temporary)?;
-    file.set_permissions(permissions)
-        .and_then(|()| file.write_all(text.as_bytes()))
-        .and_then(|()| std::fs::rename(&temporary, &target))
-        .map_err(|error| match std::fs::remove_file(&temporary) {
-            Ok(()) => error,
-            Err(left) => std::io::Error::other(format!(
-                "{error}; cannot remove {}: {left}",
-                temporary.display()
-            )),
-        })
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)?;
+    let discard = |error| match std::fs::remove_file(&temporary) {
+        Ok(()) => error,
+        Err(left) => std::io::Error::other(format!(
+            "{error}; cannot remove {}: {left}",
+            temporary.display()
+        )),
+    };
+    file.write_all(text.as_bytes()).map_err(discard)?;
+    match metadata.nlink() {
+        1 if fchown(&file, Some(metadata.uid()), Some(metadata.gid())).is_ok() => file
+            .set_permissions(metadata.permissions())
+            .and_then(|()| std::fs::rename(&temporary, &target))
+            .map_err(discard),
+        _ => {
+            existing
+                .set_len(0)
+                .and_then(|()| existing.write_all(text.as_bytes()))
+                .map_err(|error| {
+                    std::io::Error::other(format!(
+                        "{error}; the whole text is kept in {}",
+                        temporary.display()
+                    ))
+                })?;
+            std::fs::remove_file(&temporary).map_err(|left| {
+                std::io::Error::other(format!("cannot remove {}: {left}", temporary.display()))
+            })
+        }
+    }
 }
 
 fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
