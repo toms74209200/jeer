@@ -323,6 +323,36 @@ if { printf 'class A{int x;}\n' >"$named/B"$'\377'.java; } 2>/dev/null; then
 	fi
 fi
 
+bytes="$out/bytes"
+mkdir "$bytes" && git -C "$bytes" init -q || exit 2
+printf 'class A {}\n' >"$bytes/A.java"
+if { printf 'class A {}\n' >"$bytes/B"$'\377'.java; } 2>/dev/null; then
+	git -C "$bytes" add -A && git -C "$bytes" -c user.name=jeer -c user.email=jeer@example.com -c commit.gpgsign=false commit -qm base || exit 2
+	printf 'class A{int x;}\n' | tee "$bytes/A.java" >"$bytes/B"$'\377'.java || exit 2
+	top=$(git -C "$bytes" rev-parse --show-toplevel) || exit 2
+	(cd "$bytes" && "$bin" --check --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "$top/A.java" ] || [ "$(cat "$out/stderr")" != "jeer: cannot list $top/B\xff.java as a file to format: the path is not UTF-8" ]; then
+		echo "FAIL check of a changed file whose name is not UTF-8: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+	(cd "$bytes" && "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$bytes/B"$'\377'.java)" != "$formatted" ] || [ "$(cat "$bytes/A.java")" != "$formatted" ]; then
+		echo "FAIL formatting of a changed file whose name is not UTF-8: exit $status, stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+	mv "$bytes" "$bytes"$'\377' || exit 2
+	bytes="$bytes"$'\377'
+	printf 'class A{int x;}\n' | tee "$bytes/A.java" >"$bytes/B"$'\377'.java || exit 2
+	(cd "$bytes" && "$bin" --profile gjf --changed) >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$bytes/B"$'\377'.java)" != "$formatted" ] || [ "$(cat "$bytes/A.java")" != "$formatted" ]; then
+		echo "FAIL changed files in a repository whose path is not UTF-8: exit $status, stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+fi
+
 refusals="$out/refusals"
 mkdir "$refusals" || exit 2
 printf 'class A {\n' >"$refusals/a"$'\n'b.java || exit 2
