@@ -1,3 +1,4 @@
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 use super::{Files, Mode, Plan, Revision, Selection, Source, Targets, Usage};
@@ -12,22 +13,49 @@ pub const CHECK_OPTION: &str =
 
 const EXCLUSIVE: &str = "--config and --profile exclude each other";
 
+enum Argument<'a> {
+    Option(&'a str),
+    Path(&'a OsStr),
+}
+
+fn text(arg: &OsStr) -> Result<&str, String> {
+    match arg.to_str() {
+        Some(text) => Ok(text),
+        None => Err(format!(
+            "the argument is not UTF-8: {}",
+            arg.as_encoded_bytes().escape_ascii()
+        )),
+    }
+}
+
+fn argument(arg: &OsStr) -> Result<Argument<'_>, String> {
+    match arg.as_encoded_bytes() {
+        [b'-', ..] => text(arg).map(Argument::Option),
+        _ => Ok(Argument::Path(arg)),
+    }
+}
+
 fn scan(
-    args: &[String],
+    args: &[OsString],
     selection: Option<Selection>,
     targets: Targets,
     mode: Mode,
 ) -> Result<(Option<Selection>, Targets, Mode), String> {
-    match args {
-        [] => Ok((selection, targets, mode)),
-        [flag, rest @ ..] if flag == "--check" => scan(rest, selection, targets, Mode::Check),
-        [flag, name, rest @ ..] if flag == "--profile" => match selection {
+    let [first, rest @ ..] = args else {
+        return Ok((selection, targets, mode));
+    };
+    match (argument(first)?, rest) {
+        (Argument::Option("--check"), _) => scan(rest, selection, targets, Mode::Check),
+        (Argument::Option("--profile"), [name, rest @ ..]) => match selection {
             Some(Selection::Configuration(_)) => Err(EXCLUSIVE.to_owned()),
-            None | Some(Selection::Profile(_)) => {
-                scan(rest, Some(Selection::Profile(name.parse()?)), targets, mode)
-            }
+            None | Some(Selection::Profile(_)) => scan(
+                rest,
+                Some(Selection::Profile(text(name)?.parse()?)),
+                targets,
+                mode,
+            ),
         },
-        [flag, path, rest @ ..] if flag == "--config" => match selection {
+        (Argument::Option("--config"), [path, rest @ ..]) => match selection {
             Some(Selection::Profile(_)) => Err(EXCLUSIVE.to_owned()),
             None | Some(Selection::Configuration(_)) => scan(
                 rest,
@@ -36,8 +64,10 @@ fn scan(
                 mode,
             ),
         },
-        [flag] if flag == "--profile" || flag == "--config" => Err(format!("{flag} needs a value")),
-        [flag, rest @ ..] if flag == "--changed" || flag.starts_with("--changed=") => {
+        (Argument::Option(flag @ ("--profile" | "--config")), []) => {
+            Err(format!("{flag} needs a value"))
+        }
+        (Argument::Option(flag), _) if flag == "--changed" || flag.starts_with("--changed=") => {
             let revision = match flag.strip_prefix("--changed=") {
                 None => Ok("HEAD"),
                 Some(name) if name.is_empty() || name.starts_with('-') => {
@@ -57,8 +87,8 @@ fn scan(
                 ),
             }
         }
-        [other, ..] if other.starts_with('-') => Err(format!("unknown argument: {other}")),
-        [path, rest @ ..] => match targets {
+        (Argument::Option(other), _) => Err(format!("unknown argument: {other}")),
+        (Argument::Path(path), _) => match targets {
             Targets::Paths(paths) => scan(
                 rest,
                 selection,
@@ -70,34 +100,39 @@ fn scan(
     }
 }
 
-pub fn plan(args: &[String]) -> Result<Plan, Usage> {
-    if args.iter().any(|arg| arg == "--stdin") {
-        let before = std::iter::once("").chain(args.iter().map(String::as_str));
-        let (checks, rest): (Vec<_>, Vec<_>) = args
-            .iter()
-            .cloned()
-            .zip(before)
-            .partition(|(arg, before)| arg == "--check" && *before != "--profile");
-        let args: Vec<String> = rest.into_iter().map(|(arg, _)| arg).collect();
-        let mode = match checks.as_slice() {
-            [] => Mode::Format,
-            [_, ..] => Mode::Check,
-        };
-        return cli::plan(&args)
-            .map(|plan| Plan {
-                mode,
-                source: Source::Stdin(plan),
-            })
-            .map_err(|usage| {
-                let shown = Response::from(Outcome::from(usage)).stderr;
-                Usage(shown + FILE_FORM + CHANGED_FORM + CHECK_OPTION)
-            });
-    }
+pub fn plan(args: &[OsString]) -> Result<Plan, Usage> {
     let usage = |error: String| {
         Err(Usage(format!(
             "jeer: {error}\n{STDIN_FORM}{FILE_FORM}{CHANGED_FORM}{CHECK_OPTION}"
         )))
     };
+    if args.iter().any(|arg| arg == "--stdin") {
+        let before = std::iter::once(OsStr::new("")).chain(args.iter().map(OsString::as_os_str));
+        let (checks, rest): (Vec<_>, Vec<_>) = args
+            .iter()
+            .zip(before)
+            .partition(|(arg, before)| *arg == "--check" && *before != "--profile");
+        let texts = rest
+            .into_iter()
+            .map(|(arg, _)| text(arg).map(str::to_owned))
+            .collect::<Result<Vec<String>, String>>();
+        let mode = match checks.as_slice() {
+            [] => Mode::Format,
+            [_, ..] => Mode::Check,
+        };
+        return match texts {
+            Err(error) => usage(error),
+            Ok(texts) => cli::plan(&texts)
+                .map(|plan| Plan {
+                    mode,
+                    source: Source::Stdin(plan),
+                })
+                .map_err(|usage| {
+                    let shown = Response::from(Outcome::from(usage)).stderr;
+                    Usage(shown + FILE_FORM + CHANGED_FORM + CHECK_OPTION)
+                }),
+        };
+    }
     match scan(args, None, Targets::Paths(Vec::new()), Mode::Format) {
         Ok((_, Targets::Paths(paths), _)) if paths.is_empty() => {
             usage("a path is required".to_owned())
@@ -113,6 +148,8 @@ pub fn plan(args: &[String]) -> Result<Plan, Usage> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::ffi::OsStrExt;
+
     use super::*;
     use crate::pipeline::Profile;
 
@@ -132,7 +169,7 @@ mod tests {
             &["A.java", "b/B.java", "--profile", "whitespace"],
         ];
         for order in orders {
-            let args: Vec<String> = order.iter().map(|a| (*a).to_owned()).collect();
+            let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
             let files = match plan(&args) {
                 Ok(Plan {
@@ -169,7 +206,7 @@ mod tests {
             ),
         ];
         for (args, revision) in cases {
-            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+            let args: Vec<OsString> = args.iter().map(OsString::from).collect();
 
             let files = match plan(&args) {
                 Ok(Plan {
@@ -211,7 +248,7 @@ mod tests {
             ),
         ];
         for (args, targets) in cases {
-            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+            let args: Vec<OsString> = args.iter().map(OsString::from).collect();
 
             let files = match plan(&args) {
                 Ok(Plan {
@@ -239,7 +276,7 @@ mod tests {
             &["--profile", "whitespace", "--stdin"],
         ];
         for order in orders {
-            let args: Vec<String> = order.iter().map(|a| (*a).to_owned()).collect();
+            let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
             let outcome = match plan(&args) {
                 Ok(Plan {
@@ -287,7 +324,7 @@ mod tests {
             ),
         ];
         for (args, selection, targets) in cases {
-            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+            let args: Vec<OsString> = args.iter().map(OsString::from).collect();
 
             let files = match plan(&args) {
                 Ok(Plan {
@@ -304,7 +341,7 @@ mod tests {
     #[test]
     fn when_plan_with_check_and_the_path_of_a_configuration_named_so_then_returns_files_to_format()
     {
-        let args = ["--config", "--check", "A.java"].map(str::to_owned);
+        let args = ["--config", "--check", "A.java"].map(OsString::from);
 
         let files = match plan(&args) {
             Ok(Plan {
@@ -332,7 +369,7 @@ mod tests {
             &["--check", "--profile", "whitespace", "--check", "--stdin"],
         ];
         for order in orders {
-            let args: Vec<String> = order.iter().map(|a| (*a).to_owned()).collect();
+            let args: Vec<OsString> = order.iter().map(OsString::from).collect();
 
             let outcome = match plan(&args) {
                 Ok(Plan {
@@ -424,7 +461,7 @@ mod tests {
             ),
         ];
         for (args, error) in cases {
-            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+            let args: Vec<OsString> = args.iter().map(OsString::from).collect();
 
             let usage = plan(&args).err().map(Outcome::from);
 
@@ -432,6 +469,94 @@ mod tests {
                 usage,
                 Some(Outcome::Usage(format!(
                     "jeer: {error}\nusage: jeer --stdin --profile <profile>\n   or: jeer (--profile <profile> | --config <file>) <path>...\n   or: jeer (--profile <profile> | --config <file>) --changed[=<revision>]\nwith --check in any form: list what needs formatting, write nothing\n"
+                ))),
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_plan_with_paths_that_are_not_utf8_then_returns_files_with_their_bytes() {
+        let path = |bytes: &[u8]| PathBuf::from(OsStr::from_bytes(bytes));
+        let cases: [(&[&[u8]], Files); 3] = [
+            (
+                &[b"--profile", b"whitespace", b"B\xff.java", b"A.java"],
+                Files {
+                    selection: Selection::Profile(Profile::Whitespace),
+                    targets: Targets::Paths(vec![path(b"B\xff.java"), path(b"A.java")]),
+                },
+            ),
+            (
+                &[b"\xff-", b"--profile", b"whitespace"],
+                Files {
+                    selection: Selection::Profile(Profile::Whitespace),
+                    targets: Targets::Paths(vec![path(b"\xff-")]),
+                },
+            ),
+            (
+                &[b"--config", b"-\xff", b"A.java"],
+                Files {
+                    selection: Selection::Configuration(path(b"-\xff")),
+                    targets: Targets::Paths(vec![path(b"A.java")]),
+                },
+            ),
+        ];
+        for (args, expected) in cases {
+            let args: Vec<OsString> = args
+                .iter()
+                .map(|a| OsStr::from_bytes(a).to_owned())
+                .collect();
+
+            let files = match plan(&args) {
+                Ok(Plan {
+                    mode: Mode::Format,
+                    source: Source::Files(files),
+                }) => Some(files),
+                Ok(_) | Err(_) => None,
+            };
+
+            assert_eq!(files, Some(expected), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn when_plan_with_another_argument_that_is_not_utf8_then_returns_usage_with_it_escaped() {
+        let cases: [(&[&[u8]], &str); 7] = [
+            (
+                &[b"-\xff", b"--profile", b"whitespace", b"A.java"],
+                "-\\xff",
+            ),
+            (&[b"--profile", b"gj\xff", b"A.java"], "gj\\xff"),
+            (
+                &[b"--profile", b"whitespace", b"--changed=\xc3\xa9\xff"],
+                "--changed=\\xc3\\xa9\\xff",
+            ),
+            (
+                &[b"--stdin", b"--profile", b"whitespace", b"--\xff"],
+                "--\\xff",
+            ),
+            (&[b"--stdin", b"--profile", b"gj\xff"], "gj\\xff"),
+            (
+                &[b"B\xff.java", b"--stdin", b"--profile", b"whitespace"],
+                "B\\xff.java",
+            ),
+            (
+                &[b"--check", b"--stdin", b"--profile", b"a\n\xff"],
+                "a\\n\\xff",
+            ),
+        ];
+        for (args, escaped) in cases {
+            let args: Vec<OsString> = args
+                .iter()
+                .map(|a| OsStr::from_bytes(a).to_owned())
+                .collect();
+
+            let usage = plan(&args).err().map(Outcome::from);
+
+            assert_eq!(
+                usage,
+                Some(Outcome::Usage(format!(
+                    "jeer: the argument is not UTF-8: {escaped}\nusage: jeer --stdin --profile <profile>\n   or: jeer (--profile <profile> | --config <file>) <path>...\n   or: jeer (--profile <profile> | --config <file>) --changed[=<revision>]\nwith --check in any form: list what needs formatting, write nothing\n"
                 ))),
                 "{args:?}"
             );
