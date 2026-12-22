@@ -3,6 +3,7 @@ set -u
 
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
+strace -qq -o /dev/null true || { echo "test-io: strace cannot trace processes here" >&2; exit 2; }
 cargo build --quiet --release --bin jeer || exit 1
 bin="$root/target/release/jeer"
 out=$(mktemp -d) || exit 2
@@ -177,8 +178,64 @@ case "$written" in
 "jeer: cannot write $out/full/Spaced.java: "?*) prefixed=1 ;;
 *) prefixed=0 ;;
 esac
-if [ $status -ne 3 ] || [ $prefixed -ne 1 ] || [ "$(printf '%s\n' "$written" | wc -l)" -ne 1 ] || [ "$(ls -A "$out/full")" != Spaced.java ]; then
+if [ $status -ne 3 ] || [ $prefixed -ne 1 ] || [ "$(printf '%s\n' "$written" | wc -l)" -ne 1 ] || [ "$(ls -A "$out/full")" != Spaced.java ] || [ "$(cat "$out/full/Spaced.java")" != 'class A{int x;}' ]; then
 	echo "FAIL failing file write: exit $status, stderr $(printf '%s' "$written" | head -c 200)"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/swap" "$out/links" || exit 2
+printf 'class A{int x;}\n' >"$out/swap/Spaced.java"
+chmod 751 "$out/swap/Spaced.java" && ln -s ../swap/Spaced.java "$out/links/Linked.java" || exit 2
+exec 3<"$out/swap/Spaced.java"
+"$bin" --profile gjf "$out/links/Linked.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+original=$(cat <&3)
+exec 3<&-
+if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$out/swap/Spaced.java")" != "$formatted" ] || [ "$original" != 'class A{int x;}' ] || [ "$(stat -c %a "$out/swap/Spaced.java")" != 751 ] || [ "$(readlink "$out/links/Linked.java")" != ../swap/Spaced.java ] || [ "$(ls -A "$out/swap")" != Spaced.java ] || [ "$(ls -A "$out/links")" != Linked.java ]; then
+	echo "FAIL file replaced through a link: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/taken" || exit 2
+printf 'class A{int x;}\n' >"$out/taken/Spaced.java"
+(mkdir "$out/taken/.jeer-$BASHPID.tmp" && exec "$bin" --profile gjf "$out/taken/Spaced.java") >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $out/taken/Spaced.java: File exists (os error 17)" ] || [ "$(cat "$out/taken/Spaced.java")" != 'class A{int x;}' ] || [ "$(find "$out/taken" -mindepth 1 -type d -name '.jeer-*.tmp' | wc -l)" -ne 1 ] || [ "$(ls -A "$out/taken" | wc -l)" -ne 2 ]; then
+	echo "FAIL directory in place of the temporary file: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+printf 'class A{int x;}\n' | "$bin" --profile gjf /dev/stdin >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write /dev/stdin: No such file or directory (os error 2)" ]; then
+	echo "FAIL file without a path to replace: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/busy" && cp "$bin" "$out/busy/jeer" || exit 2
+"$out/busy/jeer" --profile whitespace "$out/busy/jeer" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $out/busy/jeer: Text file busy (os error 26)" ] || ! cmp -s "$bin" "$out/busy/jeer" || [ "$(ls -A "$out/busy")" != jeer ]; then
+	echo "FAIL file that cannot be opened for writing: exit $status, stderr $(head -c 200 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+mkdir "$out/faults" || exit 2
+printf 'class A{int x;}\n' >"$out/faults/Spaced.java"
+for call in fchmod rename; do
+	strace -f -qq -o /dev/null -e "inject=/^$call:error=EIO" "$bin" --profile gjf "$out/faults/Spaced.java" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $out/faults/Spaced.java: Input/output error (os error 5)" ] || [ "$(cat "$out/faults/Spaced.java")" != 'class A{int x;}' ] || [ "$(ls -A "$out/faults")" != Spaced.java ]; then
+		echo "FAIL replacement with a failing $call: exit $status, stderr $(head -c 200 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+done
+
+strace -f -qq -o /dev/null -e 'inject=/^rename:error=EIO' -e 'inject=/^unlink:error=EROFS' "$bin" --profile gjf "$out/faults/Spaced.java" >"$out/stdout" 2>"$out/stderr"
+status=$?
+left=$(ls -A "$out/faults" | grep '^\.jeer-[0-9]*\.tmp$')
+if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $out/faults/Spaced.java: Input/output error (os error 5); cannot remove $out/faults/$left: Read-only file system (os error 30)" ] || [ "$(cat "$out/faults/Spaced.java")" != 'class A{int x;}' ]; then
+	echo "FAIL temporary file that cannot be removed: exit $status, stderr $(head -c 300 "$out/stderr")"
 	failures=$((failures + 1))
 fi
 

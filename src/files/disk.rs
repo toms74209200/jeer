@@ -1,4 +1,5 @@
-use std::fs::DirEntry;
+use std::fs::{DirEntry, File, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::verdict::{self, Verdict};
@@ -26,10 +27,31 @@ fn list(path: &Path) -> std::io::Result<Listing> {
     }
 }
 
+fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    let target = std::fs::canonicalize(path)?;
+    let permissions = OpenOptions::new()
+        .write(true)
+        .open(&target)?
+        .metadata()?
+        .permissions();
+    let temporary = target.with_file_name(format!(".jeer-{}.tmp", std::process::id()));
+    let mut file = File::create_new(&temporary)?;
+    file.set_permissions(permissions)
+        .and_then(|()| file.write_all(text.as_bytes()))
+        .and_then(|()| std::fs::rename(&temporary, &target))
+        .map_err(|error| match std::fs::remove_file(&temporary) {
+            Ok(()) => error,
+            Err(left) => std::io::Error::other(format!(
+                "{error}; cannot remove {}: {left}",
+                temporary.display()
+            )),
+        })
+}
+
 fn settle(path: &Path, verdict: Verdict<String>) -> Verdict<()> {
     match verdict {
         Verdict::Unchanged => Verdict::Unchanged,
-        Verdict::Changed(text) => std::fs::write(path, text).map_or_else(
+        Verdict::Changed(text) => replace(path, &text).map_or_else(
             |error| Verdict::Failed(format!("jeer: cannot write {}: {error}\n", path.display())),
             Verdict::Changed,
         ),
