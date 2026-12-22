@@ -141,6 +141,10 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
                 Thrown::Endless => {
                     "javac's doc comment parser does not terminate on this list marker".to_owned()
                 }
+                Thrown::NullDescription => {
+                    r#"Cannot invoke "java.util.List.stream()" because "trees" is null (...)"#
+                        .to_owned()
+                }
             },
         })?;
     let spelled = |lexeme: &Lexeme| &text[lexeme.token.start..lexeme.token.end];
@@ -435,6 +439,10 @@ mod tests {
             (
                 "import a.B;\n/// - - a\nclass A {}\n",
                 "javac's doc comment parser does not terminate on this list marker",
+            ),
+            (
+                "import a.B;\n/// Text.\n///\n/// @serialField x B\nclass A {}\n",
+                r#"Cannot invoke "java.util.List.stream()" because "trees" is null (...)"#,
             ),
         ];
         for (source, message) in cases {
