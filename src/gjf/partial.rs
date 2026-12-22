@@ -1,8 +1,8 @@
-use super::builder::Region;
-use super::doc::Range;
+use super::builder::{Region, Unformatted};
 use super::input::{Input, Token};
 use super::output::Lines;
 use super::reflow::Replacement;
+use crate::pipeline::{Position, Rejection};
 
 pub struct Formatted {
     pub input: Input,
@@ -15,7 +15,7 @@ impl Formatted {
         &self,
         text: &str,
         ranges: impl Iterator<Item = (usize, usize)>,
-    ) -> Vec<Replacement> {
+    ) -> Result<Vec<Replacement>, Unformatted> {
         let tokens = || self.input.tokens.iter().chain([&self.input.eof]);
         let region = |k: usize| {
             self.regions
@@ -30,8 +30,13 @@ impl Formatted {
                     first.position < end && last.position + last.text.len() > start
                 })
                 .collect();
-            let (low, _) = region(enclosed.first()?.index)?;
-            let (_, high) = region(enclosed.last()?.index)?;
+            let last = match text[end..].chars().all(char::is_whitespace) {
+                true => &self.input.eof,
+                false => *enclosed.last()?,
+            };
+            let first = enclosed.first().copied().unwrap_or(last);
+            let (low, _) = region(first.index)?;
+            let (_, high) = region(last.index)?;
             Some((*low, *high + 1))
         });
         let merged = breakable.fold(Vec::<Region>::new(), |mut merged, (low, high)| {
@@ -41,13 +46,14 @@ impl Formatted {
             }
             merged
         });
-        let Lines { lines, ranges } = &self.lines;
-        let lines_of = |k: usize| {
-            let containing = |range: &Range| range.is_some_and(|(low, high)| low <= k && k < high);
-            Some((
-                ranges.iter().position(containing)?,
-                ranges.iter().rposition(containing)? + 1,
-            ))
+        let lines = &self.lines.lines;
+        let no_line = |endpoint: &str| {
+            Unformatted::RejectedAt(Rejection {
+                position: Position::Placed(None),
+                message: format!(
+                    r#"Cannot invoke "com.google.common.collect.Range.{endpoint}()" because the return value of "java.util.Map.get(Object)" is null (...)"#
+                ),
+            })
         };
         let token_of = |k: usize| {
             tokens().find(|token| {
@@ -64,8 +70,14 @@ impl Formatted {
                 let replace_from = text[..start.position]
                     .trim_end_matches(char::is_whitespace)
                     .len();
-                let (first_line, _) = lines_of(start_index)?;
-                let (_, last_line) = lines_of(end_index)?;
+                let (first_line, last_line) = match (
+                    self.lines.holding(start_index),
+                    self.lines.holding(end_index),
+                ) {
+                    (Some((first, _)), Some((_, last))) => (first, last),
+                    (None, _) => return Some(Err(no_line("lowerEndpoint"))),
+                    (Some(_), None) => return Some(Err(no_line("upperEndpoint"))),
+                };
                 let blank_before = lines
                     .iter()
                     .take(first_line)
@@ -98,10 +110,10 @@ impl Formatted {
                     Some(_) => "",
                     None => "\n",
                 };
-                Some((
+                Some(Ok((
                     (replace_from, ended + newline.unwrap_or(spaces)),
                     written + separator + &"\n".repeat(blank_after),
-                ))
+                )))
             })
             .collect()
     }
@@ -109,6 +121,7 @@ impl Formatted {
 
 #[cfg(test)]
 mod tests {
+    use super::{Position, Rejection, Unformatted};
     use crate::parser;
 
     #[test]
@@ -206,7 +219,7 @@ mod tests {
                 .into_iter()
                 .map(|(range, text)| (range, text.to_owned()))
                 .collect();
-            assert_eq!(replacements, Some(expected), "{source:?} {ranges:?}");
+            assert_eq!(replacements, Some(Ok(expected)), "{source:?} {ranges:?}");
         }
     }
 
@@ -333,7 +346,62 @@ mod tests {
                 .into_iter()
                 .map(|(range, text)| (range, text.to_owned()))
                 .collect();
-            assert_eq!(replacements, Some(expected), "{source:?} {ranges:?}");
+            assert_eq!(replacements, Some(Ok(expected)), "{source:?} {ranges:?}");
+        }
+    }
+
+    #[test]
+    fn when_replacements_with_ranges_up_to_the_end_then_returns_what_gjf_replaces_up_to_the_eof() {
+        let cases = [
+            ("", (0, 0), ((0, 0), "\n")),
+            ("  ", (0, 2), ((0, 2), "\n")),
+            ("\n\n", (0, 2), ((0, 2), "\n")),
+            ("\u{c}", (0, 1), ((0, 1), "\n")),
+            ("\u{c}\n\u{c}// x\n", (0, 8), ((0, 8), "\n\u{c}// x\n")),
+            ("class A {}\n\n", (0, 12), ((0, 12), "class A {}\n")),
+            ("class A {}\n\n", (11, 12), ((10, 12), "\n")),
+        ];
+        for (source, range, (replaced, text)) in cases {
+            let unit = parser::parse(source).ok();
+            let formatted = unit.and_then(|unit| crate::gjf::format_cleaned(source, &unit).ok());
+
+            let replacements =
+                formatted.map(|formatted| formatted.replacements(source, std::iter::once(range)));
+
+            assert_eq!(
+                replacements,
+                Some(Ok(vec![(replaced, text.to_owned())])),
+                "{source:?} {range:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_replacements_with_an_eof_past_the_last_line_then_returns_gjf_rejection() {
+        let cases = [
+            ("\u{c}\n", "lowerEndpoint"),
+            ("\n\u{c}", "lowerEndpoint"),
+            ("class A {}\n\u{c}\n", "upperEndpoint"),
+            ("// x\n\u{c}", "upperEndpoint"),
+        ];
+        for (source, endpoint) in cases {
+            let unit = parser::parse(source).ok();
+            let formatted = unit.and_then(|unit| crate::gjf::format_cleaned(source, &unit).ok());
+
+            let replacements = formatted.map(|formatted| {
+                formatted.replacements(source, std::iter::once((0, source.len())))
+            });
+
+            assert_eq!(
+                replacements,
+                Some(Err(Unformatted::RejectedAt(Rejection {
+                    position: Position::Placed(None),
+                    message: format!(
+                        r#"Cannot invoke "com.google.common.collect.Range.{endpoint}()" because the return value of "java.util.Map.get(Object)" is null (...)"#
+                    ),
+                }))),
+                "{source:?}"
+            );
         }
     }
 }

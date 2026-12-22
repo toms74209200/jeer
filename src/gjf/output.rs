@@ -49,7 +49,7 @@ pub struct Pending {
 
 #[derive(Debug, Default)]
 pub struct JavaOutput {
-    pub input_lines: Vec<Range>,
+    pub input_lines: Vec<Option<(usize, usize)>>,
     pub blank_lines: HashMap<usize, BlankLine>,
     pub taken: Vec<bool>,
     pub pending: Pending,
@@ -69,7 +69,7 @@ impl Sink for JavaOutput {
             while let Some(line) = self.input_lines.get(self.pending.input_line) {
                 match line {
                     None => saw_newlines = true,
-                    Some((_, high)) if *high <= low => {}
+                    Some((_, high)) if Some(*high) <= low => {}
                     Some(_) => break,
                 }
                 self.pending.input_line += 1;
@@ -142,25 +142,27 @@ impl From<JavaOutput> for Lines {
             eof,
             ..
         } = output;
-        let last = (!line.chars().all(char::is_whitespace)).then_some((line, line_range));
-        let (lines, ranges): (Vec<String>, Vec<Range>) =
-            lines.into_iter().zip(ranges).chain(last).unzip();
+        let (last_line, last_range) = match (line.chars().all(char::is_whitespace), line_range) {
+            (false, range) => (Some(line), Some(range)),
+            (true, Some(range)) => (None, Some(Some(range))),
+            (true, None) => (None, None),
+        };
         Lines {
-            lines,
-            ranges: ranges.into_iter().chain([Some((eof, eof + 1))]).collect(),
+            lines: lines.into_iter().chain(last_line).collect(),
+            ranges: ranges
+                .into_iter()
+                .chain(last_range)
+                .chain([Some((Some(eof), eof + 1))])
+                .collect(),
         }
     }
 }
 
-impl From<Lines> for String {
-    fn from(lines: Lines) -> Self {
-        lines.lines.iter().map(|line| format!("{line}\n")).collect()
-    }
-}
-
-impl From<JavaOutput> for String {
-    fn from(output: JavaOutput) -> Self {
-        String::from(Lines::from(output))
+impl Lines {
+    pub fn holding(&self, k: usize) -> Option<(usize, usize)> {
+        let holds = |range: &Range| range.is_some_and(|(low, high)| low <= Some(k) && k < high);
+        let reached = || self.ranges.iter().take(self.lines.len() + 1);
+        Some((reached().position(holds)?, reached().rposition(holds)? + 1))
     }
 }
 
@@ -171,11 +173,11 @@ mod tests {
     #[test]
     fn when_append_with_text_newlines_and_indents_then_returns_lines_as_java_output_does() {
         let cases: [(&[(&str, usize)], &str); 5] = [
-            (&[("a", 0), ("\n", 4), ("b", 0)], "a\n    b\n"),
-            (&[("a", 0), ("\n", 0), ("\n", 0), ("b", 0)], "a\nb\n"),
-            (&[("a  ", 0), ("\n", 0), ("b", 0)], "a\nb\n"),
-            (&[("\n", 0), ("a\n\nb", 0), ("  ", 0)], "a\n\nb\n"),
-            (&[("a\r\nb\rc\t", 0)], "a\nb\nc\n"),
+            (&[("a", 0), ("\n", 4), ("b", 0)], "a\n    b"),
+            (&[("a", 0), ("\n", 0), ("\n", 0), ("b", 0)], "a\nb"),
+            (&[("a  ", 0), ("\n", 0), ("b", 0)], "a\nb"),
+            (&[("\n", 0), ("a\n\nb", 0), ("  ", 0)], "a\n\nb"),
+            (&[("a\r\nb\rc\t", 0)], "a\nb\nc"),
         ];
         for (appends, expected) in cases {
             let mut sink = JavaOutput::default();
@@ -184,45 +186,45 @@ mod tests {
                 sink.indent(*indent);
             }
 
-            let output = String::from(sink);
+            let lines = Lines::from(sink).lines.join("\n");
 
-            assert_eq!(output, expected, "{appends:?}");
+            assert_eq!(lines, expected, "{appends:?}");
         }
     }
 
     #[test]
     fn when_append_with_blank_line_requests_then_returns_blank_lines_as_java_output_does() {
         let cases = [
-            (vec![Some((0, 1)), None, Some((1, 2))], None, "a\nb\n"),
+            (vec![Some((0, 1)), None, Some((1, 2))], None, vec!["a", "b"]),
             (
                 vec![Some((0, 1)), None, Some((1, 2))],
                 Some(BlankLine::Preserve),
-                "a\n\nb\n",
+                vec!["a", "", "b"],
             ),
             (
                 vec![Some((0, 1)), None, Some((1, 2))],
                 Some(BlankLine::No),
-                "a\nb\n",
+                vec!["a", "b"],
             ),
             (
                 vec![Some((0, 1)), Some((1, 2))],
                 Some(BlankLine::Yes),
-                "a\n\nb\n",
+                vec!["a", "", "b"],
             ),
             (
                 vec![Some((0, 1)), Some((1, 2))],
                 Some(BlankLine::Preserve),
-                "a\nb\n",
+                vec!["a", "b"],
             ),
             (
                 vec![Some((0, 1)), Some((1, 2))],
                 Some(BlankLine::Conditional(vec![BreakTag(0)])),
-                "a\n\nb\n",
+                vec!["a", "", "b"],
             ),
             (
                 vec![Some((0, 1)), Some((1, 2))],
                 Some(BlankLine::Conditional(vec![BreakTag(1)])),
-                "a\nb\n",
+                vec!["a", "b"],
             ),
         ];
         for (input_lines, blank, expected) in cases {
@@ -234,11 +236,12 @@ mod tests {
                 ..JavaOutput::default()
             };
 
-            output.append("a", Some((0, 1)));
+            output.append("a", Some((Some(0), 1)));
             output.append("\n", None);
-            output.append("b", Some((1, 2)));
+            output.append("b", Some((Some(1), 2)));
 
-            assert_eq!(String::from(output), expected, "{input_lines:?} {blank:?}");
+            let lines = Lines::from(output).lines;
+            assert_eq!(lines, expected, "{input_lines:?} {blank:?}");
         }
     }
 
@@ -270,39 +273,60 @@ mod tests {
         let cases = [
             (
                 vec![
-                    ("a", Some((0, 1))),
-                    ("b", Some((1, 2))),
+                    ("a", Some((Some(0), 1))),
+                    ("b", Some((Some(1), 2))),
                     ("\n", None),
-                    ("c", Some((2, 3))),
+                    ("c", Some((Some(2), 3))),
                 ],
                 3,
                 Lines {
                     lines: vec!["ab".to_owned(), "c".to_owned()],
-                    ranges: vec![Some((0, 2)), Some((2, 3)), Some((3, 4))],
+                    ranges: vec![Some((Some(0), 2)), Some((Some(2), 3)), Some((Some(3), 4))],
                 },
             ),
             (
-                vec![("a", Some((0, 1))), ("\n\n", None), ("b", None)],
+                vec![("a", Some((Some(0), 1))), ("\n\n", None), ("b", None)],
                 2,
                 Lines {
                     lines: vec!["a".to_owned(), String::new(), "b".to_owned()],
-                    ranges: vec![Some((0, 1)), None, None, Some((2, 3))],
+                    ranges: vec![Some((Some(0), 1)), None, None, Some((Some(2), 3))],
                 },
             ),
             (
-                vec![("/* a\n b */", Some((0, 1)))],
+                vec![("/* a\n b */", Some((Some(0), 1)))],
                 1,
                 Lines {
                     lines: vec!["/* a".to_owned(), " b */".to_owned()],
-                    ranges: vec![Some((0, 1)), Some((0, 1)), Some((1, 2))],
+                    ranges: vec![Some((Some(0), 1)), Some((Some(0), 1)), Some((Some(1), 2))],
                 },
             ),
             (
-                vec![("a", Some((0, 1))), ("\n", None), (" ", None)],
+                vec![("a", Some((Some(0), 1))), ("\n", None), (" ", None)],
                 1,
                 Lines {
                     lines: vec!["a".to_owned()],
-                    ranges: vec![Some((0, 1)), Some((1, 2))],
+                    ranges: vec![Some((Some(0), 1)), Some((Some(1), 2))],
+                },
+            ),
+            (
+                vec![("\u{c}", Some((None, 0))), ("\n", Some((None, 0)))],
+                0,
+                Lines {
+                    lines: Vec::new(),
+                    ranges: vec![Some((None, 0)), Some((Some(0), 1))],
+                },
+            ),
+            (
+                vec![
+                    ("\u{c}", Some((None, 0))),
+                    ("\n", Some((None, 0))),
+                    ("\u{c}", Some((None, 0))),
+                    ("// x", Some((Some(0), 1))),
+                ],
+                1,
+                Lines {
+                    lines: vec!["\u{c}".to_owned(), "\u{c}// x".to_owned()],
+                    ranges: vec![Some((None, 0)), Some((None, 1)), Some((Some(1), 2))],
                 },
             ),
         ];
@@ -318,6 +342,48 @@ mod tests {
             let lines = Lines::from(output);
 
             assert_eq!(lines, expected, "{appends:?}");
+        }
+    }
+
+    #[test]
+    fn when_holding_with_each_place_of_an_index_then_returns_the_lines_gjf_maps_it_to() {
+        let cases = [
+            (
+                vec!["a", "b", "c"],
+                vec![
+                    Some((Some(0), 1)),
+                    Some((Some(1), 2)),
+                    Some((Some(1), 3)),
+                    Some((Some(3), 4)),
+                ],
+                1,
+                Some((1, 3)),
+            ),
+            (vec![], vec![Some((Some(0), 1))], 0, Some((0, 1))),
+            (vec![], vec![Some((None, 1))], 0, Some((0, 1))),
+            (vec![], vec![Some((None, 0)), Some((Some(0), 1))], 0, None),
+            (
+                vec!["a"],
+                vec![Some((Some(0), 1)), Some((None, 0)), Some((Some(1), 2))],
+                1,
+                None,
+            ),
+            (
+                vec!["a", ""],
+                vec![Some((Some(0), 1)), None, Some((Some(1), 2))],
+                1,
+                Some((2, 3)),
+            ),
+        ];
+        for (lines, ranges, k, expected) in cases {
+            let lines = Lines {
+                lines: lines.into_iter().map(str::to_owned).collect(),
+                ranges,
+            };
+
+            let held = lines.holding(k);
+
+            assert_eq!(held, expected, "{lines:?} {k}");
         }
     }
 }

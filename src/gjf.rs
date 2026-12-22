@@ -94,7 +94,7 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
     let ranges = replacements.iter().map(|(range, _)| *range);
     let first_pass = reflow::apply(
         text,
-        &format_cleaned(text, &unit)?.replacements(text, ranges),
+        &format_cleaned(text, &unit)?.replacements(text, ranges)?,
     );
     let (input, unit, replacements) = match first_pass == text {
         true => (first_pass, unit, replacements),
@@ -133,8 +133,13 @@ fn reflow_strings(text: &str) -> Result<String, Unformatted> {
 
 fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
     let cleaned = cleanups::reorder_modifiers(&cleanups::ast_cleanups(source, unit))?;
+    let applied = |text: &str, formatted: &Formatted| {
+        formatted
+            .replacements(text, std::iter::once((0, text.len())))
+            .map(|replacements| reflow::apply(text, &replacements))
+    };
     match cleaned == source {
-        true => format_cleaned(source, unit).map(|formatted| String::from(formatted.lines)),
+        true => format_cleaned(source, unit).and_then(|formatted| applied(source, &formatted)),
         false => {
             let in_cleaned = |rejection: Rejection| {
                 Unformatted::RejectedAt(Rejection::from(Located::at(&cleaned, rejection)))
@@ -150,7 +155,7 @@ fn format(source: &str, unit: &Unit) -> Result<String, Unformatted> {
                         Unformatted::Deferred | Unformatted::RejectedAt { .. } => error,
                     })
                 })
-                .map(|formatted| String::from(formatted.lines))
+                .and_then(|formatted| applied(&cleaned, &formatted))
         }
     }
 }
@@ -1871,6 +1876,26 @@ mod tests {
                 include_str!(
                     "../tests/fixtures/gjf/try-resource-type-annotated-member/expected.java"
                 ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/empty-input/input.java"),
+                include_str!("../tests/fixtures/gjf/empty-input/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/whitespace-spaces/input.java"),
+                include_str!("../tests/fixtures/gjf/whitespace-spaces/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/whitespace-newlines/input.java"),
+                include_str!("../tests/fixtures/gjf/whitespace-newlines/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/whitespace-form-feeds/input.java"),
+                include_str!("../tests/fixtures/gjf/whitespace-form-feeds/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/semicolon-only/input.java"),
+                include_str!("../tests/fixtures/gjf/semicolon-only/expected.java"),
             ),
         ];
         for (input, expected) in cases {
@@ -3627,6 +3652,36 @@ mod tests {
                     "../tests/fixtures/gjf/reject-markdown-list-marker-past-unspaced/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-whitespace-form-feed-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-whitespace-form-feed-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-whitespace-newline-form-feed/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-whitespace-newline-form-feed/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-form-feed-line-after-class/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-form-feed-line-after-class/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-form-feed-line-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-form-feed-line-after-comment/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let unit = parser::parse(input).ok();
@@ -3930,7 +3985,8 @@ mod tests {
         let input = ";\nint x;\n\nvoid main() {}\n";
         let unit = parser::parse(input).unwrap();
 
-        let formatted = format_cleaned(input, &unit).map(|formatted| String::from(formatted.lines));
+        let formatted =
+            format_cleaned(input, &unit).map(|formatted| formatted.lines.lines.join("\n") + "\n");
 
         assert_eq!(formatted, Ok(input.to_owned()));
     }
@@ -6342,6 +6398,40 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-markdown-list-marker-past-unspaced/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-whitespace-form-feed-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-whitespace-form-feed-newline/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-whitespace-newline-form-feed/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-whitespace-newline-form-feed/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!("../tests/fixtures/gjf/reject-form-feed-line-after-class/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-form-feed-line-after-class/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-form-feed-line-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-form-feed-line-after-comment/expected.error"
                 ),
             ),
         ];
