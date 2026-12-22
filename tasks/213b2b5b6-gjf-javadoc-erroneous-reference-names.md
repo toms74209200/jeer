@@ -6,6 +6,8 @@ Since task 213b2b5b4 `references` (`src/gjf/unused_imports/references.rs`) takes
 
 The control flow of javac's `DocCommentParser` for a traditional comment differs from the one for markdown in its content: HTML elements, attributes and comments, and entities are read, while backslashes, code spans and markdown lines are not. Its tag readers are the same, so the scan reads both kinds of comment with one set of tag readers. If the content of a traditional comment is too large for one branch, the task is sliced.
 
+javac's `ReferenceParser` decodes the text it is given once more. So `import a.B;` then `/** {@link \u005cu0042} */` above a class keeps the import in the oracle: the comment decodes to `\u0042`, and the parser reads it as `B`. jeer removes the import. The scan of a `///` comment already reads such a reference as the oracle does.
+
 ## Done when
 - The names of a `/** */` comment's tags come only from signatures the scan accepts in tags that are not erroneous, and `doc_text` is gone
-- Oracle fixtures of our own in the unused-imports table cover `/** {@link #a(@B int)} */`, `/** @throws B() */`, an erroneous tag that holds a valid reference (`/** {@value B#X x} */`), and an inline tag inside an HTML attribute and inside an HTML comment, and small tests check each arm
+- Oracle fixtures of our own in the unused-imports table cover `/** {@link #a(@B int)} */`, `/** @throws B() */`, an erroneous tag that holds a valid reference (`/** {@value B#X x} */`), the twice escaped reference above, and an inline tag inside an HTML attribute and inside an HTML comment, and small tests check each arm
