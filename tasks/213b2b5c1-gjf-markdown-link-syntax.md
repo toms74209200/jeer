@@ -6,10 +6,15 @@ Bounded context: `gjf` (`src/gjf/unused_imports/`). Depends on task 213b2b5b9.
 - The oracle keeps the import and jeer removes it:
   - `/// [B](x y)` and `/// [B](`: the text after the label is no valid link destination, so `[B]` stands as a reference
   - `/// \\[B]`: the first backslash escapes the second, not the bracket
+  - `` /// `x [B] ``: an unmatched backtick opens no code span
+  - ```` /// ``a ` b`` [B] ````: a code span closes only at a run of backticks of the same length
 - The oracle removes the import and jeer keeps it:
   - `/// ![B]` and `/// ![x][B]`: an image, not a link
   - `/// [B]: http://x`, a blank `///` line, then `/// [B]`: the comment defines the link itself
   - `/// [B#f(C,` then `/// > D)]`: the block quote ends the paragraph, so the label never closes
+  - `/// <a href="[B]">`: raw HTML
+  - `/// <http://x[B]>`: an autolink
+  - `/// Text.`, a blank `///` line, then `///     [B]`: an indented code block
 
 If this is too large for one branch, the task is sliced.
 
