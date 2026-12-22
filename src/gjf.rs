@@ -36,8 +36,8 @@ struct Parsed {
 }
 
 enum Stepped {
-    Unchanged(Box<Parsed>),
-    Changed(String),
+    Parsed(Box<Parsed>),
+    Unparsed(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -66,8 +66,8 @@ impl TryFrom<Stepped> for Parsed {
 
     fn try_from(stepped: Stepped) -> Result<Self, Located> {
         match stepped {
-            Stepped::Unchanged(parsed) => Ok(*parsed),
-            Stepped::Changed(text) => Parsed::try_from(text),
+            Stepped::Parsed(parsed) => Ok(*parsed),
+            Stepped::Unparsed(text) => Parsed::try_from(text),
         }
     }
 }
@@ -75,8 +75,8 @@ impl TryFrom<Stepped> for Parsed {
 impl From<Stepped> for String {
     fn from(stepped: Stepped) -> Self {
         match stepped {
-            Stepped::Unchanged(parsed) => parsed.text,
-            Stepped::Changed(text) => text,
+            Stepped::Parsed(parsed) => parsed.text,
+            Stepped::Unparsed(text) => text,
         }
     }
 }
@@ -84,8 +84,8 @@ impl From<Stepped> for String {
 impl Parsed {
     fn stepped(self, text: String) -> Stepped {
         match text == self.text {
-            true => Stepped::Unchanged(Box::new(self)),
-            false => Stepped::Changed(text),
+            true => Stepped::Parsed(Box::new(self)),
+            false => Stepped::Unparsed(text),
         }
     }
 }
@@ -121,13 +121,13 @@ fn order_imports(formatted: Stepped) -> Result<Stepped, Rejection> {
     let kept = unused_imports::kept(&parsed.text, &parsed.unit, &parsed.tokens)?;
     let located = |text: &str, rejection| Rejection::from(Located::at(text, rejection));
     match parsed.stepped(kept) {
-        Stepped::Unchanged(parsed) => {
+        Stepped::Parsed(parsed) => {
             let ordered = imports::ordered(&parsed.text, &parsed.tokens)
                 .map_err(|rejection| located(&parsed.text, rejection))?;
             Ok(parsed.stepped(ordered))
         }
-        Stepped::Changed(text) => imports::reorder(&text)
-            .map(Stepped::Changed)
+        Stepped::Unparsed(text) => imports::reorder(&text)
+            .map(Stepped::Unparsed)
             .map_err(|rejection| located(&text, rejection)),
     }
 }
@@ -136,8 +136,8 @@ const TERRIBLY_WRONG: &str = "Something has gone terribly wrong. We planned to m
 
 fn reflow_strings(ordered: Stepped) -> Result<String, Refused> {
     let text = match &ordered {
-        Stepped::Unchanged(parsed) => &parsed.text,
-        Stepped::Changed(text) => text,
+        Stepped::Parsed(parsed) => &parsed.text,
+        Stepped::Unparsed(text) => text,
     };
     let too_long = text.lines().any(|line| line.encode_utf16().count() > 100);
     if !too_long {
@@ -157,8 +157,8 @@ fn reflow_strings(ordered: Stepped) -> Result<String, Refused> {
             .map_err(Refused::Rejected)?,
     );
     let (parsed, replacements) = match parsed.stepped(first_pass) {
-        Stepped::Unchanged(parsed) => (*parsed, replacements),
-        Stepped::Changed(first_pass) => {
+        Stepped::Parsed(parsed) => (*parsed, replacements),
+        Stepped::Unparsed(first_pass) => {
             let parsed = Parsed::try_from(first_pass).map_err(Refused::Rejected)?;
             let replacements = reflow::wrap(&parsed.text, &parsed.unit.unit);
             (parsed, replacements)
@@ -210,11 +210,11 @@ fn located_in(text: &str, unformatted: Unformatted) -> Refused {
 fn format(parsed: Parsed) -> Result<Stepped, Refused> {
     let clean = cleanups::ast_cleanups(&parsed.text, &parsed.unit);
     let ordered = match parsed.stepped(clean) {
-        Stepped::Unchanged(parsed) => {
+        Stepped::Parsed(parsed) => {
             let ordered = cleanups::in_jls_order(&parsed.text, &parsed.tokens, &parsed.unit.text);
             parsed.stepped(ordered)
         }
-        Stepped::Changed(text) => Stepped::Changed(
+        Stepped::Unparsed(text) => Stepped::Unparsed(
             cleanups::reorder_modifiers(&text).map_err(|error| located_in(&text, error))?,
         ),
     };
@@ -3967,7 +3967,7 @@ mod tests {
             "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/expected.error"
         );
 
-        let reflowed = reflow_strings(Stepped::Changed(input.to_owned()));
+        let reflowed = reflow_strings(Stepped::Unparsed(input.to_owned()));
 
         let expected = error
             .strip_prefix("LINE_UNDEFINED google-java-format(com.google.googlejavaformat.java.FormatterException) error: ")
@@ -3985,7 +3985,7 @@ mod tests {
     fn when_reflow_strings_with_unparsable_text_then_returns_the_parse_diagnostic_in_it() {
         let input = format!("class A {{ int x = ; // {}\n", "y".repeat(100));
 
-        let reflowed = reflow_strings(Stepped::Changed(input));
+        let reflowed = reflow_strings(Stepped::Unparsed(input));
 
         assert_eq!(
             reflowed,
@@ -4000,7 +4000,7 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_a_text_then_returns_the_parse_of_the_output_if_the_cleanups_gave_it() {
+    fn when_format_with_a_text_then_returns_its_output_parsed_if_the_cleanups_gave_it() {
         let cases = [
             ("class A {}\n", true, "class A {}\n"),
             ("class A { }\n", false, "class A {}\n"),
@@ -4020,26 +4020,26 @@ mod tests {
                 "class A {\n  public static int x;\n}\n",
             ),
         ];
-        for (input, parsed_already, expected) in cases {
+        for (input, is_parsed, expected) in cases {
             let parsed = Parsed::try_from(input.to_owned()).ok();
 
             let formatted = parsed.map(|parsed| {
                 format(parsed).map(|formatted| match formatted {
-                    Stepped::Unchanged(parsed) => (true, parsed.text),
-                    Stepped::Changed(text) => (false, text),
+                    Stepped::Parsed(parsed) => (true, parsed.text),
+                    Stepped::Unparsed(text) => (false, text),
                 })
             });
 
             assert_eq!(
                 formatted,
-                Some(Ok((parsed_already, expected.to_owned()))),
+                Some(Ok((is_parsed, expected.to_owned()))),
                 "{input:?}"
             );
         }
     }
 
     #[test]
-    fn when_order_imports_with_a_text_then_returns_its_parse_only_if_the_text_stays() {
+    fn when_order_imports_with_a_text_then_returns_its_output_parsed_if_the_text_stays() {
         let cases = [
             (
                 "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
@@ -4057,14 +4057,14 @@ mod tests {
                 false,
             ),
         ];
-        for (input, expected, stays) in cases {
-            let ordered = order_imports(Stepped::Changed(input.to_owned()));
+        for (input, expected, is_parsed) in cases {
+            let ordered = order_imports(Stepped::Unparsed(input.to_owned()));
 
             let kept = ordered.map(|ordered| match ordered {
-                Stepped::Unchanged(parsed) => (true, parsed.text),
-                Stepped::Changed(text) => (false, text),
+                Stepped::Parsed(parsed) => (true, parsed.text),
+                Stepped::Unparsed(text) => (false, text),
             });
-            assert_eq!(kept, Ok((stays, expected.to_owned())), "{input:?}");
+            assert_eq!(kept, Ok((is_parsed, expected.to_owned())), "{input:?}");
         }
     }
 
@@ -4094,7 +4094,7 @@ mod tests {
             ),
         ];
         for (input, position, message) in cases {
-            let ordered = order_imports(Stepped::Changed(input.to_owned())).map(String::from);
+            let ordered = order_imports(Stepped::Unparsed(input.to_owned())).map(String::from);
 
             assert_eq!(
                 ordered,
@@ -4165,7 +4165,7 @@ mod tests {
             "x".repeat(100)
         );
 
-        let reflowed = reflow_strings(Stepped::Changed(input.clone()));
+        let reflowed = reflow_strings(Stepped::Unparsed(input.clone()));
 
         assert_eq!(reflowed, Ok(input));
     }
@@ -4204,7 +4204,7 @@ mod tests {
             )
         });
         for source in cases {
-            let ordered = order_imports(Stepped::Changed(source.clone()));
+            let ordered = order_imports(Stepped::Unparsed(source.clone()));
 
             let rejected = ordered.map(|ordered| parser::parse(&String::from(ordered)).err());
 
