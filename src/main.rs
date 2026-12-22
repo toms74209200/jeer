@@ -10,7 +10,7 @@ mod steps;
 use cli::{Outcome, Response};
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let response = files::plan(&args).map_or_else(
         |usage| Response::from(Outcome::from(usage)),
         |plan| {

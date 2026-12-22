@@ -81,6 +81,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
     use super::*;
 
     #[test]
@@ -114,10 +116,10 @@ mod tests {
             ),
         ];
         for (check, read, (stdout, stderr, code)) in cases {
-            let args: Vec<String> = ["--stdin", "--profile", "whitespace"]
+            let args: Vec<OsString> = ["--stdin", "--profile", "whitespace"]
                 .iter()
                 .chain(&check)
-                .map(|a| (*a).to_owned())
+                .map(OsString::from)
                 .collect();
 
             let response = plan(&args).map_or_else(
@@ -147,10 +149,10 @@ mod tests {
     fn when_run_with_a_files_plan_then_returns_the_response_to_its_files_in_its_mode() {
         let cases: [(&[&str], &str); 2] = [(&[], "formatted"), (&["--check"], "checked")];
         for (check, expected) in cases {
-            let args: Vec<String> = ["--profile", "whitespace", "A.java"]
+            let args: Vec<OsString> = ["--profile", "whitespace", "A.java"]
                 .iter()
                 .chain(check)
-                .map(|a| (*a).to_owned())
+                .map(OsString::from)
                 .collect();
 
             let response = plan(&args).map_or_else(
