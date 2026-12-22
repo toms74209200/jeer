@@ -2,7 +2,7 @@ mod args;
 
 use args::Invocation;
 
-use crate::pipeline::Profile;
+use crate::pipeline::{Located, Profile};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -55,18 +55,34 @@ pub fn plan(args: &[String]) -> Result<Plan, Usage> {
     }
 }
 
-pub fn run(plan: Plan, stdin: &[u8]) -> Outcome {
+#[derive(Debug, PartialEq, Eq)]
+pub enum Judgement {
+    Unchanged(String),
+    Changed(String),
+    Rejected(Located),
+}
+
+pub fn judge(plan: Plan, stdin: &[u8]) -> Judgement {
     let source = String::from_utf8_lossy(stdin);
     match plan.profile.pipeline()(&source) {
-        Ok(formatted) if formatted.as_bytes() == stdin => Outcome::Unchanged(formatted),
-        Ok(formatted) => Outcome::Changed(formatted),
-        Err(rejection) => Outcome::Rejected(format!("jeer: {rejection}\n")),
+        Ok(formatted) if formatted.as_bytes() == stdin => Judgement::Unchanged(formatted),
+        Ok(formatted) => Judgement::Changed(formatted),
+        Err(rejection) => Judgement::Rejected(rejection),
+    }
+}
+
+pub fn run(plan: Plan, stdin: &[u8]) -> Outcome {
+    match judge(plan, stdin) {
+        Judgement::Unchanged(text) => Outcome::Unchanged(text),
+        Judgement::Changed(text) => Outcome::Changed(text),
+        Judgement::Rejected(rejection) => Outcome::Rejected(format!("jeer: {rejection}\n")),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::LineColumn;
 
     #[test]
     fn when_from_with_each_outcome_then_returns_its_streams_and_exit_code() {
@@ -87,6 +103,62 @@ mod tests {
                     response.code
                 ),
                 (stdout, stderr, code)
+            );
+        }
+    }
+
+    #[test]
+    fn when_judge_with_input_the_profile_formats_then_returns_unchanged_or_changed_with_the_text() {
+        let cases = [
+            (
+                "class A {}\n",
+                Judgement::Unchanged("class A {}\n".to_owned()),
+            ),
+            (
+                "class A{int x;}\n",
+                Judgement::Changed("class A {\n  int x;\n}\n".to_owned()),
+            ),
+        ];
+        for (input, expected) in cases {
+            let plan = Plan {
+                profile: Profile::Gjf,
+            };
+
+            let judgement = judge(plan, input.as_bytes());
+
+            assert_eq!(judgement, expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_judge_with_input_the_profile_rejects_then_returns_its_location_apart_from_the_message()
+    {
+        let cases = [
+            (
+                "class A {\n  int a\u{2022}b = 1;\n}\n",
+                Some(LineColumn { line: 2, column: 8 }),
+                "illegal character: '\\u2022'",
+            ),
+            (
+                "class A {}\n\u{c}\n",
+                None,
+                "Cannot invoke \"com.google.common.collect.Range.upperEndpoint()\" because the return value of \"java.util.Map.get(Object)\" is null (...)",
+            ),
+        ];
+        for (input, line_column, message) in cases {
+            let plan = Plan {
+                profile: Profile::Gjf,
+            };
+
+            let judgement = judge(plan, input.as_bytes());
+
+            assert_eq!(
+                judgement,
+                Judgement::Rejected(Located {
+                    line_column,
+                    message: message.to_owned(),
+                }),
+                "{input:?}"
             );
         }
     }
