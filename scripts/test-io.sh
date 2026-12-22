@@ -264,6 +264,27 @@ check_case "stdin to format" 1 '<stdin>' '' --stdin --profile gjf <"$spaced"
 check_case "formatted stdin" 0 '' '' --stdin --profile gjf <"$checked/tree/Formatted.java"
 check_case "rejected stdin" 2 '' 'jeer: 1:10: reached end of file while parsing' --stdin --profile gjf <"$checked/tree/nested/Broken.java"
 
+named="$out/named"
+mkdir "$named" || exit 2
+printf 'class A{int x;}\n' >"$named/A.java"
+if { printf 'class A{int x;}\n' >"$named/B"$'\377'.java; } 2>/dev/null; then
+	printf 'class A {}\n' >"$named/C"$'\377'.java || exit 2
+	printf 'class A{int x;}\n' >"$named/a"$'\n'b.java || exit 2
+	printf 'class A {}\n' >"$named/c"$'\n'd.java || exit 2
+	"$bin" --check --profile gjf "$named" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "$named/A.java" ] || [ "$(cat "$out/stderr")" != "$(printf 'jeer: cannot list %s as a file to format: the path is not UTF-8\njeer: cannot list %s as a file to format: the path has a line break' "$named/B\xff.java" "$named/a\nb.java")" ] || [ "$(cat "$named/a"$'\n'b.java)" != 'class A{int x;}' ]; then
+		echo "FAIL check of names that cannot be listed: exit $status, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+	"$bin" --profile gjf "$named" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$named/B"$'\377'.java)" != "$formatted" ] || [ "$(cat "$named/a"$'\n'b.java)" != "$formatted" ]; then
+		echo "FAIL formatting of names that cannot be listed: exit $status, stderr $(head -c 400 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+fi
+
 mkdir "$out/full" || exit 2
 printf 'class A{int x;}\n' >"$out/full/Spaced.java"
 written=$( (ulimit -f 0 && trap '' XFSZ && exec "$bin" --profile gjf "$out/full/Spaced.java" 2>&1 >/dev/null) )

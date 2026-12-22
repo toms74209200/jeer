@@ -115,9 +115,7 @@ pub fn run_files(files: Files, mode: Mode) -> Response {
         .map_or_else(Response::from, |verdicts| {
             Response::from(verdict::outcome(&verdicts))
         }),
-        Mode::Check => judge_each(files, |path, _| {
-            Verdict::Changed(path.display().to_string())
-        })
-        .map_or_else(Response::from, |verdicts| check::files(&verdicts)),
+        Mode::Check => judge_each(files, |path, _| check::line(path))
+            .map_or_else(Response::from, |verdicts| check::files(&verdicts)),
     }
 }
