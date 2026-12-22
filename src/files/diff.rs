@@ -49,12 +49,9 @@ fn git_name(side: &str, path: &Path) -> String {
     }
 }
 
-pub fn unified(path: &Path, change: &Change) -> Result<String, String> {
+pub fn unified(given: &Name, path: &Path, change: &Change) -> Result<String, String> {
     let source = std::str::from_utf8(&change.source).map_err(|error| {
-        format!(
-            "jeer: cannot show the changes of {} as a diff: {error}\n",
-            Name::from(path)
-        )
+        format!("jeer: cannot show the changes of {given} as a diff: {error}\n")
     })?;
     let old: Vec<&str> = source.split_inclusive('\n').collect();
     let new: Vec<&str> = change.formatted.split_inclusive('\n').collect();
@@ -120,8 +117,11 @@ pub fn unified(path: &Path, change: &Change) -> Result<String, String> {
 pub fn stdin(source: Vec<u8>, outcome: Outcome) -> Outcome {
     match outcome {
         Outcome::Unchanged(_) => Outcome::Unchanged(String::new()),
-        Outcome::Changed(formatted) => unified(Path::new("<stdin>"), &Change { source, formatted })
-            .map_or_else(Outcome::Internal, Outcome::Changed),
+        Outcome::Changed(formatted) => {
+            let path = Path::new("<stdin>");
+            unified(&Name::from(path), path, &Change { source, formatted })
+                .map_or_else(Outcome::Internal, Outcome::Changed)
+        }
         Outcome::Rejected(_) | Outcome::Usage(_) | Outcome::Internal(_) => outcome,
     }
 }
@@ -195,7 +195,11 @@ mod tests {
                 formatted: formatted.to_owned(),
             };
 
-            let diff = unified(Path::new("d/A.java"), &change);
+            let diff = unified(
+                &Name::from(Path::new("./d/A.java")),
+                Path::new("d/A.java"),
+                &change,
+            );
 
             assert_eq!(
                 diff,
@@ -206,7 +210,8 @@ mod tests {
     }
 
     #[test]
-    fn when_unified_with_a_source_that_is_not_utf8_then_returns_an_error_with_the_path_escaped() {
+    fn when_unified_with_a_source_that_is_not_utf8_then_returns_an_error_with_the_given_path_escaped()
+     {
         let cases: [(&[u8], &[u8], &str); 2] = [
             (
                 b"d/A.java",
@@ -224,8 +229,9 @@ mod tests {
                 source: source.to_vec(),
                 formatted: "a\n".to_owned(),
             };
+            let given = Name::from(Path::new(OsStr::from_bytes(path)));
 
-            let diff = unified(Path::new(OsStr::from_bytes(path)), &change);
+            let diff = unified(&given, Path::new("own/A.java"), &change);
 
             assert_eq!(
                 diff,

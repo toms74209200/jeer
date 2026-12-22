@@ -8,6 +8,7 @@ mod git;
 mod json;
 mod lines;
 mod name;
+mod shown;
 mod verdict;
 mod walk;
 
