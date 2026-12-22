@@ -15,6 +15,9 @@ Bounded context: `gjf` (`src/gjf/unused_imports/`). Depends on task 213b2b5b9.
   - `/// <a href="[B]">`: raw HTML
   - `/// <http://x[B]>`: an autolink
   - `/// Text.`, a blank `///` line, then `///     [B]`: an indented code block
+  - `/// ~~~`, `/// [B]`, then `/// ~~~` or the end of the comment: a fenced code block
+
+Since task 213b2b5b9, `doc_comment_parser::parse` gives the markdown text of each content list, with U+FFFC in place of the other trees. For a block tag such as `/// @see C [B]`, javac's list also holds the reference, so its text starts with U+FFFC, while jeer's does not. It makes no difference to the current scan, but it does to a syntax that is read only at the start of a line, such as a link definition or a block quote.
 
 If this is too large for one branch, the task is sliced.
 
