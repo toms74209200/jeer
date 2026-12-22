@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 
 use super::annotated::AnnotatedAfterArguments;
-use super::creators::{CREATOR, Creator, CreatorGrammar, INNER, Inner, InnerGrammar};
+use super::creators::{CREATOR, Creator, INNER, Inner, InnerGrammar};
 use super::grammar::{
     Accept, Ahead, Alt, COMMA, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, LEFT_BRACKET,
     Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
@@ -657,35 +657,34 @@ impl Grammar for InvocationGrammar {
     }
 }
 
-pub(super) type HeadGrammar = Alt<
-    Map<Literal, fn(Constant) -> Head>,
-    Alt<
-        Map<Seq<OneOf, Opt<CallGrammar>>, fn((Lexeme, Option<Call>)) -> Head>,
-        Alt<
-            Map<Seq<OneOf, SuperSuffixGrammar>, fn((Lexeme, SuperSuffix)) -> Head>,
-            Alt<Map<CreatorGrammar, fn(Creator) -> Head>, InvocationGrammar>,
-        >,
-    >,
->;
+#[derive(Clone, Copy)]
+pub(super) struct HeadGrammar;
 
-pub(super) const HEAD: HeadGrammar = Alt(
-    Map(Literal, Head::Literal),
-    Alt(
-        Map(
-            Seq(THIS, Opt(CallGrammar(Expression))),
-            |(keyword, call)| Head::This(keyword, call),
-        ),
+impl Grammar for HeadGrammar {
+    type Output = Head;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Head, Miss> {
         Alt(
-            Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
-                Head::Super(keyword, suffix)
-            }),
+            Map(Literal, Head::Literal),
             Alt(
-                Map(CREATOR, |creator| Head::Created(Box::new(creator))),
-                InvocationGrammar,
+                Map(
+                    Seq(THIS, Opt(CallGrammar(Expression))),
+                    |(keyword, call)| Head::This(keyword, call),
+                ),
+                Alt(
+                    Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
+                        Head::Super(keyword, suffix)
+                    }),
+                    Alt(
+                        Map(CREATOR, |creator| Head::Created(Box::new(creator))),
+                        InvocationGrammar,
+                    ),
+                ),
             ),
-        ),
-    ),
-);
+        )
+        .run(input)
+    }
+}
 
 #[cfg(test)]
 mod tests {

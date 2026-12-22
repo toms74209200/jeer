@@ -9,7 +9,7 @@ use super::lambdas::SingleLambda;
 use super::literals::{Constant, Negative, Signed};
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
-use super::selectors::{HEAD, Head, REST, Rest, RestSelector};
+use super::selectors::{Head, HeadGrammar, REST, Rest, RestSelector};
 use super::switch::{SwitchGrammar, Switching};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use std::marker::PhantomData;
@@ -205,9 +205,10 @@ impl Grammar for Term3 {
                             Operand::Basic(Box::new(basic))
                         }),
                         Alt(
-                            Map(Seq(HEAD, Many(RestSelector(self.0))), |(head, rest)| {
-                                Operand::Headed(Box::new(head), rest)
-                            }),
+                            Map(
+                                Seq(HeadGrammar, Many(RestSelector(self.0))),
+                                |(head, rest)| Operand::Headed(Box::new(head), rest),
+                            ),
                             Primary,
                         ),
                     ),
