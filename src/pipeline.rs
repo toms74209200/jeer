@@ -383,12 +383,14 @@ fn converging(steps: Vec<Box<dyn TextStep>>) -> impl Fn(&str) -> Result<String, 
 pub enum Profile {
     Whitespace,
     ImportOrder,
+    ImportOrderNewline,
     UnusedImports,
     Toggle,
     LexerRoundtrip,
     CstRoundtrip,
     Gjf,
     GjfReflow,
+    GjfTrim,
 }
 
 impl std::str::FromStr for Profile {
@@ -398,12 +400,14 @@ impl std::str::FromStr for Profile {
         match name {
             "whitespace" => Ok(Profile::Whitespace),
             "import-order" => Ok(Profile::ImportOrder),
+            "import-order-newline" => Ok(Profile::ImportOrderNewline),
             "unused-imports" => Ok(Profile::UnusedImports),
             "toggle" => Ok(Profile::Toggle),
             "lexer-roundtrip" => Ok(Profile::LexerRoundtrip),
             "cst-roundtrip" => Ok(Profile::CstRoundtrip),
             "gjf" => Ok(Profile::Gjf),
             "gjf-reflow" => Ok(Profile::GjfReflow),
+            "gjf-trim" => Ok(Profile::GjfTrim),
             other => Err(format!("unknown profile: {other}")),
         }
     }
@@ -478,6 +482,11 @@ impl Profile {
                 steps: vec![SpotlessStep::ImportOrder],
             }
             .pipeline(),
+            Profile::ImportOrderNewline => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![SpotlessStep::ImportOrder, SpotlessStep::EndWithNewline],
+            }
+            .pipeline(),
             Profile::UnusedImports => Spotless {
                 fence: Fence::Unfenced,
                 steps: vec![SpotlessStep::RemoveUnusedImports],
@@ -529,6 +538,16 @@ impl Profile {
                 steps: vec![SpotlessStep::GoogleJavaFormat {
                     reflow_long_strings: true,
                 }],
+            }
+            .pipeline(),
+            Profile::GjfTrim => Spotless {
+                fence: Fence::Unfenced,
+                steps: vec![
+                    SpotlessStep::GoogleJavaFormat {
+                        reflow_long_strings: false,
+                    },
+                    SpotlessStep::TrimTrailingWhitespace,
+                ],
             }
             .pipeline(),
         }
@@ -847,6 +866,13 @@ mod tests {
                 Ok("import a.A;\nimport b.B;\nclass A {}\n".to_owned()),
             ),
             (Profile::ImportOrder, "  ", Err(Some((1, 1)))),
+            (Profile::ImportOrderNewline, "  ", Ok("\n".to_owned())),
+            (
+                Profile::ImportOrderNewline,
+                "import b.B;\nimport a.A;",
+                Ok("import a.A;\nimport b.B;\n".to_owned()),
+            ),
+            (Profile::GjfTrim, "class A {  \n", Err(Some((1, 10)))),
             (
                 Profile::UnusedImports,
                 "import a.B;\r\nclass A {}\r\n",
@@ -1065,6 +1091,8 @@ mod tests {
             ("gjf", Ok(Profile::Gjf)),
             ("gjf-reflow", Ok(Profile::GjfReflow)),
             ("import-order", Ok(Profile::ImportOrder)),
+            ("import-order-newline", Ok(Profile::ImportOrderNewline)),
+            ("gjf-trim", Ok(Profile::GjfTrim)),
             ("unused-imports", Ok(Profile::UnusedImports)),
             ("toggle", Ok(Profile::Toggle)),
             ("palantir", Err("unknown profile: palantir".to_owned())),
