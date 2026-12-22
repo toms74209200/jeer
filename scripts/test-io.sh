@@ -160,6 +160,21 @@ if [ $status -ne 3 ] || [ $unchanged -ne 1 ] || [ -s "$out/stdout" ] || [ "$(cat
 	failures=$((failures + 1))
 fi
 
+linked="$out/linked"
+mkdir -p "$linked/tree/sub" "$linked/outside" || exit 2
+if ln -s ../outside "$linked/tree/link"; then
+	ln -s .. "$linked/tree/sub/up" && ln -s missing "$linked/tree/dangling" || exit 2
+	printf 'class A{int x;}\n' >"$linked/outside/Spaced.java"
+	printf 'class A {\n' >"$linked/outside/Broken.java"
+	printf 'class A {\n' >"$linked/tree/sub/Broken.java"
+	"$bin" --profile gjf "$linked/tree" >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 2 ] || [ -s "$out/stdout" ] || [ "$(cat "$out/stderr")" != "$(printf 'jeer: %s:1:10: reached end of file while parsing\njeer: %s:1:10: reached end of file while parsing' "$linked/tree/link/Broken.java" "$linked/tree/sub/Broken.java")" ] || [ "$(cat "$linked/outside/Spaced.java")" != "$formatted" ] || [ "$(readlink "$linked/tree/link")" != ../outside ]; then
+		echo "FAIL links to directories under a walked directory: exit $status, stderr $(head -c 300 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+fi
+
 mkdir "$out/whitespace" || exit 2
 printf 'class A {}\n' >"$out/whitespace/Formatted.java"
 printf 'class A {}  ' >"$out/whitespace/Spaced.java"

@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::verdict::{self, Verdict};
-use super::walk::{self, Entry, Listing, Unlisted};
+use super::walk::{self, Listing, Unlisted};
 use super::{Files, Targets, git};
 use crate::cli::Outcome;
 
@@ -13,16 +13,10 @@ fn list(path: &Path) -> std::io::Result<Listing> {
         true => {
             let mut entries = std::fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
             entries.sort_by_key(DirEntry::file_name);
-            entries
-                .iter()
-                .map(|entry| {
-                    entry.file_type().map(|kind| match kind.is_dir() {
-                        true => Entry::Directory(entry.path()),
-                        false => Entry::File(entry.path()),
-                    })
-                })
-                .collect::<std::io::Result<_>>()
-                .map(Listing::Directory)
+            Ok(Listing::Directory {
+                real: std::fs::canonicalize(path)?,
+                entries: entries.iter().map(DirEntry::path).collect(),
+            })
         }
     }
 }
