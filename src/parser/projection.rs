@@ -1913,14 +1913,18 @@ impl From<Assigned> for Tree {
 impl From<(Tree, Option<(Lexeme, Box<Assigned>)>)> for Tree {
     fn from((target, value): (Tree, Option<(Lexeme, Box<Assigned>)>)) -> Self {
         match value {
-            Some(assigned) => Tree {
-                kind: assigned.kind(),
-                children: vec![
-                    target.into(),
-                    Piece::Token(assigned.0),
-                    Tree::from(*assigned.1).into(),
-                ],
-            },
+            Some(assigned) => {
+                let kind = assigned.kind();
+                let (operator, value) = assigned;
+                Tree {
+                    kind,
+                    children: vec![
+                        target.into(),
+                        Piece::Token(operator),
+                        Tree::from(*value).into(),
+                    ],
+                }
+            }
             None => target,
         }
     }
