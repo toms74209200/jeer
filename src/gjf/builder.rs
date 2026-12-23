@@ -17,7 +17,7 @@ pub enum Op<'s> {
     Close,
     Break {
         mode: BreakMode,
-        flat: &'s str,
+        flat: &'static str,
         plus_indent: Indent,
         tag: Option<BreakTag>,
     },
@@ -57,8 +57,8 @@ enum Role {
 
 pub type Region = (usize, usize);
 
-pub struct Document {
-    pub doc: Doc,
+pub struct Document<'a> {
+    pub doc: Group<'a>,
     pub blank_lines: HashMap<usize, BlankLine>,
     pub regions: Vec<Region>,
 }
@@ -89,15 +89,15 @@ enum Event<'a> {
     Header(HeaderMark),
 }
 
-enum Item {
-    Doc(Doc),
+enum Item<'a> {
+    Doc(Doc<'a>),
     Level(usize),
 }
 
-struct Level {
+struct Level<'a> {
     indent: Indent,
     role: Role,
-    items: Vec<Item>,
+    items: Vec<Item<'a>>,
 }
 
 pub struct Builder<'a> {
@@ -164,7 +164,7 @@ impl<'a> Builder<'a> {
                 tag,
             } => self.events.push(Event::Break(Break {
                 mode,
-                flat: flat.to_owned(),
+                flat,
                 plus_indent,
                 tag,
             })),
@@ -264,7 +264,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub fn build(mut self) -> Result<Document, Unformatted> {
+    pub fn build(mut self) -> Result<Document<'a>, Unformatted> {
         for token in self
             .input
             .tokens
@@ -285,7 +285,7 @@ impl<'a> Builder<'a> {
         let events = self.events;
         let forced = |plus_indent: Indent| Break {
             mode: BreakMode::Forced,
-            flat: String::new(),
+            flat: "",
             plus_indent,
             tag: None,
         };
@@ -337,7 +337,7 @@ impl<'a> Builder<'a> {
                         };
                         before.push(Event::Break(Break {
                             mode,
-                            flat: String::new(),
+                            flat: "",
                             plus_indent: comments_indent.clone(),
                             tag: None,
                         }));
@@ -429,19 +429,22 @@ impl<'a> Builder<'a> {
                 })
             )
         };
-        let mut spliced = Vec::new();
+        let mut spliced = Vec::with_capacity(n);
         let mut after_forced = false;
-        for (i, extra) in around.into_iter().enumerate() {
+        for (extra, event) in around
+            .into_iter()
+            .zip(events.into_iter().map(Some).chain([None]))
+        {
             for event in extra {
                 if !(after_forced && matches!(event, Event::Space)) {
                     after_forced = is_forced(&event);
                     spliced.push(event);
                 }
             }
-            let Some(event) = events.get(i) else {
+            let Some(event) = event else {
                 continue;
             };
-            let space_like = match event {
+            let space_like = match &event {
                 Event::Space => true,
                 Event::Break(separator) => {
                     separator.plus_indent.eval(&[]) == 0 && separator.flat == " "
@@ -457,15 +460,15 @@ impl<'a> Builder<'a> {
             if after_forced && space_like {
                 continue;
             }
-            spliced.push(event.clone());
-            match event {
+            match &event {
                 Event::Open(..) | Event::HugPoint(_) | Event::Fence | Event::Header(_) => {}
                 Event::Close
                 | Event::Break(_)
                 | Event::Token { .. }
                 | Event::Tok(_)
-                | Event::Space => after_forced = is_forced(event),
+                | Event::Space => after_forced = is_forced(&event),
             }
+            spliced.push(event);
         }
 
         let unbalanced = || Unformatted::Rejected {
@@ -501,8 +504,8 @@ impl<'a> Builder<'a> {
                 Event::Token { token, lines, .. } => {
                     let range = Some((Some(token.index), token.index + 1));
                     let doc = match lines {
-                        Some(lines) => Doc::Lines(lines.clone(), range),
-                        None => Doc::Text(token.tok.text.to_owned(), range),
+                        Some(lines) => Doc::Lines(lines, range),
+                        None => Doc::Text(token.tok.text, range),
                     };
                     levels[append].items.push(Item::Doc(doc));
                 }
@@ -529,36 +532,34 @@ impl<'a> Builder<'a> {
                 message: format!("saw {} unclosed ops", stack.len() - 1),
             });
         }
-        let mut built: Vec<Option<Built>> = vec![None; levels.len()];
+        let mut built: Vec<Option<(Role, Group)>> = vec![None; levels.len()];
         for (index, level) in levels.into_iter().enumerate().rev() {
-            let mut children = Vec::new();
-            for item in level.items {
-                match item {
-                    Item::Doc(doc) => children.push(Built::Doc(doc)),
-                    Item::Level(child) => {
-                        children.push(built[child].take().ok_or_else(unbalanced)?)
-                    }
-                }
-            }
-            built[index] = Some(match level.role {
-                Role::Plain => Built::Doc(Doc::Group(Group::new(
-                    level.indent,
-                    children.into_iter().map(Built::into_doc).collect(),
-                ))),
-                Role::Arguments => Built::Arguments(
-                    level.indent,
-                    children.into_iter().map(Built::into_doc).collect(),
-                ),
-                Role::Huggable {
-                    hugged_plus_indent,
-                    point,
-                } => Built::Doc(huggable(level.indent, hugged_plus_indent, point, children)),
+            let children = level.items.into_iter().map(|item| match item {
+                Item::Doc(doc) => Ok(doc),
+                Item::Level(child) => match built[child].take().ok_or_else(unbalanced)? {
+                    (Role::Plain, group) => Ok(Doc::Group(group)),
+                    (Role::Arguments, group) => Ok(Doc::Arguments(group)),
+                    (
+                        Role::Huggable {
+                            hugged_plus_indent,
+                            point,
+                        },
+                        fallback,
+                    ) => match fallback.hugged_width_before(point) {
+                        Some(prefix_width) => Ok(Doc::Choice(Box::new(Choice {
+                            hugged_plus_indent,
+                            prefix_width,
+                            fallback,
+                            fallback_if_flat_on_next_line: true,
+                        }))),
+                        None => Ok(Doc::Group(fallback)),
+                    },
+                },
             });
+            let children = children.collect::<Result<Vec<Doc>, Unformatted>>()?;
+            built[index] = Some((level.role, Group::new(level.indent, children)));
         }
-        let root = built[0]
-            .take()
-            .map(Built::into_doc)
-            .ok_or_else(unbalanced)?;
+        let (_, root) = built.into_iter().next().flatten().ok_or_else(unbalanced)?;
         Ok(Document {
             doc: root,
             blank_lines,
@@ -568,61 +569,6 @@ impl<'a> Builder<'a> {
 }
 
 const ZERO_INDENT: Indent = Indent::Const(0);
-
-#[derive(Debug, Clone)]
-enum Built {
-    Doc(Doc),
-    Arguments(Indent, Vec<Doc>),
-}
-
-impl Built {
-    fn into_doc(self) -> Doc {
-        match self {
-            Built::Doc(doc) => doc,
-            Built::Arguments(indent, docs) => Doc::Group(Group::new(indent, docs)),
-        }
-    }
-}
-
-fn huggable(indent: Indent, hugged_plus_indent: Indent, point: HugPoint, items: Vec<Built>) -> Doc {
-    let (fallback, flattened): (Vec<Doc>, Vec<Vec<Doc>>) = items
-        .into_iter()
-        .map(|item| match item {
-            Built::Arguments(arguments_indent, docs) => {
-                (Doc::Group(Group::new(arguments_indent, docs.clone())), docs)
-            }
-            Built::Doc(doc) => (doc.clone(), vec![doc]),
-        })
-        .unzip();
-    let preferred: Vec<Doc> = flattened.into_iter().flatten().collect();
-    let can_hug = preferred.iter().all(|doc| {
-        !matches!(
-            doc,
-            Doc::Break(Break {
-                mode: BreakMode::Forced,
-                ..
-            })
-        )
-    });
-    let preferred: Vec<Doc> = preferred
-        .into_iter()
-        .map(|doc| match doc {
-            Doc::Break(separator) => Doc::Text(separator.flat, None),
-            other => other,
-        })
-        .collect();
-    let fallback = Group::new(indent, fallback);
-    let preferred = Group::new(hugged_plus_indent, preferred);
-    match can_hug.then(|| preferred.width_before(point)).flatten() {
-        Some(prefix_width) => Doc::Choice(Box::new(Choice {
-            preferred,
-            prefix_width,
-            fallback,
-            fallback_if_flat_on_next_line: true,
-        })),
-        None => Doc::Group(fallback),
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -646,7 +592,52 @@ mod tests {
             plus_indent: Indent::Const(0),
             tag: None,
         };
-        let cases: [(&str, Vec<Op>, &str); 9] = [
+        let hugged = |separator: BreakMode| {
+            vec![
+                token("f"),
+                Op::OpenHuggable {
+                    plus_indent: Indent::Const(4),
+                    hugged_plus_indent: Indent::Const(0),
+                    point: HugPoint(1),
+                },
+                token("("),
+                Op::Break {
+                    mode: BreakMode::Unified,
+                    flat: "",
+                    plus_indent: Indent::Const(4),
+                    tag: None,
+                },
+                Op::OpenHuggedArguments,
+                token("a"),
+                token(","),
+                Op::Break {
+                    mode: separator,
+                    flat: " ",
+                    plus_indent: Indent::Const(0),
+                    tag: None,
+                },
+                token("x"),
+                Op::HugPoint(HugPoint(1)),
+                Op::Space,
+                Op::Open(Indent::Const(0)),
+                token("{"),
+                Op::Break {
+                    mode: BreakMode::Forced,
+                    flat: "",
+                    plus_indent: Indent::Const(2),
+                    tag: None,
+                },
+                token("g"),
+                token(";"),
+                forced.clone(),
+                token("}"),
+                Op::Close,
+                Op::Close,
+                token(")"),
+                Op::Close,
+            ]
+        };
+        let cases: [(&str, Vec<Op>, &str); 11] = [
             (
                 "a b",
                 vec![
@@ -704,6 +695,16 @@ mod tests {
                     Op::Fence,
                 ],
                 "a\n  /* c */\nb\n",
+            ),
+            (
+                "f(a, x { g; })",
+                hugged(BreakMode::Unified),
+                "f(a, x {\n  g;\n})\n",
+            ),
+            (
+                "f(a, x { g; })",
+                hugged(BreakMode::Forced),
+                "f(\n        a,\n    x {\n      g;\n    })\n",
             ),
         ];
         for (source, ops, expected) in cases {
