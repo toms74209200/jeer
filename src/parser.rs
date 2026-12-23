@@ -113,24 +113,20 @@ impl Scan<'_> {
             .rev()
             .collect();
         let raw = |cut: &&Severed| self.significant[cut.piece.at];
-        Split(
-            self.tokens
-                .iter()
-                .enumerate()
-                .flat_map(|(index, token)| {
-                    let start = severed.partition_point(|cut| raw(cut) < index);
-                    let end = severed.partition_point(|cut| raw(cut) <= index);
-                    match &severed[start..end] {
-                        [] => vec![*token],
-                        cuts @ [.., last] => cuts
-                            .iter()
-                            .map(|cut| cut.piece.token)
-                            .chain([last.rest])
-                            .collect(),
-                    }
-                })
-                .collect(),
-        )
+        let (mut split, kept) = severed.iter().fold(
+            (Vec::with_capacity(self.tokens.len() + severed.len()), 0),
+            |(mut split, kept), cut| {
+                let at = raw(cut);
+                match self.tokens.get(kept..at) {
+                    Some(whole) => split.extend_from_slice(whole),
+                    None => split.truncate(split.len() - 1),
+                }
+                split.extend([cut.piece.token, cut.rest]);
+                (split, at + 1)
+            },
+        );
+        split.extend_from_slice(&self.tokens[kept..]);
+        Split(split)
     }
 }
 
