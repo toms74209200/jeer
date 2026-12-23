@@ -3,7 +3,8 @@ use crate::lexer;
 use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser;
-use crate::parser::syntax::{Element, Node, NodeKind};
+use crate::parser::compilation_unit::Item;
+use crate::parser::type_declarations::Form;
 
 const EXTENDS: &str = "class X extends ";
 
@@ -48,31 +49,18 @@ impl Reader for Names<'_> {
     }
 }
 
-fn extends_clause(node: &Node) -> Option<&Node> {
-    match node.kind {
-        NodeKind::ExtendsClause => Some(node),
-        _ => node.children.iter().find_map(|element| match element {
-            Element::Node(child) => extends_clause(child),
-            Element::Token(_) => None,
-        }),
-    }
-}
-
 fn typed(part: &str) -> Result<Vec<String>, Invalid> {
     let wrapper = format!("{EXTENDS}{part}\n{{}}");
     let unit = parser::parse(&wrapper).map_err(|_| Invalid)?;
-    let significant = |token: &Token| matches!(token.kind.class(), TokenClass::Significant);
-    let tree = Node::from(&unit);
-    let next = extends_clause(&tree)
-        .and_then(|clause| clause.tokens().into_iter().rfind(significant))
-        .and_then(|last| {
-            unit.tokens()
-                .into_iter()
-                .filter(significant)
-                .find(|token| token.start >= last.end)
-        });
-    match next {
-        Some(token) if token.start >= EXTENDS.len() + part.len() => {
+    match unit.unit.items.first() {
+        Some(Item::Declaration(declaration))
+            if let Form::Class {
+                implements: None,
+                body,
+                ..
+            } = &declaration.form
+                && body.open.token.start >= EXTENDS.len() + part.len() =>
+        {
             Ok(unit.unit.walk(&Names(&unit.text)))
         }
         _ => Err(Invalid),
@@ -207,6 +195,7 @@ mod tests {
             (Typed::Type, "A{", Err(Invalid)),
             (Typed::Type, "A<{>", Err(Invalid)),
             (Typed::Type, "A<B>implements/**/C", Err(Invalid)),
+            (Typed::Type, "A/**/permits/**/B", Err(Invalid)),
             (Typed::Type, "A<B>/**/C", Err(Invalid)),
             (Typed::Type, "A<B>>", Err(Invalid)),
             (Typed::Type, "A/*", Err(Invalid)),
