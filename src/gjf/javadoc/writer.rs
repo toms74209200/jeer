@@ -159,11 +159,12 @@ pub fn render(
     block_indent: usize,
     max_line_length: usize,
 ) -> String {
+    let text: usize = tokens.iter().map(|token| token.value.len()).sum();
     let mut writer = Writer {
         flavor,
         block_indent,
         max_line_length,
-        output: String::from("/**"),
+        output: String::with_capacity(text + text / 4 + block_indent + 8) + "/**",
         continuing_list_item: false,
         continuing_footer_tag: false,
         indents: Vec::new(),
@@ -189,7 +190,8 @@ pub fn render(
     match flavor {
         Flavor::Classic => writer.newline(),
         Flavor::Markdown(_) => {
-            writer.output = String::from("/// ");
+            writer.output.clear();
+            writer.output.push_str("/// ");
             writer.remaining_on_line =
                 max_line_length.cast_signed() - block_indent.cast_signed() - 4;
         }
