@@ -40,7 +40,7 @@ impl Writer<'_> {
         };
         self.output.push('\n');
         self.output
-            .push_str(&" ".repeat(self.block_indent + indent));
+            .extend(std::iter::repeat_n(' ', self.block_indent + indent));
         self.output.push_str(prefix);
         let width = self.max_line_length.cast_signed()
             - self.block_indent.cast_signed()
@@ -55,15 +55,14 @@ impl Writer<'_> {
             (true, Flavor::Markdown(_)) => 2,
             (false, _) => 0,
         };
-        let indents: String = self
-            .indents
-            .iter()
-            .map(|indent| match indent {
-                Indent::List(width) | Indent::ListItem(width) => " ".repeat(*width),
-                Indent::BlockQuote => String::from("> "),
-            })
-            .collect();
-        " ".repeat(footer) + &indents
+        let indents = self.indents.iter().flat_map(|indent| {
+            let (quote, width) = match indent {
+                Indent::List(width) | Indent::ListItem(width) => ("", *width),
+                Indent::BlockQuote => ("> ", 0),
+            };
+            quote.chars().chain(std::iter::repeat_n(' ', width))
+        });
+        std::iter::repeat_n(' ', footer).chain(indents).collect()
     }
 
     fn newline(&mut self) {
@@ -94,7 +93,7 @@ impl Writer<'_> {
                 };
                 self.output.push('\n');
                 self.output
-                    .push_str(&" ".repeat(self.block_indent + indent));
+                    .extend(std::iter::repeat_n(' ', self.block_indent + indent));
                 self.output.push_str(prefix);
                 let inner = self.inner_indent();
                 if let kept @ [_, ..] = inner.trim_end().as_bytes() {
@@ -300,7 +299,9 @@ pub fn render(
             Kind::EndJavadoc => match flavor {
                 Flavor::Classic => {
                     writer.output.push('\n');
-                    writer.output.push_str(&" ".repeat(block_indent + 1));
+                    writer
+                        .output
+                        .extend(std::iter::repeat_n(' ', block_indent + 1));
                     writer.output.push_str("*/");
                 }
                 Flavor::Markdown(_) => {}
