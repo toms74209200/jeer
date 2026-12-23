@@ -77,13 +77,13 @@ enum Event<'a> {
     Close,
     Break(Break),
     Token {
-        token: &'a Token,
+        token: &'a Token<'a>,
         reality: Reality,
         comments_indent: Indent,
         trailing: Option<Indent>,
         lines: Option<Vec<String>>,
     },
-    Tok(&'a Tok),
+    Tok(&'a Tok<'a>),
     Space,
     Fence,
     Header(HeaderMark),
@@ -101,7 +101,7 @@ struct Level {
 }
 
 pub struct Builder<'a> {
-    pub(super) input: &'a Input,
+    pub(super) input: &'a Input<'a>,
     events: Vec<Event<'a>>,
     pub(super) next: usize,
     tags: usize,
@@ -112,8 +112,8 @@ pub struct Builder<'a> {
     regions: Vec<Region>,
 }
 
-impl<'a> From<&'a Input> for Builder<'a> {
-    fn from(input: &'a Input) -> Self {
+impl<'a> From<&'a Input<'a>> for Builder<'a> {
+    fn from(input: &'a Input<'a>) -> Self {
         Builder {
             input,
             events: Vec::new(),
@@ -502,14 +502,14 @@ impl<'a> Builder<'a> {
                     let range = Some((Some(token.index), token.index + 1));
                     let doc = match lines {
                         Some(lines) => Doc::Lines(lines.clone(), range),
-                        None => Doc::Text(token.tok.text.clone(), range),
+                        None => Doc::Text(token.tok.text.to_owned(), range),
                     };
                     levels[append].items.push(Item::Doc(doc));
                 }
                 Event::Tok(tok) => {
                     let range = Some((tok.index(), tok.index().map_or(0, |index| index + 1)));
                     levels[append].items.push(Item::Doc(Doc::comment(
-                        &tok.text,
+                        tok.text,
                         tok.position,
                         range,
                     )));

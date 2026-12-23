@@ -545,7 +545,7 @@ impl<'a> Visitor<'a> {
                     .rev()
                     .find(|tok| tok.text.starts_with("/**") || tok.text.starts_with("///"))
             });
-        match javadoc.map(|tok| (tok.kind, tok.position, tok.text.as_str())) {
+        match javadoc.map(|tok| (tok.kind, tok.position, tok.text)) {
             Some((TokKind::Comment(CommentKind::MarkdownDoc, _), position, comment)) => {
                 let text = crate::gjf::javadoc::text::markdown_comment_text(comment);
                 let marked = match crate::gjf::javadoc::markdown::parse(&text)
@@ -1620,7 +1620,7 @@ impl<'a> Visitor<'a> {
         match input
             .tokens
             .get(self.builder.next)
-            .map(|next| next.tok.text.as_str())
+            .map(|next| next.tok.text)
         {
             Some("@") => match annotated.next() {
                 Some(dimension) => {
@@ -2644,7 +2644,7 @@ impl<'a> Visitor<'a> {
         let next = input
             .tokens
             .get(self.builder.next)
-            .map_or("", |token| token.tok.text.as_str());
+            .map_or("", |token| token.tok.text);
         self.builder.add(Op::Token {
             text: next,
             comments_indent: ZERO,
@@ -2812,7 +2812,7 @@ impl<'a> Visitor<'a> {
                 let next = input
                     .tokens
                     .get(self.builder.next)
-                    .map_or("", |token| token.tok.text.as_str());
+                    .map_or("", |token| token.tok.text);
                 self.builder.add(Op::Token {
                     text: next,
                     comments_indent: ZERO,

@@ -134,7 +134,7 @@ pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) ->
         let tok = &tokens[index].tok;
         match tok.text.contains('\\') {
             true => Cow::Owned(decoded.decoded(tok.position, tok.position + tok.text.len())),
-            false => Cow::Borrowed(tok.text.as_str()),
+            false => Cow::Borrowed(tok.text),
         }
     };
     let order = [
@@ -173,8 +173,7 @@ pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) ->
         })
         .map(|(modifier, _)| modifier)
         .collect();
-    let trivia =
-        |toks: &[input::Tok]| -> String { toks.iter().map(|tok| tok.text.as_str()).collect() };
+    let trivia = |toks: &[input::Tok]| -> String { toks.iter().map(|tok| tok.text).collect() };
     let replacements: Vec<(usize, usize, String)> = modifiers
         .split(Option::is_none)
         .map(|run| run.iter().flatten().copied().collect::<Vec<_>>())

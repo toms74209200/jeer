@@ -40,11 +40,6 @@ enum Stepped {
     Unparsed(String),
 }
 
-enum Ordered {
-    Built(Box<Parsed>, Input),
-    Unparsed(String),
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum Refused {
     Deferred,
@@ -127,7 +122,8 @@ fn order_imports(formatted: Stepped) -> Result<Stepped, Rejection> {
     let located = |text: &str, rejection| Rejection::from(Located::at(text, rejection));
     match parsed.stepped(kept) {
         Stepped::Parsed(parsed) => {
-            let ordered = imports::ordered(&parsed.text, &parsed.tokens)
+            let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
+            let ordered = imports::ordered(&parsed.text, &toks)
                 .map_err(|rejection| located(&parsed.text, rejection))?;
             Ok(parsed.stepped(ordered))
         }
@@ -214,36 +210,37 @@ fn located_in(text: &str, unformatted: Unformatted) -> Refused {
 
 fn format(parsed: Parsed) -> Result<Stepped, Refused> {
     let clean = cleanups::ast_cleanups(&parsed.text, &parsed.unit, &parsed.tokens);
-    let ordered = match parsed.stepped(clean) {
+    let laid_out = |cleaned: &Parsed, input: Input| -> Result<String, Refused> {
+        let replacements = format_cleaned(cleaned, input)
+            .map_err(|error| located_in(&cleaned.text, error))?
+            .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
+            .map_err(Refused::Rejected)?;
+        Ok(reflow::apply(&cleaned.text, &replacements))
+    };
+    let reparsed = |text: String| -> Result<Stepped, Refused> {
+        let cleaned = Parsed::try_from(text).map_err(Refused::Rejected)?;
+        let formatted = laid_out(&cleaned, input::build(&cleaned.text, &cleaned.tokens))?;
+        Ok(cleaned.stepped(formatted))
+    };
+    match parsed.stepped(clean) {
         Stepped::Parsed(parsed) => {
             let input = input::build(&parsed.text, &parsed.tokens);
             let ordered = cleanups::in_jls_order(&parsed.text, &input, &parsed.unit.text);
-            match parsed.stepped(ordered) {
-                Stepped::Parsed(parsed) => Ordered::Built(parsed, input),
-                Stepped::Unparsed(text) => Ordered::Unparsed(text),
+            match ordered == parsed.text {
+                true => {
+                    let formatted = laid_out(&parsed, input)?;
+                    Ok(parsed.stepped(formatted))
+                }
+                false => reparsed(ordered),
             }
         }
-        Stepped::Unparsed(text) => Ordered::Unparsed(
-            cleanups::reorder_modifiers(&text).map_err(|error| located_in(&text, error))?,
-        ),
-    };
-    let (cleaned, input) = match ordered {
-        Ordered::Built(parsed, input) => (*parsed, input),
-        Ordered::Unparsed(text) => {
-            let parsed = Parsed::try_from(text).map_err(Refused::Rejected)?;
-            let input = input::build(&parsed.text, &parsed.tokens);
-            (parsed, input)
+        Stepped::Unparsed(text) => {
+            reparsed(cleanups::reorder_modifiers(&text).map_err(|error| located_in(&text, error))?)
         }
-    };
-    let replacements = format_cleaned(&cleaned, input)
-        .map_err(|error| located_in(&cleaned.text, error))?
-        .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
-        .map_err(Refused::Rejected)?;
-    let formatted = reflow::apply(&cleaned.text, &replacements);
-    Ok(cleaned.stepped(formatted))
+    }
 }
 
-fn format_cleaned(parsed: &Parsed, input: Input) -> Result<Formatted, Unformatted> {
+fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>, Unformatted> {
     let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = input
         .tokens
         .iter()
@@ -251,9 +248,9 @@ fn format_cleaned(parsed: &Parsed, input: Input) -> Result<Formatted, Unformatte
         .flat_map(|token| token.before.iter().chain(&token.after))
         .filter(|tok| matches!(tok.kind, TokKind::Comment(CommentKind::Doc, _)))
         .filter_map(|tok| {
-            let text = javadoc::text::classic_comment_text(&tok.text);
+            let text = javadoc::text::classic_comment_text(tok.text);
             javadoc::lexer::lex(&text, javadoc::lexer::Flavor::Classic)
-                .map(|tokens| (tok.text.as_str(), tokens))
+                .map(|tokens| (tok.text, tokens))
         })
         .collect();
     let mut visitor = Visitor {
