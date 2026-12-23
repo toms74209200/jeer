@@ -15,7 +15,7 @@ pub mod walk;
 use std::collections::HashMap;
 
 use builder::{Builder, Unformatted};
-use input::{CommentKind, TokKind};
+use input::{CommentKind, Input, TokKind};
 use output::{JavaOutput, Lines, Pending};
 use partial::Formatted;
 use visitor::Visitor;
@@ -37,6 +37,11 @@ struct Parsed {
 
 enum Stepped {
     Parsed(Box<Parsed>),
+    Unparsed(String),
+}
+
+enum Ordered {
+    Built(Box<Parsed>, Input),
     Unparsed(String),
 }
 
@@ -151,7 +156,7 @@ fn reflow_strings(ordered: Stepped) -> Result<String, Refused> {
     let ranges = replacements.iter().map(|(range, _)| *range);
     let first_pass = reflow::apply(
         &parsed.text,
-        &format_cleaned(&parsed)
+        &format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens))
             .map_err(|error| located_in(&parsed.text, error))?
             .replacements(&parsed.text, ranges)
             .map_err(Refused::Rejected)?,
@@ -208,18 +213,29 @@ fn located_in(text: &str, unformatted: Unformatted) -> Refused {
 }
 
 fn format(parsed: Parsed) -> Result<Stepped, Refused> {
-    let clean = cleanups::ast_cleanups(&parsed.text, &parsed.unit);
+    let clean = cleanups::ast_cleanups(&parsed.text, &parsed.unit, &parsed.tokens);
     let ordered = match parsed.stepped(clean) {
         Stepped::Parsed(parsed) => {
-            let ordered = cleanups::in_jls_order(&parsed.text, &parsed.tokens, &parsed.unit.text);
-            parsed.stepped(ordered)
+            let input = input::build(&parsed.text, &parsed.tokens);
+            let ordered = cleanups::in_jls_order(&parsed.text, &input, &parsed.unit.text);
+            match parsed.stepped(ordered) {
+                Stepped::Parsed(parsed) => Ordered::Built(parsed, input),
+                Stepped::Unparsed(text) => Ordered::Unparsed(text),
+            }
         }
-        Stepped::Unparsed(text) => Stepped::Unparsed(
+        Stepped::Unparsed(text) => Ordered::Unparsed(
             cleanups::reorder_modifiers(&text).map_err(|error| located_in(&text, error))?,
         ),
     };
-    let cleaned = Parsed::try_from(ordered).map_err(Refused::Rejected)?;
-    let replacements = format_cleaned(&cleaned)
+    let (cleaned, input) = match ordered {
+        Ordered::Built(parsed, input) => (*parsed, input),
+        Ordered::Unparsed(text) => {
+            let parsed = Parsed::try_from(text).map_err(Refused::Rejected)?;
+            let input = input::build(&parsed.text, &parsed.tokens);
+            (parsed, input)
+        }
+    };
+    let replacements = format_cleaned(&cleaned, input)
         .map_err(|error| located_in(&cleaned.text, error))?
         .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
         .map_err(Refused::Rejected)?;
@@ -227,8 +243,7 @@ fn format(parsed: Parsed) -> Result<Stepped, Refused> {
     Ok(cleaned.stepped(formatted))
 }
 
-fn format_cleaned(parsed: &Parsed) -> Result<Formatted, Unformatted> {
-    let input = input::build(&parsed.text, &parsed.tokens);
+fn format_cleaned(parsed: &Parsed, input: Input) -> Result<Formatted, Unformatted> {
     let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = input
         .tokens
         .iter()
@@ -4219,8 +4234,8 @@ mod tests {
         let input = ";\nint x;\n\nvoid main() {}\n";
         let parsed = Parsed::try_from(input.to_owned()).unwrap();
 
-        let formatted =
-            format_cleaned(&parsed).map(|formatted| formatted.lines.lines.join("\n") + "\n");
+        let formatted = format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens))
+            .map(|formatted| formatted.lines.lines.join("\n") + "\n");
 
         assert_eq!(formatted, Ok(input.to_owned()));
     }
