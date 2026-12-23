@@ -1,7 +1,7 @@
 use super::{
-    Alphabet, Brace, GREATER, HYPHEN, Identifier, JAVA_WHITESPACE, LESS, Markup, OPEN_BRACE,
-    Parsed, Parser, Phase, Pre, Run, SLASH, Signature, Step, Tree, UNQUOTED_ENDS, Value,
-    identifier,
+    AT, Alphabet, Brace, CLOSE_BRACE, GREATER, HYPHEN, Identifier, JAVA_WHITESPACE, LESS, Markup,
+    NEWLINE, OPEN_BRACE, Parsed, Parser, Phase, Pre, Run, SLASH, SPACE, Signature, Step, TAB, Tree,
+    UNQUOTED_ENDS, Value, identifier,
 };
 use std::convert::Infallible;
 
@@ -40,6 +40,11 @@ impl Markup for Html {
                 Ok(Step::Element(phase, attributes, parser.markup.pre))
             }
             _ => {
+                let rest = parser.buf.get(parser.bp + 1..).unwrap_or_default();
+                let stepped = |c: u16| matches!(c, NEWLINE | OPEN_BRACE | CLOSE_BRACE | AT | LESS);
+                let line = rest.iter().take_while(|&&c| !stepped(c)).count();
+                let blank = rest.iter().take(line).rev();
+                parser.bp += line - blank.take_while(|&&c| c == SPACE || c == TAB).count();
                 parser.newline = false;
                 parser.advance(1);
                 Ok(Step::Text(phase, Run::Text))
@@ -217,7 +222,39 @@ pub fn parse(comment: &str) -> Vec<Signature> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::super::{Parsed, Parser, Pre, Tree};
+    use super::{Html, parse};
+
+    #[test]
+    fn when_parse_with_each_end_of_a_run_of_text_then_returns_the_text_read_up_to_it() {
+        let cases: [(&str, &[(usize, usize)]); 9] = [
+            ("ab c", &[(0, 4)]),
+            ("ab ", &[(0, 2)]),
+            ("ab\t", &[(0, 2)]),
+            ("ab \t c", &[(0, 6)]),
+            ("ab\nc", &[(0, 4)]),
+            ("ab\n@see C", &[(0, 2)]),
+            ("a*@/b", &[(0, 2), (4, 5)]),
+            ("a{@code b}c", &[(0, 1), (10, 11)]),
+            ("a{@code b}c}d", &[(0, 1), (10, 13)]),
+        ];
+        for (comment, expected) in cases {
+            let units: Vec<u16> = comment.encode_utf16().collect();
+
+            let Ok(Parsed::Transformable(trees) | Parsed::Untransformable(trees)) =
+                Parser::parse(&units, Html { pre: Pre::Closed });
+
+            let texts: Vec<(usize, usize)> = trees
+                .into_iter()
+                .flat_map(|tree| match tree {
+                    Tree::Text(texts) => texts,
+                    Tree::Reference(_) | Tree::UndescribedSerialField => Vec::new(),
+                })
+                .map(|text| (text.start, text.end))
+                .collect();
+            assert_eq!(texts, expected, "{comment:?}");
+        }
+    }
 
     #[test]
     fn when_parse_with_each_line_shape_then_returns_the_names_read_from_its_stripped_lines() {
@@ -379,8 +416,9 @@ mod tests {
 
     #[test]
     fn when_parse_with_each_declaration_then_returns_the_names_outside_it() {
-        let cases: [(&str, &[&str]); 21] = [
+        let cases: [(&str, &[&str]); 22] = [
             ("/** <!-- {@link B} --> {@link C} */", &["C"]),
+            ("/** x<!-- {@link B} --> */", &[]),
             ("/** <!-- {@link B} */", &["B"]),
             ("/** <!--> {@link B} --> */", &[]),
             ("/** <!---> {@link B} --> */", &[]),
