@@ -3,6 +3,7 @@ mod reference_parser;
 mod references;
 mod unicode_identifier_table;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::visitor::declarations::{
@@ -37,8 +38,8 @@ struct Used<'a> {
     tokens: &'a [Token],
 }
 
-impl Used<'_> {
-    fn documented(&self, start: &Token) -> Vec<Result<String, Thrown>> {
+impl<'a> Used<'a> {
+    fn documented(&self, start: &Token) -> Vec<Result<Cow<'a, str>, Thrown>> {
         let before = self
             .tokens
             .partition_point(|token| token.start < start.start);
@@ -87,19 +88,21 @@ impl Used<'_> {
             }
         };
         match names {
-            Ok(names) => names.into_iter().map(Ok).collect(),
+            Ok(names) => names.into_iter().map(Cow::Owned).map(Ok).collect(),
             Err(thrown) => vec![Err(thrown)],
         }
     }
 }
 
-impl Reader for Used<'_> {
-    type Found = Result<String, Thrown>;
+impl<'a> Reader for Used<'a> {
+    type Found = Result<Cow<'a, str>, Thrown>;
 
-    fn read(&self, construct: Construct) -> Vec<Result<String, Thrown>> {
+    fn read(&self, construct: Construct) -> Vec<Result<Cow<'a, str>, Thrown>> {
         match construct {
             Construct::Name(name) => {
-                vec![Ok(self.text[name.token.start..name.token.end].to_owned())]
+                vec![Ok(Cow::Borrowed(
+                    &self.text[name.token.start..name.token.end],
+                ))]
             }
             Construct::CompilationUnit(unit) => {
                 unit_start(unit).map_or_else(Vec::new, |start| self.documented(start))
@@ -123,7 +126,7 @@ impl Reader for Used<'_> {
         }
     }
 
-    fn take(&self, taken: Taken) -> Vec<Result<String, Thrown>> {
+    fn take(&self, taken: Taken) -> Vec<Result<Cow<'a, str>, Thrown>> {
         taken.walk(self)
     }
 }
@@ -134,7 +137,7 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
 }
 
 pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejection> {
-    let used: HashSet<String> = unit
+    let used: HashSet<Cow<str>> = unit
         .unit
         .walk(&Used {
             text,
@@ -142,7 +145,7 @@ pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejecti
             tokens,
         })
         .into_iter()
-        .collect::<Result<HashSet<String>, Thrown>>()
+        .collect::<Result<HashSet<Cow<str>>, Thrown>>()
         .map_err(|thrown| Rejection {
             position: Position::Placed(None),
             message: match thrown {
@@ -227,6 +230,7 @@ pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejecti
 mod tests {
     use super::{Used, Walk, remove};
     use crate::pipeline::{Position, Rejection};
+    use std::borrow::Cow;
 
     #[test]
     fn when_walk_with_each_named_shape_then_returns_the_first_identifier_of_each_name() {
@@ -276,7 +280,7 @@ mod tests {
                     tokens: &tokens,
                 })
                 .into_iter()
-                .collect::<Result<Vec<String>, _>>()
+                .collect::<Result<Vec<Cow<str>>, _>>()
                 .map(|mut names| {
                     names.sort();
                     names
@@ -284,7 +288,7 @@ mod tests {
 
             assert_eq!(
                 names,
-                Ok(expected.iter().map(|name| name.to_string()).collect()),
+                Ok(expected.iter().map(|&name| Cow::Borrowed(name)).collect()),
                 "{source}"
             );
         }
