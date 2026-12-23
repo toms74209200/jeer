@@ -276,7 +276,7 @@ pub fn render(
                 }
                 writer.requested = writer.requested.max(Requested::Newline);
             }
-            Kind::MoeBegin => writer.moe_begin = Some(token.value.clone()),
+            Kind::MoeBegin => writer.moe_begin = Some(token.value.as_ref().to_owned()),
             Kind::MoeEnd => {
                 writer.requested = Requested::None;
                 writer.line_start();
