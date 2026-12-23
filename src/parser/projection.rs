@@ -47,6 +47,33 @@ impl From<Tree> for Piece {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Root {
+    Unary(Lexeme),
+    Node(NodeKind),
+}
+
+impl From<Root> for NodeKind {
+    fn from(root: Root) -> Self {
+        match root {
+            Root::Unary(_) => NodeKind::Unary,
+            Root::Node(kind) => kind,
+        }
+    }
+}
+
+pub(super) trait Rooted {
+    fn root(&self) -> Root;
+}
+
+trait Making {
+    fn kind(&self) -> NodeKind;
+}
+
+trait Rerooting {
+    fn reroot(&self, base: Root) -> Root;
+}
+
 pub(super) trait Selecting {
     fn on(self, base: Tree) -> Tree;
 }
@@ -528,15 +555,22 @@ impl From<SwitchBlock> for Piece {
     }
 }
 
+impl Making for Switch {
+    fn kind(&self) -> NodeKind {
+        NodeKind::SwitchExpr
+    }
+}
+
 impl From<Switch> for Tree {
     fn from(switch: Switch) -> Self {
+        let kind = switch.kind();
         let Condition {
             open,
             expression,
             close,
         } = switch.selector;
         Tree {
-            kind: NodeKind::SwitchExpr,
+            kind,
             children: vec![
                 Piece::Token(switch.keyword),
                 Piece::Token(open),
@@ -1019,6 +1053,24 @@ impl<S: Selecting> Selecting for Vec<S> {
     }
 }
 
+impl<S: Making> Rerooting for Option<S> {
+    fn reroot(&self, base: Root) -> Root {
+        match self {
+            Some(selector) => Root::Node(selector.kind()),
+            None => base,
+        }
+    }
+}
+
+impl<S: Making> Rerooting for Vec<S> {
+    fn reroot(&self, base: Root) -> Root {
+        match self.last() {
+            Some(selector) => Root::Node(selector.kind()),
+            None => base,
+        }
+    }
+}
+
 impl From<Call> for Piece {
     fn from(call: Call) -> Self {
         Piece::Tree(Tree {
@@ -1037,19 +1089,31 @@ impl From<Call> for Piece {
     }
 }
 
+impl Making for Call {
+    fn kind(&self) -> NodeKind {
+        NodeKind::MethodCall
+    }
+}
+
 impl Selecting for Call {
     fn on(self, base: Tree) -> Tree {
         Tree {
-            kind: NodeKind::MethodCall,
+            kind: self.kind(),
             children: vec![base.into(), Piece::from(self)],
         }
+    }
+}
+
+impl Making for Index {
+    fn kind(&self) -> NodeKind {
+        NodeKind::ArrayAccess
     }
 }
 
 impl Selecting for Index {
     fn on(self, base: Tree) -> Tree {
         Tree {
-            kind: NodeKind::ArrayAccess,
+            kind: self.kind(),
             children: vec![
                 base.into(),
                 Piece::Token(self.open),
@@ -1060,10 +1124,16 @@ impl Selecting for Index {
     }
 }
 
+impl Making for Reference {
+    fn kind(&self) -> NodeKind {
+        NodeKind::MethodReference
+    }
+}
+
 impl Selecting for Reference {
     fn on(self, base: Tree) -> Tree {
         Tree {
-            kind: NodeKind::MethodReference,
+            kind: self.kind(),
             children: [base.into(), Piece::Token(self.colons)]
                 .into_iter()
                 .chain(
@@ -1076,15 +1146,31 @@ impl Selecting for Reference {
     }
 }
 
+impl Making for ClassLiteral {
+    fn kind(&self) -> NodeKind {
+        NodeKind::ClassLiteral
+    }
+}
+
 impl Selecting for ClassLiteral {
     fn on(self, base: Tree) -> Tree {
         Tree {
-            kind: NodeKind::ClassLiteral,
+            kind: self.kind(),
             children: vec![
                 base.into(),
                 Piece::Token(self.dot),
                 Piece::Token(self.keyword),
             ],
+        }
+    }
+}
+
+impl Making for SuperSuffix {
+    fn kind(&self) -> NodeKind {
+        match self {
+            SuperSuffix::Call(call) => call.kind(),
+            SuperSuffix::Reference(reference) => reference.kind(),
+            SuperSuffix::Select(_, select) => select.kind(),
         }
     }
 }
@@ -1099,12 +1185,32 @@ impl Selecting for SuperSuffix {
     }
 }
 
+impl Making for Rest {
+    fn kind(&self) -> NodeKind {
+        match self {
+            Rest::Index(index) => index.kind(),
+            Rest::Reference(reference) => reference.kind(),
+            Rest::Dotted(_, dotted) => dotted.kind(),
+        }
+    }
+}
+
 impl Selecting for Rest {
     fn on(self, base: Tree) -> Tree {
         match self {
             Rest::Index(index) => index.on(base),
             Rest::Reference(reference) => reference.on(base),
             Rest::Dotted(dot, dotted) => dotted.after(base, dot),
+        }
+    }
+}
+
+impl Making for End {
+    fn kind(&self) -> NodeKind {
+        match self {
+            End::Call(call) => call.kind(),
+            End::Index(index) => index.kind(),
+            End::Dotted(_, qualified) => qualified.kind(),
         }
     }
 }
@@ -1119,6 +1225,15 @@ impl Selecting for End {
     }
 }
 
+impl Rerooting for Qualident {
+    fn reroot(&self, base: Root) -> Root {
+        self.end.reroot(match self.segments.last() {
+            Some((_, segment)) => Root::Node(segment.kind()),
+            None => base,
+        })
+    }
+}
+
 impl Selecting for Qualident {
     fn on(self, base: Tree) -> Tree {
         let selected = self
@@ -1129,10 +1244,16 @@ impl Selecting for Qualident {
     }
 }
 
+impl Making for Invoked {
+    fn kind(&self) -> NodeKind {
+        NodeKind::MethodCall
+    }
+}
+
 impl Dotted for Invoked {
     fn after(self, base: Tree, dot: Lexeme) -> Tree {
         Tree {
-            kind: NodeKind::MethodCall,
+            kind: self.kind(),
             children: [base.into(), Piece::Token(dot)]
                 .into_iter()
                 .chain(
@@ -1145,11 +1266,21 @@ impl Dotted for Invoked {
     }
 }
 
+impl Making for Select {
+    fn kind(&self) -> NodeKind {
+        match self {
+            Select::Field(_) => NodeKind::FieldAccess,
+            Select::Invoked(invoked) => invoked.kind(),
+        }
+    }
+}
+
 impl Dotted for Select {
     fn after(self, base: Tree, dot: Lexeme) -> Tree {
+        let kind = self.kind();
         match self {
             Select::Field(name) => Tree {
-                kind: NodeKind::FieldAccess,
+                kind,
                 children: vec![base.into(), Piece::Token(dot), Piece::Token(name)],
             },
             Select::Invoked(invoked) => invoked.after(base, dot),
@@ -1157,12 +1288,22 @@ impl Dotted for Select {
     }
 }
 
+impl Making for Segment {
+    fn kind(&self) -> NodeKind {
+        match self {
+            Segment::Field(name) => Select::Field(*name).kind(),
+            Segment::Typed(..) => NodeKind::FieldAccess,
+        }
+    }
+}
+
 impl Dotted for Segment {
     fn after(self, base: Tree, dot: Lexeme) -> Tree {
+        let kind = self.kind();
         match self {
             Segment::Field(name) => Select::Field(name).after(base, dot),
             Segment::Typed(arguments, name) => Tree {
-                kind: NodeKind::FieldAccess,
+                kind,
                 children: vec![
                     base.into(),
                     Piece::Token(dot),
@@ -1170,6 +1311,16 @@ impl Dotted for Segment {
                     Piece::Token(name),
                 ],
             },
+        }
+    }
+}
+
+impl Making for selectors::Dotted {
+    fn kind(&self) -> NodeKind {
+        match self {
+            selectors::Dotted::Super(_, call) => call.kind(),
+            selectors::Dotted::Created(created) => created.kind(),
+            selectors::Dotted::Select(select) => select.kind(),
         }
     }
 }
@@ -1187,15 +1338,28 @@ impl Dotted for selectors::Dotted {
     }
 }
 
+impl Making for Qualified {
+    fn kind(&self) -> NodeKind {
+        match self {
+            Qualified::Class(_) => NodeKind::ClassLiteral,
+            Qualified::This(_) => NodeKind::This,
+            Qualified::Super(_, suffix) => suffix.kind(),
+            Qualified::Created(created) => created.kind(),
+            Qualified::Invoked(invoked) => invoked.kind(),
+        }
+    }
+}
+
 impl Dotted for Qualified {
     fn after(self, base: Tree, dot: Lexeme) -> Tree {
+        let kind = self.kind();
         let keyword = |base: Tree, kind, keyword| Tree {
             kind,
             children: vec![base.into(), Piece::Token(dot), Piece::Token(keyword)],
         };
         match self {
-            Qualified::Class(class) => keyword(base, NodeKind::ClassLiteral, class),
-            Qualified::This(this) => keyword(base, NodeKind::This, this),
+            Qualified::Class(class) => keyword(base, kind, class),
+            Qualified::This(this) => keyword(base, kind, this),
             Qualified::Super(super_, suffix) => suffix.on(keyword(base, NodeKind::Super, super_)),
             Qualified::Created(created) => (*created).after(base, dot),
             Qualified::Invoked(invoked) => invoked.after(base, dot),
@@ -1203,17 +1367,32 @@ impl Dotted for Qualified {
     }
 }
 
+impl Rooted for Head {
+    fn root(&self) -> Root {
+        match self {
+            Head::Switch(switch) => Root::Node(switch.kind()),
+            Head::Literal(_) => Root::Node(NodeKind::Literal),
+            Head::Negative(minus, _) => Root::Unary(*minus),
+            Head::This(_, call) => call.reroot(Root::Node(NodeKind::This)),
+            Head::Super(_, suffix) => Root::Node(suffix.kind()),
+            Head::Created(creator) => Root::Node(creator.kind()),
+            Head::Invocation { .. } => Root::Node(NodeKind::MethodCall),
+        }
+    }
+}
+
 impl From<Head> for Tree {
     fn from(head: Head) -> Self {
+        let kind = NodeKind::from(head.root());
         let leaf = |kind, lexeme| Tree {
             kind,
             children: vec![Piece::Token(lexeme)],
         };
         match head {
             Head::Switch(switch) => Tree::from(*switch),
-            Head::Literal(literal) => leaf(NodeKind::Literal, *literal),
+            Head::Literal(literal) => leaf(kind, *literal),
             Head::Negative(minus, literal) => Tree {
-                kind: NodeKind::Unary,
+                kind,
                 children: vec![
                     Piece::Token(minus),
                     Piece::Tree(Tree {
@@ -1222,7 +1401,8 @@ impl From<Head> for Tree {
                     }),
                 ],
             },
-            Head::This(this, call) => call.on(leaf(NodeKind::This, this)),
+            Head::This(this, None) => leaf(kind, this),
+            Head::This(this, Some(call)) => call.on(Tree::from(Head::This(this, None))),
             Head::Super(super_, suffix) => suffix.on(leaf(NodeKind::Super, super_)),
             Head::Created(creator) => (*creator).tree(),
             Head::Invocation {
@@ -1230,7 +1410,7 @@ impl From<Head> for Tree {
                 keyword,
                 call,
             } => Tree {
-                kind: NodeKind::MethodCall,
+                kind,
                 children: vec![
                     Piece::Tree(arguments.tree()),
                     Piece::Token(keyword),
@@ -1257,10 +1437,16 @@ impl<A: Projected> IntoIterator for Instance<A> {
     }
 }
 
+impl Making for Inner {
+    fn kind(&self) -> NodeKind {
+        NodeKind::NewClass
+    }
+}
+
 impl Dotted for Inner {
     fn after(self, base: Tree, dot: Lexeme) -> Tree {
         Tree {
-            kind: NodeKind::NewClass,
+            kind: self.kind(),
             children: [base.into(), Piece::Token(dot), Piece::Token(self.new)]
                 .into_iter()
                 .chain(
@@ -1273,15 +1459,25 @@ impl Dotted for Inner {
     }
 }
 
+impl Making for Creator {
+    fn kind(&self) -> NodeKind {
+        match self.created {
+            Created::Class(_) => NodeKind::NewClass,
+            Created::Initialized { .. } | Created::Sized { .. } => NodeKind::NewArray,
+        }
+    }
+}
+
 impl Projected for Creator {
     fn tree(self) -> Tree {
+        let kind = self.kind();
         let head = std::iter::once(Piece::Token(self.new)).chain(
             self.arguments
                 .map(|arguments| Piece::Tree(arguments.tree())),
         );
         match self.created {
             Created::Class(instance) => Tree {
-                kind: NodeKind::NewClass,
+                kind,
                 children: head.chain(instance).collect(),
             },
             Created::Initialized {
@@ -1295,7 +1491,7 @@ impl Projected for Creator {
                     dimensions: std::iter::once(first).chain(more).collect(),
                 };
                 Tree {
-                    kind: NodeKind::NewArray,
+                    kind,
                     children: head
                         .chain([Piece::Tree(ty.tree()), Piece::Tree(initializer.tree())])
                         .collect(),
@@ -1323,7 +1519,7 @@ impl Projected for Creator {
                     })
                 };
                 Tree {
-                    kind: NodeKind::NewArray,
+                    kind,
                     children: head
                         .chain([Piece::Tree(base.tree())])
                         .chain(std::iter::once(first).chain(more).map(sized))
@@ -1366,14 +1562,55 @@ impl Projected for ArrayInitializer {
     }
 }
 
+impl Making for AnnotatedName {
+    fn kind(&self) -> NodeKind {
+        NodeKind::ClassType
+    }
+}
+
+impl Making for Parenthesized {
+    fn kind(&self) -> NodeKind {
+        NodeKind::Parenthesized
+    }
+}
+
+impl Making for Cast {
+    fn kind(&self) -> NodeKind {
+        NodeKind::Cast
+    }
+}
+
+impl Rooted for Operand {
+    fn root(&self) -> Root {
+        match self {
+            Operand::Lambda(lambda, rest) => rest.reroot(Root::Node(lambda.kind())),
+            Operand::Cast(cast) => Root::Node(cast.kind()),
+            Operand::Named(named) => named.root(),
+            Operand::Basic(basic) => basic.root(),
+            Operand::Parenthesized(parenthesized, rest) => {
+                rest.reroot(Root::Node(parenthesized.kind()))
+            }
+            Operand::Headed(head, rest) => rest.reroot(head.root()),
+            Operand::Annotated(split) => Root::Node(split.reference.kind()),
+            Operand::AnnotatedName(head) => head
+                .rest
+                .reroot(head.qualident.reroot(Root::Node(head.kind()))),
+            Operand::Prefix(operator, _) => Root::Unary(*operator),
+            Operand::Postfix(..) => Root::Node(NodeKind::Postfix),
+        }
+    }
+}
+
 impl From<Operand> for Tree {
     fn from(operand: Operand) -> Self {
+        let kind = NodeKind::from(operand.root());
         match operand {
             Operand::Named(named) => Tree::from(*named),
             Operand::Headed(head, rest) => rest
                 .into_iter()
                 .fold(Tree::from(*head), |selected, rest| rest.on(selected)),
             Operand::AnnotatedName(head) => {
+                let start = head.kind();
                 let AnnotatedName {
                     name,
                     class,
@@ -1381,7 +1618,7 @@ impl From<Operand> for Tree {
                     rest,
                 } = *head;
                 let base = Tree {
-                    kind: NodeKind::ClassType,
+                    kind: start,
                     children: std::iter::once(Piece::Token(name))
                         .chain(class.into_iter().flat_map(|(dot, (annotations, name))| {
                             std::iter::once(Piece::Token(dot))
@@ -1396,6 +1633,7 @@ impl From<Operand> for Tree {
             Operand::Annotated(split) => Tree::from(*split),
             Operand::Basic(basic) => Tree::from(*basic),
             Operand::Cast(cast) => {
+                let kind = cast.kind();
                 let Cast {
                     open,
                     ty,
@@ -1404,7 +1642,7 @@ impl From<Operand> for Tree {
                     operand,
                 } = *cast;
                 Tree {
-                    kind: NodeKind::Cast,
+                    kind,
                     children: [Piece::Token(open), Piece::Tree(ty.0.tree())]
                         .into_iter()
                         .chain(
@@ -1417,13 +1655,14 @@ impl From<Operand> for Tree {
                 }
             }
             Operand::Parenthesized(parenthesized, rest) => {
+                let start = parenthesized.kind();
                 let Parenthesized {
                     open,
                     expression,
                     close,
                 } = *parenthesized;
                 let tree = Tree {
-                    kind: NodeKind::Parenthesized,
+                    kind: start,
                     children: vec![
                         Piece::Token(open),
                         Tree::from(expression).into(),
@@ -1437,11 +1676,11 @@ impl From<Operand> for Tree {
                 .into_iter()
                 .fold(Tree::from(*lambda), |selected, rest| rest.on(selected)),
             Operand::Prefix(operator, operand) => Tree {
-                kind: NodeKind::Unary,
+                kind,
                 children: vec![Piece::Token(operator), Tree::from(*operand).into()],
             },
             Operand::Postfix(operand, operator) => Tree {
-                kind: NodeKind::Postfix,
+                kind,
                 children: vec![Tree::from(*operand).into(), Piece::Token(operator)],
             },
         }
@@ -1539,8 +1778,15 @@ impl From<Qualifier> for Tree {
     }
 }
 
+impl Making for Target {
+    fn kind(&self) -> NodeKind {
+        NodeKind::InstanceOf
+    }
+}
+
 impl Tree {
     fn tested(left: Self, keyword: Lexeme, target: Target) -> Self {
+        let kind = target.kind();
         let target = match target {
             Target::Type(tested) => {
                 let (modifiers, ty) = tested.pieces();
@@ -1565,7 +1811,7 @@ impl Tree {
             }
         };
         Tree {
-            kind: NodeKind::InstanceOf,
+            kind,
             children: [left.into(), Piece::Token(keyword)]
                 .into_iter()
                 .chain(target)
@@ -1574,12 +1820,23 @@ impl Tree {
     }
 }
 
+impl Rooted for Operation {
+    fn root(&self) -> Root {
+        match self {
+            Operation::Operand(operand) => operand.root(),
+            Operation::Binary(..) => Root::Node(NodeKind::Binary),
+            Operation::TypeTest(_, _, target) => Root::Node(target.kind()),
+        }
+    }
+}
+
 impl From<Operation> for Tree {
     fn from(operation: Operation) -> Self {
+        let kind = NodeKind::from(operation.root());
         match operation {
             Operation::Operand(operand) => Tree::from(operand),
             Operation::Binary(left, operator, .., right) => Tree {
-                kind: NodeKind::Binary,
+                kind,
                 children: vec![
                     Tree::from(*left).into(),
                     Piece::Token(operator),
@@ -1593,6 +1850,18 @@ impl From<Operation> for Tree {
     }
 }
 
+impl Making for Branches {
+    fn kind(&self) -> NodeKind {
+        NodeKind::Conditional
+    }
+}
+
+impl Rooted for Conditioned {
+    fn root(&self) -> Root {
+        self.branches.reroot(self.condition.root())
+    }
+}
+
 impl From<Conditioned> for Tree {
     fn from(conditioned: Conditioned) -> Self {
         Tree::from((Tree::from(conditioned.condition), conditioned.branches))
@@ -1603,7 +1872,7 @@ impl From<(Tree, Option<Branches>)> for Tree {
     fn from((condition, branches): (Tree, Option<Branches>)) -> Self {
         match branches {
             Some(branches) => Tree {
-                kind: NodeKind::Conditional,
+                kind: branches.kind(),
                 children: vec![
                     condition.into(),
                     Piece::Token(branches.question),
@@ -1623,6 +1892,18 @@ impl From<Box<Assigned>> for Piece {
     }
 }
 
+impl Making for (Lexeme, Box<Assigned>) {
+    fn kind(&self) -> NodeKind {
+        NodeKind::Assignment
+    }
+}
+
+impl Rooted for Assigned {
+    fn root(&self) -> Root {
+        self.value.reroot(self.target.root())
+    }
+}
+
 impl From<Assigned> for Tree {
     fn from(assigned: Assigned) -> Self {
         Tree::from((Tree::from(assigned.target), assigned.value))
@@ -1632,12 +1913,12 @@ impl From<Assigned> for Tree {
 impl From<(Tree, Option<(Lexeme, Box<Assigned>)>)> for Tree {
     fn from((target, value): (Tree, Option<(Lexeme, Box<Assigned>)>)) -> Self {
         match value {
-            Some((operator, value)) => Tree {
-                kind: NodeKind::Assignment,
+            Some(assigned) => Tree {
+                kind: assigned.kind(),
                 children: vec![
                     target.into(),
-                    Piece::Token(operator),
-                    Tree::from(*value).into(),
+                    Piece::Token(assigned.0),
+                    Tree::from(*assigned.1).into(),
                 ],
             },
             None => target,
@@ -1697,8 +1978,15 @@ impl<P: Into<Vec<Piece>>> From<Enclosed<Listed<P>>> for Vec<Piece> {
     }
 }
 
+impl Making for Lambda {
+    fn kind(&self) -> NodeKind {
+        NodeKind::Lambda
+    }
+}
+
 impl From<Lambda> for Tree {
     fn from(lambda: Lambda) -> Self {
+        let kind = lambda.kind();
         let parameters = match lambda.parameters {
             Parameters::Single(name) => vec![Piece::Token(name)],
             Parameters::Implicit(enclosed) => enclosed.into(),
@@ -1725,7 +2013,7 @@ impl From<Lambda> for Tree {
             Body::Expression(expression) => Tree::from(*expression).into(),
         };
         Tree {
-            kind: NodeKind::Lambda,
+            kind,
             children: vec![
                 Piece::Tree(Tree {
                     kind: NodeKind::LambdaParameters,
@@ -1738,35 +2026,56 @@ impl From<Lambda> for Tree {
     }
 }
 
+impl Making for Typed {
+    fn kind(&self) -> NodeKind {
+        match self {
+            Typed::Array(Arrayed { suffix: None, .. }) => NodeKind::ArrayType,
+            Typed::Array(Arrayed {
+                suffix: Some(literal),
+                ..
+            }) => literal.kind(),
+            Typed::Generic(generic) => match generic.dimensions.is_empty() {
+                true => NodeKind::ClassType,
+                false => NodeKind::ArrayType,
+            },
+        }
+    }
+}
+
 impl Typed {
     fn on(self, class: Tree) -> Tree {
+        let kind = self.kind();
         let dimension =
             |dimension: Dimension| Piece::Tree(project(Construct::Dimension(dimension)));
         match self {
             Typed::Array(Arrayed {
                 first,
                 dimensions,
-                suffix,
-            }) => {
-                let array = Tree {
-                    kind: NodeKind::ArrayType,
-                    children: [Piece::Tree(class), dimension(first)]
-                        .into_iter()
-                        .chain(dimensions.into_iter().map(dimension))
-                        .collect(),
-                };
-                match suffix {
-                    Some(literal) => literal.on(array),
-                    None => array,
-                }
-            }
+                suffix: None,
+            }) => Tree {
+                kind,
+                children: [Piece::Tree(class), dimension(first)]
+                    .into_iter()
+                    .chain(dimensions.into_iter().map(dimension))
+                    .collect(),
+            },
+            Typed::Array(Arrayed {
+                first,
+                dimensions,
+                suffix: Some(literal),
+            }) => literal.on(Typed::Array(Arrayed {
+                first,
+                dimensions,
+                suffix: None,
+            })
+            .on(class)),
             Typed::Generic(Generic {
                 arguments,
                 members,
                 dimensions,
-            }) => {
-                let generic = Tree {
-                    kind: NodeKind::ClassType,
+            }) => match dimensions.is_empty() {
+                true => Tree {
+                    kind,
                     children: class
                         .children
                         .into_iter()
@@ -1777,26 +2086,54 @@ impl Typed {
                                 .chain(arguments.map(|arguments| Piece::Tree(arguments.tree())))
                         }))
                         .collect(),
-                };
-                match dimensions.is_empty() {
-                    true => generic,
-                    false => Tree {
-                        kind: NodeKind::ArrayType,
-                        children: std::iter::once(Piece::Tree(generic))
-                            .chain(dimensions.into_iter().map(dimension))
-                            .collect(),
-                    },
-                }
+                },
+                false => Tree {
+                    kind,
+                    children: std::iter::once(Piece::Tree(
+                        Typed::Generic(Generic {
+                            arguments,
+                            members,
+                            dimensions: Vec::new(),
+                        })
+                        .on(class),
+                    ))
+                    .chain(dimensions.into_iter().map(dimension))
+                    .collect(),
+                },
+            },
+        }
+    }
+}
+
+impl Read {
+    fn start(&self) -> NodeKind {
+        match self {
+            Read::Qualified(_) => NodeKind::Name,
+            Read::Typed { .. } | Read::ClassLiteral { .. } | Read::Referenced { .. } => {
+                NodeKind::ClassType
             }
         }
+    }
+}
+
+impl Rooted for Named {
+    fn root(&self) -> Root {
+        let start = Root::Node(self.read.start());
+        self.rest.reroot(match &self.read {
+            Read::Typed { typed, .. } => Root::Node(typed.kind()),
+            Read::ClassLiteral { literal, .. } => Root::Node(literal.kind()),
+            Read::Referenced { .. } => start,
+            Read::Qualified(qualident) => qualident.reroot(start),
+        })
     }
 }
 
 impl From<Named> for Tree {
     fn from(named: Named) -> Self {
         let Named { name, read, rest } = named;
-        let class = |fields: Vec<(Lexeme, Lexeme)>| Tree {
-            kind: NodeKind::ClassType,
+        let kind = read.start();
+        let start = |fields: Vec<(Lexeme, Lexeme)>| Tree {
+            kind,
             children: std::iter::once(Piece::Token(name))
                 .chain(
                     fields
@@ -1805,60 +2142,90 @@ impl From<Named> for Tree {
                 )
                 .collect(),
         };
-        let named = Tree {
-            kind: NodeKind::Name,
-            children: vec![Piece::Token(name)],
-        };
         let base = match read {
-            Read::Typed { fields, typed } => typed.on(class(fields)),
-            Read::ClassLiteral { fields, literal } => literal.on(class(fields)),
-            Read::Referenced { fields } => class(fields),
-            Read::Qualified(qualident) => qualident.on(named),
+            Read::Typed { fields, typed } => typed.on(start(fields)),
+            Read::ClassLiteral { fields, literal } => literal.on(start(fields)),
+            Read::Referenced { fields } => start(fields),
+            Read::Qualified(qualident) => qualident.on(start(Vec::new())),
         };
         rest.into_iter()
             .fold(base, |selected, rest| rest.on(selected))
     }
 }
 
-impl From<BasicTerm> for Tree {
-    fn from(term: BasicTerm) -> Self {
-        let keyword = |kind, keyword| Tree {
-            kind,
-            children: vec![Piece::Token(keyword)],
-        };
-        let (literal, rest) = match term {
+impl Rooted for BasicTerm {
+    fn root(&self) -> Root {
+        match self {
             BasicTerm::Primitive {
-                keyword: primitive,
                 dimensions,
                 suffix,
                 rest,
-            } => {
-                let base = keyword(NodeKind::PrimitiveType, primitive);
-                let ty = match (dimensions.is_empty(), base) {
-                    (true, base) => base,
-                    (false, base) => Tree {
-                        kind: NodeKind::ArrayType,
-                        children: std::iter::once(base.into())
-                            .chain(dimensions.into_iter().map(|dimension| {
-                                Piece::Tree(project(Construct::Dimension(dimension)))
-                            }))
-                            .collect(),
-                    },
-                };
-                let literal = match suffix {
-                    Some(literal) => literal.on(ty),
-                    None => ty,
-                };
-                (literal, rest)
-            }
+                ..
+            } => rest.reroot(suffix.reroot(Root::Node(match dimensions.is_empty() {
+                true => NodeKind::PrimitiveType,
+                false => NodeKind::ArrayType,
+            }))),
+            BasicTerm::Void { literal, rest, .. } => rest.reroot(Root::Node(literal.kind())),
+        }
+    }
+}
+
+impl From<BasicTerm> for Tree {
+    fn from(term: BasicTerm) -> Self {
+        let kind = NodeKind::from(term.root());
+        match term {
+            BasicTerm::Primitive {
+                keyword,
+                dimensions,
+                suffix: None,
+                rest,
+            } if rest.is_empty() => match dimensions.is_empty() {
+                true => Tree {
+                    kind,
+                    children: vec![Piece::Token(keyword)],
+                },
+                false => Tree {
+                    kind,
+                    children: std::iter::once(Piece::Tree(Tree::from(BasicTerm::Primitive {
+                        keyword,
+                        dimensions: Vec::new(),
+                        suffix: None,
+                        rest: Vec::new(),
+                    })))
+                    .chain(
+                        dimensions
+                            .into_iter()
+                            .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+                    )
+                    .collect(),
+                },
+            },
+            BasicTerm::Primitive {
+                keyword,
+                dimensions,
+                suffix,
+                rest,
+            } => rest.into_iter().fold(
+                suffix.on(Tree::from(BasicTerm::Primitive {
+                    keyword,
+                    dimensions,
+                    suffix: None,
+                    rest: Vec::new(),
+                })),
+                |selected, rest| rest.on(selected),
+            ),
             BasicTerm::Void {
-                keyword: void,
+                keyword,
                 literal,
                 rest,
-            } => (literal.on(keyword(NodeKind::VoidType, void)), rest),
-        };
-        rest.into_iter()
-            .fold(literal, |selected, rest| rest.on(selected))
+            } => rest.into_iter().fold(
+                literal.on(Tree {
+                    kind: NodeKind::VoidType,
+                    children: vec![Piece::Token(keyword)],
+                }),
+                |selected, rest| rest.on(selected),
+            ),
+        }
     }
 }
 
@@ -1972,5 +2339,139 @@ fn annotated(piece: Piece, annotations: Vec<Annotation>) -> Vec<Piece> {
             .map(Piece::from)
             .chain([piece])
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lexer::token::{Punct, TokenKind};
+    use crate::parser::names::Named;
+    use crate::parser::operators::{Assignment, Operand, STATEMENT_OPERAND, UNARY};
+    use crate::parser::projection::{Root, Rooted};
+    use crate::parser::syntax::NodeKind;
+    use crate::parser::{Parser, Scanned};
+
+    #[test]
+    fn when_root_with_each_shape_of_expression_then_returns_the_kind_of_the_node_javac_makes_of_it()
+    {
+        let cases: [(&str, NodeKind); 57] = [
+            ("a = b;", NodeKind::Assignment),
+            ("a ? b : c;", NodeKind::Conditional),
+            ("a + b;", NodeKind::Binary),
+            ("a instanceof B;", NodeKind::InstanceOf),
+            ("x -> y;", NodeKind::Lambda),
+            ("(int) a;", NodeKind::Cast),
+            ("a;", NodeKind::Name),
+            ("a.b;", NodeKind::FieldAccess),
+            ("a.<T>b.class;", NodeKind::ClassLiteral),
+            ("a();", NodeKind::MethodCall),
+            ("a.b();", NodeKind::MethodCall),
+            ("a[0];", NodeKind::ArrayAccess),
+            ("a.class;", NodeKind::ClassLiteral),
+            ("a.this;", NodeKind::This),
+            ("a.super.b();", NodeKind::MethodCall),
+            ("a.super.b;", NodeKind::FieldAccess),
+            ("a.super::b;", NodeKind::MethodReference),
+            ("a.super();", NodeKind::MethodCall),
+            ("a.new B();", NodeKind::NewClass),
+            ("a.<T>b();", NodeKind::MethodCall),
+            ("a::b;", NodeKind::MethodReference),
+            ("A[]::new;", NodeKind::MethodReference),
+            ("A[].class;", NodeKind::ClassLiteral),
+            ("A<B>::new;", NodeKind::MethodReference),
+            ("a()[0];", NodeKind::ArrayAccess),
+            ("a().b;", NodeKind::FieldAccess),
+            ("a().b();", NodeKind::MethodCall),
+            ("a()::b;", NodeKind::MethodReference),
+            ("a().new B();", NodeKind::NewClass),
+            ("a().super();", NodeKind::MethodCall),
+            ("int.class;", NodeKind::ClassLiteral),
+            ("int[].class;", NodeKind::ClassLiteral),
+            ("int[]::new;", NodeKind::MethodReference),
+            ("void.class;", NodeKind::ClassLiteral),
+            ("void.class.a;", NodeKind::FieldAccess),
+            ("(a);", NodeKind::Parenthesized),
+            ("(a).b;", NodeKind::FieldAccess),
+            ("1;", NodeKind::Literal),
+            ("this;", NodeKind::This),
+            ("this(a);", NodeKind::MethodCall),
+            ("super.a;", NodeKind::FieldAccess),
+            ("super.a();", NodeKind::MethodCall),
+            ("super::a;", NodeKind::MethodReference),
+            ("super(a);", NodeKind::MethodCall),
+            ("new A();", NodeKind::NewClass),
+            ("new A().b;", NodeKind::FieldAccess),
+            ("new int[1];", NodeKind::NewArray),
+            ("new int[] {1};", NodeKind::NewArray),
+            ("<T>this(a);", NodeKind::MethodCall),
+            ("switch (a) { default -> 1; };", NodeKind::SwitchExpr),
+            ("@A B::m;", NodeKind::MethodReference),
+            ("a.@A B;", NodeKind::ClassType),
+            ("a.@A B.c;", NodeKind::FieldAccess),
+            ("a.@A B.c();", NodeKind::MethodCall),
+            ("a.@A B.c()[0];", NodeKind::ArrayAccess),
+            ("a++;", NodeKind::Postfix),
+            ("a.b::c;", NodeKind::MethodReference),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let root = parser
+                .read(Assignment(STATEMENT_OPERAND, UNARY))
+                .map(|read| read.root());
+
+            assert_eq!(root, Ok(Root::Node(expected)), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_root_with_a_referenced_name_without_its_selectors_then_returns_class_type() {
+        let source = "a.b::c;";
+        let (scanned, _) = Scanned::new(source).expect(source);
+        let mut parser = Parser::from(&scanned);
+
+        let root = parser.read(UNARY).map(|operand| match operand {
+            Operand::Named(named) => Some(
+                Named {
+                    rest: Vec::new(),
+                    ..*named
+                }
+                .root(),
+            ),
+            _ => None,
+        });
+
+        assert_eq!(root, Ok(Some(Root::Node(NodeKind::ClassType))));
+    }
+
+    #[test]
+    fn when_root_with_a_prefix_operator_then_returns_the_unary_node_with_its_operator() {
+        let cases = [
+            ("++a;", Punct::PlusPlus),
+            ("--a;", Punct::MinusMinus),
+            ("-a;", Punct::Minus),
+            ("+a;", Punct::Plus),
+            ("!a;", Punct::Bang),
+            ("~a;", Punct::Tilde),
+            ("-2147483648;", Punct::Minus),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let operator = parser
+                .read(Assignment(STATEMENT_OPERAND, UNARY))
+                .map(|read| match read.root() {
+                    Root::Unary(operator) => Some((operator.token.kind, operator.at)),
+                    Root::Node(_) => None,
+                });
+
+            assert_eq!(
+                operator,
+                Ok(Some((TokenKind::Punct(expected), 0))),
+                "{source}"
+            );
+        }
     }
 }

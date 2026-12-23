@@ -10,7 +10,7 @@ use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
 use super::names::BracketsTail;
 use super::operators::{Assigned, Assignment, Expression, STATEMENT_OPERAND, UNARY};
-use super::projection::{Piece, Tree};
+use super::projection::{Piece, Root, Rooted, Tree};
 use super::switch::{Yielding, yielding};
 use super::syntax::NodeKind;
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
@@ -131,11 +131,6 @@ enum Decision {
     Label,
     Select,
     Expression,
-}
-
-enum Expressed {
-    Statement,
-    Other,
 }
 
 enum Sealing {
@@ -402,36 +397,22 @@ fn statement_expression(
     assigned: Assigned,
     (start, split): Spot,
 ) -> Result<StatementExpression, Failure> {
-    let tree = Tree::from(assigned.clone());
-    let expressed = match &tree {
-        Tree {
-            kind: NodeKind::Unary,
-            children,
-        } => match children.first() {
-            Some(Piece::Token(Lexeme {
-                token:
-                    Token {
-                        kind: TokenKind::Punct(Punct::PlusPlus | Punct::MinusMinus),
-                        ..
-                    },
-                ..
-            })) => Expressed::Statement,
-            _ => Expressed::Other,
-        },
-        Tree { kind, .. } => match kind {
-            NodeKind::Assignment
-            | NodeKind::Postfix
-            | NodeKind::MethodCall
-            | NodeKind::NewClass => Expressed::Statement,
-            _ => Expressed::Other,
-        },
-    };
-    match expressed {
-        Expressed::Statement => Ok(StatementExpression(Box::new(assigned))),
-        Expressed::Other => Err(Failure {
+    match assigned.root() {
+        Root::Unary(Lexeme {
+            token:
+                Token {
+                    kind: TokenKind::Punct(Punct::PlusPlus | Punct::MinusMinus),
+                    ..
+                },
+            ..
+        })
+        | Root::Node(
+            NodeKind::Assignment | NodeKind::Postfix | NodeKind::MethodCall | NodeKind::NewClass,
+        ) => Ok(StatementExpression(Box::new(assigned))),
+        Root::Unary(_) | Root::Node(_) => Err(Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::NotAStatement,
-                rule: Rule::Earlier(term_position(&tree, start)),
+                rule: Rule::Earlier(term_position(&Tree::from(assigned), start)),
                 at: start,
                 severed: split,
             }),
@@ -777,17 +758,16 @@ impl Grammar for ResourceGrammar {
                 }
                 Decision::Label | Decision::Select | Decision::Expression => {
                     let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-                    let tree = Tree::from(assigned.clone());
-                    match &tree {
-                        Tree {
-                            kind:
-                                NodeKind::Name
-                                | NodeKind::FieldAccess
-                                | NodeKind::This
-                                | NodeKind::ClassLiteral,
-                            ..
-                        } => Ok((Resource::Expression(Box::new(assigned)), rest)),
-                        _ => Err(refused(term_position(&tree, input.pos))),
+                    match assigned.root() {
+                        Root::Node(
+                            NodeKind::Name
+                            | NodeKind::FieldAccess
+                            | NodeKind::This
+                            | NodeKind::ClassLiteral,
+                        ) => Ok((Resource::Expression(Box::new(assigned)), rest)),
+                        Root::Unary(_) | Root::Node(_) => {
+                            Err(refused(term_position(&Tree::from(assigned), input.pos)))
+                        }
                     }
                 }
             },
