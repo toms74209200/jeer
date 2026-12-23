@@ -429,19 +429,22 @@ impl<'a> Builder<'a> {
                 })
             )
         };
-        let mut spliced = Vec::new();
+        let mut spliced = Vec::with_capacity(n);
         let mut after_forced = false;
-        for (i, extra) in around.into_iter().enumerate() {
+        for (extra, event) in around
+            .into_iter()
+            .zip(events.into_iter().map(Some).chain([None]))
+        {
             for event in extra {
                 if !(after_forced && matches!(event, Event::Space)) {
                     after_forced = is_forced(&event);
                     spliced.push(event);
                 }
             }
-            let Some(event) = events.get(i) else {
+            let Some(event) = event else {
                 continue;
             };
-            let space_like = match event {
+            let space_like = match &event {
                 Event::Space => true,
                 Event::Break(separator) => {
                     separator.plus_indent.eval(&[]) == 0 && separator.flat == " "
@@ -457,15 +460,15 @@ impl<'a> Builder<'a> {
             if after_forced && space_like {
                 continue;
             }
-            spliced.push(event.clone());
-            match event {
+            match &event {
                 Event::Open(..) | Event::HugPoint(_) | Event::Fence | Event::Header(_) => {}
                 Event::Close
                 | Event::Break(_)
                 | Event::Token { .. }
                 | Event::Tok(_)
-                | Event::Space => after_forced = is_forced(event),
+                | Event::Space => after_forced = is_forced(&event),
             }
+            spliced.push(event);
         }
 
         let unbalanced = || Unformatted::Rejected {
@@ -501,7 +504,7 @@ impl<'a> Builder<'a> {
                 Event::Token { token, lines, .. } => {
                     let range = Some((Some(token.index), token.index + 1));
                     let doc = match lines {
-                        Some(lines) => Doc::Lines(lines.clone(), range),
+                        Some(lines) => Doc::Lines(lines, range),
                         None => Doc::Text(token.tok.text.to_owned(), range),
                     };
                     levels[append].items.push(Item::Doc(doc));
