@@ -8,6 +8,7 @@ mod git;
 mod json;
 mod lines;
 mod name;
+mod series;
 mod shown;
 mod verdict;
 mod walk;
@@ -20,7 +21,7 @@ use json::Input;
 use verdict::{Change, Judged};
 
 pub use args::plan;
-pub use disk::run_files;
+pub use disk::{STACK, run_files};
 
 pub enum Plan {
     Stdin(cli::Plan, Mode),

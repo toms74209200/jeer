@@ -7,6 +7,7 @@ cd "$root" || exit 2
 mkdir -p out || exit 2
 [ -n "${CORPUS_LOCKED:-}" ] || exec env CORPUS_LOCKED=1 flock out/corpus.lock "$0"
 strace -qq -o /dev/null true || { echo "benchmark: strace cannot trace processes here" >&2; exit 2; }
+command -v taskset >/dev/null || { echo "benchmark: taskset not found" >&2; exit 2; }
 scripts/valgrind.sh --version >/dev/null || exit 2
 scripts/fetch-corpus.sh >/dev/null || exit 2
 scripts/oracle.sh gjf out/corpus/dev out/oracle/gjf/dev || exit 2

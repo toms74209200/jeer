@@ -25,6 +25,7 @@ SPOTLESS_WARMUPS = 2
 SPOTLESS_ROUNDS = 3
 QUANTILES = (("p50", 0.5), ("p90", 0.9), ("p99", 0.99))
 SIDES = ("base", "head")
+ONE_PROCESSOR = ", one processor"
 
 work, root = sys.argv[1:3]
 corpus = os.path.join(root, "out/corpus/dev")
@@ -276,12 +277,21 @@ def whole_corpus(files):
         os.mkdir(os.path.join(work, target))
         for index, name in enumerate(files):
             shutil.copyfile(os.path.join(tree, name), os.path.join(work, target, "F%05d.java" % index))
-    apply = {side: lambda side=side: finished([jeer[side], "--profile", "gjf", os.path.join(gradle, "work")]) for side in SIDES}
+    # Threads that share a core take more CPU time for the same work, so the row
+    # judges jeer on one processor, where it formats on one thread.
+    pinned = [shutil.which("taskset"), "-c", str(min(os.sched_getaffinity(0)))]
+    apply = {
+        side + where: lambda command=[*prefix, jeer[side], "--profile", "gjf", os.path.join(gradle, "work")]: finished(command)
+        for where, prefix in (("", []), (ONE_PROCESSOR, pinned))
+        for side in SIDES
+    }
     # The base may differ from the oracle where the current tree fixes it.
     runs = {
         "spotless": lambda: giving_oracle_output("Spotless", spotless_with_daemon),
-        "base": lambda: over_corpus(apply["base"]),
-        "head": lambda: giving_oracle_output("jeer", apply["head"]),
+        **{
+            who: lambda who=who: giving_oracle_output("jeer", apply[who]) if who.startswith("head") else over_corpus(apply[who])
+            for who in apply
+        },
     }
     try:
         warmups = [giving_oracle_output("Spotless", spotless_apply)[0] for _ in range(SPOTLESS_WARMUPS)]
@@ -293,12 +303,12 @@ def whole_corpus(files):
     print("whole dev corpus, %d files, alternating runs (load average %.2f to load average %.2f)" % (len(files), before, after))
     print("  Spotless warm-up runs, not counted: " + ", ".join("%.1f s" % wall for wall in warmups))
     for who, results in measured.items():
-        print("  %-9s wall %s s, CPU %s s" % (
+        print("  %-20s wall %s s, CPU %s s" % (
             who, ", ".join("%.1f" % wall for wall, _ in results), ", ".join("%.1f" % cpu for _, cpu in results)))
     least = {who: min(cpu for _, cpu in results) for who, results in measured.items()}
     return report(
-        "whole dev corpus against warm Spotless, least CPU time", "speed", 10,
-        *(least["spotless"] / least[side] for side in SIDES),
+        "whole dev corpus against warm Spotless, least CPU time, jeer on one processor", "speed", 10,
+        *(least["spotless"] / least[side + ONE_PROCESSOR] for side in SIDES),
     )
 
 

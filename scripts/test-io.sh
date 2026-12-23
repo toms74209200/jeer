@@ -4,7 +4,9 @@ set -u
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 strace -qq -o /dev/null true || { echo "test-io: strace cannot trace processes here" >&2; exit 2; }
-command -v patch >/dev/null || { echo "test-io: patch not found" >&2; exit 2; }
+for tool in patch prlimit taskset; do
+	command -v "$tool" >/dev/null || { echo "test-io: $tool not found" >&2; exit 2; }
+done
 cargo build --quiet --release --bin jeer || exit 1
 bin="$root/target/release/jeer"
 out=$(mktemp -d) || exit 2
@@ -653,6 +655,78 @@ status=$?
 left=$(ls -A "$stuck" | grep '^\.jeer-[0-9]*-[0-9]*\.tmp$')
 if [ $status -ne 3 ] || [ -s "$out/stdout" ] || [ -z "$left" ] || [ "$(cat "$out/stderr")" != "jeer: cannot write $stuck/A.java: cannot remove $stuck/$left: Read-only file system (os error 30)" ] || [ "$(cat "$stuck/B.java")" != "$formatted" ]; then
 	echo "FAIL write in place that cannot remove its temporary file: exit $status, stderr $(head -c 300 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+processors=$(nproc) || exit 2
+crowd="$out/crowd"
+mkdir "$crowd" || exit 2
+for index in $(seq $((processors + 4))); do
+	printf 'class A{int x;}\n' >"$crowd/A$index.java"
+done
+crowd_case() {
+	name=$1 least=$2 most=$3 paths=$4
+	shift 4
+	rm -rf "$out/crowd-run" && cp -a "$crowd" "$out/crowd-run" || exit 2
+	(cd "$out/crowd-run" && "$@" strace -f -qq -o "$out/trace" -e 'trace=/^clone' "$bin" --profile gjf $paths) >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	threads=$(grep 'CLONE_THREAD' "$out/trace" | grep -vc '= -1 ')
+	[ "$paths" = . ] && left=$(grep -Lx '  int x;' "$out/crowd-run"/*) || left=''
+	if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$threads" -lt "$least" ] || [ "$threads" -gt "$most" ] || [ -n "$left" ]; then
+		echo "FAIL threads of $name: exit $status, $threads threads, not formatted $left, stderr $(head -c 300 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+}
+first=$(taskset -cp $$ | sed 's/.*: //; s/[-,].*//')
+crowd_case "one file" 1 1 A1.java env
+crowd_case "more files than processors" $((processors > 1 ? 2 : 1)) "$processors" . env
+crowd_case "files on one processor" 1 1 . taskset -c "$first"
+crowd_case "files without the memory for a second stack" 1 1 . prlimit --as=$((3 << 29))
+
+mkdir "$out/deep" || exit 2
+for index in $(seq 8); do
+	python3 -I -c 'print("class A {\n  int x = " + "(" * 2000 + "1" + ")" * 2000 + ";\n}")' >"$out/deep/A$index.java" || exit 2
+done
+"$bin" --profile cst-roundtrip "$out/deep" >"$out/stdout" 2>"$out/stderr"
+status=$?
+if [ $status -ne 0 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ]; then
+	echo "FAIL deeply nested files on every thread: exit $status, stderr $(head -c 300 "$out/stderr")"
+	failures=$((failures + 1))
+fi
+
+shared="$out/shared"
+mkdir -p "$shared/d" "$shared/links" || exit 2
+printf 'class A{int x;}\n' >"$shared/d/A.java"
+ln -s ../d/A.java "$shared/links/Soft.java" && ln -s d "$shared/linked" || exit 2
+cp -a "$shared" "$out/shared-hard" && ln "$out/shared-hard/d/A.java" "$out/shared-hard/d/B.java" || exit 2
+shared_case() {
+	name=$1 tree=$2
+	shift 2
+	rm -rf "$out/shared-run" && cp -a "$tree" "$out/shared-run" || exit 2
+	(cd "$out/shared-run" && strace -f -qq -o /dev/null -e 'inject=/^(rename|unlink):delay_enter=200000' "$bin" --profile gjf "$@") >"$out/stdout" 2>"$out/stderr"
+	status=$?
+	if [ $status -ne 1 ] || [ -s "$out/stdout" ] || [ -s "$out/stderr" ] || [ "$(cat "$out/shared-run/d/A.java")" != "$formatted" ] || [ "$(ls -A "$out/shared-run/d")" != "$(ls -A "$tree/d")" ]; then
+		echo "FAIL $name while its replacement is slow: exit $status, stderr $(head -c 300 "$out/stderr")"
+		failures=$((failures + 1))
+	fi
+}
+shared_case "a file given twice" "$shared" d/A.java ./d/A.java
+shared_case "a file beside its directory" "$shared" d/A.java d
+shared_case "a file beside a link to it" "$shared" links/Soft.java d/A.java
+shared_case "a file in a directory reached twice" "$shared" linked d
+shared_case "two links of one file" "$out/shared-hard" d/A.java d/B.java
+
+ordered="$out/ordered"
+mkdir "$ordered" || exit 2
+python3 -I -c 'print("class A {\n" + "  int x;\n" * 20000 + "}}")' >"$ordered/A.java" || exit 2
+printf 'class A {\n' >"$ordered/C.java"
+printf 'class A{int x;}\n' >"$ordered/D.java"
+printf 'class A {\n' >"$ordered/E.java"
+"$bin" --check --profile gjf "$ordered/A.java" "$ordered/B.java" "$ordered" >"$out/stdout" 2>"$out/stderr"
+status=$?
+named=$(sed -n 's/^jeer: .*\([A-E]\)\.java:.*/\1/p' "$out/stderr" | tr -d '\n')
+if [ $status -ne 3 ] || [ "$(cat "$out/stdout")" != "$ordered/D.java" ] || [ "$named" != ABACE ]; then
+	echo "FAIL order of the messages after a slow file: exit $status, order $named, stdout $(head -c 200 "$out/stdout"), stderr $(head -c 600 "$out/stderr")"
 	failures=$((failures + 1))
 fi
 

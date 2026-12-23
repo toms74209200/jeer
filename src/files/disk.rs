@@ -1,14 +1,22 @@
+use std::collections::BTreeMap;
 use std::fs::{DirEntry, OpenOptions};
 use std::io::Write;
+use std::num::NonZero;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::thread::{Builder, available_parallelism};
 
 use super::json::{self, Input};
 use super::name::Name;
 use super::verdict::{self, Judged};
 use super::walk::{self, Listing, Unlisted};
-use super::{Files, Mode, Report, Selection, Targets, check, configuration, git, shown};
+use super::{Files, Mode, Report, Selection, Targets, check, configuration, git, series, shown};
 use crate::cli::{Outcome, Response};
+use crate::pipeline::Pipeline;
+
+pub const STACK: usize = 1 << 30;
 
 fn list(path: &Path) -> std::io::Result<Listing> {
     match std::fs::metadata(path)?.is_dir() {
@@ -64,12 +72,14 @@ fn replace(path: &Path, text: &str) -> std::io::Result<()> {
 
 fn judge_each<T, F>(files: Files, report: F) -> Result<Vec<T>, Outcome>
 where
-    F: Fn(&Path, Judged) -> T,
+    T: Send,
+    F: Fn(&Path, Judged) -> T + Sync,
 {
-    let format = match files.selection {
-        Selection::Profile(profile) => profile.pipeline(),
+    let pipeline: Box<dyn Fn() -> Pipeline + Sync> = match files.selection {
+        Selection::Profile(profile) => Box::new(move || profile.clone().pipeline()),
         Selection::Configuration(path) => {
-            configuration::parse(&path, std::fs::read(&path))?.pipeline()
+            let spotless = configuration::parse(&path, std::fs::read(&path))?;
+            Box::new(move || spotless.clone().pipeline())
         }
     };
     let paths: Vec<Result<PathBuf, Unlisted>> = match files.targets {
@@ -83,21 +93,57 @@ where
             .map(Ok)
             .collect(),
     };
-    Ok(paths
-        .into_iter()
-        .map(|found| {
-            let (path, read) = match found {
-                Ok(path) => {
-                    let read = std::fs::read(&path);
-                    (path, read)
-                }
-                Err(Unlisted { path, error }) => (path, Err(error)),
-            };
-            report(
-                &path,
-                verdict::judge(&format, read.map_err(|error| error.to_string())),
-            )
-        })
+    let series = series::apart(
+        paths
+            .into_iter()
+            .map(|found| {
+                let metadata = found.as_ref().ok().map(std::fs::metadata);
+                let inode = metadata.and_then(Result::ok).map(|metadata| metadata.ino());
+                (inode, found)
+            })
+            .collect(),
+    );
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(BTreeMap::new());
+    let work = || {
+        let format = pipeline();
+        std::iter::from_fn(|| series.get(next.fetch_add(1, Ordering::Relaxed)))
+            .flatten()
+            .for_each(|(position, found)| {
+                let (path, read) = match found {
+                    Ok(path) => (path, std::fs::read(path).map_err(|e| e.to_string())),
+                    Err(Unlisted { path, error }) => (path, Err(error.to_string())),
+                };
+                let reported = report(path, verdict::judge(&format, read));
+                done.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(*position, reported);
+            });
+    };
+    let helpers = match series.as_slice() {
+        [] | [_] => 0,
+        several => {
+            available_parallelism()
+                .map_or(1, NonZero::get)
+                .min(several.len())
+                - 1
+        }
+    };
+    std::thread::scope(|scope| {
+        (0..helpers)
+            .map_while(|_| {
+                Builder::new()
+                    .stack_size(STACK)
+                    .spawn_scoped(scope, work)
+                    .ok()
+            })
+            .for_each(drop);
+        work();
+    });
+    Ok(done
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner)
+        .into_values()
         .collect())
 }
 
