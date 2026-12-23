@@ -175,7 +175,8 @@ pub fn parse(comment: &str) -> Vec<Signature> {
         .trim_start_matches("/**")
         .trim_start_matches('*')
         .trim_start_matches(BLANKS)
-        .split(['\n', '\r'])
+        .split('\n')
+        .flat_map(|line| line.split('\r'))
         .map(|line| {
             let line = match line.split_once("*/") {
                 Some((last, _)) => {
@@ -204,8 +205,12 @@ pub fn parse(comment: &str) -> Vec<Signature> {
         .unwrap_or(0);
     let body: Vec<u16> = lines
         .iter()
-        .map(|line| line.chars().skip(indent).collect::<String>())
-        .collect::<Vec<String>>()
+        .map(|line| {
+            line.char_indices()
+                .nth(indent)
+                .map_or("", |(at, _)| &line[at..])
+        })
+        .collect::<Vec<&str>>()
         .join("\n")
         .encode_utf16()
         .collect();
