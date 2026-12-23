@@ -74,12 +74,12 @@ pub fn rewrite<'a>(text: &'a str, max_width: usize, column: usize) -> String {
             match (parameter_comment(text), javadoc_shaped) {
                 (Some(reformatted), _) => reformatted,
                 (None, true) => {
-                    let inner = " ".repeat(column + 1);
-                    let mut out = java_trim(lines[0]).to_owned();
+                    let mut out = String::with_capacity(text.len() + lines.len() * (column + 4));
+                    out.push_str(java_trim(lines[0]));
                     for line in &lines[1..] {
                         let line = java_trim(line);
                         out.push('\n');
-                        out.push_str(&inner);
+                        out.extend(std::iter::repeat_n(' ', column + 1));
                         if !line.starts_with('*') {
                             out.push_str("* ");
                         }
