@@ -150,10 +150,10 @@ struct State<'a> {
 
 impl<'a> State<'a> {
     fn insert(&mut self, text: &str, position: usize) -> Option<usize> {
-        let tokens: &'a [Token<'static>] = match self.flavor {
-            Flavor::Classic => &[],
-            Flavor::Markdown(positions) => &positions[position],
+        let Flavor::Markdown(positions) = self.flavor else {
+            return Some(0);
         };
+        let tokens = &positions[position];
         let consumed = tokens.iter().try_fold(0, |consumed, token| {
             let (kind, value) = match token.kind {
                 Kind::MarkdownCodeSpanStart => {
