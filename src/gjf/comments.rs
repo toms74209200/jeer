@@ -1,11 +1,11 @@
 use super::doc::parameter_comment;
+use std::borrow::Cow;
 
 pub fn rewrite<'a>(text: &'a str, max_width: usize, column: usize) -> String {
-    let indent = " ".repeat(column);
     match (text.starts_with("//"), text.starts_with("/*")) {
         (false, false) => text.to_owned(),
         (true, _) => {
-            let mut wrapped: Vec<String> = Vec::new();
+            let mut wrapped: Vec<Cow<str>> = Vec::new();
             for line in text
                 .split('\n')
                 .map(|line| line.trim_matches(char::is_whitespace))
@@ -23,39 +23,40 @@ pub fn rewrite<'a>(text: &'a str, max_width: usize, column: usize) -> String {
                         .is_some_and(|(digits, _)| {
                             !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
                         });
-                let mut line: Vec<u16> = match missing_space && !exempt {
-                    true => format!("{} {rest}", &line[..slashes])
-                        .encode_utf16()
-                        .collect(),
-                    false => line.encode_utf16().collect(),
+                let mut line = match missing_space && !exempt {
+                    true => Cow::Owned(format!("{} {rest}", &line[..slashes])),
+                    false => Cow::Borrowed(line),
                 };
-                if String::from_utf16_lossy(&line).starts_with("// MOE:") {
-                    wrapped.push(String::from_utf16_lossy(&line));
+                if line.starts_with("// MOE:") {
+                    wrapped.push(line);
                     continue;
                 }
-                while line.len() + column > max_width {
+                while line.encode_utf16().count() + column > max_width {
+                    let units: Vec<u16> = line.encode_utf16().collect();
                     let mut index = max_width.saturating_sub(column);
                     while index >= 2
-                        && !char::from_u32(u32::from(line[index])).is_some_and(char::is_whitespace)
+                        && !char::from_u32(u32::from(units[index])).is_some_and(char::is_whitespace)
                     {
                         index -= 1;
                     }
                     if index <= 2 {
                         break;
                     }
-                    wrapped.push(String::from_utf16_lossy(&line[..index]));
-                    line = "//"
-                        .encode_utf16()
-                        .chain(line[index..].iter().copied())
-                        .collect();
+                    wrapped.push(Cow::Owned(String::from_utf16_lossy(&units[..index])));
+                    line = Cow::Owned(format!("//{}", String::from_utf16_lossy(&units[index..])));
                 }
-                wrapped.push(String::from_utf16_lossy(&line));
+                wrapped.push(line);
             }
-            let trimmed: Vec<&str> = wrapped
-                .iter()
-                .map(|line| line.trim_matches(|c: char| c <= ' '))
-                .collect();
-            trimmed.join(&format!("\n{indent}"))
+            match wrapped.as_slice() {
+                [line] => line.trim_matches(|c: char| c <= ' ').to_owned(),
+                lines => {
+                    let trimmed: Vec<&str> = lines
+                        .iter()
+                        .map(|line| line.trim_matches(|c: char| c <= ' '))
+                        .collect();
+                    trimmed.join(&format!("\n{}", " ".repeat(column)))
+                }
+            }
         }
         (false, true) => {
             let java_trim = |line: &'a str| -> &'a str { line.trim_matches(|c: char| c <= ' ') };
@@ -95,7 +96,7 @@ pub fn rewrite<'a>(text: &'a str, max_width: usize, column: usize) -> String {
                     let mut out = lines[0].to_owned();
                     for line in &lines[1..] {
                         out.push('\n');
-                        out.push_str(&indent);
+                        out.extend(std::iter::repeat_n(' ', column));
                         match line.char_indices().nth(start) {
                             Some((offset, _)) => out.push_str(&line[offset..]),
                             None if line.chars().count() == start => {}
@@ -125,6 +126,9 @@ mod tests {
             ("// aaa bbb ccc", 10, 0, "// aaa bbb\n// ccc"),
             ("// aaa bbb ccc", 10, 2, "// aaa\n  // bbb\n  // ccc"),
             ("// aaaaaaaaaaaa", 10, 0, "// aaaaaaaaaaaa"),
+            ("// aa \u{e9}\u{65e5}", 8, 0, "// aa \u{e9}\u{65e5}"),
+            ("// aa a\u{1d400}", 8, 0, "// aa\n// a\u{1d400}"),
+            ("// a\u{1f}", 100, 0, "// a"),
             ("/* a */", 100, 4, "/* a */"),
             ("/*\n * a\n */", 100, 2, "/*\n   * a\n   */"),
             ("/**\n   a\n */", 100, 0, "/**\n * a\n */"),

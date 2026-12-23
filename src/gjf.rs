@@ -2001,6 +2001,12 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/javadoc-wrap-wide-characters/input.java"),
                 include_str!("../tests/fixtures/gjf/javadoc-wrap-wide-characters/expected.java"),
             ),
+            (
+                include_str!("../tests/fixtures/gjf/comment-line-wrap-wide-characters/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/comment-line-wrap-wide-characters/expected.java"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let parsed = Parsed::try_from(input.to_owned()).ok();
