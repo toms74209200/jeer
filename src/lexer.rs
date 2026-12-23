@@ -16,17 +16,17 @@ pub struct Lexed {
 
 pub fn scan(source: &str) -> Result<Lexed, LexError> {
     let text = unicode_escapes::translate(source)?;
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity(text.text.len() / 4);
     let mut index = 0;
-    while index < text.chars.len() {
-        let (kind, end) = scan::next_token(&text.chars, index).map_err(|kind| LexError {
+    while let Some(first) = text.text[index..].chars().next() {
+        let (kind, end) = scan::next_token(&text.text, index, first).map_err(|kind| LexError {
             kind,
-            offset: text.offsets[index],
+            offset: text.offset(index),
         })?;
         tokens.push(Token {
             kind,
-            start: text.offsets[index],
-            end: text.offsets[end],
+            start: text.offset(index),
+            end: text.offset(end),
         });
         index = end;
     }
@@ -50,6 +50,18 @@ mod tests {
             ("/**/", TokenKind::BlockComment),
             ("/** doc */", TokenKind::JavadocComment),
             ("/***/", TokenKind::JavadocComment),
+            ("/* a * b / c */", TokenKind::BlockComment),
+            ("/* é **/", TokenKind::BlockComment),
+            ("// é", TokenKind::LineComment),
+            ("\"é\\n😀\"", TokenKind::StringLiteral),
+            ("\"\"\"\n é \"\"\"", TokenKind::TextBlock),
+            ("é𝑥名é1", TokenKind::Identifier),
+            ("'\\u00e9'", TokenKind::CharLiteral),
+            ("'\\uD800'", TokenKind::CharLiteral),
+            ("\\u002f\\u002a é \\u002a\\u002f", TokenKind::BlockComment),
+            ("\\u0022\\u005c\\u0022\\u0022", TokenKind::StringLiteral),
+            ("cl\\u0061ss", TokenKind::Keyword(Keyword::Class)),
+            ("\\u003e\\u003e=", TokenKind::Punct(Punct::GtGtEq)),
             ("name$_1", TokenKind::Identifier),
             ("var", TokenKind::Identifier),
             ("record", TokenKind::Identifier),
@@ -258,6 +270,39 @@ mod tests {
     }
 
     #[test]
+    fn when_scan_with_an_empty_source_then_returns_no_token() {
+        let source = "";
+
+        let tokens = scan(source).map(|lexed| lexed.tokens);
+
+        assert_eq!(tokens, Ok(Vec::new()));
+    }
+
+    #[test]
+    fn when_scan_with_non_ascii_text_then_returns_tokens_at_byte_offsets() {
+        let source = "é='ü';//é\n";
+
+        let tokens = scan(source)
+            .map(|lexed| lexed.tokens)
+            .unwrap_or_default()
+            .iter()
+            .map(|t| (t.kind, t.start, t.end))
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            tokens,
+            [
+                (TokenKind::Identifier, 0, 2),
+                (TokenKind::Punct(Punct::Assign), 2, 3),
+                (TokenKind::CharLiteral, 3, 7),
+                (TokenKind::Punct(Punct::Semicolon), 7, 8),
+                (TokenKind::LineComment, 8, 12),
+                (TokenKind::Newline, 12, 13),
+            ]
+        );
+    }
+
+    #[test]
     fn when_scan_with_shift_like_brackets_then_returns_greedy_puncts() {
         let source = "a>>=b>>c>=d";
 
@@ -320,6 +365,12 @@ mod tests {
         let cases = [
             ("a /* open", LexErrorKind::UnterminatedComment, 2),
             ("/*/", LexErrorKind::UnterminatedComment, 0),
+            ("/* a *", LexErrorKind::UnterminatedComment, 0),
+            ("é /* a * /", LexErrorKind::UnterminatedComment, 3),
+            ("é\\u0041 \\u0023", LexErrorKind::IllegalCharacter('#'), 9),
+            ("é 'éé'", LexErrorKind::UnterminatedChar, 3),
+            ("x\\u000a\"", LexErrorKind::UnterminatedString, 7),
+            ("\\u0041 \\u00", LexErrorKind::IllegalUnicodeEscape, 7),
             ("x = \"open", LexErrorKind::UnterminatedString, 4),
             ("\"line\nbreak\"", LexErrorKind::UnterminatedString, 0),
             ("'a", LexErrorKind::UnterminatedChar, 0),

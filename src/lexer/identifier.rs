@@ -19,13 +19,18 @@ pub fn class(c: char) -> CharClass {
             )
             .is_ok()
     };
-    match (
-        within(identifier_table::START),
-        within(identifier_table::PART),
-    ) {
-        (true, _) => CharClass::Start,
-        (false, true) => CharClass::Part,
-        (false, false) => CharClass::Other,
+    match c {
+        'a'..='z' | 'A'..='Z' | '_' | '$' => CharClass::Start,
+        '0'..='9' | '\0'..='\u{8}' | '\u{e}'..='\u{1b}' | '\u{7f}' => CharClass::Part,
+        '\0'..='\u{7f}' => CharClass::Other,
+        _ => match (
+            within(identifier_table::START),
+            within(identifier_table::PART),
+        ) {
+            (true, _) => CharClass::Start,
+            (false, true) => CharClass::Part,
+            (false, false) => CharClass::Other,
+        },
     }
 }
 
@@ -43,6 +48,30 @@ mod tests {
             ('\u{0}', CharClass::Part),
             (' ', CharClass::Other),
             ('(', CharClass::Other),
+            ('a', CharClass::Start),
+            ('z', CharClass::Start),
+            ('A', CharClass::Start),
+            ('Z', CharClass::Start),
+            ('0', CharClass::Part),
+            ('9', CharClass::Part),
+            ('\u{8}', CharClass::Part),
+            ('\u{9}', CharClass::Other),
+            ('\u{d}', CharClass::Other),
+            ('\u{e}', CharClass::Part),
+            ('\u{1b}', CharClass::Part),
+            ('\u{1c}', CharClass::Other),
+            ('/', CharClass::Other),
+            (':', CharClass::Other),
+            ('@', CharClass::Other),
+            ('[', CharClass::Other),
+            ('`', CharClass::Other),
+            ('{', CharClass::Other),
+            ('\u{7e}', CharClass::Other),
+            ('\u{7f}', CharClass::Part),
+            ('\u{80}', CharClass::Part),
+            ('\u{a0}', CharClass::Other),
+            ('\u{aa}', CharClass::Start),
+            ('\u{1d465}', CharClass::Start),
         ];
         for (c, expected) in cases {
             let classified = class(c);
