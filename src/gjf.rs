@@ -41,7 +41,7 @@ enum Stepped {
 }
 
 enum Passed {
-    Kept(String),
+    LayoutKept(String),
     Reparsed(Stepped),
 }
 
@@ -140,7 +140,7 @@ fn pass(cleaned: &Parsed, input: Input) -> Result<Passed, Refused> {
     let text = reflow::apply(&cleaned.text, &replacements);
     match text == cleaned.text {
         true => order_imports(cleaned, || formatted.input.toks)
-            .map(Passed::Kept)
+            .map(Passed::LayoutKept)
             .map_err(Refused::Rejected),
         false => {
             let parsed = Parsed::try_from(text).map_err(Refused::Rejected)?;
@@ -253,7 +253,7 @@ fn format(parsed: Parsed) -> Result<Stepped, Refused> {
         }
     };
     match passed {
-        Passed::Kept(text) => Ok(cleaned.stepped(text)),
+        Passed::LayoutKept(text) => Ok(cleaned.stepped(text)),
         Passed::Reparsed(stepped) => Ok(stepped),
     }
 }
