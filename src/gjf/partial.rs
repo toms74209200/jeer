@@ -120,7 +120,7 @@ impl Formatted {
 #[cfg(test)]
 mod tests {
     use super::Located;
-    use crate::gjf::{Parsed, format_cleaned};
+    use crate::gjf::{Parsed, format_cleaned, input};
 
     #[test]
     fn when_replacements_with_character_ranges_then_returns_what_gjf_replaces_on_its_regions() {
@@ -208,7 +208,9 @@ mod tests {
         ];
         for (source, ranges, expected) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
-            let formatted = parsed.and_then(|parsed| format_cleaned(&parsed).ok());
+            let formatted = parsed.and_then(|parsed| {
+                format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+            });
 
             let replacements =
                 formatted.map(|formatted| formatted.replacements(source, ranges.iter().copied()));
@@ -335,7 +337,9 @@ mod tests {
         ];
         for (source, ranges, expected) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
-            let formatted = parsed.and_then(|parsed| format_cleaned(&parsed).ok());
+            let formatted = parsed.and_then(|parsed| {
+                format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+            });
 
             let replacements =
                 formatted.map(|formatted| formatted.replacements(source, ranges.iter().copied()));
@@ -361,7 +365,9 @@ mod tests {
         ];
         for (source, range, (replaced, text)) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
-            let formatted = parsed.and_then(|parsed| format_cleaned(&parsed).ok());
+            let formatted = parsed.and_then(|parsed| {
+                format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+            });
 
             let replacements =
                 formatted.map(|formatted| formatted.replacements(source, std::iter::once(range)));
@@ -384,7 +390,9 @@ mod tests {
         ];
         for (source, endpoint) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
-            let formatted = parsed.and_then(|parsed| format_cleaned(&parsed).ok());
+            let formatted = parsed.and_then(|parsed| {
+                format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+            });
 
             let replacements = formatted.map(|formatted| {
                 formatted.replacements(source, std::iter::once((0, source.len())))

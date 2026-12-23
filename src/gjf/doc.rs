@@ -607,10 +607,6 @@ impl Layout {
 }
 
 pub fn solve(doc: &Doc, max_width: usize, comments: &dyn Comments) -> Layout {
-    let root = match doc {
-        Doc::Group(group) => group.clone(),
-        other => Group::new(Indent::Const(0), vec![other.clone()]),
-    };
     let mut solver = Solver {
         max_width,
         comments,
@@ -622,13 +618,14 @@ pub fn solve(doc: &Doc, max_width: usize, comments: &dyn Comments) -> Layout {
         header_indents: Vec::new(),
         trial_tags: Vec::new(),
     };
-    solver.group(
-        &root,
-        State {
-            indent: 0,
-            column: 0,
-        },
-    );
+    let start = State {
+        indent: 0,
+        column: 0,
+    };
+    match doc {
+        Doc::Group(group) => solver.group(group, start),
+        other => solver.group(&Group::new(Indent::Const(0), vec![other.clone()]), start),
+    };
     Layout {
         actions: solver.actions,
         taken: solver.tags,

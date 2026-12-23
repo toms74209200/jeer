@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::builder::Unformatted;
 use super::input;
 use super::walk::Walk;
@@ -68,8 +70,7 @@ fn semicolon_range(source: &str, deletions: &[(usize, usize)], semicolon: usize)
     (start, end)
 }
 
-pub fn ast_cleanups(source: &str, unit: &Unit) -> String {
-    let tokens = unit.tokens();
+pub fn ast_cleanups(source: &str, unit: &Unit, tokens: &[Token]) -> String {
     let positions = |kinds: &[TokenKind]| -> Vec<usize> {
         tokens
             .iter()
@@ -123,15 +124,18 @@ pub fn reorder_modifiers(source: &str) -> Result<String, Unformatted> {
         offset: error.offset,
         message: error.kind.to_string(),
     })?;
-    Ok(in_jls_order(source, &lexed.tokens, &lexed.text))
+    let input = input::build(source, &lexed.tokens);
+    Ok(in_jls_order(source, &input, &lexed.text))
 }
 
-pub fn in_jls_order(source: &str, tokens: &[Token], decoded: &Translated) -> String {
-    let input = input::build(source, tokens);
+pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) -> String {
     let tokens: Vec<&input::Token> = input.tokens.iter().chain([&input.eof]).collect();
-    let text = |index: usize| {
+    let text = |index: usize| -> Cow<'_, str> {
         let tok = &tokens[index].tok;
-        decoded.decoded(tok.position, tok.position + tok.text.len())
+        match tok.text.contains('\\') {
+            true => Cow::Owned(decoded.decoded(tok.position, tok.position + tok.text.len())),
+            false => Cow::Borrowed(tok.text.as_str()),
+        }
     };
     let order = [
         "public",
@@ -151,9 +155,9 @@ pub fn in_jls_order(source: &str, tokens: &[Token], decoded: &Translated) -> Str
     ];
     let rank = |name: &str| order.iter().position(|modifier| *modifier == name);
     let modifier_at = |index: usize| -> (Option<(usize, usize, usize)>, usize) {
-        match (text(index).as_str(), index + 2 < tokens.len()) {
+        match (&*text(index), index + 2 < tokens.len()) {
             ("non", true) if text(index + 1) == "-" => {
-                let modifier = match text(index + 2).as_str() {
+                let modifier = match &*text(index + 2) {
                     "sealed" => rank("non-sealed").map(|rank| (rank, index, index + 2)),
                     _ => None,
                 };
@@ -294,7 +298,7 @@ mod tests {
         for (source, expected) in cases {
             let unit = parser::parse(source).ok();
 
-            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit, &unit.tokens()));
 
             assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
         }

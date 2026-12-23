@@ -277,7 +277,7 @@ mod tests {
         for (source, expected) in cases {
             let unit = parser::parse(source).ok();
 
-            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit, &unit.tokens()));
 
             assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
         }
@@ -346,7 +346,7 @@ mod tests {
         for (source, expected) in cases {
             let unit = parser::parse(source).ok();
 
-            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit, &unit.tokens()));
 
             assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
         }
@@ -583,7 +583,7 @@ mod tests {
         for (source, expected) in cases {
             let unit = parser::parse(source).ok();
 
-            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit, &unit.tokens()));
 
             assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
         }
@@ -598,7 +598,7 @@ mod tests {
         for (source, expected) in cases {
             let unit = parser::parse(source).ok();
 
-            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit, &unit.tokens()));
 
             assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
         }
@@ -626,7 +626,7 @@ mod tests {
         for (source, expected) in cases {
             let unit = parser::parse(source).ok();
 
-            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit, &unit.tokens()));
 
             assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
         }
@@ -664,7 +664,7 @@ mod tests {
         for (source, expected) in cases {
             let unit = parser::parse(source).ok();
 
-            let cleaned = unit.map(|unit| ast_cleanups(source, &unit));
+            let cleaned = unit.map(|unit| ast_cleanups(source, &unit, &unit.tokens()));
 
             assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
         }
