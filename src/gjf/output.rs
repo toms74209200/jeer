@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::doc::{BreakTag, Range, Sink, union};
 
@@ -39,9 +39,9 @@ impl BlankLine {
 pub struct Pending {
     input_line: usize,
     last: usize,
-    lines: Vec<String>,
+    text: String,
+    ends: Vec<usize>,
     ranges: Vec<Range>,
-    line: String,
     line_range: Range,
     spaces: String,
     newlines: usize,
@@ -50,7 +50,7 @@ pub struct Pending {
 #[derive(Debug, Default)]
 pub struct JavaOutput {
     pub input_lines: Vec<Option<(usize, usize)>>,
-    pub blank_lines: HashMap<usize, BlankLine>,
+    pub blank_lines: BTreeMap<usize, BlankLine>,
     pub taken: Vec<bool>,
     pub pending: Pending,
     pub eof: usize,
@@ -58,8 +58,28 @@ pub struct JavaOutput {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Lines {
-    pub lines: Vec<String>,
+    pub text: String,
+    ends: Vec<usize>,
     pub ranges: Vec<Range>,
+}
+
+impl Pending {
+    fn word(&mut self, word: &str, range: Range) {
+        if word.is_empty() {
+            return;
+        }
+        for _ in 0..std::mem::take(&mut self.newlines) {
+            if !self.text.is_empty() {
+                self.text.push('\n');
+                self.ends.push(self.text.len());
+                self.ranges.push(std::mem::take(&mut self.line_range));
+            }
+        }
+        self.text.push_str(&self.spaces);
+        self.spaces.clear();
+        self.text.push_str(word);
+        self.line_range = union(self.line_range, range);
+    }
 }
 
 impl Sink for JavaOutput {
@@ -87,36 +107,24 @@ impl Sink for JavaOutput {
             self.pending.newlines = self.pending.newlines.max(1);
             self.pending.spaces.clear();
         } else {
-            let mut chars = text.chars().peekable();
-            while let Some(c) = chars.next() {
-                match c {
-                    ' ' | '\t' => self.pending.spaces.push(c),
-                    '\r' | '\n' => {
-                        if c == '\r' && chars.peek() == Some(&'\n') {
-                            chars.next();
+            let pending = &mut self.pending;
+            let rest = text
+                .bytes()
+                .enumerate()
+                .filter(|(_, byte)| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+                .fold(0, |start, (at, byte)| {
+                    pending.word(&text[start..at], range);
+                    match byte {
+                        b' ' | b'\t' => pending.spaces.push(char::from(byte)),
+                        b'\n' if text[..at].ends_with('\r') => {}
+                        _ => {
+                            pending.spaces.clear();
+                            pending.newlines += 1;
                         }
-                        self.pending.spaces.clear();
-                        self.pending.newlines += 1;
                     }
-                    _ => {
-                        while self.pending.newlines > 0 {
-                            if !self.pending.lines.is_empty() || !self.pending.line.is_empty() {
-                                self.pending
-                                    .lines
-                                    .push(std::mem::take(&mut self.pending.line));
-                                self.pending
-                                    .ranges
-                                    .push(std::mem::take(&mut self.pending.line_range));
-                            }
-                            self.pending.newlines -= 1;
-                        }
-                        self.pending.line.push_str(&self.pending.spaces);
-                        self.pending.spaces.clear();
-                        self.pending.line.push(c);
-                        self.pending.line_range = union(self.pending.line_range, range);
-                    }
-                }
-            }
+                    at + 1
+                });
+            pending.word(&text[rest..], range);
         }
         if let Some((_, high)) = range {
             self.pending.last = high;
@@ -124,7 +132,7 @@ impl Sink for JavaOutput {
     }
 
     fn indent(&mut self, indent: usize) {
-        self.pending.spaces.push_str(&" ".repeat(indent));
+        self.pending.spaces.extend(std::iter::repeat_n(' ', indent));
     }
 }
 
@@ -133,22 +141,34 @@ impl From<JavaOutput> for Lines {
         let JavaOutput {
             pending:
                 Pending {
-                    lines,
+                    mut text,
+                    mut ends,
                     ranges,
-                    line,
                     line_range,
                     ..
                 },
             eof,
             ..
         } = output;
-        let (last_line, last_range) = match (line.chars().all(char::is_whitespace), line_range) {
-            (false, range) => (Some(line), Some(range)),
-            (true, Some(range)) => (None, Some(Some(range))),
-            (true, None) => (None, None),
+        let start = ends.last().copied().unwrap_or(0);
+        let last_range = match (text[start..].chars().all(char::is_whitespace), line_range) {
+            (false, range) => {
+                text.push('\n');
+                ends.push(text.len());
+                Some(range)
+            }
+            (true, Some(range)) => {
+                text.truncate(start);
+                Some(Some(range))
+            }
+            (true, None) => {
+                text.truncate(start);
+                None
+            }
         };
         Lines {
-            lines: lines.into_iter().chain(last_line).collect(),
+            text,
+            ends,
             ranges: ranges
                 .into_iter()
                 .chain(last_range)
@@ -161,8 +181,15 @@ impl From<JavaOutput> for Lines {
 impl Lines {
     pub fn holding(&self, k: usize) -> Option<(usize, usize)> {
         let holds = |range: &Range| range.is_some_and(|(low, high)| low <= Some(k) && k < high);
-        let reached = || self.ranges.iter().take(self.lines.len() + 1);
+        let reached = || self.ranges.iter().take(self.ends.len() + 1);
         Some((reached().position(holds)?, reached().rposition(holds)? + 1))
+    }
+
+    pub fn start(&self, line: usize) -> usize {
+        match line.checked_sub(1) {
+            None => 0,
+            Some(previous) => self.ends.get(previous).map_or(self.text.len(), |end| *end),
+        }
     }
 }
 
@@ -172,12 +199,13 @@ mod tests {
 
     #[test]
     fn when_append_with_text_newlines_and_indents_then_returns_lines_as_java_output_does() {
-        let cases: [(&[(&str, usize)], &str); 5] = [
-            (&[("a", 0), ("\n", 4), ("b", 0)], "a\n    b"),
-            (&[("a", 0), ("\n", 0), ("\n", 0), ("b", 0)], "a\nb"),
-            (&[("a  ", 0), ("\n", 0), ("b", 0)], "a\nb"),
-            (&[("\n", 0), ("a\n\nb", 0), ("  ", 0)], "a\n\nb"),
-            (&[("a\r\nb\rc\t", 0)], "a\nb\nc"),
+        let cases: [(&[(&str, usize)], &str); 6] = [
+            (&[("a", 0), ("\n", 4), ("b", 0)], "a\n    b\n"),
+            (&[("a", 0), ("\n", 0), ("\n", 0), ("b", 0)], "a\nb\n"),
+            (&[("a  ", 0), ("\n", 0), ("b", 0)], "a\nb\n"),
+            (&[("\n", 0), ("a\n\nb", 0), ("  ", 0)], "a\n\nb\n"),
+            (&[("a\r\nb\rc\t", 0)], "a\nb\nc\n"),
+            (&[("a b\tc", 0)], "a b\tc\n"),
         ];
         for (appends, expected) in cases {
             let mut sink = JavaOutput::default();
@@ -186,7 +214,7 @@ mod tests {
                 sink.indent(*indent);
             }
 
-            let lines = Lines::from(sink).lines.join("\n");
+            let lines = Lines::from(sink).text;
 
             assert_eq!(lines, expected, "{appends:?}");
         }
@@ -240,8 +268,9 @@ mod tests {
             output.append("\n", None);
             output.append("b", Some((Some(1), 2)));
 
-            let lines = Lines::from(output).lines;
-            assert_eq!(lines, expected, "{input_lines:?} {blank:?}");
+            let lines = Lines::from(output);
+            let written: Vec<&str> = lines.text.split_terminator('\n').collect();
+            assert_eq!(written, expected, "{input_lines:?} {blank:?}");
         }
     }
 
@@ -280,7 +309,8 @@ mod tests {
                 ],
                 3,
                 Lines {
-                    lines: vec!["ab".to_owned(), "c".to_owned()],
+                    text: "ab\nc\n".to_owned(),
+                    ends: vec![3, 5],
                     ranges: vec![Some((Some(0), 2)), Some((Some(2), 3)), Some((Some(3), 4))],
                 },
             ),
@@ -288,7 +318,8 @@ mod tests {
                 vec![("a", Some((Some(0), 1))), ("\n\n", None), ("b", None)],
                 2,
                 Lines {
-                    lines: vec!["a".to_owned(), String::new(), "b".to_owned()],
+                    text: "a\n\nb\n".to_owned(),
+                    ends: vec![2, 3, 5],
                     ranges: vec![Some((Some(0), 1)), None, None, Some((Some(2), 3))],
                 },
             ),
@@ -296,7 +327,8 @@ mod tests {
                 vec![("/* a\n b */", Some((Some(0), 1)))],
                 1,
                 Lines {
-                    lines: vec!["/* a".to_owned(), " b */".to_owned()],
+                    text: "/* a\n b */\n".to_owned(),
+                    ends: vec![5, 11],
                     ranges: vec![Some((Some(0), 1)), Some((Some(0), 1)), Some((Some(1), 2))],
                 },
             ),
@@ -304,7 +336,8 @@ mod tests {
                 vec![("a", Some((Some(0), 1))), ("\n", None), (" ", None)],
                 1,
                 Lines {
-                    lines: vec!["a".to_owned()],
+                    text: "a\n".to_owned(),
+                    ends: vec![2],
                     ranges: vec![Some((Some(0), 1)), Some((Some(1), 2))],
                 },
             ),
@@ -312,7 +345,8 @@ mod tests {
                 vec![("\u{c}", Some((None, 0))), ("\n", Some((None, 0)))],
                 0,
                 Lines {
-                    lines: Vec::new(),
+                    text: String::new(),
+                    ends: Vec::new(),
                     ranges: vec![Some((None, 0)), Some((Some(0), 1))],
                 },
             ),
@@ -325,7 +359,8 @@ mod tests {
                 ],
                 1,
                 Lines {
-                    lines: vec!["\u{c}".to_owned(), "\u{c}// x".to_owned()],
+                    text: "\u{c}\n\u{c}// x\n".to_owned(),
+                    ends: vec![2, 8],
                     ranges: vec![Some((None, 0)), Some((None, 1)), Some((Some(1), 2))],
                 },
             ),
@@ -349,7 +384,8 @@ mod tests {
     fn when_holding_with_each_place_of_an_index_then_returns_the_lines_gjf_maps_it_to() {
         let cases = [
             (
-                vec!["a", "b", "c"],
+                "a\nb\nc\n",
+                vec![2, 4, 6],
                 vec![
                     Some((Some(0), 1)),
                     Some((Some(1), 2)),
@@ -359,31 +395,54 @@ mod tests {
                 1,
                 Some((1, 3)),
             ),
-            (vec![], vec![Some((Some(0), 1))], 0, Some((0, 1))),
-            (vec![], vec![Some((None, 1))], 0, Some((0, 1))),
-            (vec![], vec![Some((None, 0)), Some((Some(0), 1))], 0, None),
+            ("", vec![], vec![Some((Some(0), 1))], 0, Some((0, 1))),
+            ("", vec![], vec![Some((None, 1))], 0, Some((0, 1))),
             (
-                vec!["a"],
+                "",
+                vec![],
+                vec![Some((None, 0)), Some((Some(0), 1))],
+                0,
+                None,
+            ),
+            (
+                "a\n",
+                vec![2],
                 vec![Some((Some(0), 1)), Some((None, 0)), Some((Some(1), 2))],
                 1,
                 None,
             ),
             (
-                vec!["a", ""],
+                "a\n\n",
+                vec![2, 3],
                 vec![Some((Some(0), 1)), None, Some((Some(1), 2))],
                 1,
                 Some((2, 3)),
             ),
         ];
-        for (lines, ranges, k, expected) in cases {
+        for (text, ends, ranges, k, expected) in cases {
             let lines = Lines {
-                lines: lines.into_iter().map(str::to_owned).collect(),
+                text: text.to_owned(),
+                ends,
                 ranges,
             };
 
             let held = lines.holding(k);
 
             assert_eq!(held, expected, "{lines:?} {k}");
+        }
+    }
+
+    #[test]
+    fn when_start_with_each_place_of_a_line_then_returns_where_its_text_starts() {
+        let cases = [(0, 0), (1, 2), (2, 5), (3, 5)];
+        for (line, expected) in cases {
+            let mut output = JavaOutput::default();
+            output.append("a\nbc", None);
+            let lines = Lines::from(output);
+
+            let start = lines.start(line);
+
+            assert_eq!(start, expected, "{line}");
         }
     }
 }

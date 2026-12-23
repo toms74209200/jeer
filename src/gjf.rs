@@ -4278,7 +4278,7 @@ mod tests {
         let parsed = Parsed::try_from(input.to_owned()).unwrap();
 
         let formatted = format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens))
-            .map(|formatted| formatted.lines.lines.join("\n") + "\n");
+            .map(|formatted| formatted.lines.text);
 
         assert_eq!(formatted, Ok(input.to_owned()));
     }

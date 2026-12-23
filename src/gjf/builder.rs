@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::doc::{Break, BreakMode, BreakTag, Choice, Doc, Group, HeaderMark, HugPoint, Indent};
 use super::input::{CommentKind, Input, Tok, TokKind, Token};
@@ -59,7 +59,7 @@ pub type Region = (usize, usize);
 
 pub struct Document<'a> {
     pub doc: Group<'a>,
-    pub blank_lines: HashMap<usize, BlankLine>,
+    pub blank_lines: BTreeMap<usize, BlankLine>,
     pub regions: Vec<Region>,
 }
 
@@ -106,7 +106,7 @@ pub struct Builder<'a> {
     pub(super) next: usize,
     tags: usize,
     points: usize,
-    blank_lines: HashMap<usize, BlankLine>,
+    blank_lines: BTreeMap<usize, BlankLine>,
     pub(super) input_position: usize,
     boundary: Option<usize>,
     regions: Vec<Region>,
@@ -120,7 +120,7 @@ impl<'a> From<&'a Input<'a>> for Builder<'a> {
             next: 0,
             tags: 0,
             points: 0,
-            blank_lines: HashMap::new(),
+            blank_lines: BTreeMap::new(),
             input_position: 0,
             boundary: None,
             regions: Vec::new(),
@@ -735,7 +735,7 @@ mod tests {
                         eof: input.eof.index,
                     };
                     layout.replay(&mut output);
-                    Lines::from(output).lines.join("\n") + "\n"
+                    Lines::from(output).text
                 },
             );
             assert_eq!(rendered, Ok(expected.to_owned()), "{source:?}");

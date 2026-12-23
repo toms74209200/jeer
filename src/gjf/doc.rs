@@ -1224,7 +1224,7 @@ mod tests {
 
             solve(&doc, max_width, &|t: &str, _, _, _| t.to_owned()).replay(&mut sink);
 
-            assert_eq!(Lines::from(sink).lines.join("\n"), expected, "{name}");
+            assert_eq!(Lines::from(sink).text, format!("{expected}\n"), "{name}");
         }
     }
 
@@ -1283,10 +1283,7 @@ mod tests {
         })
         .replay(&mut sink);
 
-        assert_eq!(
-            Lines::from(sink).lines,
-            ["f(/*x*/@2", "    a_long_argument)"]
-        );
+        assert_eq!(Lines::from(sink).text, "f(/*x*/@2\n    a_long_argument)\n");
     }
 
     #[test]
