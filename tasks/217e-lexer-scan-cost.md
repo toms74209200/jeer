@@ -2,14 +2,15 @@
 
 Bounded context: `lexer` (`src/lexer/scan.rs`, `src/lexer/unicode_escapes.rs`, `src/lexer/identifier.rs`).
 
-Scanning is about 9% of the instructions:
-- `unicode_escapes::translate` decodes a source without any escape into three vectors, one character at a time
+Scanning is about 15% of the instructions, and decoding the text of the tokens 1% to 4% more:
+- `unicode_escapes::translate` decodes a source without any escape into three vectors, one character at a time, and the scan then reads characters of four bytes with an offset of eight bytes each
 - `identifier::class` searches two tables for each character, ASCII too
 - `scan` makes a `String` of each word and compares it with 54 keywords in turn, and a symbol with 50 others
+- `Translated::decoded` searches the offsets twice for each token and collects its characters into a `String`
 
-Measured with a short way for ASCII: 5.5%, 7.8% and 5.5%, and 3% to 4% less time; 75 instructions per byte of a scan remain. Scanning the bytes directly, guessed: 4% more on the p99 file.
+Measured: `lexer::scan` with what it calls is 15.6%, 15.5% and 14.9%, which is 309, 463 and 560 instructions for each byte of the file, and `Translated::decoded` 3.9%, 1.3% and 2.3%. A throwaway prototype with a short way for ASCII left 75 instructions per byte of a scan.
 
-Numbers are instructions (callgrind) at master 3c3081ab, for the p50, p90 and p99 file of `scripts/benchmark.sh` (18.1M, 206.3M, 604.9M cold) and for every 50th dev corpus file by size (7474M). "Measured" means a throwaway prototype whose output matched the oracle on the whole dev corpus; "guessed" means read off the profile.
+Numbers are instructions (callgrind) at master 8ca3fece, for the files that were the p50, p90 and p99 file of `scripts/benchmark.sh` at 3c3081ab (9.4M, 152.0M, 387.1M cold).
 
 ## Done when
 - `scripts/benchmark.sh` reports fewer instructions than the merge-base in the cold and hook samples and no regression in any other row; the pull request gives the wall times beside the counts
