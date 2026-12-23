@@ -735,7 +735,7 @@ mod tests {
                         eof: input.eof.index,
                     };
                     layout.replay(&mut output);
-                    Lines::from(output).lines.join("\n") + "\n"
+                    Lines::from(output).text
                 },
             );
             assert_eq!(rendered, Ok(expected.to_owned()), "{source:?}");

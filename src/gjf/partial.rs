@@ -46,7 +46,7 @@ impl Formatted<'_> {
             }
             merged
         });
-        let lines = &self.lines.lines;
+        let lines = &self.lines;
         let no_line = |endpoint: &str| Located {
             line_column: None,
             message: format!(
@@ -76,22 +76,13 @@ impl Formatted<'_> {
                     (None, _) => return Some(Err(no_line("lowerEndpoint"))),
                     (Some(_), None) => return Some(Err(no_line("upperEndpoint"))),
                 };
-                let blank_before = lines
-                    .iter()
-                    .take(first_line)
-                    .rev()
+                let blank_before = lines.text[..lines.start(first_line)]
+                    .rsplit_terminator('\n')
                     .take_while(|line| line.is_empty())
                     .count();
-                let written: String = lines
-                    .iter()
-                    .enumerate()
-                    .take(last_line)
-                    .skip(first_line - blank_before)
-                    .map(|(index, line)| match index {
-                        0 => line.clone(),
-                        _ => format!("\n{line}"),
-                    })
-                    .collect();
+                let to = lines.start(last_line).saturating_sub(1);
+                let from = lines.start(first_line - blank_before).saturating_sub(1);
+                let written = &lines.text[from.min(to)..to];
                 let ended = match end_index + 1 == self.input.eof.index {
                     true => text.len(),
                     false => end.position + end.text.len(),
@@ -99,9 +90,8 @@ impl Formatted<'_> {
                 let rest = &text[ended..];
                 let spaces = rest.len() - rest.trim_start_matches(char::is_whitespace).len();
                 let newline = rest[..spaces].rfind('\n');
-                let blank_after = lines
-                    .iter()
-                    .skip(last_line)
+                let blank_after = lines.text[lines.start(last_line)..]
+                    .split_terminator('\n')
                     .take_while(|line| line.chars().all(char::is_whitespace))
                     .count();
                 let separator = match newline {
@@ -110,7 +100,7 @@ impl Formatted<'_> {
                 };
                 Some(Ok((
                     (replace_from, ended + newline.unwrap_or(spaces)),
-                    written + separator + &"\n".repeat(blank_after),
+                    [written, separator, &"\n".repeat(blank_after)].concat(),
                 )))
             })
             .collect()
