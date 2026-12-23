@@ -379,7 +379,7 @@ fn converging(steps: Vec<Box<dyn TextStep>>) -> impl Fn(&str) -> Result<String, 
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Profile {
     Whitespace,
     ImportOrder,
@@ -413,7 +413,7 @@ impl std::str::FromStr for Profile {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpotlessStep {
     TrimTrailingWhitespace,
     EndWithNewline,
@@ -440,13 +440,13 @@ impl SpotlessStep {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fence {
     Unfenced,
     ToggleOffOn,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spotless {
     pub fence: Fence,
     pub steps: Vec<SpotlessStep>,
