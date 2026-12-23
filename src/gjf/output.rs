@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::doc::{BreakTag, Range, Sink, union};
 
@@ -50,7 +50,7 @@ pub struct Pending {
 #[derive(Debug, Default)]
 pub struct JavaOutput {
     pub input_lines: Vec<Option<(usize, usize)>>,
-    pub blank_lines: HashMap<usize, BlankLine>,
+    pub blank_lines: BTreeMap<usize, BlankLine>,
     pub taken: Vec<bool>,
     pub pending: Pending,
     pub eof: usize,
