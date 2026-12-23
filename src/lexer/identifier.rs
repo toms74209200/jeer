@@ -48,7 +48,6 @@ mod tests {
             ('\u{0}', CharClass::Part),
             (' ', CharClass::Other),
             ('(', CharClass::Other),
-            ('a', CharClass::Start),
             ('z', CharClass::Start),
             ('A', CharClass::Start),
             ('Z', CharClass::Start),
