@@ -117,7 +117,11 @@ impl Writer<'_> {
         }
         self.flush_whitespace();
         let need_whitespace = self.requested == Requested::Whitespace;
-        let length = token.value.encode_utf16().count().cast_signed();
+        let length = match token.value.is_ascii() {
+            true => token.value.len(),
+            false => token.value.encode_utf16().count(),
+        }
+        .cast_signed();
         let space = isize::from(need_whitespace);
         if !self.at_start_of_line && length + space > self.remaining_on_line {
             self.newline();
