@@ -108,9 +108,7 @@ impl TokenKind {
             | TokenKind::Eof => TokenClass::Significant,
         }
     }
-}
 
-impl TokenKind {
     pub fn word(text: &str) -> TokenKind {
         match text {
             "abstract" => TokenKind::Keyword(Keyword::Abstract),
