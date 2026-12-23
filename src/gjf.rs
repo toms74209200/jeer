@@ -259,16 +259,19 @@ fn format(parsed: Parsed) -> Result<Stepped, Refused> {
 }
 
 fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>, Unformatted> {
-    let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = input
+    let documented: Vec<(&str, String)> = input
         .tokens
         .iter()
         .chain([&input.eof])
         .flat_map(|token| token.before.iter().chain(&token.after))
         .filter(|tok| matches!(tok.kind, TokKind::Comment(CommentKind::Doc, _)))
-        .filter_map(|tok| {
-            let text = javadoc::text::classic_comment_text(tok.text);
-            javadoc::lexer::lex(&text, javadoc::lexer::Flavor::Classic)
-                .map(|tokens| (tok.text, tokens))
+        .map(|tok| (tok.text, javadoc::text::classic_comment_text(tok.text)))
+        .collect();
+    let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = documented
+        .iter()
+        .filter_map(|(comment, text)| {
+            javadoc::lexer::lex(text, javadoc::lexer::Flavor::Classic)
+                .map(|tokens| (*comment, tokens))
         })
         .collect();
     let mut visitor = Visitor {

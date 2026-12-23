@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     BeginJavadoc,
@@ -43,19 +45,31 @@ pub enum Kind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Token {
+pub struct Token<'a> {
     pub kind: Kind,
-    pub value: String,
+    pub value: Cow<'a, str>,
 }
 
-impl From<(Kind, &str)> for Token {
-    fn from((kind, value): (Kind, &str)) -> Self {
+impl<'a> From<(Kind, &'a str)> for Token<'a> {
+    fn from((kind, value): (Kind, &'a str)) -> Self {
         Token {
             kind,
-            value: value.to_owned(),
+            value: Cow::Borrowed(value),
         }
     }
 }
+
+impl From<(Kind, String)> for Token<'_> {
+    fn from((kind, value): (Kind, String)) -> Self {
+        Token {
+            kind,
+            value: Cow::Owned(value),
+        }
+    }
+}
+
+const APPENDED: for<'a> fn(Cow<'a, str>, Cow<'a, str>) -> Cow<'a, str> =
+    |whole, piece| Cow::Owned(whole.into_owned() + &piece);
 
 const WORD: fn(char) -> bool = |c| c.is_ascii_alphanumeric() || c == '_';
 
@@ -128,23 +142,23 @@ fn tag(rest: &str, opening: &str, names: &[&str]) -> Option<usize> {
 }
 
 struct State<'a> {
-    tokens: Vec<Token>,
+    tokens: Vec<Token<'a>>,
     stack: Vec<Context>,
     since_newline: bool,
     flavor: Flavor<'a>,
 }
 
-impl State<'_> {
+impl<'a> State<'a> {
     fn insert(&mut self, text: &str, position: usize) -> Option<usize> {
-        let tokens = match self.flavor {
-            Flavor::Classic => &[][..],
+        let tokens: &'a [Token<'static>] = match self.flavor {
+            Flavor::Classic => &[],
             Flavor::Markdown(positions) => &positions[position],
         };
         let consumed = tokens.iter().try_fold(0, |consumed, token| {
             let (kind, value) = match token.kind {
                 Kind::MarkdownCodeSpanStart => {
                     self.stack.push(Context::MarkdownCode);
-                    (Kind::Literal, token.value.as_str())
+                    (Kind::Literal, token.value.as_ref())
                 }
                 Kind::MarkdownCodeSpanEnd => {
                     let open = self
@@ -152,11 +166,11 @@ impl State<'_> {
                         .iter()
                         .rposition(|open| *open == Context::MarkdownCode);
                     self.stack.truncate(open.unwrap_or(self.stack.len()));
-                    (Kind::Literal, token.value.as_str())
+                    (Kind::Literal, token.value.as_ref())
                 }
                 Kind::MarkdownBlockQuoteOpen => {
                     self.stack.push(Context::BlockQuote);
-                    (token.kind, token.value.as_str())
+                    (token.kind, token.value.as_ref())
                 }
                 Kind::MarkdownBlockQuoteClose => {
                     let open = self
@@ -164,7 +178,7 @@ impl State<'_> {
                         .iter()
                         .rposition(|open| *open == Context::BlockQuote);
                     self.stack.truncate(open.unwrap_or(self.stack.len()));
-                    (token.kind, token.value.as_str())
+                    (token.kind, token.value.as_ref())
                 }
                 Kind::FenceStart | Kind::FenceLiteral | Kind::FenceEnd => (token.kind, ""),
                 Kind::BeginJavadoc
@@ -199,12 +213,9 @@ impl State<'_> {
                 | Kind::BlockQuoteMarker
                 | Kind::MarkdownFencedCodeBlock
                 | Kind::MarkdownTable
-                | Kind::Literal => (token.kind, token.value.as_str()),
+                | Kind::Literal => (token.kind, token.value.as_ref()),
             };
-            self.tokens.push(Token {
-                kind,
-                value: token.value.clone(),
-            });
+            self.tokens.push(Token::from((kind, token.value.as_ref())));
             text[position + consumed..]
                 .starts_with(value)
                 .then_some(consumed + value.len())
@@ -384,7 +395,7 @@ impl State<'_> {
     }
 }
 
-pub fn lex(text: &str, flavor: Flavor) -> Option<Vec<Token>> {
+pub fn lex<'a>(text: &'a str, flavor: Flavor<'a>) -> Option<Vec<Token<'a>>> {
     let (begin, end) = match flavor {
         Flavor::Classic => ("/**", "*/"),
         Flavor::Markdown(_) => ("///", ""),
@@ -419,17 +430,17 @@ pub fn lex(text: &str, flavor: Flavor) -> Option<Vec<Token>> {
     Some(deindent_pre_code(linked))
 }
 
-type Tokens = std::iter::Peekable<std::vec::IntoIter<Token>>;
+type Tokens<'a> = std::iter::Peekable<std::vec::IntoIter<Token<'a>>>;
 
-fn literal_run(tokens: &mut Tokens) -> (String, String) {
-    let mut accumulated = String::new();
+fn literal_run<'a>(first: Cow<'a, str>, tokens: &mut Tokens<'a>) -> (Cow<'a, str>, Cow<'a, str>) {
+    let mut accumulated = first;
     loop {
         let literals = std::iter::from_fn(|| tokens.next_if(|next| next.kind == Kind::Literal));
-        accumulated.extend(literals.map(|literal| literal.value));
-        let seen: String =
-            std::iter::from_fn(|| tokens.next_if(|next| next.kind == Kind::Whitespace))
-                .map(|whitespace| whitespace.value)
-                .collect();
+        literals.for_each(|literal| accumulated.to_mut().push_str(&literal.value));
+        let seen = std::iter::from_fn(|| tokens.next_if(|next| next.kind == Kind::Whitespace))
+            .map(|whitespace| whitespace.value)
+            .reduce(APPENDED)
+            .unwrap_or_default();
         let peeked = tokens.peek().filter(|next| next.kind == Kind::Literal);
         let at_sign = peeked.is_some_and(|next| next.value.starts_with('@'));
         let hyphenated = accumulated
@@ -443,10 +454,14 @@ fn literal_run(tokens: &mut Tokens) -> (String, String) {
             });
         match (at_sign, joined) {
             (true, _) => {
-                accumulated.push(' ');
-                accumulated.extend(tokens.next().map(|next| next.value));
+                accumulated.to_mut().push(' ');
+                accumulated
+                    .to_mut()
+                    .extend(tokens.next().map(|next| next.value));
             }
-            (false, true) => accumulated.extend(tokens.next().map(|next| next.value)),
+            (false, true) => accumulated
+                .to_mut()
+                .extend(tokens.next().map(|next| next.value)),
             (false, false) => return (accumulated, seen),
         }
     }
@@ -455,21 +470,30 @@ fn literal_run(tokens: &mut Tokens) -> (String, String) {
 fn join_literals(input: Vec<Token>) -> Vec<Token> {
     let mut tokens = input.into_iter().peekable();
     let mut output: Vec<Token> = Vec::new();
-    while let Some(next) = tokens.peek() {
+    while let Some(next) = tokens.next() {
         match next.kind {
             Kind::Literal => {
-                let (literal, seen) = literal_run(&mut tokens);
-                output.push(Token::from((Kind::Literal, literal.as_str())));
+                let (literal, seen) = literal_run(next.value, &mut tokens);
+                output.push(Token {
+                    kind: Kind::Literal,
+                    value: literal,
+                });
                 if !seen.is_empty() {
-                    output.push(Token::from((Kind::Whitespace, seen.as_str())));
+                    output.push(Token {
+                        kind: Kind::Whitespace,
+                        value: seen,
+                    });
                 }
             }
             Kind::Whitespace => {
-                let whitespace: String =
+                let whitespace =
                     std::iter::from_fn(|| tokens.next_if(|next| next.kind == Kind::Whitespace))
                         .map(|whitespace| whitespace.value)
-                        .collect();
-                output.push(Token::from((Kind::Whitespace, whitespace.as_str())));
+                        .fold(next.value, APPENDED);
+                output.push(Token {
+                    kind: Kind::Whitespace,
+                    value: whitespace,
+                });
             }
             Kind::BeginJavadoc
             | Kind::EndJavadoc
@@ -508,7 +532,7 @@ fn join_literals(input: Vec<Token>) -> Vec<Token> {
             | Kind::FenceLiteral
             | Kind::FenceEnd
             | Kind::MarkdownTable
-            | Kind::ForcedNewline => output.extend(tokens.next()),
+            | Kind::ForcedNewline => output.push(next),
         }
     }
     output
@@ -550,11 +574,10 @@ fn optionalize_after_links(input: Vec<Token>) -> Vec<Token> {
         let whitespace = link
             .then(|| tokens.next_if(|after| after.kind == Kind::Whitespace))
             .flatten();
-        output.extend(
-            whitespace.map(|whitespace| {
-                Token::from((Kind::OptionalLineBreak, whitespace.value.as_str()))
-            }),
-        );
+        output.extend(whitespace.map(|whitespace| Token {
+            kind: Kind::OptionalLineBreak,
+            ..whitespace
+        }));
     }
     output
 }
@@ -590,8 +613,9 @@ fn deindent_pre_code(input: Vec<Token>) -> Vec<Token> {
     output
 }
 
-fn deindent_block(head: &Token, rest: &[Token]) -> Vec<Token> {
-    let opening = Token::from((Kind::Literal, head.value.trim_matches(|c: char| c <= ' ')));
+fn deindent_block<'a>(head: &Token<'a>, rest: &[Token<'a>]) -> Vec<Token<'a>> {
+    let trimmed = head.value.trim_matches(|c: char| c <= ' ');
+    let opening = Token::from((Kind::Literal, trimmed.to_owned()));
     let first = rest
         .iter()
         .position(|token| token.kind != Kind::ForcedNewline)
@@ -603,12 +627,12 @@ fn deindent_block(head: &Token, rest: &[Token]) -> Vec<Token> {
     let body = &rest[first..last];
     let (tail, init) = body.split_last().unwrap_or((head, &[]));
     let brace = tail.kind == Kind::Literal && tail.value.ends_with('}');
-    let saved: Vec<Token> = match (brace, tail.value.len() > 1) {
+    let saved: Vec<Token<'a>> = match (brace, tail.value.len() > 1) {
         (true, true) => init
             .iter()
             .cloned()
             .chain([
-                Token::from((Kind::Literal, &tail.value[..tail.value.len() - 1])),
+                Token::from((Kind::Literal, tail.value[..tail.value.len() - 1].to_owned())),
                 Token::from((Kind::ForcedNewline, "")),
             ])
             .collect(),
@@ -622,10 +646,9 @@ fn deindent_block(head: &Token, rest: &[Token]) -> Vec<Token> {
         .min()
         .unwrap_or(0);
     let shifted = saved.into_iter().map(|token| match token.kind {
-        Kind::Literal if trim > 0 && token.value.len() > trim => Token {
-            value: token.value[trim..].to_owned(),
-            ..token
-        },
+        Kind::Literal if trim > 0 && token.value.len() > trim => {
+            Token::from((Kind::Literal, token.value[trim..].to_owned()))
+        }
         _ => token,
     });
     let closing = match brace {

@@ -3,12 +3,12 @@ use super::lexer::{Kind, Token};
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Positions(HashMap<usize, Vec<Token>>);
+pub struct Positions(HashMap<usize, Vec<Token<'static>>>);
 
 impl std::ops::Index<usize> for Positions {
-    type Output = [Token];
+    type Output = [Token<'static>];
 
-    fn index(&self, position: usize) -> &[Token] {
+    fn index(&self, position: usize) -> &[Token<'static>] {
         self.0.get(&position).map_or(&[], Vec::as_slice)
     }
 }
@@ -534,7 +534,7 @@ fn link(text: &str, from: usize) -> Option<usize> {
     Some(text.len() - rest.len())
 }
 
-fn inlines(text: &str, from: usize, brackets: Vec<Bracket>) -> Vec<(usize, Token)> {
+fn inlines(text: &str, from: usize, brackets: Vec<Bracket>) -> Vec<(usize, Token<'static>)> {
     let Some(start) = text[from..]
         .find(['`', '\\', '[', ']', '!', '<'])
         .map(|offset| from + offset)
@@ -591,8 +591,14 @@ fn inlines(text: &str, from: usize, brackets: Vec<Bracket>) -> Vec<(usize, Token
             let ticks = &text[start..start + run];
             match closing(text, start + run, run) {
                 Some(end) => [
-                    (start, Token::from((Kind::MarkdownCodeSpanStart, ticks))),
-                    (end, Token::from((Kind::MarkdownCodeSpanEnd, ticks))),
+                    (
+                        start,
+                        Token::from((Kind::MarkdownCodeSpanStart, ticks.to_owned())),
+                    ),
+                    (
+                        end,
+                        Token::from((Kind::MarkdownCodeSpanEnd, ticks.to_owned())),
+                    ),
                 ]
                 .into_iter()
                 .chain(inlines(text, end + run, brackets))
@@ -687,7 +693,7 @@ struct Parser<'a> {
     replaced: &'a [usize],
     infos: Vec<String>,
     open: Vec<Open>,
-    events: Vec<(usize, Token)>,
+    events: Vec<(usize, Token<'static>)>,
     line: &'a str,
     offset: usize,
     cursor: Cursor,
@@ -760,7 +766,8 @@ impl<'a> Parser<'a> {
                 }
                 Block::Table { .. } => Some(Token::from((
                     Kind::MarkdownTable,
-                    &self.input[ORIGINAL(self.replaced, start)..ORIGINAL(self.replaced, end)],
+                    self.input[ORIGINAL(self.replaced, start)..ORIGINAL(self.replaced, end)]
+                        .to_owned(),
                 ))),
                 Block::Document
                 | Block::List { .. }
@@ -805,30 +812,19 @@ impl<'a> Parser<'a> {
                             at,
                             Token::from((
                                 Kind::MarkdownFencedCodeBlock,
-                                &self.input
-                                    [ORIGINAL(self.replaced, at)..ORIGINAL(self.replaced, end)],
+                                self.input
+                                    [ORIGINAL(self.replaced, at)..ORIGINAL(self.replaced, end)]
+                                    .to_owned(),
                             )),
                         ),
                         (
                             at,
-                            Token {
-                                kind: Kind::FenceStart,
-                                value: fence(length) + unescaped,
-                            },
+                            Token::from((Kind::FenceStart, fence(length) + unescaped)),
                         ),
+                        (at, Token::from((Kind::FenceLiteral, literal))),
                         (
                             at,
-                            Token {
-                                kind: Kind::FenceLiteral,
-                                value: literal,
-                            },
-                        ),
-                        (
-                            at,
-                            Token {
-                                kind: Kind::FenceEnd,
-                                value: fence(closing.unwrap_or(length)),
-                            },
+                            Token::from((Kind::FenceEnd, fence(closing.unwrap_or(length)))),
                         ),
                     ]
                 }
@@ -915,7 +911,10 @@ impl<'a> Parser<'a> {
                         let length = 1 + usize::from(text[at + 1..].starts_with(' '));
                         (
                             at,
-                            Token::from((Kind::MarkdownBlockQuoteOpen, &text[at..at + length])),
+                            Token::from((
+                                Kind::MarkdownBlockQuoteOpen,
+                                text[at..at + length].to_owned(),
+                            )),
                         )
                     }));
                     None
@@ -935,7 +934,8 @@ impl<'a> Parser<'a> {
                     let space = after
                         .filter(|c| WHITESPACE.contains(c))
                         .map_or(0, char::len_utf8);
-                    let token = Token::from((Kind::ListItemOpen, &rest[..marker + space]));
+                    let token =
+                        Token::from((Kind::ListItemOpen, rest[..marker + space].to_owned()));
                     match (marker, after.is_none() || space > 0) {
                         (0, _) | (_, false) => {
                             return Err(Stop::Refused(Refused::UnverifiedMarker));
@@ -1786,7 +1786,7 @@ mod tests {
     #[test]
     fn when_parse_with_code_spans_then_returns_their_start_and_end_positions() {
         let open = |kind: Kind| Token::from((kind, ""));
-        let tick = |kind: Kind, ticks: &str| Token::from((kind, ticks));
+        let tick = |kind: Kind, ticks: &'static str| Token::from((kind, ticks));
         let cases = [
             (
                 "a `b` c",
@@ -1888,7 +1888,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_lists_then_returns_their_list_and_item_positions() {
-        let token = |kind: Kind, value: &str| Token::from((kind, value));
+        let token = |kind: Kind, value: &'static str| Token::from((kind, value));
         let cases = [
             (
                 "- a",
@@ -1945,7 +1945,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_block_quotes_then_returns_their_open_and_close_positions() {
-        let token = |kind: Kind, value: &str| Token::from((kind, value));
+        let token = |kind: Kind, value: &'static str| Token::from((kind, value));
         let cases = [
             (
                 "> a",
@@ -1979,7 +1979,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_fenced_code_block_then_returns_its_parts_at_its_start() {
-        let token = |kind: Kind, value: &str| Token::from((kind, value));
+        let token = |kind: Kind, value: &'static str| Token::from((kind, value));
         let cases = [
             (
                 "```a\\_b\nx\n````",
@@ -2040,7 +2040,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_table_then_returns_its_text_at_its_start() {
-        let token = |kind: Kind, value: &str| Token::from((kind, value));
+        let token = |kind: Kind, value: &'static str| Token::from((kind, value));
         let cases = [
             (
                 "| a |\n|---|",
@@ -2218,7 +2218,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_null_character_then_returns_positions_in_the_original_text() {
-        let token = |kind: Kind, value: &str| Token::from((kind, value));
+        let token = |kind: Kind, value: &'static str| Token::from((kind, value));
         let cases = [
             (
                 "a\0`b`",
@@ -2368,7 +2368,7 @@ mod tests {
 
             let positions = parse(&text);
 
-            let token = |kind: Kind, value: &str| Token::from((kind, value));
+            let token = |kind: Kind, value: &str| Token::from((kind, value.to_owned()));
             let expected = Positions(
                 [(
                     0,
