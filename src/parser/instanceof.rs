@@ -328,16 +328,16 @@ impl Grammar for TypeTestTarget {
             committed: true,
         };
         let crash = |ty: &TestedType, crashed: Option<&Crashed>, rest: Input<'a>| {
-            let printed = String::from(Tree(ty, rest.scan.text));
+            let printed = String::from(Tree(ty, &rest.scan.scanned.text));
             let printed = match crashed {
                 None => printed,
                 Some(Crashed::Innermost(tail)) => {
-                    String::from(Tailed(printed, &tail.innermost(), rest.scan.text))
+                    String::from(Tailed(printed, &tail.innermost(), &rest.scan.scanned.text))
                 }
                 Some(Crashed::Continued(tail, continued)) => String::from(Continuing(
-                    String::from(Tailed(printed, tail, rest.scan.text)),
+                    String::from(Tailed(printed, tail, &rest.scan.scanned.text)),
                     continued,
-                    rest.scan.text,
+                    &rest.scan.scanned.text,
                 )),
             };
             Failure {

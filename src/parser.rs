@@ -76,13 +76,7 @@ struct Scanned {
 
 #[derive(Clone, Copy)]
 struct Scan<'a> {
-    source: &'a str,
-    text: &'a Translated,
-    tokens: &'a [Token],
-    significant: &'a [usize],
-    lexemes: &'a [Lexeme],
-    closing: &'a [Option<usize>],
-    severed: &'a RefCell<Vec<Severed>>,
+    scanned: &'a Scanned,
     pushback: grammar::PushBack,
     pushed: Option<usize>,
 }
@@ -105,32 +99,30 @@ struct Split(Vec<Token>);
 
 impl Scan<'_> {
     fn split(&self, last: Option<usize>) -> Split {
-        let log = self.severed.borrow();
+        let log = self.scanned.severed.borrow();
         let severed: Vec<&Severed> = std::iter::successors(last, |&at| log[at].earlier)
             .map(|at| &log[at])
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
             .collect();
-        let raw = |cut: &&Severed| self.significant[cut.piece.at];
-        Split(
-            self.tokens
-                .iter()
-                .enumerate()
-                .flat_map(|(index, token)| {
-                    let start = severed.partition_point(|cut| raw(cut) < index);
-                    let end = severed.partition_point(|cut| raw(cut) <= index);
-                    match &severed[start..end] {
-                        [] => vec![*token],
-                        cuts @ [.., last] => cuts
-                            .iter()
-                            .map(|cut| cut.piece.token)
-                            .chain([last.rest])
-                            .collect(),
-                    }
-                })
-                .collect(),
-        )
+        let raw = |cut: &&Severed| self.scanned.significant[cut.piece.at];
+        let tokens = &self.scanned.tokens;
+        let (mut split, kept) = severed
+            .chunk_by(|earlier, later| earlier.piece.at == later.piece.at)
+            .filter_map(<[&Severed]>::split_last)
+            .fold(
+                (Vec::with_capacity(tokens.len() + severed.len()), 0),
+                |(mut split, kept), (last, earlier)| {
+                    let at = raw(last);
+                    split.extend_from_slice(&tokens[kept..at]);
+                    split.extend(earlier.iter().map(|cut| cut.piece.token));
+                    split.extend([last.piece.token, last.rest]);
+                    (split, at + 1)
+                },
+            );
+        split.extend_from_slice(&tokens[kept..]);
+        Split(split)
     }
 }
 
@@ -177,13 +169,7 @@ impl<'a> From<&'a Scanned> for Parser<'a> {
     fn from(scanned: &'a Scanned) -> Self {
         Parser {
             scan: Scan {
-                source: &scanned.source,
-                text: &scanned.text,
-                tokens: &scanned.tokens,
-                significant: &scanned.significant,
-                lexemes: &scanned.lexemes,
-                closing: &scanned.closing,
-                severed: &scanned.severed,
+                scanned,
                 pushback: grammar::PushBack::Refused,
                 pushed: None,
             },
@@ -248,9 +234,10 @@ impl Parser<'_> {
             (0, Some(rest)) => Some(rest),
             _ => self
                 .scan
+                .scanned
                 .significant
                 .get(self.pos + n)
-                .map(|&i| self.scan.tokens[i]),
+                .map(|&i| self.scan.scanned.tokens[i]),
         }
     }
 
@@ -263,7 +250,7 @@ impl Parser<'_> {
 
     fn text(&self, n: usize) -> &str {
         match self.token(n) {
-            Some(token) => &self.scan.source[token.start..token.end],
+            Some(token) => &self.scan.scanned.source[token.start..token.end],
             None => "",
         }
     }

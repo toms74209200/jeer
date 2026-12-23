@@ -395,7 +395,7 @@ impl Grammar for NameTerm {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Named> {
         let ((name, Qualident { segments, end }), rest) = Seq(Name, Qualify(self.0)).run(input)?;
         if let ("yield", true, Some(End::Call(_))) = (
-            &input.scan.source[name.token.start..name.token.end],
+            &input.scan.scanned.source[name.token.start..name.token.end],
             segments.is_empty(),
             &end,
         ) {
