@@ -2,6 +2,8 @@
 
 Bounded context: `gjf` (`src/gjf/visitor.rs`, `src/gjf/visitor/`). Depends on task 217.
 
+It comes after task 217p. Its effect on the dev corpus is about 0.3% of the instructions.
+
 `scripts/benchmark.sh` asks for at most 1.25 times the instructions per byte (input and output) when the input grows four times, as n log n would take. Three shapes take more:
 
 | shape | n | instructions per byte |

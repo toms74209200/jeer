@@ -1,12 +1,16 @@
 # Scan a file with fewer instructions
 
-Bounded context: `lexer` (`src/lexer/scan.rs`, `src/lexer/unicode_escapes.rs`, `src/lexer/identifier.rs`). Depends on tasks 217a and 217b.
+Bounded context: `lexer` (`src/lexer/scan.rs`, `src/lexer/unicode_escapes.rs`, `src/lexer/identifier.rs`).
 
-`scripts/benchmark.sh` asks for a cold single file under 50.0M instructions (10 ms) and a post-edit hook under 100.0M (20 ms). At p90 of every 50th dev corpus file by size they take 274M and 447M, at p99 1079M and 1620M. Tasks 217a and 217b take the copies of the parser and the repeated reading away; the scanning that remains counts for every file.
+Scanning is about 9% of the instructions:
+- `unicode_escapes::translate` decodes a source without any escape into three vectors, one character at a time
+- `identifier::class` searches two tables for each character, ASCII too
+- `scan` makes a `String` of each word and compares it with 54 keywords in turn, and a symbol with 50 others
 
-`lexer::scan` is 14.5% of the instructions of the sample, callees included, and 20.5% for `Process.java` of the JDK, the p90 file, which is mostly comments. There `unicode_escapes::translate` is 11.7%: it decodes the source one character at a time into three vectors, for a source without any escape too. By their own code, `unicode_escapes::translate` is 4.8% of the sample, `scan::next_token` 4.1% and `identifier::class` 3.5%.
+Measured with a short way for ASCII: 5.5%, 7.8% and 5.5%, and 3% to 4% less time; 75 instructions per byte of a scan remain. Scanning the bytes directly, guessed: 4% more on the p99 file.
+
+Numbers are instructions (callgrind) at master 3c3081ab, for the p50, p90 and p99 file of `scripts/benchmark.sh` (18.1M, 206.3M, 604.9M cold) and for every 50th dev corpus file by size (7474M). "Measured" means a throwaway prototype whose output matched the oracle on the whole dev corpus; "guessed" means read off the profile.
 
 ## Done when
-- `scripts/benchmark.sh` reports `pass` for the cold single file and the post-edit hook at p50, p90 and p99, or, if this context cannot give that alone, a new task holds the measured numbers and the profile of what remains, in its own bounded context
-- It reports no regression in any other row
-- The dev corpus still matches every file
+- `scripts/benchmark.sh` reports fewer instructions than the merge-base in the cold and hook samples and no regression in any other row; the pull request gives the wall times beside the counts
+- The dev corpus still matches every file, and every fixture passes, those of rejected files with their messages included
