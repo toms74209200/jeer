@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::lexer;
 use crate::lexer::token::{Token, TokenKind};
 
@@ -31,17 +33,16 @@ pub enum HeaderMark {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Break {
     pub mode: BreakMode,
-    pub flat: String,
+    pub flat: &'static str,
     pub plus_indent: Indent,
     pub tag: Option<BreakTag>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Group {
+pub struct Group<'s> {
     plus_indent: Indent,
-    docs: Vec<Doc>,
+    docs: Vec<Doc<'s>>,
     width: usize,
-    flat: String,
     range: Range,
 }
 
@@ -58,29 +59,30 @@ pub(super) fn union(a: Range, b: Range) -> Range {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
-    pub preferred: Group,
+pub struct Choice<'s> {
+    pub hugged_plus_indent: Indent,
     pub prefix_width: usize,
-    pub fallback: Group,
+    pub fallback: Group<'s>,
     pub fallback_if_flat_on_next_line: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Doc {
-    Text(String, Range),
+pub enum Doc<'s> {
+    Text(&'s str, Range),
     Lines(Vec<String>, Range),
     Comment {
-        text: String,
+        text: &'s str,
         position: usize,
-        flat: String,
+        flat: Cow<'s, str>,
         width: usize,
         range: Range,
     },
     Space,
     Header(HeaderMark),
     Break(Break),
-    Group(Group),
-    Choice(Box<Choice>),
+    Group(Group<'s>),
+    Arguments(Group<'s>),
+    Choice(Box<Choice<'s>>),
     Marker(HugPoint),
 }
 
@@ -108,6 +110,29 @@ fn total_width(docs: &[Doc]) -> usize {
         }
     }
     width
+}
+
+fn append_flat(docs: &[Doc], flat: &mut String) {
+    for doc in docs {
+        match doc {
+            Doc::Text(text, _) => flat.push_str(text),
+            Doc::Comment { flat: text, .. } => flat.push_str(text),
+            Doc::Break(separator) => flat.push_str(separator.flat),
+            Doc::Group(group) | Doc::Arguments(group) => append_flat(&group.docs, flat),
+            Doc::Choice(choice) => append_flat(&choice.fallback.docs, flat),
+            Doc::Space => flat.push(' '),
+            Doc::Lines(..) | Doc::Header(_) | Doc::Marker(_) => {}
+        }
+    }
+}
+
+fn width_before(mut widths: impl Iterator<Item = (Option<usize>, usize)>) -> Option<usize> {
+    let found = widths.try_fold(0, |width, (before, own)| match (before, width + own) {
+        (Some(before), _) => Err(Some((width + before).min(MAX_LINE_WIDTH))),
+        (None, after) if after >= MAX_LINE_WIDTH => Err(None),
+        (None, after) => Ok(after),
+    });
+    found.err().flatten()
 }
 
 fn first_break(text: &str) -> Option<usize> {
@@ -160,42 +185,46 @@ impl Break {
     }
 }
 
-impl Group {
-    pub fn width_before(&self, marker: HugPoint) -> Option<usize> {
-        let found = self.docs.iter().try_fold(0, |width, doc| {
-            match (doc.width_before(marker), width + doc.width()) {
-                (Some(before), _) => Err(Some((width + before).min(MAX_LINE_WIDTH))),
-                (None, after) if after >= MAX_LINE_WIDTH => Err(None),
-                (None, after) => Ok(after),
-            }
+impl<'s> Group<'s> {
+    pub fn hugged_width_before(&self, marker: HugPoint) -> Option<usize> {
+        let hugged = self.docs.iter().flat_map(|doc| match doc {
+            Doc::Arguments(arguments) => arguments.docs.as_slice(),
+            other => std::slice::from_ref(other),
         });
-        found.err().flatten()
+        let widths = hugged.map(|doc| match doc {
+            Doc::Break(Break {
+                mode: BreakMode::Forced,
+                ..
+            }) => None,
+            Doc::Break(separator) => Some((None, Doc::Text(separator.flat, None).width())),
+            other => Some((other.width_before(marker), other.width())),
+        });
+        let widths: Option<Vec<(Option<usize>, usize)>> = widths.collect();
+        width_before(widths?.into_iter())
     }
 
-    pub fn new(plus_indent: Indent, docs: Vec<Doc>) -> Group {
+    pub fn new(plus_indent: Indent, docs: Vec<Doc<'s>>) -> Group<'s> {
         let width = total_width(&docs);
-        let flat: String = docs.iter().map(Doc::flat).collect();
         let range = docs.iter().map(Doc::range).fold(None, union);
         Group {
             plus_indent,
             docs,
             width,
-            flat,
             range,
         }
     }
 }
 
-impl Doc {
-    pub fn comment(text: &str, position: usize, range: Range) -> Doc {
+impl<'s> Doc<'s> {
+    pub fn comment(text: &'s str, position: usize, range: Range) -> Doc<'s> {
         let parameter = parameter_comment(text);
         let flat = match (
             text.starts_with("//") && !text.starts_with("// "),
             parameter,
         ) {
-            (true, _) => format!("// {}", &text[2..]),
-            (false, Some(reformatted)) => reformatted,
-            (false, None) => text.to_owned(),
+            (true, _) => Cow::Owned(format!("// {}", &text[2..])),
+            (false, Some(reformatted)) => Cow::Owned(reformatted),
+            (false, None) => Cow::Borrowed(text),
         };
         let width = match (
             text.starts_with("//") || text.starts_with("/*"),
@@ -206,7 +235,7 @@ impl Doc {
             (_, None) => flat.chars().map(char::len_utf16).sum(),
         };
         Doc::Comment {
-            text: text.to_owned(),
+            text,
             position,
             flat,
             width,
@@ -217,8 +246,16 @@ impl Doc {
     pub fn width_before(&self, marker: HugPoint) -> Option<usize> {
         match self {
             Doc::Marker(point) if *point == marker => Some(0),
-            Doc::Group(group) => group.width_before(marker),
-            Doc::Choice(choice) => choice.fallback.width_before(marker),
+            Doc::Group(group) | Doc::Arguments(group) => width_before(
+                group
+                    .docs
+                    .iter()
+                    .map(|doc| (doc.width_before(marker), doc.width())),
+            ),
+            Doc::Choice(choice) => {
+                let docs = choice.fallback.docs.iter();
+                width_before(docs.map(|doc| (doc.width_before(marker), doc.width())))
+            }
             Doc::Marker(_)
             | Doc::Text(..)
             | Doc::Lines(..)
@@ -232,7 +269,7 @@ impl Doc {
     pub fn range(&self) -> Range {
         match self {
             Doc::Text(_, range) | Doc::Lines(_, range) | Doc::Comment { range, .. } => *range,
-            Doc::Group(group) => group.range,
+            Doc::Group(group) | Doc::Arguments(group) => group.range,
             Doc::Choice(choice) => choice.fallback.range,
             Doc::Space | Doc::Header(_) | Doc::Break(_) | Doc::Marker(_) => None,
         }
@@ -249,25 +286,17 @@ impl Doc {
             Doc::Space => 1,
             Doc::Header(_) | Doc::Marker(_) => 0,
             Doc::Break(separator) => separator.width(),
-            Doc::Group(group) => group.width,
+            Doc::Group(group) | Doc::Arguments(group) => group.width,
             Doc::Choice(choice) => choice.fallback.width,
-        }
-    }
-
-    pub fn flat(&self) -> &str {
-        match self {
-            Doc::Text(flat, _) | Doc::Comment { flat, .. } => flat,
-            Doc::Break(Break { flat, .. }) | Doc::Group(Group { flat, .. }) => flat,
-            Doc::Choice(choice) => &choice.fallback.flat,
-            Doc::Space => " ",
-            Doc::Lines(..) | Doc::Header(_) | Doc::Marker(_) => "",
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Action {
-    Append(String, Range),
+enum Action<'d> {
+    Flat(&'d Group<'d>),
+    Borrowed(&'d str, Range),
+    Owned(String, Range),
     Newline(usize),
     IndentTo(usize),
 }
@@ -289,10 +318,10 @@ enum Trial {
     Fit(usize),
 }
 
-struct Solver<'a> {
+struct Solver<'a, 'd> {
     max_width: usize,
     comments: &'a dyn Comments,
-    actions: Vec<Action>,
+    actions: Vec<Action<'d>>,
     tags: Vec<bool>,
     first_line_ended: bool,
     first_line_end_column: usize,
@@ -313,11 +342,10 @@ impl Indent {
     }
 }
 
-impl Solver<'_> {
-    fn group(&mut self, group: &Group, state: State) -> State {
+impl<'d> Solver<'_, 'd> {
+    fn group(&mut self, group: &'d Group<'d>, state: State) -> State {
         if state.column + group.width <= self.max_width {
-            self.actions
-                .push(Action::Append(group.flat.clone(), group.range));
+            self.actions.push(Action::Flat(group));
             return State {
                 column: state.column + group.width,
                 ..state
@@ -328,7 +356,7 @@ impl Solver<'_> {
             indent,
             column: state.column,
         };
-        let mut before: Option<&Break> = None;
+        let mut before: Option<&'d Break> = None;
         let mut previous_fits = true;
         let mut start = 0;
         for (index, doc) in group.docs.iter().enumerate() {
@@ -356,8 +384,8 @@ impl Solver<'_> {
 
     fn segment(
         &mut self,
-        before: Option<&Break>,
-        segment: &[Doc],
+        before: Option<&'d Break>,
+        segment: &'d [Doc<'d>],
         previous_fits: bool,
         mut state: State,
     ) -> (State, bool) {
@@ -384,7 +412,7 @@ impl Solver<'_> {
         (state, fits)
     }
 
-    fn break_op(&mut self, separator: &Break, taken: bool, state: State) -> State {
+    fn break_op(&mut self, separator: &'d Break, taken: bool, state: State) -> State {
         if let Some(tag) = separator.tag {
             if self.tags.len() <= tag.0 {
                 self.tags.resize(tag.0 + 1, false);
@@ -403,7 +431,7 @@ impl Solver<'_> {
                     .max(0)
                     .unsigned_abs() as usize;
                 self.line_indent = indent;
-                self.actions.push(Action::Newline(1));
+                self.actions.push(Action::Borrowed("\n", None));
                 self.actions.push(Action::IndentTo(indent));
                 State {
                     column: indent,
@@ -411,8 +439,7 @@ impl Solver<'_> {
                 }
             }
             false => {
-                self.actions
-                    .push(Action::Append(separator.flat.clone(), None));
+                self.actions.push(Action::Borrowed(separator.flat, None));
                 State {
                     column: state.column + separator.width(),
                     ..state
@@ -421,21 +448,27 @@ impl Solver<'_> {
         }
     }
 
-    fn leaf(&mut self, doc: &Doc, state: State) -> State {
+    fn text(&mut self, text: &'d str, range: Range, state: State) -> State {
+        let width = match first_break(text) {
+            Some(second_line) => {
+                let _ = self.end_line(state.column + second_line);
+                MAX_LINE_WIDTH
+            }
+            None => text.chars().map(char::len_utf16).sum(),
+        };
+        self.actions.push(Action::Borrowed(text, range));
+        State {
+            column: state.column + width,
+            ..state
+        }
+    }
+
+    fn leaf(&mut self, doc: &'d Doc<'d>, state: State) -> State {
         match doc {
             Doc::Marker(_) => state,
-            Doc::Group(group) => self.group(group, state),
+            Doc::Group(group) | Doc::Arguments(group) => self.group(group, state),
             Doc::Choice(choice) => self.choice(choice, state),
-            Doc::Text(text, range) => {
-                if let Some(second_line) = first_break(text) {
-                    let _ = self.end_line(state.column + second_line);
-                }
-                self.actions.push(Action::Append(text.clone(), *range));
-                State {
-                    column: state.column + doc.width(),
-                    ..state
-                }
-            }
+            Doc::Text(text, range) => self.text(text, *range, state),
             Doc::Lines(lines, range) => {
                 let first = lines.first().map_or("", String::as_str);
                 let first_width = first.chars().map(char::len_utf16).sum::<usize>();
@@ -443,7 +476,7 @@ impl Solver<'_> {
                     return state;
                 }
                 let indent = self.line_indent;
-                self.actions.push(Action::Append(first.to_owned(), *range));
+                self.actions.push(Action::Borrowed(first, *range));
                 let mut newlines = 0;
                 for line in lines.iter().skip(1) {
                     newlines += 1;
@@ -455,7 +488,7 @@ impl Solver<'_> {
                     if indent > 0 {
                         self.actions.push(Action::IndentTo(indent));
                     }
-                    self.actions.push(Action::Append(line.clone(), *range));
+                    self.actions.push(Action::Borrowed(line, *range));
                 }
                 if newlines > 0 {
                     self.actions.push(Action::Newline(newlines));
@@ -466,7 +499,7 @@ impl Solver<'_> {
                 }
             }
             Doc::Space => {
-                self.actions.push(Action::Append(" ".to_owned(), None));
+                self.actions.push(Action::Borrowed(" ", None));
                 State {
                     column: state.column + 1,
                     ..state
@@ -495,20 +528,43 @@ impl Solver<'_> {
                 }
                 let last_line = rewritten.rsplit(['\n', '\r']).next().unwrap_or_default();
                 let column = state.column + last_line.chars().map(char::len_utf16).sum::<usize>();
-                self.actions.push(Action::Append(rewritten, *range));
+                self.actions.push(Action::Owned(rewritten, *range));
                 State { column, ..state }
             }
             Doc::Break(_) => state,
         }
     }
 
-    fn choice(&mut self, choice: &Choice, state: State) -> State {
+    fn hugged(&mut self, choice: &'d Choice<'d>, state: State) -> State {
+        let start = State {
+            indent: state.indent + choice.hugged_plus_indent.eval(&self.tags),
+            column: state.column,
+        };
+        let mut hugged = choice.fallback.docs.iter().flat_map(|doc| match doc {
+            Doc::Arguments(arguments) => arguments.docs.as_slice(),
+            other => std::slice::from_ref(other),
+        });
+        let laid = hugged.try_fold(start, |inner, doc| {
+            let next = match doc {
+                Doc::Break(separator) => self.text(separator.flat, None, inner),
+                other => self.leaf(other, inner),
+            };
+            match self.first_line_ended {
+                true => Err(next),
+                false => Ok(next),
+            }
+        });
+        let (Ok(end) | Err(end)) = laid;
+        State {
+            column: end.column,
+            ..state
+        }
+    }
+
+    fn choice(&mut self, choice: &'d Choice<'d>, state: State) -> State {
         let width = choice.fallback.width;
         if state.column + width <= self.max_width {
-            self.actions.push(Action::Append(
-                choice.fallback.flat.clone(),
-                choice.fallback.range,
-            ));
+            self.actions.push(Action::Flat(&choice.fallback));
             return State {
                 column: state.column + width,
                 ..state
@@ -539,7 +595,7 @@ impl Solver<'_> {
         let prefix_end = state.column + choice.prefix_width;
         let on_header_line = self.header_indents.last() == Some(&self.line_indent);
         if prefix_end <= self.max_width && !on_header_line {
-            let trial = self.first_line_end(&choice.preferred, preferred_state);
+            let trial = self.first_line_end(choice, preferred_state);
             let (Trial::LineEnded(column) | Trial::Fit(column)) = trial;
             if prefix_end <= column && column <= self.max_width {
                 if let Trial::LineEnded(_) = trial
@@ -547,7 +603,7 @@ impl Solver<'_> {
                 {
                     return state;
                 }
-                let end = self.group(&choice.preferred, preferred_state);
+                let end = self.hugged(choice, preferred_state);
                 return State {
                     column: end.column,
                     ..state
@@ -557,12 +613,12 @@ impl Solver<'_> {
         self.group(&choice.fallback, state)
     }
 
-    fn first_line_end(&mut self, group: &Group, state: State) -> Trial {
+    fn first_line_end(&mut self, choice: &'d Choice<'d>, state: State) -> Trial {
         let mark = self.actions.len();
         let line_indent = self.line_indent;
         let header_indents = self.header_indents.clone();
         self.trial_tags.push(Vec::new());
-        let end = self.group(group, state);
+        let end = self.hugged(choice, state);
         let trial = match self.first_line_ended {
             true => Trial::LineEnded(self.first_line_end_column),
             false => Trial::Fit(end.column),
@@ -589,16 +645,22 @@ impl Solver<'_> {
     }
 }
 
-pub struct Layout {
-    actions: Vec<Action>,
+pub struct Layout<'d> {
+    actions: Vec<Action<'d>>,
     pub taken: Vec<bool>,
 }
 
-impl Layout {
+impl Layout<'_> {
     pub fn replay(self, sink: &mut dyn Sink) {
         for action in self.actions {
             match action {
-                Action::Append(text, range) => sink.append(&text, range),
+                Action::Flat(group) => {
+                    let mut flat = String::with_capacity(group.width);
+                    append_flat(&group.docs, &mut flat);
+                    sink.append(&flat, group.range)
+                }
+                Action::Borrowed(text, range) => sink.append(text, range),
+                Action::Owned(text, range) => sink.append(&text, range),
                 Action::Newline(count) => sink.append(&"\n".repeat(count), None),
                 Action::IndentTo(spaces) => sink.indent(spaces),
             }
@@ -606,7 +668,7 @@ impl Layout {
     }
 }
 
-pub fn solve(doc: &Doc, max_width: usize, comments: &dyn Comments) -> Layout {
+pub fn solve<'d>(doc: &'d Group<'d>, max_width: usize, comments: &dyn Comments) -> Layout<'d> {
     let mut solver = Solver {
         max_width,
         comments,
@@ -622,10 +684,7 @@ pub fn solve(doc: &Doc, max_width: usize, comments: &dyn Comments) -> Layout {
         indent: 0,
         column: 0,
     };
-    match doc {
-        Doc::Group(group) => solver.group(group, start),
-        other => solver.group(&Group::new(Indent::Const(0), vec![other.clone()]), start),
-    };
+    solver.group(doc, start);
     Layout {
         actions: solver.actions,
         taken: solver.tags,
@@ -639,18 +698,18 @@ mod tests {
 
     #[test]
     fn when_format_with_layout_cases_then_returns_what_gjf_layout_solver_returns() {
-        let text = |s: &str| Doc::Text(s.to_owned(), None);
-        let brk = |mode: BreakMode, flat: &str, indent: i32| {
+        let text = |s: &'static str| Doc::Text(s, None);
+        let brk = |mode: BreakMode, flat: &'static str, indent: i32| {
             Doc::Break(Break {
                 mode,
-                flat: flat.to_owned(),
+                flat,
                 plus_indent: Indent::Const(indent),
                 tag: None,
             })
         };
-        let group = |indent: i32, docs: Vec<Doc>| Group::new(Indent::Const(indent), docs);
+        let group = |indent: i32, docs: Vec<Doc<'static>>| Group::new(Indent::Const(indent), docs);
         let modes = |mode: BreakMode| {
-            Doc::Group(group(
+            group(
                 0,
                 vec![
                     text("aaa"),
@@ -659,24 +718,24 @@ mod tests {
                     brk(mode, " ", 4),
                     text("ccc"),
                 ],
-            ))
+            )
         };
         let tagged = || {
             let tag = BreakTag(0);
-            Doc::Group(group(
+            group(
                 0,
                 vec![
                     text("first"),
                     Doc::Break(Break {
                         mode: BreakMode::Unified,
-                        flat: " ".to_owned(),
+                        flat: " ",
                         plus_indent: Indent::Const(4),
                         tag: Some(tag),
                     }),
                     text("second"),
                     Doc::Break(Break {
                         mode: BreakMode::Unified,
-                        flat: " ".to_owned(),
+                        flat: " ",
                         plus_indent: Indent::If(
                             tag,
                             Box::new(Indent::Const(8)),
@@ -686,7 +745,7 @@ mod tests {
                     }),
                     text("third"),
                 ],
-            ))
+            )
         };
         let body = || {
             group(
@@ -701,45 +760,47 @@ mod tests {
             )
         };
         let hug = || {
-            Doc::Choice(Box::new(Choice {
-                preferred: group(
-                    0,
-                    vec![text("call(x ->"), Doc::Space, Doc::Group(body()), text(")")],
-                ),
+            let choice = Doc::Choice(Box::new(Choice {
+                hugged_plus_indent: Indent::Const(0),
                 prefix_width: 9,
                 fallback: group(
                     0,
                     vec![
                         text("call("),
                         brk(BreakMode::Unified, "", 4),
-                        Doc::Group(group(0, vec![text("x ->"), Doc::Space, Doc::Group(body())])),
+                        Doc::Group(group(
+                            0,
+                            vec![
+                                text("x ->"),
+                                Doc::Marker(HugPoint(1)),
+                                Doc::Space,
+                                Doc::Group(body()),
+                            ],
+                        )),
                         text(")"),
                     ],
                 ),
                 fallback_if_flat_on_next_line: false,
-            }))
+            }));
+            group(0, vec![choice])
         };
         let next_line = || {
-            Doc::Choice(Box::new(Choice {
-                preferred: group(
-                    0,
-                    vec![
-                        text("f(x ->"),
-                        brk(BreakMode::Unified, " ", 4),
-                        text("g(x))"),
-                    ],
-                ),
+            let choice = Doc::Choice(Box::new(Choice {
+                hugged_plus_indent: Indent::Const(0),
                 prefix_width: 6,
                 fallback: group(
                     0,
                     vec![
                         text("f("),
                         brk(BreakMode::Unified, "", 4),
-                        text("x -> g(x))"),
+                        text("x ->"),
+                        Doc::Marker(HugPoint(1)),
+                        text(" g(x))"),
                     ],
                 ),
                 fallback_if_flat_on_next_line: true,
-            }))
+            }));
+            group(0, vec![choice])
         };
         let hugged = || {
             group(
@@ -753,21 +814,13 @@ mod tests {
                 ],
             )
         };
-        let header = Doc::Group(group(
+        let header = group(
             0,
             vec![
                 Doc::Header(HeaderMark::Start),
                 text("if ("),
                 Doc::Choice(Box::new(Choice {
-                    preferred: group(
-                        0,
-                        vec![
-                            text("run(() ->"),
-                            Doc::Space,
-                            Doc::Group(hugged()),
-                            text(")"),
-                        ],
-                    ),
+                    hugged_plus_indent: Indent::Const(0),
                     prefix_width: 9,
                     fallback: group(
                         0,
@@ -776,7 +829,12 @@ mod tests {
                             brk(BreakMode::Unified, "", 4),
                             Doc::Group(group(
                                 0,
-                                vec![text("() ->"), Doc::Space, Doc::Group(hugged())],
+                                vec![
+                                    text("() ->"),
+                                    Doc::Marker(HugPoint(1)),
+                                    Doc::Space,
+                                    Doc::Group(hugged()),
+                                ],
                             )),
                             text(")"),
                         ],
@@ -787,8 +845,8 @@ mod tests {
                 Doc::Header(HeaderMark::End),
                 text(" {}"),
             ],
-        ));
-        let lines = Doc::Group(group(
+        );
+        let lines = group(
             2,
             vec![
                 text("s ="),
@@ -804,27 +862,25 @@ mod tests {
                     None,
                 ),
             ],
-        ));
-        let fallback_next_line = Doc::Choice(Box::new(Choice {
-            preferred: group(
-                0,
-                vec![
-                    text("callSomething(x ->"),
-                    brk(BreakMode::Unified, " ", 4),
-                    text("gg(xx))"),
-                ],
-            ),
-            prefix_width: 18,
-            fallback: group(
-                0,
-                vec![
-                    text("callSomething("),
-                    brk(BreakMode::Unified, "", 4),
-                    text("x -> gg(xx))"),
-                ],
-            ),
-            fallback_if_flat_on_next_line: true,
-        }));
+        );
+        let fallback_next_line = group(
+            0,
+            vec![Doc::Choice(Box::new(Choice {
+                hugged_plus_indent: Indent::Const(0),
+                prefix_width: 18,
+                fallback: group(
+                    0,
+                    vec![
+                        text("callSomething("),
+                        brk(BreakMode::Unified, "", 4),
+                        text("x ->"),
+                        Doc::Marker(HugPoint(1)),
+                        text(" gg(xx))"),
+                    ],
+                ),
+                fallback_if_flat_on_next_line: true,
+            }))],
+        );
         let nested_choice = || {
             let tag = BreakTag(0);
             let inner = || {
@@ -839,61 +895,53 @@ mod tests {
                     ],
                 )
             };
-            let outer_body = || {
-                group(
-                    0,
-                    vec![
-                        text("{"),
-                        Doc::Break(Break {
-                            mode: BreakMode::Unified,
-                            flat: String::new(),
-                            plus_indent: Indent::Const(2),
-                            tag: Some(tag),
-                        }),
-                        Doc::Choice(Box::new(Choice {
-                            preferred: group(
-                                0,
-                                vec![text("g(y ->"), Doc::Space, Doc::Group(inner()), text(")")],
-                            ),
-                            prefix_width: 6,
-                            fallback: group(
-                                0,
-                                vec![
-                                    text("g("),
-                                    brk(BreakMode::Unified, "", 4),
-                                    Doc::Group(group(
-                                        0,
-                                        vec![text("y ->"), Doc::Space, Doc::Group(inner())],
-                                    )),
-                                    text(")"),
-                                ],
-                            ),
-                            fallback_if_flat_on_next_line: false,
-                        })),
-                        Doc::Break(Break {
-                            mode: BreakMode::Unified,
-                            flat: String::new(),
-                            plus_indent: Indent::If(
-                                tag,
-                                Box::new(Indent::Const(0)),
-                                Box::new(Indent::Const(6)),
-                            ),
-                            tag: None,
-                        }),
-                        text("}"),
-                    ],
-                )
-            };
-            Doc::Choice(Box::new(Choice {
-                preferred: group(
-                    0,
-                    vec![
-                        text("f(x ->"),
-                        Doc::Space,
-                        Doc::Group(outer_body()),
-                        text(")"),
-                    ],
-                ),
+            let outer_body = group(
+                0,
+                vec![
+                    text("{"),
+                    Doc::Break(Break {
+                        mode: BreakMode::Unified,
+                        flat: "",
+                        plus_indent: Indent::Const(2),
+                        tag: Some(tag),
+                    }),
+                    Doc::Choice(Box::new(Choice {
+                        hugged_plus_indent: Indent::Const(0),
+                        prefix_width: 6,
+                        fallback: group(
+                            0,
+                            vec![
+                                text("g("),
+                                brk(BreakMode::Unified, "", 4),
+                                Doc::Group(group(
+                                    0,
+                                    vec![
+                                        text("y ->"),
+                                        Doc::Marker(HugPoint(1)),
+                                        Doc::Space,
+                                        Doc::Group(inner()),
+                                    ],
+                                )),
+                                text(")"),
+                            ],
+                        ),
+                        fallback_if_flat_on_next_line: false,
+                    })),
+                    Doc::Break(Break {
+                        mode: BreakMode::Unified,
+                        flat: "",
+                        plus_indent: Indent::If(
+                            tag,
+                            Box::new(Indent::Const(0)),
+                            Box::new(Indent::Const(6)),
+                        ),
+                        tag: None,
+                    }),
+                    text("}"),
+                ],
+            );
+            let choice = Doc::Choice(Box::new(Choice {
+                hugged_plus_indent: Indent::Const(0),
                 prefix_width: 6,
                 fallback: group(
                     0,
@@ -902,14 +950,85 @@ mod tests {
                         brk(BreakMode::Unified, "", 4),
                         Doc::Group(group(
                             0,
-                            vec![text("x ->"), Doc::Space, Doc::Group(outer_body())],
+                            vec![
+                                text("x ->"),
+                                Doc::Marker(HugPoint(2)),
+                                Doc::Space,
+                                Doc::Group(outer_body),
+                            ],
                         )),
                         text(")"),
                     ],
                 ),
                 fallback_if_flat_on_next_line: false,
-            }))
+            }));
+            group(0, vec![choice])
         };
+        let hugged_arguments = || {
+            let choice = Doc::Choice(Box::new(Choice {
+                hugged_plus_indent: Indent::Const(2),
+                prefix_width: 9,
+                fallback: group(
+                    4,
+                    vec![
+                        text("call"),
+                        Doc::Arguments(group(
+                            0,
+                            vec![
+                                text("("),
+                                brk(BreakMode::Unified, "", 4),
+                                Doc::Group(group(
+                                    0,
+                                    vec![
+                                        text("x ->"),
+                                        Doc::Marker(HugPoint(1)),
+                                        Doc::Space,
+                                        Doc::Group(body()),
+                                    ],
+                                )),
+                                brk(BreakMode::Unified, " ", 0),
+                                text(")"),
+                            ],
+                        )),
+                    ],
+                ),
+                fallback_if_flat_on_next_line: false,
+            }));
+            group(0, vec![choice])
+        };
+        let flat = group(
+            0,
+            vec![
+                text("a"),
+                Doc::Space,
+                Doc::Group(group(
+                    0,
+                    vec![text("b"), brk(BreakMode::Unified, ", ", 4), text("c")],
+                )),
+                Doc::Header(HeaderMark::Start),
+                Doc::Choice(Box::new(Choice {
+                    hugged_plus_indent: Indent::Const(0),
+                    prefix_width: 2,
+                    fallback: group(
+                        0,
+                        vec![
+                            text("d"),
+                            Doc::Arguments(group(
+                                0,
+                                vec![
+                                    text("("),
+                                    Doc::Marker(HugPoint(1)),
+                                    brk(BreakMode::Fill, "-", 0),
+                                    text(")"),
+                                ],
+                            )),
+                        ],
+                    ),
+                    fallback_if_flat_on_next_line: true,
+                })),
+                Doc::Header(HeaderMark::End),
+            ],
+        );
         let cases = [
             (
                 "modes/UNIFIED/20",
@@ -944,7 +1063,7 @@ mod tests {
             ),
             (
                 "previous-too-wide",
-                Doc::Group(group(
+                group(
                     0,
                     vec![
                         text("a"),
@@ -953,13 +1072,13 @@ mod tests {
                         brk(BreakMode::Fill, " ", 2),
                         text("c"),
                     ],
-                )),
+                ),
                 10,
                 "a\n  bbbbbbbbbbbb\n  c",
             ),
             (
                 "nested",
-                Doc::Group(group(
+                group(
                     2,
                     vec![
                         text("return"),
@@ -971,7 +1090,7 @@ mod tests {
                         Doc::Space,
                         text("+ y;"),
                     ],
-                )),
+                ),
                 12,
                 "return\n      f(x) + y;",
             ),
@@ -1019,7 +1138,7 @@ mod tests {
             ),
             (
                 "multiline-text",
-                Doc::Group(group(
+                group(
                     0,
                     vec![
                         text("x"),
@@ -1028,10 +1147,77 @@ mod tests {
                         Doc::Space,
                         text("y"),
                     ],
-                )),
+                ),
                 40,
                 "x /* a\n b */ y",
             ),
+            (
+                "hugged-arguments/40",
+                hugged_arguments(),
+                40,
+                "call(x -> {\n    work();\n  } )",
+            ),
+            (
+                "hugged-arguments/14",
+                hugged_arguments(),
+                14,
+                "call(x -> {\n    work();\n  } )",
+            ),
+            (
+                "hugged-arguments/10",
+                hugged_arguments(),
+                10,
+                "call(\n        x -> {\n      work();\n    }\n    )",
+            ),
+            (
+                "hugged-first-line",
+                group(
+                    0,
+                    vec![Doc::Choice(Box::new(Choice {
+                        hugged_plus_indent: Indent::Const(0),
+                        prefix_width: 6,
+                        fallback: group(
+                            0,
+                            vec![
+                                text("f("),
+                                brk(BreakMode::Unified, "", 4),
+                                Doc::Group(group(
+                                    0,
+                                    vec![
+                                        text("x ->"),
+                                        Doc::Marker(HugPoint(1)),
+                                        Doc::Space,
+                                        Doc::Group(body()),
+                                    ],
+                                )),
+                                text(","),
+                                text("/* a\n b */"),
+                                text(")"),
+                            ],
+                        ),
+                        fallback_if_flat_on_next_line: false,
+                    }))],
+                ),
+                12,
+                "f(x -> {\n  work();\n},/* a\n b */)",
+            ),
+            (
+                "multiline-text-column",
+                group(
+                    0,
+                    vec![
+                        text("/* a\n b */"),
+                        Doc::Space,
+                        Doc::Group(group(
+                            0,
+                            vec![text("c"), brk(BreakMode::Unified, " ", 4), text("d")],
+                        )),
+                    ],
+                ),
+                40,
+                "/* a\n b */ c\n    d",
+            ),
+            ("flat", flat, 40, "a b, cd(-)"),
         ];
         for (name, doc, max_width, expected) in cases {
             let mut sink = JavaOutput::default();
@@ -1060,29 +1246,36 @@ mod tests {
             ("\n", "\n", MAX_LINE_WIDTH),
             (" \u{c}", " \u{c}", 2),
         ];
-        for (text, flat, width) in cases {
+        for (text, expected, width) in cases {
             let comment = Doc::comment(text, 0, None);
+            let mut flat = String::new();
 
-            assert_eq!((comment.flat(), comment.width()), (flat, width), "{text:?}");
+            append_flat(std::slice::from_ref(&comment), &mut flat);
+
+            assert_eq!(
+                (flat.as_str(), comment.width()),
+                (expected, width),
+                "{text:?}"
+            );
         }
     }
 
     #[test]
     fn when_format_with_comments_then_returns_them_rewritten_at_their_column() {
-        let doc = Doc::Group(Group::new(
+        let doc = Group::new(
             Indent::Const(0),
             vec![
-                Doc::Text("f(".to_owned(), None),
+                Doc::Text("f(", None),
                 Doc::comment("/*x*/", 0, None),
                 Doc::Break(Break {
                     mode: BreakMode::Unified,
-                    flat: " ".to_owned(),
+                    flat: " ",
                     plus_indent: Indent::Const(4),
                     tag: None,
                 }),
-                Doc::Text("a_long_argument)".to_owned(), None),
+                Doc::Text("a_long_argument)", None),
             ],
-        ));
+        );
         let mut sink = JavaOutput::default();
 
         solve(&doc, 10, &|t: &str, _, _, column: usize| {
@@ -1099,27 +1292,25 @@ mod tests {
     #[test]
     fn when_width_before_with_each_place_of_the_marker_then_returns_gjf_width_before() {
         let zero = || Indent::Const(0);
+        let wide = "x".repeat(MAX_LINE_WIDTH);
         let cases = [
             (
                 Doc::Group(Group::new(
                     zero(),
-                    vec![Doc::Text("ab".to_owned(), None), Doc::Marker(HugPoint(1))],
+                    vec![Doc::Text("ab", None), Doc::Marker(HugPoint(1))],
                 )),
                 Some(2),
             ),
             (
                 Doc::Group(Group::new(
                     zero(),
-                    vec![
-                        Doc::Text("x".repeat(MAX_LINE_WIDTH), None),
-                        Doc::Marker(HugPoint(1)),
-                    ],
+                    vec![Doc::Text(&wide, None), Doc::Marker(HugPoint(1))],
                 )),
                 None,
             ),
             (
                 Doc::Choice(Box::new(Choice {
-                    preferred: Group::new(zero(), Vec::new()),
+                    hugged_plus_indent: zero(),
                     prefix_width: 0,
                     fallback: Group::new(zero(), vec![Doc::Space, Doc::Marker(HugPoint(1))]),
                     fallback_if_flat_on_next_line: true,
@@ -1132,6 +1323,71 @@ mod tests {
             let width = doc.width_before(HugPoint(1));
 
             assert_eq!(width, expected, "{doc:?}");
+        }
+    }
+
+    #[test]
+    fn when_hugged_width_before_with_each_shape_then_returns_the_prefix_gjf_hugs() {
+        let text = |s: &'static str| Doc::Text(s, None);
+        let brk = |mode: BreakMode, flat: &'static str| {
+            Doc::Break(Break {
+                mode,
+                flat,
+                plus_indent: Indent::Const(0),
+                tag: None,
+            })
+        };
+        let group = |docs: Vec<Doc<'static>>| Group::new(Indent::Const(0), docs);
+        let marker = || Doc::Marker(HugPoint(1));
+        let cases = [
+            (
+                "after-a-break",
+                vec![text("ab"), brk(BreakMode::Unified, " "), marker()],
+                Some(3),
+            ),
+            (
+                "in-the-arguments",
+                vec![
+                    text("ab"),
+                    Doc::Arguments(group(vec![
+                        text("("),
+                        brk(BreakMode::Fill, " "),
+                        Doc::Group(group(vec![text("c"), marker()])),
+                    ])),
+                ],
+                Some(5),
+            ),
+            (
+                "forced-break",
+                vec![text("ab"), marker(), brk(BreakMode::Forced, "")],
+                None,
+            ),
+            (
+                "forced-break-in-the-arguments",
+                vec![
+                    text("ab"),
+                    marker(),
+                    Doc::Arguments(group(vec![brk(BreakMode::Forced, "")])),
+                ],
+                None,
+            ),
+            (
+                "break-with-a-line-break",
+                vec![text("ab"), brk(BreakMode::Unified, "\n"), marker()],
+                None,
+            ),
+            (
+                "no-marker",
+                vec![text("ab"), Doc::Marker(HugPoint(2))],
+                None,
+            ),
+        ];
+        for (name, docs, expected) in cases {
+            let fallback = group(docs);
+
+            let prefix = fallback.hugged_width_before(HugPoint(1));
+
+            assert_eq!(prefix, expected, "{name}");
         }
     }
 }
