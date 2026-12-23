@@ -83,13 +83,6 @@ enum Precision {
     Double,
 }
 
-enum Numeral {
-    Integral(Width, Radix, Vec<char>),
-    Decimal(Precision, String),
-    Hexadecimal(Precision, Vec<char>, i128),
-    Other,
-}
-
 enum Fit<T> {
     Fits(T),
     Too(Message),
@@ -152,102 +145,74 @@ impl std::ops::Deref for Negated {
     }
 }
 
-fn spelled(input: Input<'_>, lexeme: Lexeme) -> Vec<char> {
-    let decoded = input
+fn spelled(input: Input<'_>, lexeme: Lexeme) -> String {
+    let mut lowered = input
         .scan
         .scanned
         .text
         .decoded(lexeme.token.start, lexeme.token.end);
-    decoded.chars().collect()
+    lowered.retain(|c| c != '_');
+    lowered.make_ascii_lowercase();
+    lowered
 }
 
-fn numeral(kind: TokenKind, spelling: &[char]) -> Numeral {
-    let digits: Vec<char> = spelling.iter().copied().filter(|&c| c != '_').collect();
-    let lower: Vec<char> = digits.iter().map(char::to_ascii_lowercase).collect();
-    match (kind, lower.as_slice()) {
-        (TokenKind::IntegerLiteral, [body @ .., 'l']) => integral(Width::Long, body),
-        (TokenKind::IntegerLiteral, body) => integral(Width::Int, body),
-        (TokenKind::FloatingLiteral, ['0', 'x', body @ ..]) => hexadecimal(body),
-        (TokenKind::FloatingLiteral, [.., 'f']) => Numeral::Decimal(
-            Precision::Float,
-            digits[..digits.len() - 1].iter().collect(),
-        ),
-        (TokenKind::FloatingLiteral, [.., 'd']) => Numeral::Decimal(
-            Precision::Double,
-            digits[..digits.len() - 1].iter().collect(),
-        ),
-        (TokenKind::FloatingLiteral, _) => {
-            Numeral::Decimal(Precision::Double, digits.iter().collect())
-        }
-        (_, _) => Numeral::Other,
-    }
-}
-
-fn integral(width: Width, body: &[char]) -> Numeral {
-    match body {
-        ['0', 'x', digits @ ..] => {
-            Numeral::Integral(width, Radix::Power(Base::Hexadecimal), digits.to_vec())
-        }
-        ['0', 'b', digits @ ..] => {
-            Numeral::Integral(width, Radix::Power(Base::Binary), digits.to_vec())
-        }
-        ['0', ..] => Numeral::Integral(width, Radix::Power(Base::Octal), body.to_vec()),
-        _ => Numeral::Integral(width, Radix::Decimal, body.to_vec()),
-    }
-}
-
-fn hexadecimal(body: &[char]) -> Numeral {
-    let (precision, body) = match body {
-        [rest @ .., 'f'] => (Precision::Float, rest),
-        [rest @ .., 'd'] => (Precision::Double, rest),
-        rest => (Precision::Double, rest),
+fn integral(spelling: &str) -> (Width, Radix, &str) {
+    let (width, body) = match spelling.strip_suffix('l') {
+        Some(body) => (Width::Long, body),
+        None => (Width::Int, spelling),
     };
-    let split = body.iter().position(|&c| c == 'p').unwrap_or(body.len());
-    let (mantissa, exponent) = body.split_at(split);
-    let fraction = mantissa.iter().skip_while(|&&c| c != '.').skip(1).count();
-    let nibbles = mantissa.iter().copied().filter(|&c| c != '.').collect();
-    let power = exponent
-        .iter()
-        .skip(1)
-        .collect::<String>()
-        .parse::<i128>()
-        .unwrap_or_else(|_| match exponent.get(1) {
-            Some('-') => i128::from(i64::MIN),
-            _ => i128::from(i64::MAX),
-        });
-    Numeral::Hexadecimal(precision, nibbles, power - 4 * fraction as i128)
+    match (
+        body.strip_prefix("0x"),
+        body.strip_prefix("0b"),
+        body.starts_with('0'),
+    ) {
+        (Some(digits), _, _) => (width, Radix::Power(Base::Hexadecimal), digits),
+        (None, Some(digits), _) => (width, Radix::Power(Base::Binary), digits),
+        (None, None, true) => (width, Radix::Power(Base::Octal), body),
+        (None, None, false) => (width, Radix::Decimal, body),
+    }
 }
 
-fn fit(literal: Lexeme, numeral: Numeral) -> Fit<Constant> {
-    let integral = |value| Constant::Integral(literal, value);
-    let floating = |value| Constant::Floating(literal, value);
-    match numeral {
-        Numeral::Integral(width, Radix::Decimal, digits) => {
-            decimal(width, &digits, Hyphen::Absent, integral)
+fn floating<T>(spelling: &str, floating: impl Fn(Floating) -> T) -> Fit<T> {
+    let (precision, body) = match (spelling.strip_suffix('f'), spelling.strip_suffix('d')) {
+        (Some(body), _) => (Precision::Float, body),
+        (None, Some(body)) => (Precision::Double, body),
+        (None, None) => (Precision::Double, spelling),
+    };
+    let hexadecimal = body.strip_prefix("0x").and_then(|hex| hex.split_once('p'));
+    match (hexadecimal, precision) {
+        (Some((mantissa, exponent)), _) => {
+            let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+            let power =
+                exponent
+                    .parse::<i128>()
+                    .unwrap_or_else(|_| match exponent.starts_with('-') {
+                        true => i128::from(i64::MIN),
+                        false => i128::from(i64::MAX),
+                    });
+            binary(
+                precision,
+                whole.chars().chain(fraction.chars()),
+                power - 4 * fraction.chars().count() as i128,
+                floating,
+            )
         }
-        Numeral::Integral(width, Radix::Power(base), digits) => {
-            unsigned(width, base, &digits, integral)
-        }
-        Numeral::Decimal(Precision::Float, text) => match text.parse().unwrap_or(f32::NAN) {
+        (None, Precision::Float) => match body.parse().unwrap_or(f32::NAN) {
             f32::INFINITY => Fit::Too(Message::FloatTooLarge),
-            0.0 => underflow(&text, floating(Floating::Float(0.0))),
+            0.0 => underflow(body, floating(Floating::Float(0.0))),
             value => Fit::Fits(floating(Floating::Float(value))),
         },
-        Numeral::Decimal(Precision::Double, text) => match text.parse().unwrap_or(f64::NAN) {
+        (None, Precision::Double) => match body.parse().unwrap_or(f64::NAN) {
             f64::INFINITY => Fit::Too(Message::FloatTooLarge),
-            0.0 => underflow(&text, floating(Floating::Double(0.0))),
+            0.0 => underflow(body, floating(Floating::Double(0.0))),
             value => Fit::Fits(floating(Floating::Double(value))),
         },
-        Numeral::Hexadecimal(precision, nibbles, exponent) => {
-            binary(precision, &nibbles, exponent, floating)
-        }
-        Numeral::Other => Fit::Fits(Constant::Other(literal)),
     }
 }
 
 fn decimal<T>(
     width: Width,
-    digits: &[char],
+    digits: &str,
     hyphen: Hyphen,
     integral: impl FnOnce(Integral) -> T,
 ) -> Fit<T> {
@@ -255,7 +220,7 @@ fn decimal<T>(
         Hyphen::Absent => ((1u128 << (width.bits() - 1)) - 1, 1),
         Hyphen::Present => (1u128 << (width.bits() - 1), -1),
     };
-    let value = digits.iter().try_fold(0u128, |n, c| {
+    let value = digits.chars().try_fold(0u128, |n, c| {
         n.checked_mul(10)?
             .checked_add(u128::from(c.to_digit(10).unwrap_or(0)))
     });
@@ -268,7 +233,7 @@ fn decimal<T>(
 fn unsigned<T>(
     width: Width,
     radix: Base,
-    digits: &[char],
+    digits: &str,
     integral: impl FnOnce(Integral) -> T,
 ) -> Fit<T> {
     let bits = width.bits();
@@ -276,7 +241,7 @@ fn unsigned<T>(
     let max = (1i128 << (bits - 1)) - 1;
     let base = i128::from(radix.base());
     let limit = max / (base / 2);
-    let converted = digits.iter().try_fold(0i128, |n, c| {
+    let converted = digits.chars().try_fold(0i128, |n, c| {
         let digit = c.to_digit(radix.base()).map_or(-1, i128::from);
         match n < 0 || n > limit || wrap(n * base) > wrap(max - digit) {
             true => None,
@@ -302,7 +267,7 @@ fn underflow<T>(text: &str, zero: T) -> Fit<T> {
 
 fn binary<T>(
     precision: Precision,
-    nibbles: &[char],
+    nibbles: impl Iterator<Item = char>,
     exponent: i128,
     floating: impl Fn(Floating) -> T,
 ) -> Fit<T> {
@@ -311,7 +276,6 @@ fn binary<T>(
         Precision::Double => (53, 1024, -1075, Floating::Double),
     };
     let bits: Vec<bool> = nibbles
-        .iter()
         .flat_map(|c| {
             let nibble = c.to_digit(16).unwrap_or(0);
             [8, 4, 2, 1].map(|bit| nibble & bit != 0)
@@ -386,8 +350,19 @@ impl Grammar for Fitted {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Fit<Constant>), Miss> {
         let (literal, rest) = LITERAL.run(input)?;
-        let numeral = numeral(literal.token.kind, &spelled(input, literal));
-        Ok(((literal, fit(literal, numeral)), rest))
+        let spelling = spelled(input, literal);
+        let constant = |value| Constant::Integral(literal, value);
+        let fit = match literal.token.kind {
+            TokenKind::IntegerLiteral => match integral(&spelling) {
+                (width, Radix::Decimal, digits) => decimal(width, digits, Hyphen::Absent, constant),
+                (width, Radix::Power(base), digits) => unsigned(width, base, digits, constant),
+            },
+            TokenKind::FloatingLiteral => {
+                floating(&spelling, |value| Constant::Floating(literal, value))
+            }
+            _ => Fit::Fits(Constant::Other(literal)),
+        };
+        Ok(((literal, fit), rest))
     }
 }
 
@@ -412,20 +387,17 @@ impl Grammar for Hyphened {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Fit<Signed>), Miss> {
         let (minus, after) = MINUS.run(input)?;
         let (literal, rest) = INTEGER.run(after)?;
-        match numeral(literal.token.kind, &spelled(input, literal)) {
-            Numeral::Integral(width, Radix::Decimal, digits) => Ok((
+        match integral(&spelled(input, literal)) {
+            (width, Radix::Decimal, digits) => Ok((
                 (
                     literal,
-                    decimal(width, &digits, Hyphen::Present, |value| {
+                    decimal(width, digits, Hyphen::Present, |value| {
                         Signed::Negated(minus, Negated(literal, value))
                     }),
                 ),
                 rest,
             )),
-            Numeral::Integral(..)
-            | Numeral::Decimal(..)
-            | Numeral::Hexadecimal(..)
-            | Numeral::Other => Err(Miss::Declined),
+            (_, Radix::Power(_), _) => Err(Miss::Declined),
         }
     }
 }
