@@ -259,19 +259,19 @@ fn format(parsed: Parsed) -> Result<Stepped, Refused> {
 }
 
 fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>, Unformatted> {
-    let documented: Vec<(&str, String)> = input
+    let documented: Vec<(usize, String)> = input
         .tokens
         .iter()
         .chain([&input.eof])
         .flat_map(|token| token.before.iter().chain(&token.after))
         .filter(|tok| matches!(tok.kind, TokKind::Comment(CommentKind::Doc, _)))
-        .map(|tok| (tok.text, javadoc::text::classic_comment_text(tok.text)))
+        .map(|tok| (tok.position, javadoc::text::classic_comment_text(tok.text)))
         .collect();
-    let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = documented
+    let javadocs: HashMap<usize, Vec<javadoc::lexer::Token>> = documented
         .iter()
-        .filter_map(|(comment, text)| {
+        .filter_map(|(position, text)| {
             javadoc::lexer::lex(text, javadoc::lexer::Flavor::Classic)
-                .map(|tokens| (*comment, tokens))
+                .map(|tokens| (*position, tokens))
         })
         .collect();
     let mut visitor = Visitor {
@@ -292,7 +292,7 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
     } = visitor.builder.build()?;
     let markdown = visitor.markdown_positions;
     let rewrite = |text: &str, position: usize, max_width: usize, column: usize| {
-        let formatted = javadocs.get(text).map(|tokens| {
+        let formatted = javadocs.get(&position).map(|tokens| {
             javadoc::writer::render(tokens, javadoc::lexer::Flavor::Classic, column, max_width)
         });
         match markdown.get(&position) {
@@ -1996,6 +1996,16 @@ mod tests {
             (
                 include_str!("../tests/fixtures/gjf/semicolon-only/input.java"),
                 include_str!("../tests/fixtures/gjf/semicolon-only/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/javadoc-wrap-wide-characters/input.java"),
+                include_str!("../tests/fixtures/gjf/javadoc-wrap-wide-characters/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/comment-line-wrap-wide-characters/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/comment-line-wrap-wide-characters/expected.java"
+                ),
             ),
         ];
         for (input, expected) in cases {

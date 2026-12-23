@@ -40,7 +40,7 @@ impl Writer<'_> {
         };
         self.output.push('\n');
         self.output
-            .push_str(&" ".repeat(self.block_indent + indent));
+            .extend(std::iter::repeat_n(' ', self.block_indent + indent));
         self.output.push_str(prefix);
         let width = self.max_line_length.cast_signed()
             - self.block_indent.cast_signed()
@@ -55,15 +55,14 @@ impl Writer<'_> {
             (true, Flavor::Markdown(_)) => 2,
             (false, _) => 0,
         };
-        let indents: String = self
-            .indents
-            .iter()
-            .map(|indent| match indent {
-                Indent::List(width) | Indent::ListItem(width) => " ".repeat(*width),
-                Indent::BlockQuote => String::from("> "),
-            })
-            .collect();
-        " ".repeat(footer) + &indents
+        let indents = self.indents.iter().flat_map(|indent| {
+            let (quote, width) = match indent {
+                Indent::List(width) | Indent::ListItem(width) => ("", *width),
+                Indent::BlockQuote => ("> ", 0),
+            };
+            quote.chars().chain(std::iter::repeat_n(' ', width))
+        });
+        std::iter::repeat_n(' ', footer).chain(indents).collect()
     }
 
     fn newline(&mut self) {
@@ -94,7 +93,7 @@ impl Writer<'_> {
                 };
                 self.output.push('\n');
                 self.output
-                    .push_str(&" ".repeat(self.block_indent + indent));
+                    .extend(std::iter::repeat_n(' ', self.block_indent + indent));
                 self.output.push_str(prefix);
                 let inner = self.inner_indent();
                 if let kept @ [_, ..] = inner.trim_end().as_bytes() {
@@ -118,7 +117,11 @@ impl Writer<'_> {
         }
         self.flush_whitespace();
         let need_whitespace = self.requested == Requested::Whitespace;
-        let length = token.value.encode_utf16().count().cast_signed();
+        let length = match token.value.is_ascii() {
+            true => token.value.len(),
+            false => token.value.encode_utf16().count(),
+        }
+        .cast_signed();
         let space = isize::from(need_whitespace);
         if !self.at_start_of_line && length + space > self.remaining_on_line {
             self.newline();
@@ -156,11 +159,12 @@ pub fn render(
     block_indent: usize,
     max_line_length: usize,
 ) -> String {
+    let text: usize = tokens.iter().map(|token| token.value.len()).sum();
     let mut writer = Writer {
         flavor,
         block_indent,
         max_line_length,
-        output: String::from("/**"),
+        output: String::with_capacity(text + text / 4 + block_indent + 8) + "/**",
         continuing_list_item: false,
         continuing_footer_tag: false,
         indents: Vec::new(),
@@ -186,7 +190,8 @@ pub fn render(
     match flavor {
         Flavor::Classic => writer.newline(),
         Flavor::Markdown(_) => {
-            writer.output = String::from("/// ");
+            writer.output.clear();
+            writer.output.push_str("/// ");
             writer.remaining_on_line =
                 max_line_length.cast_signed() - block_indent.cast_signed() - 4;
         }
@@ -300,7 +305,9 @@ pub fn render(
             Kind::EndJavadoc => match flavor {
                 Flavor::Classic => {
                     writer.output.push('\n');
-                    writer.output.push_str(&" ".repeat(block_indent + 1));
+                    writer
+                        .output
+                        .extend(std::iter::repeat_n(' ', block_indent + 1));
                     writer.output.push_str("*/");
                 }
                 Flavor::Markdown(_) => {}
@@ -391,9 +398,11 @@ pub fn render(
                 writer.newline();
             }
             Kind::Whitespace => {
-                let requested = match (flavor, token.value.matches('\n').count() > 1) {
-                    (Flavor::Markdown(_), true) => Requested::BlankLine,
-                    (Flavor::Classic | Flavor::Markdown(_), _) => Requested::Whitespace,
+                let requested = match flavor {
+                    Flavor::Markdown(_) if token.value.matches('\n').count() > 1 => {
+                        Requested::BlankLine
+                    }
+                    Flavor::Classic | Flavor::Markdown(_) => Requested::Whitespace,
                 };
                 writer.requested = writer.requested.max(requested);
             }
