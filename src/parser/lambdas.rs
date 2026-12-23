@@ -567,6 +567,7 @@ impl Grammar for SingleLambda {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Box<Lambda>, Vec<Rest>), Miss> {
         let next = input
             .scan
+            .scanned
             .lexemes
             .get(input.pos + 1)
             .map(|lexeme| lexeme.token.kind);

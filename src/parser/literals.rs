@@ -155,6 +155,7 @@ impl std::ops::Deref for Negated {
 fn spelled(input: Input<'_>, lexeme: Lexeme) -> Vec<char> {
     let decoded = input
         .scan
+        .scanned
         .text
         .decoded(lexeme.token.start, lexeme.token.end);
     decoded.chars().collect()

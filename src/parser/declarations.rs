@@ -395,6 +395,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
             let spelled = |lexeme: Lexeme| {
                 typed
                     .scan
+                    .scanned
                     .text
                     .decoded(lexeme.token.start, lexeme.token.end)
             };

@@ -309,7 +309,12 @@ fn without_type_parameters(input: Input<'_>) -> Result<Input<'_>, Failure> {
         input
             .current()
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind),
-        input.scan.lexemes.get(input.pos + 1).map(|l| l.token.kind),
+        input
+            .scan
+            .scanned
+            .lexemes
+            .get(input.pos + 1)
+            .map(|l| l.token.kind),
     ) {
         (TokenKind::Punct(Punct::Lt), Some(TokenKind::Punct(Punct::Gt))) => {
             Fail(Message::GenericEnum, Rule::Current, PhantomData)
@@ -643,7 +648,7 @@ fn placement(name: Lexeme, input: Input<'_>) -> Placement {
         raw: 0,
         severed: input.severed,
     };
-    let spelled = |lexeme: Lexeme| &input.scan.source[lexeme.token.start..lexeme.token.end];
+    let spelled = |lexeme: Lexeme| &input.scan.scanned.source[lexeme.token.start..lexeme.token.end];
     let record = matches!(
         (view.kind(0), view.text(0), view.kind(1)),
         (TokenKind::Identifier, "record", TokenKind::Identifier)

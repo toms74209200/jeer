@@ -284,14 +284,14 @@ impl Input<'_> {
                 token,
                 at: self.pos,
             }),
-            None => self.scan.lexemes.get(self.pos).copied(),
+            None => self.scan.scanned.lexemes.get(self.pos).copied(),
         }
     }
 }
 
 impl Scan<'_> {
     pub(super) fn pending(&self, pos: usize, severed: Option<usize>) -> Option<Token> {
-        let log = self.severed.borrow();
+        let log = self.scanned.severed.borrow();
         severed
             .map(|at| log[at])
             .filter(|cut| cut.piece.at == pos)
@@ -318,11 +318,13 @@ impl Scan<'_> {
             self.pending(proposition.at, proposition.severed),
             proposition.at.checked_sub(1),
         ) {
-            (Rule::Current, _, _) => found.map_or(self.source.len(), |lexeme| lexeme.token.start),
+            (Rule::Current, _, _) => {
+                found.map_or(self.scanned.source.len(), |lexeme| lexeme.token.start)
+            }
             (Rule::PreviousEnd, Some(rest), _) => rest.start,
-            (Rule::PreviousEnd, None, Some(previous)) => self.lexemes[previous].token.end,
+            (Rule::PreviousEnd, None, Some(previous)) => self.scanned.lexemes[previous].token.end,
             (Rule::PreviousEnd, None, None) => 0,
-            (Rule::Earlier(index), _, _) => self.lexemes[index].token.start,
+            (Rule::Earlier(index), _, _) => self.scanned.lexemes[index].token.start,
         };
         let message = match (found, proposition.message) {
             (None, _) => super::PREMATURE_EOF.to_owned(),
@@ -361,7 +363,7 @@ impl Scan<'_> {
             }
             (Some(_), Message::InvalidCompactConstructor(record)) => format!(
                 "invalid compact constructor in record {} (...)",
-                &self.source[record.token.start..record.token.end]
+                &self.scanned.source[record.token.start..record.token.end]
             ),
             (Some(_), Message::IntegerTooLarge) => "integer number too large".to_owned(),
             (Some(_), Message::FloatTooLarge) => "floating-point number too large".to_owned(),
@@ -499,7 +501,8 @@ impl Grammar for Word {
     type Output = Lexeme;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
-        let spelled = |lexeme: &Lexeme| &input.scan.source[lexeme.token.start..lexeme.token.end];
+        let spelled =
+            |lexeme: &Lexeme| &input.scan.scanned.source[lexeme.token.start..lexeme.token.end];
         match input.current() {
             Some(lexeme)
                 if lexeme.token.kind == TokenKind::Identifier && spelled(&lexeme) == self.0 =>
@@ -914,7 +917,7 @@ impl Grammar for Close {
                 end: lexeme.token.end,
             };
             let severed = {
-                let mut log = input.scan.severed.borrow_mut();
+                let mut log = input.scan.scanned.severed.borrow_mut();
                 log.push(Severed {
                     piece,
                     rest,

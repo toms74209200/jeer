@@ -1364,13 +1364,15 @@ pub(super) fn annotation_end(parser: &Parser, at: usize) -> usize {
         TokenKind::Punct(Punct::Dot) => annotation_end(parser, at + 2),
         TokenKind::Punct(Punct::LParen) => parser
             .scan
+            .scanned
             .closing
             .get(parser.pos + at + 1)
             .copied()
             .flatten()
-            .map_or(parser.scan.significant.len() - parser.pos, |close| {
-                close - parser.pos
-            }),
+            .map_or(
+                parser.scan.scanned.significant.len() - parser.pos,
+                |close| close - parser.pos,
+            ),
         _ => at,
     }
 }
@@ -1469,7 +1471,7 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
         (TokenKind::Punct(Punct::At), _, _) => {
             let start = input
                 .current()
-                .map_or(input.scan.source.len(), |at| at.token.start);
+                .map_or(input.scan.scanned.source.len(), |at| at.token.start);
             let (annotation, rest) = AnnotationGrammar.run(input)?;
             read.modifiers
                 .push(Modifier::Annotation(Box::new(annotation)));

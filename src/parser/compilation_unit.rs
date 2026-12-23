@@ -99,6 +99,7 @@ impl Grammar for CompilationUnitGrammar {
 fn package(input: Input<'_>) -> Result<(Option<Package>, Carried, Input<'_>), Failure> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
+            .scanned
             .lexemes
             .get(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
@@ -136,6 +137,7 @@ fn items(
 ) -> Ran<'_, Vec<Item>> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
+            .scanned
             .lexemes
             .get(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
@@ -192,6 +194,7 @@ fn items(
 fn semicolons(mut read: Vec<Lexeme>, input: Input<'_>) -> Ran<'_, Vec<Lexeme>> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
+            .scanned
             .lexemes
             .get(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
@@ -284,6 +287,7 @@ fn start(
 ) -> Result<Option<Start>, Failure> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
+            .scanned
             .lexemes
             .get(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
@@ -328,6 +332,7 @@ enum Parameters {
 fn speculated(input: Input<'_>) -> Result<Option<Start>, Failure> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
+            .scanned
             .lexemes
             .get(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)

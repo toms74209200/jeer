@@ -163,7 +163,7 @@ impl Grammar for InvalidYield {
             called.current().map(|lexeme| lexeme.token.kind),
         ) {
             (Some((name, TokenKind::Identifier)), Some(TokenKind::Punct(Punct::LParen)))
-                if &input.scan.source[name.token.start..name.token.end] == "yield" =>
+                if &input.scan.scanned.source[name.token.start..name.token.end] == "yield" =>
             {
                 Ok(((), CallGrammar(super::operators::Expression).run(called)?.1))
             }

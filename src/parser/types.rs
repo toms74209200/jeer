@@ -405,7 +405,7 @@ impl Grammar for SimpleName {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, TypeName> {
         let (name, rest) = Name.run(input)?;
-        let spelled = &input.scan.source[name.token.start..name.token.end];
+        let spelled = &input.scan.scanned.source[name.token.start..name.token.end];
         let kind = match RESTRICTED_TYPE_NAMES.iter().find(|word| **word == spelled) {
             Some(&"var") => NameKind::Var,
             Some(word) => NameKind::Restricted(word),
