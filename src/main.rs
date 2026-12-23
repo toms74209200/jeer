@@ -15,7 +15,7 @@ fn main() {
         |usage| Response::from(Outcome::from(usage)),
         |plan| {
             std::thread::Builder::new()
-                .stack_size(1 << 30)
+                .stack_size(files::STACK)
                 .spawn(move || {
                     files::run(
                         plan,
