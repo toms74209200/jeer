@@ -392,9 +392,11 @@ pub fn render(
                 writer.newline();
             }
             Kind::Whitespace => {
-                let requested = match (flavor, token.value.matches('\n').count() > 1) {
-                    (Flavor::Markdown(_), true) => Requested::BlankLine,
-                    (Flavor::Classic | Flavor::Markdown(_), _) => Requested::Whitespace,
+                let requested = match flavor {
+                    Flavor::Markdown(_) if token.value.matches('\n').count() > 1 => {
+                        Requested::BlankLine
+                    }
+                    Flavor::Classic | Flavor::Markdown(_) => Requested::Whitespace,
                 };
                 writer.requested = writer.requested.max(requested);
             }
