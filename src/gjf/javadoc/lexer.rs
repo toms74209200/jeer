@@ -335,6 +335,9 @@ impl<'a> State<'a> {
         {
             return Some(literal);
         }
+        if !rest.starts_with('<') {
+            return Some(literal);
+        }
         let scoped = [
             ("pre", Context::Pre, Kind::PreOpen, Kind::PreClose),
             ("code", Context::Code, Kind::CodeOpen, Kind::CodeClose),
