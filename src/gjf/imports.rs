@@ -3,7 +3,6 @@ use std::cmp::Ordering;
 use super::input::{self, Tok, TokKind};
 use crate::lexer;
 use crate::lexer::identifier::{self, CharClass};
-use crate::lexer::token::Token;
 use crate::pipeline::{Position, Rejection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,7 +46,7 @@ fn class(tok: Option<&Tok>) -> Class {
 }
 
 fn imported(all: &[Tok], start: usize) -> Result<(String, usize), Rejection> {
-    let at = |i: usize| all.get(i).map_or("", |tok| tok.text.as_str());
+    let at = |i: usize| all.get(i).map_or("", |tok| tok.text);
     let mut i = start;
     let mut imported = String::new();
     loop {
@@ -72,7 +71,7 @@ fn imported(all: &[Tok], start: usize) -> Result<(String, usize), Rejection> {
 }
 
 fn import(all: &[Tok], start: usize) -> Result<(Import, usize), Rejection> {
-    let at = |i: usize| all.get(i).map_or("", |tok| tok.text.as_str());
+    let at = |i: usize| all.get(i).map_or("", |tok| tok.text);
     let is = |i: usize, wanted: Class| class(all.get(i)) == wanted;
     let rejection = |message: String| Rejection {
         position: Position::Offset(0),
@@ -128,7 +127,7 @@ fn import(all: &[Tok], start: usize) -> Result<(Import, usize), Rejection> {
 }
 
 fn scan(all: &[Tok], first: usize) -> Result<Vec<(Import, usize)>, Rejection> {
-    let at = |i: usize| all.get(i).map_or("", |tok| tok.text.as_str());
+    let at = |i: usize| all.get(i).map_or("", |tok| tok.text);
     let mut scanned = Vec::new();
     let mut i = first;
     while at(i) == "import" {
@@ -146,13 +145,12 @@ pub fn reorder(text: &str) -> Result<String, Rejection> {
         position: Position::Offset(e.offset),
         message: e.kind.to_string(),
     })?;
-    ordered(text, &lexed.tokens)
+    let (toks, _, _) = input::toks(text, &lexed.tokens);
+    ordered(text, &toks)
 }
 
-pub fn ordered(text: &str, tokens: &[Token]) -> Result<String, Rejection> {
-    let (toks, eof, _) = input::toks(text, tokens);
-    let all: Vec<Tok> = toks.into_iter().chain([eof]).collect();
-    let at = |i: usize| all.get(i).map_or("", |tok| tok.text.as_str());
+pub fn ordered(text: &str, all: &[Tok]) -> Result<String, Rejection> {
+    let at = |i: usize| all.get(i).map_or("", |tok| tok.text);
     let find = |start: usize| {
         (start..all.len()).find(|&i| {
             class(all.get(i)) == Class::Identifier && IMPORT_OR_CLASS_START.contains(&at(i))
@@ -166,7 +164,7 @@ pub fn ordered(text: &str, tokens: &[Token]) -> Result<String, Rejection> {
         true => first - 1,
         false => first,
     };
-    let scanned = scan(&all, first)?;
+    let scanned = scan(all, first)?;
     let after_last = scanned.last().map_or(first, |(_, after)| *after);
     if find(after_last).is_some_and(|later| at(later) == "import") {
         return Err(Rejection {

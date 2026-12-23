@@ -4,13 +4,13 @@ use super::output::Lines;
 use super::reflow::Replacement;
 use crate::pipeline::Located;
 
-pub struct Formatted {
-    pub input: Input,
+pub struct Formatted<'s> {
+    pub input: Input<'s>,
     pub lines: Lines,
     pub regions: Vec<Region>,
 }
 
-impl Formatted {
+impl Formatted<'_> {
     pub fn replacements(
         &self,
         text: &str,
@@ -208,8 +208,8 @@ mod tests {
         ];
         for (source, ranges, expected) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
-            let formatted = parsed.and_then(|parsed| {
-                format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+            let formatted = parsed.as_ref().and_then(|parsed| {
+                format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens)).ok()
             });
 
             let replacements =
@@ -337,8 +337,8 @@ mod tests {
         ];
         for (source, ranges, expected) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
-            let formatted = parsed.and_then(|parsed| {
-                format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+            let formatted = parsed.as_ref().and_then(|parsed| {
+                format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens)).ok()
             });
 
             let replacements =
@@ -365,8 +365,8 @@ mod tests {
         ];
         for (source, range, (replaced, text)) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
-            let formatted = parsed.and_then(|parsed| {
-                format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+            let formatted = parsed.as_ref().and_then(|parsed| {
+                format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens)).ok()
             });
 
             let replacements =
@@ -390,8 +390,8 @@ mod tests {
         ];
         for (source, endpoint) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
-            let formatted = parsed.and_then(|parsed| {
-                format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+            let formatted = parsed.as_ref().and_then(|parsed| {
+                format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens)).ok()
             });
 
             let replacements = formatted.map(|formatted| {

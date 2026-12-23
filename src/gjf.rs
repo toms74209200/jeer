@@ -15,7 +15,7 @@ pub mod walk;
 use std::collections::HashMap;
 
 use builder::{Builder, Unformatted};
-use input::{CommentKind, Input, TokKind};
+use input::{CommentKind, Input, Tok, TokKind};
 use output::{JavaOutput, Lines, Pending};
 use partial::Formatted;
 use visitor::Visitor;
@@ -40,9 +40,9 @@ enum Stepped {
     Unparsed(String),
 }
 
-enum Ordered {
-    Built(Box<Parsed>, Input),
-    Unparsed(String),
+enum Passed {
+    LayoutKept(String),
+    Reparsed(Stepped),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -101,13 +101,10 @@ pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
             reflow_long_strings,
         } = options;
         match format(Parsed::try_from(text.to_owned())?) {
-            Ok(formatted) => {
-                let ordered = order_imports(formatted)?;
-                match reflow_long_strings {
-                    true => settle(text, reflow_strings(ordered)),
-                    false => Ok(String::from(ordered)),
-                }
-            }
+            Ok(ordered) => match reflow_long_strings {
+                true => settle(text, reflow_strings(ordered)),
+                false => Ok(String::from(ordered)),
+            },
             Err(refused) => settle(text, Err(refused)),
         }
     }
@@ -121,19 +118,39 @@ fn settle(text: &str, result: Result<String, Refused>) -> Result<String, Rejecti
     }
 }
 
-fn order_imports(formatted: Stepped) -> Result<Stepped, Rejection> {
-    let parsed = Parsed::try_from(formatted)?;
-    let kept = unused_imports::kept(&parsed.text, &parsed.unit, &parsed.tokens)?;
-    let located = |text: &str, rejection| Rejection::from(Located::at(text, rejection));
-    match parsed.stepped(kept) {
-        Stepped::Parsed(parsed) => {
-            let ordered = imports::ordered(&parsed.text, &parsed.tokens)
-                .map_err(|rejection| located(&parsed.text, rejection))?;
-            Ok(parsed.stepped(ordered))
+fn order_imports<'s>(
+    parsed: &'s Parsed,
+    toks: impl FnOnce() -> Vec<Tok<'s>>,
+) -> Result<String, Located> {
+    let kept = unused_imports::kept(&parsed.text, &parsed.unit, &parsed.tokens)
+        .map_err(|rejection| Located::at(&parsed.text, rejection))?;
+    match kept == parsed.text {
+        true => imports::ordered(&parsed.text, &toks())
+            .map_err(|rejection| Located::at(&parsed.text, rejection)),
+        false => imports::reorder(&kept).map_err(|rejection| Located::at(&kept, rejection)),
+    }
+}
+
+fn pass(cleaned: &Parsed, input: Input) -> Result<Passed, Refused> {
+    let formatted =
+        format_cleaned(cleaned, input).map_err(|error| located_in(&cleaned.text, error))?;
+    let replacements = formatted
+        .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
+        .map_err(Refused::Rejected)?;
+    let text = reflow::apply(&cleaned.text, &replacements);
+    match text == cleaned.text {
+        true => order_imports(cleaned, || formatted.input.toks)
+            .map(Passed::LayoutKept)
+            .map_err(Refused::Rejected),
+        false => {
+            let parsed = Parsed::try_from(text).map_err(Refused::Rejected)?;
+            let ordered = order_imports(&parsed, || {
+                let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
+                toks
+            })
+            .map_err(Refused::Rejected)?;
+            Ok(Passed::Reparsed(parsed.stepped(ordered)))
         }
-        Stepped::Unparsed(text) => imports::reorder(&text)
-            .map(Stepped::Unparsed)
-            .map_err(|rejection| located(&text, rejection)),
     }
 }
 
@@ -214,36 +231,34 @@ fn located_in(text: &str, unformatted: Unformatted) -> Refused {
 
 fn format(parsed: Parsed) -> Result<Stepped, Refused> {
     let clean = cleanups::ast_cleanups(&parsed.text, &parsed.unit, &parsed.tokens);
-    let ordered = match parsed.stepped(clean) {
+    let reparsed = |text: String| -> Result<(Parsed, Passed), Refused> {
+        let cleaned = Parsed::try_from(text).map_err(Refused::Rejected)?;
+        let passed = pass(&cleaned, input::build(&cleaned.text, &cleaned.tokens))?;
+        Ok((cleaned, passed))
+    };
+    let (cleaned, passed) = match parsed.stepped(clean) {
         Stepped::Parsed(parsed) => {
             let input = input::build(&parsed.text, &parsed.tokens);
             let ordered = cleanups::in_jls_order(&parsed.text, &input, &parsed.unit.text);
-            match parsed.stepped(ordered) {
-                Stepped::Parsed(parsed) => Ordered::Built(parsed, input),
-                Stepped::Unparsed(text) => Ordered::Unparsed(text),
+            match ordered == parsed.text {
+                true => {
+                    let passed = pass(&parsed, input)?;
+                    (*parsed, passed)
+                }
+                false => reparsed(ordered)?,
             }
         }
-        Stepped::Unparsed(text) => Ordered::Unparsed(
-            cleanups::reorder_modifiers(&text).map_err(|error| located_in(&text, error))?,
-        ),
-    };
-    let (cleaned, input) = match ordered {
-        Ordered::Built(parsed, input) => (*parsed, input),
-        Ordered::Unparsed(text) => {
-            let parsed = Parsed::try_from(text).map_err(Refused::Rejected)?;
-            let input = input::build(&parsed.text, &parsed.tokens);
-            (parsed, input)
+        Stepped::Unparsed(text) => {
+            reparsed(cleanups::reorder_modifiers(&text).map_err(|error| located_in(&text, error))?)?
         }
     };
-    let replacements = format_cleaned(&cleaned, input)
-        .map_err(|error| located_in(&cleaned.text, error))?
-        .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
-        .map_err(Refused::Rejected)?;
-    let formatted = reflow::apply(&cleaned.text, &replacements);
-    Ok(cleaned.stepped(formatted))
+    match passed {
+        Passed::LayoutKept(text) => Ok(cleaned.stepped(text)),
+        Passed::Reparsed(stepped) => Ok(stepped),
+    }
 }
 
-fn format_cleaned(parsed: &Parsed, input: Input) -> Result<Formatted, Unformatted> {
+fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>, Unformatted> {
     let javadocs: HashMap<&str, Vec<javadoc::lexer::Token>> = input
         .tokens
         .iter()
@@ -251,9 +266,9 @@ fn format_cleaned(parsed: &Parsed, input: Input) -> Result<Formatted, Unformatte
         .flat_map(|token| token.before.iter().chain(&token.after))
         .filter(|tok| matches!(tok.kind, TokKind::Comment(CommentKind::Doc, _)))
         .filter_map(|tok| {
-            let text = javadoc::text::classic_comment_text(&tok.text);
+            let text = javadoc::text::classic_comment_text(tok.text);
             javadoc::lexer::lex(&text, javadoc::lexer::Flavor::Classic)
-                .map(|tokens| (tok.text.as_str(), tokens))
+                .map(|tokens| (tok.text, tokens))
         })
         .collect();
     let mut visitor = Visitor {
@@ -4015,10 +4030,30 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_a_text_then_returns_its_output_parsed_if_the_cleanups_gave_it() {
+    fn when_format_with_a_text_then_returns_its_output_parsed_if_its_last_parse_read_it() {
         let cases = [
             ("class A {}\n", true, "class A {}\n"),
-            ("class A { }\n", false, "class A {}\n"),
+            ("class A { }\n", true, "class A {}\n"),
+            (
+                "import a.A;\n\nclass C {\n  A a;\n}\n",
+                true,
+                "import a.A;\n\nclass C {\n  A a;\n}\n",
+            ),
+            (
+                "import b.B;\nimport a.A;\n\nclass C {\n  A<B> a;\n}\n",
+                false,
+                "import a.A;\nimport b.B;\n\nclass C {\n  A<B> a;\n}\n",
+            ),
+            (
+                "import a.A;\nimport c.C;\n\nclass D {\n  A a;\n}\n",
+                false,
+                "import a.A;\n\nclass D {\n  A a;\n}\n",
+            ),
+            (
+                "import b.B;\nimport a.A;\n\nclass C { A<B> a; }\n",
+                false,
+                "import a.A;\nimport b.B;\n\nclass C {\n  A<B> a;\n}\n",
+            ),
             (
                 "class A {\n  int x;\n  ;\n}\n",
                 true,
@@ -4054,44 +4089,39 @@ mod tests {
     }
 
     #[test]
-    fn when_order_imports_with_a_text_then_returns_its_output_parsed_if_the_text_stays() {
+    fn when_order_imports_with_a_parsed_text_then_returns_it_with_its_used_imports_in_order() {
         let cases = [
             (
                 "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
                 "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
-                true,
             ),
             (
                 "import b.B;\nimport a.A;\n\nclass C {\n  A<A<B>> a;\n}\n",
                 "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
-                false,
             ),
             (
                 "import b.B;\nimport c.C;\nimport a.A;\n\nclass D {\n  A<A<B>> a;\n}\n",
                 "import a.A;\nimport b.B;\n\nclass D {\n  A<A<B>> a;\n}\n",
-                false,
             ),
         ];
-        for (input, expected, is_parsed) in cases {
-            let ordered = order_imports(Stepped::Unparsed(input.to_owned()));
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
 
-            let kept = ordered.map(|ordered| match ordered {
-                Stepped::Parsed(parsed) => (true, parsed.text),
-                Stepped::Unparsed(text) => (false, text),
+            let ordered = parsed.as_ref().map(|parsed| {
+                order_imports(parsed, || {
+                    let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
+                    toks
+                })
             });
-            assert_eq!(kept, Ok((is_parsed, expected.to_owned())), "{input:?}");
+
+            assert_eq!(ordered, Some(Ok(expected.to_owned())), "{input:?}");
         }
     }
 
     #[test]
     fn when_order_imports_with_a_text_a_step_rejects_then_returns_its_place_in_the_text_it_read() {
-        let place = |line, column| Position::Placed(Some(LineColumn { line, column }));
+        let place = |line, column| Some(LineColumn { line, column });
         let cases = [
-            (
-                "\nclass A { int x = ; }\n",
-                place(2, 19),
-                "illegal start of expression",
-            ),
             (
                 "import a.A;\n/* c */\nimport b.B;\n\nclass C {\n  A<B> a;\n}\n",
                 place(1, 1),
@@ -4104,19 +4134,26 @@ mod tests {
             ),
             (
                 "import a.B;\n\n/// -\ta\nclass A {}\n",
-                Position::Placed(None),
+                None,
                 "Range [4, 3) out of bounds for length 3 (...)",
             ),
         ];
-        for (input, position, message) in cases {
-            let ordered = order_imports(Stepped::Unparsed(input.to_owned())).map(String::from);
+        for (input, line_column, message) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let ordered = parsed.as_ref().map(|parsed| {
+                order_imports(parsed, || {
+                    let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
+                    toks
+                })
+            });
 
             assert_eq!(
                 ordered,
-                Err(Rejection {
-                    position,
+                Some(Err(Located {
+                    line_column,
                     message: message.to_owned(),
-                }),
+                })),
                 "{input:?}"
             );
         }
@@ -4221,11 +4258,17 @@ mod tests {
             )
         });
         for source in cases {
-            let ordered = order_imports(Stepped::Unparsed(source.clone()));
+            let parsed = Parsed::try_from(source.clone()).ok();
 
-            let rejected = ordered.map(|ordered| parser::parse(&String::from(ordered)).err());
+            let ordered = parsed.as_ref().map(|parsed| {
+                order_imports(parsed, || {
+                    let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
+                    toks
+                })
+            });
 
-            assert_eq!(rejected, Ok(None), "{source:?}");
+            let rejected = ordered.map(|ordered| ordered.map(|text| parser::parse(&text).err()));
+            assert_eq!(rejected, Some(Ok(None)), "{source:?}");
         }
     }
 
