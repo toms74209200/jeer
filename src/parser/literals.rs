@@ -350,16 +350,15 @@ impl Grammar for Fitted {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Fit<Constant>), Miss> {
         let (literal, rest) = LITERAL.run(input)?;
-        let spelling = spelled(input, literal);
         let constant = |value| Constant::Integral(literal, value);
         let fit = match literal.token.kind {
-            TokenKind::IntegerLiteral => match integral(&spelling) {
+            TokenKind::IntegerLiteral => match integral(&spelled(input, literal)) {
                 (width, Radix::Decimal, digits) => decimal(width, digits, Hyphen::Absent, constant),
                 (width, Radix::Power(base), digits) => unsigned(width, base, digits, constant),
             },
-            TokenKind::FloatingLiteral => {
-                floating(&spelling, |value| Constant::Floating(literal, value))
-            }
+            TokenKind::FloatingLiteral => floating(&spelled(input, literal), |value| {
+                Constant::Floating(literal, value)
+            }),
             _ => Fit::Fits(Constant::Other(literal)),
         };
         Ok(((literal, fit), rest))
