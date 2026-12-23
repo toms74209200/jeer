@@ -471,8 +471,8 @@ fn literal_run<'a>(first: Cow<'a, str>, tokens: &mut Tokens<'a>) -> (Cow<'a, str
 }
 
 fn join_literals(input: Vec<Token>) -> Vec<Token> {
+    let mut output: Vec<Token> = Vec::with_capacity(input.len());
     let mut tokens = input.into_iter().peekable();
-    let mut output: Vec<Token> = Vec::new();
     while let Some(next) = tokens.next() {
         match next.kind {
             Kind::Literal => {
@@ -542,8 +542,8 @@ fn join_literals(input: Vec<Token>) -> Vec<Token> {
 }
 
 fn infer_paragraphs(input: Vec<Token>) -> Vec<Token> {
+    let mut output = Vec::with_capacity(input.len());
     let mut tokens = input.into_iter().peekable();
-    let mut output = Vec::new();
     while let Some(next) = tokens.next() {
         let literal = next.kind == Kind::Literal;
         output.push(next);
@@ -564,8 +564,8 @@ fn infer_paragraphs(input: Vec<Token>) -> Vec<Token> {
 }
 
 fn optionalize_after_links(input: Vec<Token>) -> Vec<Token> {
+    let mut output = Vec::with_capacity(input.len());
     let mut tokens = input.into_iter().peekable();
-    let mut output = Vec::new();
     while let Some(next) = tokens.next() {
         let link = next.kind == Kind::Literal
             && next
@@ -586,8 +586,8 @@ fn optionalize_after_links(input: Vec<Token>) -> Vec<Token> {
 }
 
 fn deindent_pre_code(input: Vec<Token>) -> Vec<Token> {
+    let mut output = Vec::with_capacity(input.len());
     let mut tokens = input.into_iter().peekable();
-    let mut output = Vec::new();
     while let Some(next) = tokens.next() {
         let pre = next.kind == Kind::PreOpen;
         output.push(next);
