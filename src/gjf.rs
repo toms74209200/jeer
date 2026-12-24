@@ -12,6 +12,7 @@ pub mod unused_imports;
 pub mod visitor;
 pub mod walk;
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use builder::{Builder, Unformatted};
@@ -96,17 +97,30 @@ impl Parsed {
 }
 
 pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
+    let last = Cell::new(None::<Box<Parsed>>);
     move |text| {
         let Options {
             reflow_long_strings,
         } = options;
-        match format(Parsed::try_from(text.to_owned())?) {
-            Ok(ordered) => match reflow_long_strings {
-                true => settle(text, reflow_strings(ordered)),
-                false => Ok(String::from(ordered)),
-            },
-            Err(refused) => settle(text, Err(refused)),
-        }
+        let entering = match last.take() {
+            Some(parsed) => parsed.stepped(text.to_owned()),
+            None => Stepped::Unparsed(text.to_owned()),
+        };
+        let ordered = format(Parsed::try_from(entering)?);
+        let stepped = match reflow_long_strings {
+            true => ordered.and_then(reflow_strings),
+            false => ordered,
+        };
+        let formatted = match stepped {
+            Ok(Stepped::Parsed(parsed)) => {
+                let formatted = parsed.text.clone();
+                last.set(Some(parsed));
+                Ok(formatted)
+            }
+            Ok(Stepped::Unparsed(formatted)) => Ok(formatted),
+            Err(refused) => Err(refused),
+        };
+        settle(text, formatted)
     }
 }
 
@@ -156,19 +170,19 @@ fn pass(cleaned: &Parsed, input: Input) -> Result<Passed, Refused> {
 
 const TERRIBLY_WRONG: &str = "Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because";
 
-fn reflow_strings(ordered: Stepped) -> Result<String, Refused> {
+fn reflow_strings(ordered: Stepped) -> Result<Stepped, Refused> {
     let text = match &ordered {
         Stepped::Parsed(parsed) => &parsed.text,
         Stepped::Unparsed(text) => text,
     };
     let too_long = text.lines().any(|line| line.encode_utf16().count() > 100);
     if !too_long {
-        return Ok(String::from(ordered));
+        return Ok(ordered);
     }
     let parsed = Parsed::try_from(ordered).map_err(Refused::Rejected)?;
     let replacements = reflow::wrap(&parsed.text, &parsed.unit.unit);
     if replacements.is_empty() {
-        return Ok(parsed.text);
+        return Ok(Stepped::Parsed(Box::new(parsed)));
     }
     let ranges = replacements.iter().map(|(range, _)| *range);
     let first_pass = reflow::apply(
@@ -188,7 +202,7 @@ fn reflow_strings(ordered: Stepped) -> Result<String, Refused> {
     };
     let wrapped = reflow::apply(&parsed.text, &replacements);
     if wrapped == parsed.text {
-        return Ok(wrapped);
+        return Ok(Stepped::Parsed(Box::new(parsed)));
     }
     let reparsed = parser::parse(&wrapped).map_err(|error| {
         let Rejection { position, message } = Rejection::from(error);
@@ -207,7 +221,7 @@ fn reflow_strings(ordered: Stepped) -> Result<String, Refused> {
         })
     })?;
     match reflow::folded(&parsed.text, &parsed.unit) == reflow::folded(&wrapped, &reparsed) {
-        true => Ok(wrapped),
+        true => Ok(Stepped::Unparsed(wrapped)),
         false => Err(Refused::Rejected(Located {
             line_column: None,
             message: format!("{TERRIBLY_WRONG} it would unexpectedly change the AST. (...)"),
@@ -4010,7 +4024,7 @@ mod tests {
             "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/expected.error"
         );
 
-        let reflowed = reflow_strings(Stepped::Unparsed(input.to_owned()));
+        let reflowed = reflow_strings(Stepped::Unparsed(input.to_owned())).map(String::from);
 
         let expected = error
             .strip_prefix("LINE_UNDEFINED google-java-format(com.google.googlejavaformat.java.FormatterException) error: ")
@@ -4028,7 +4042,7 @@ mod tests {
     fn when_reflow_strings_with_unparsable_text_then_returns_the_parse_diagnostic_in_it() {
         let input = format!("class A {{ int x = ; // {}\n", "y".repeat(100));
 
-        let reflowed = reflow_strings(Stepped::Unparsed(input));
+        let reflowed = reflow_strings(Stepped::Unparsed(input)).map(String::from);
 
         assert_eq!(
             reflowed,
@@ -4097,6 +4111,111 @@ mod tests {
                 formatted,
                 Some(Ok((is_parsed, expected.to_owned()))),
                 "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_reflow_strings_with_a_text_then_returns_its_output_parsed_if_its_last_parse_read_it() {
+        let commented = format!("class A {{\n  // {}\n  int x;\n}}\n", "y".repeat(100));
+        let staying = format!(
+            "class A {{\n  String s =\n      \"{}\";\n}}\n",
+            "x".repeat(100)
+        );
+        let wrapping = format!(
+            "class A {{\n  String s =\n      \"{}\";\n}}\n",
+            ["word"; 24].join(" ")
+        );
+        let wrapped = format!(
+            "class A {{\n  String s =\n      \"{}\"\n          + \" {}\";\n}}\n",
+            ["word"; 18].join(" "),
+            ["word"; 6].join(" ")
+        );
+        let cases = [
+            (
+                Some(Stepped::Unparsed("class A {}\n".to_owned())),
+                false,
+                "class A {}\n".to_owned(),
+            ),
+            (
+                Parsed::try_from("class A {}\n".to_owned())
+                    .ok()
+                    .map(|parsed| Stepped::Parsed(Box::new(parsed))),
+                true,
+                "class A {}\n".to_owned(),
+            ),
+            (Some(Stepped::Unparsed(commented.clone())), true, commented),
+            (Some(Stepped::Unparsed(staying.clone())), true, staying),
+            (Some(Stepped::Unparsed(wrapping)), false, wrapped),
+        ];
+        for (ordered, is_parsed, expected) in cases {
+            let reflowed = ordered.map(|ordered| {
+                reflow_strings(ordered).map(|reflowed| match reflowed {
+                    Stepped::Parsed(parsed) => (true, parsed.text),
+                    Stepped::Unparsed(text) => (false, text),
+                })
+            });
+
+            assert_eq!(reflowed, Some(Ok((is_parsed, expected))));
+        }
+    }
+
+    #[test]
+    fn when_step_with_each_text_it_returned_then_returns_what_google_java_format_returns() {
+        let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/accept-implicit-class-field/input.java"),
+                Ok(include_str!(
+                    "../tests/fixtures/gjf/accept-implicit-class-field/expected.java"
+                )),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/comment-trailing-wrap-field/input.java"),
+                Ok(include_str!(
+                    "../tests/fixtures/gjf/comment-trailing-wrap-field/expected.java"
+                )),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-call-after-newline/input.java"
+                ),
+                Err(include_str!(
+                    "../tests/fixtures/gjf/reject-annotated-call-after-newline/expected.error"
+                )
+                .strip_prefix("L4 google-java-format(google-java-format) error: ")
+                .and_then(|message| message.strip_suffix('\n'))),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/imports-same-package/input.java"),
+                Ok(include_str!(
+                    "../tests/fixtures/gjf/imports-same-package/expected.java"
+                )),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/imports-unsorted/input.java"),
+                Ok(include_str!(
+                    "../tests/fixtures/gjf/imports-unsorted/expected.java"
+                )),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/imports-unsorted/expected.java"),
+                Ok(include_str!(
+                    "../tests/fixtures/gjf/imports-unsorted/expected.java"
+                )),
+            ),
+        ];
+        let formatting = step(Options {
+            reflow_long_strings: false,
+        });
+        for (input, expected) in cases {
+            let settled = (0..3).try_fold(input.to_owned(), |text, _| formatting(&text));
+
+            assert_eq!(
+                settled
+                    .as_deref()
+                    .map_err(|rejection| Some(rejection.message.as_str())),
+                expected,
+                "{input}"
             );
         }
     }
@@ -4232,7 +4351,7 @@ mod tests {
             "x".repeat(100)
         );
 
-        let reflowed = reflow_strings(Stepped::Unparsed(input.clone()));
+        let reflowed = reflow_strings(Stepped::Unparsed(input.clone())).map(String::from);
 
         assert_eq!(reflowed, Ok(input));
     }
