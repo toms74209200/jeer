@@ -12,6 +12,7 @@ use crate::parser::selectors::{
     SuperSuffix,
 };
 use crate::parser::types::{ArgumentType, TypeArguments};
+use std::collections::VecDeque;
 use std::ops::ControlFlow;
 
 pub(super) type Qualifier<'a, 'q> = &'q dyn Fn(&mut Visitor<'a>) -> Result<(), Unformatted>;
@@ -157,14 +158,13 @@ impl<'a> Visitor<'a> {
         base: &Base<'a>,
     ) -> Result<(), Unformatted> {
         let selection = match rest.iter().enumerate().rev().try_fold(
-            (Vec::new(), Vec::new()),
-            |(pending, later): (Vec<&'a Index>, Vec<Field<'a>>), (at, selector)| {
+            (VecDeque::new(), VecDeque::new()),
+            |(mut pending, mut later): (VecDeque<&'a Index>, VecDeque<Field<'a>>),
+             (at, selector)| {
                 let (dot, name, suffix) = match selector {
                     Rest::Index(index) => {
-                        return ControlFlow::Continue((
-                            std::iter::once(index).chain(pending).collect(),
-                            later,
-                        ));
+                        pending.push_front(index);
+                        return ControlFlow::Continue((pending, later));
                     }
                     Rest::Dotted(dot, Dotted::Select(Select::Field(name))) => {
                         (dot, name, Suffix::Field)
@@ -187,8 +187,8 @@ impl<'a> Visitor<'a> {
                                 dot: &dot.token,
                                 inner,
                             }),
-                            pending,
-                            later,
+                            Vec::from(pending),
+                            Vec::from(later),
                         ));
                     }
                     Rest::Reference(reference) => {
@@ -197,25 +197,23 @@ impl<'a> Visitor<'a> {
                                 qualifier: Qualifying::Selected(rest.split_at(at).0, *base),
                                 reference,
                             }),
-                            pending,
-                            later,
+                            Vec::from(pending),
+                            Vec::from(later),
                         ));
                     }
                 };
-                ControlFlow::Continue((
-                    Vec::new(),
-                    std::iter::once(Field {
-                        dot: &dot.token,
-                        name: &name.token,
-                        suffix,
-                        indices: pending,
-                    })
-                    .chain(later)
-                    .collect(),
-                ))
+                later.push_front(Field {
+                    dot: &dot.token,
+                    name: &name.token,
+                    suffix,
+                    indices: Vec::from(pending),
+                });
+                ControlFlow::Continue((VecDeque::new(), later))
             },
         ) {
-            ControlFlow::Continue((pending, later)) => Selection::Based(pending, later),
+            ControlFlow::Continue((pending, later)) => {
+                Selection::Based(Vec::from(pending), Vec::from(later))
+            }
             ControlFlow::Break(selection) => selection,
         };
         let typed_links = |selects: Vec<Field<'a>>| {
