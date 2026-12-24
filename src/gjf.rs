@@ -13,6 +13,7 @@ pub mod reflow;
 pub mod unused_imports;
 pub mod visitor;
 pub mod walk;
+mod width;
 
 use std::cell::Cell;
 use std::collections::HashMap;
