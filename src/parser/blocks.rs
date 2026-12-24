@@ -804,14 +804,13 @@ impl Grammar for BlockStatementGrammar {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, BlockStatement> {
         match (
             Peek(SIMPLE_START).run(input),
-            Peek(Word("yield")).run(input),
-            yielding(input),
+            Peek(Word("yield")).run(input).map(|_| yielding(input)),
         ) {
-            (Ok(_), _, _) | (_, Ok(_), Yielding::Statement) => Map(SimpleStatement, |simple| {
+            (Ok(_), _) | (_, Ok(Yielding::Statement)) => Map(SimpleStatement, |simple| {
                 BlockStatement::Simple(Box::new(simple))
             })
             .run(input),
-            (Err(_), _, _) => Map(LocalStatement, BlockStatement::Read).run(input),
+            (Err(_), _) => Map(LocalStatement, BlockStatement::Read).run(input),
         }
     }
 }
