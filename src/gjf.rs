@@ -1197,6 +1197,10 @@ mod tests {
                 include_str!("../tests/fixtures/gjf/expr-long-arguments/expected.java"),
             ),
             (
+                include_str!("../tests/fixtures/gjf/expr-item-size-units/input.java"),
+                include_str!("../tests/fixtures/gjf/expr-item-size-units/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/expr-nested-calls/input.java"),
                 include_str!("../tests/fixtures/gjf/expr-nested-calls/expected.java"),
             ),

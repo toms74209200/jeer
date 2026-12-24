@@ -200,7 +200,7 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn actual_size(&self, (first, last): (&Token, &Token)) -> usize {
+    fn actual_units(&self, (first, last): (&Token, &Token)) -> std::str::EncodeUtf16<'a> {
         let input = self.builder.input;
         let comment =
             |tok: &&super::input::Tok| matches!(tok.kind, super::input::TokKind::Comment(..));
@@ -221,6 +221,6 @@ impl<'a> Visitor<'a> {
             .filter(comment)
             .map(|tok| tok.position + tok.text.len())
             .fold(last.end, usize::max);
-        self.source[from..to].encode_utf16().count()
+        self.source[from..to].encode_utf16()
     }
 }
