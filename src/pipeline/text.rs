@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::char::DecodeUtf16Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Units(Vec<u16>);
@@ -35,22 +34,28 @@ impl Text {
 
     pub fn decoded<F>(&self, shown: F) -> Cow<'_, str>
     where
-        F: FnMut(Result<char, DecodeUtf16Error>) -> Option<char>,
+        F: FnMut(u16) -> Option<char>,
     {
         match self {
             Text::Paired(paired) => Cow::Borrowed(paired),
-            Text::Unpaired(Units(units)) => Cow::Owned(
-                char::decode_utf16(units.iter().copied())
-                    .filter_map(shown)
-                    .collect(),
-            ),
+            Text::Unpaired(Units(units)) => {
+                let mut shown = shown;
+                Cow::Owned(
+                    char::decode_utf16(units.iter().copied())
+                        .filter_map(|decoded| match decoded {
+                            Ok(paired) => Some(paired),
+                            Err(unpaired) => shown(unpaired.unpaired_surrogate()),
+                        })
+                        .collect(),
+                )
+            }
         }
     }
 }
 
 impl std::fmt::Display for Text {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.decoded(|decoded| Some(decoded.unwrap_or('?'))))
+        f.write_str(&self.decoded(|_unpaired| Some('?')))
     }
 }
 
@@ -119,22 +124,18 @@ mod tests {
 
     #[test]
     fn when_decoded_with_a_text_then_returns_its_characters_with_each_lone_surrogate_as_shown() {
-        type Shown = fn(Result<char, DecodeUtf16Error>) -> Option<char>;
-        let kept: Shown = Result::ok;
-        let none: Shown = |_| None;
-        let marked: Shown = |decoded| {
-            Some(
-                decoded.unwrap_or_else(|unpaired| match unpaired.unpaired_surrogate() {
-                    0xD800 => '<',
-                    _ => '>',
-                }),
-            )
+        type Shown = fn(u16) -> Option<char>;
+        let dropped: Shown = |_| None;
+        let marked: Shown = |unpaired| match unpaired {
+            0xD800 => Some('<'),
+            _ => Some('>'),
         };
-        let cases: [(Text, Shown, &str); 4] = [
-            (Text::from("a\u{10000}"), none, "a\u{10000}"),
+        let cases: [(Text, Shown, &str); 5] = [
+            (Text::from("a\u{10000}"), dropped, "a\u{10000}"),
+            (Text::from("a\u{10000}"), marked, "a\u{10000}"),
             (
                 Text::from(vec![0x61, 0xDC00, 0xD800, 0xDC00, 0xD800]),
-                kept,
+                dropped,
                 "a\u{10000}",
             ),
             (
@@ -142,7 +143,7 @@ mod tests {
                 marked,
                 "a>\u{10000}<",
             ),
-            (Text::from(vec![0x61, 0xDC00]), none, ""),
+            (Text::from(vec![0x61, 0xDC00]), dropped, "a"),
         ];
         for (text, shown, expected) in cases {
             let decoded = text.decoded(shown);

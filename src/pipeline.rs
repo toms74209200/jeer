@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::char::DecodeUtf16Error;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
@@ -97,7 +96,7 @@ pub struct View {
 impl View {
     pub fn avoiding(text: &Text, avoided: &[char]) -> Result<View, Located> {
         let taken: HashSet<u32> = text
-            .decoded(Result::ok)
+            .decoded(|_unpaired| None)
             .chars()
             .chain(avoided.iter().copied())
             .map(|c| u32::from(c) & !(BLOCK as u32 - 1))
@@ -120,16 +119,9 @@ impl View {
             })
     }
 
-    pub fn placeholder(&self, decoded: Result<char, DecodeUtf16Error>) -> char {
-        match decoded {
-            Ok(c) => c,
-            Err(unpaired) => self.block[usize::from(unpaired.unpaired_surrogate()) & (BLOCK - 1)],
-        }
-    }
-
     pub fn string(&self) -> impl Fn(&Text) -> String + '_ {
         move |text| {
-            text.decoded(|decoded| Some(self.placeholder(decoded)))
+            text.decoded(|unpaired| Some(self.block[usize::from(unpaired) & (BLOCK - 1)]))
                 .into_owned()
         }
     }
@@ -183,7 +175,7 @@ impl Lens {
             (Lens::Identity, Text::Paired(paired)) => Some(paired.clone()),
             (Lens::Identity, Text::Unpaired(_)) => None,
             (Lens::Placeholders(view), _) => match text
-                .decoded(Result::ok)
+                .decoded(|_unpaired| None)
                 .chars()
                 .find_map(|c| view.surrogate(c))
             {
@@ -259,7 +251,10 @@ where
                 Some(string) => Ok(string),
                 None => {
                     claimed.replace(Some(
-                        formatted.decoded(Result::ok).chars().collect::<Vec<char>>(),
+                        formatted
+                            .decoded(|_unpaired| None)
+                            .chars()
+                            .collect::<Vec<char>>(),
                     ));
                     Ok(part.to_owned())
                 }
@@ -1413,21 +1408,15 @@ mod tests {
     }
 
     #[test]
-    fn when_view_placeholder_with_a_surrogate_absent_from_the_text_then_returns_its_place_in_the_block()
-     {
+    fn when_view_string_with_a_surrogate_absent_from_the_text_then_returns_its_place_in_the_block()
+    {
         let text = Text::from(vec![0xD800]);
         let absent = Text::from(vec![0x61, 0xDABC]);
 
         let view = View::avoiding(&text, &[]).map_err(|located| located.message);
-        let placeholders = view.as_ref().map(|view| {
-            char::decode_utf16(absent.units().iter().copied())
-                .map(|decoded| view.placeholder(decoded))
-                .collect::<String>()
-        });
         let string = view.as_ref().map(|view| view.string()(&absent));
         let back = view.as_ref().map(|view| view.back()("a\u{E2BC}"));
 
-        assert_eq!(placeholders, Ok("a\u{E2BC}".to_owned()));
         assert_eq!(string, Ok("a\u{E2BC}".to_owned()));
         assert_eq!(back, Ok(absent));
     }
@@ -1699,7 +1688,8 @@ mod tests {
             Result<Text, Located>,
             Result<Vec<u16>, Option<(usize, usize)>>,
         );
-        let cases: [Case; 4] = [
+        let cases: [Case; 5] = [
+            (vec![0x62, 0xD800], Ok(Text::from("a")), Ok(vec![0x61])),
             (
                 "a\n// spotless:off\nb\n// spotless:on\n"
                     .encode_utf16()
