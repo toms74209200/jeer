@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
 use super::builder::Unformatted;
-use super::input;
 use super::walk::Walk;
+use super::{escapes, input};
 use crate::lexer::identifier::{self, CharClass};
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
@@ -132,10 +132,7 @@ pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) ->
     let tokens: Vec<&input::Token> = input.tokens.iter().chain([&input.eof]).collect();
     let text = |index: usize| -> Cow<'_, str> {
         let tok = &tokens[index].tok;
-        match tok.text.contains('\\') {
-            true => Cow::Owned(decoded.decoded(tok.position, tok.position + tok.text.len())),
-            false => Cow::Borrowed(tok.text),
-        }
+        escapes::decoded(tok.text, tok.position, decoded)
     };
     let order = [
         "public",

@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use super::width::{Extent, extent};
 use crate::lexer;
 use crate::lexer::token::{Token, TokenKind};
 
@@ -135,15 +136,6 @@ fn width_before(mut widths: impl Iterator<Item = (Option<usize>, usize)>) -> Opt
     found.err().flatten()
 }
 
-fn first_break(text: &str) -> Option<usize> {
-    let index = text.find(['\n', '\r'])?;
-    let before: usize = text[..index].chars().map(char::len_utf16).sum();
-    match text[index..].starts_with("\r\n") {
-        true => Some(before + 2),
-        false => Some(before + 1),
-    }
-}
-
 pub fn parameter_comment(text: &str) -> Option<String> {
     let java_space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r');
     let inner = text.strip_prefix("/*")?.strip_suffix("*/")?;
@@ -228,11 +220,11 @@ impl<'s> Doc<'s> {
         };
         let width = match (
             text.starts_with("//") || text.starts_with("/*"),
-            first_break(text),
+            extent(text),
         ) {
-            (true, Some(second_line)) => second_line,
-            (false, Some(_)) => MAX_LINE_WIDTH,
-            (_, None) => flat.chars().map(char::len_utf16).sum(),
+            (true, Extent::Lines { first, .. }) => first,
+            (false, Extent::Lines { .. }) => MAX_LINE_WIDTH,
+            (_, Extent::Line(_)) => flat.chars().map(char::len_utf16).sum(),
         };
         Doc::Comment {
             text,
@@ -277,9 +269,9 @@ impl<'s> Doc<'s> {
 
     pub fn width(&self) -> usize {
         match self {
-            Doc::Text(text, _) => match first_break(text) {
-                Some(_) => MAX_LINE_WIDTH,
-                None => text.chars().map(char::len_utf16).sum(),
+            Doc::Text(text, _) => match extent(text) {
+                Extent::Lines { .. } => MAX_LINE_WIDTH,
+                Extent::Line(width) => width,
             },
             Doc::Lines(..) => MAX_LINE_WIDTH,
             Doc::Comment { width, .. } => *width,
@@ -449,12 +441,12 @@ impl<'d> Solver<'_, 'd> {
     }
 
     fn text(&mut self, text: &'d str, range: Range, state: State) -> State {
-        let width = match first_break(text) {
-            Some(second_line) => {
-                let _ = self.end_line(state.column + second_line);
+        let width = match extent(text) {
+            Extent::Lines { first, .. } => {
+                let _ = self.end_line(state.column + first);
                 MAX_LINE_WIDTH
             }
-            None => text.chars().map(char::len_utf16).sum(),
+            Extent::Line(width) => width,
         };
         self.actions.push(Action::Borrowed(text, range));
         State {
@@ -523,11 +515,13 @@ impl<'d> Solver<'_, 'd> {
                 let rewritten =
                     self.comments
                         .rewrite(text, *position, self.max_width, state.column);
-                if let Some(second_line) = first_break(&rewritten) {
-                    let _ = self.end_line(state.column + second_line);
-                }
-                let last_line = rewritten.rsplit(['\n', '\r']).next().unwrap_or_default();
-                let column = state.column + last_line.chars().map(char::len_utf16).sum::<usize>();
+                let column = match extent(&rewritten) {
+                    Extent::Lines { first, last } => {
+                        let _ = self.end_line(state.column + first);
+                        state.column + last
+                    }
+                    Extent::Line(width) => state.column + width,
+                };
                 self.actions.push(Action::Owned(rewritten, *range));
                 State { column, ..state }
             }

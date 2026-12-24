@@ -1,3 +1,4 @@
+use super::width::{Extent, extent};
 use crate::lexer::token::{Token as LexToken, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,7 +137,6 @@ fn markdown_lines(text: &str, tokens: &[LexToken]) -> Vec<LexToken> {
 
 pub fn toks<'s>(text: &'s str, tokens: &[LexToken]) -> (Vec<Tok<'s>>, Tok<'s>, usize) {
     let tokens = &markdown_lines(text, tokens);
-    let utf16 = |s: &str| s.encode_utf16().count();
     let mut toks: Vec<Tok> = Vec::with_capacity(tokens.len());
     let mut numbered = 0;
     let mut column = 0;
@@ -197,9 +197,9 @@ pub fn toks<'s>(text: &'s str, tokens: &[LexToken]) -> (Vec<Tok<'s>>, Tok<'s>, u
                 column,
                 kind,
             });
-            column = match original.rfind(['\n', '\r']) {
-                Some(last) => utf16(&original[last + 1..]),
-                None => column + utf16(original),
+            column = match extent(original) {
+                Extent::Lines { last, .. } => last,
+                Extent::Line(width) => column + width,
             };
         };
         match pieces {
@@ -252,7 +252,7 @@ pub fn build<'s>(text: &'s str, tokens: &[LexToken]) -> Input<'s> {
     let mut line = 0;
     for tok in toks.iter().chain([&eof]) {
         let first = line;
-        line += tok.text.matches('\n').count();
+        line += tok.text.bytes().filter(|&byte| byte == b'\n').count();
         if let Some(index) = tok.index() {
             if line_ranges.len() <= line {
                 line_ranges.resize(line + 1, None);
@@ -322,7 +322,7 @@ pub fn build<'s>(text: &'s str, tokens: &[LexToken]) -> Input<'s> {
             }
             after.push(*next);
             k += 1;
-            if next.text.contains(['\n', '\r']) {
+            if let Extent::Lines { .. } = extent(next.text) {
                 break;
             }
         }

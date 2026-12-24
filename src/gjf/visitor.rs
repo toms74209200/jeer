@@ -14,6 +14,7 @@ pub(super) mod types;
 
 use super::builder::{Builder, Op, Unformatted};
 use super::doc::{BreakMode, Indent};
+use super::escapes;
 use crate::lexer::token::{Token, TokenKind};
 
 const ZERO: Indent = Indent::Const(0);
@@ -115,12 +116,12 @@ impl<'a> Visitor<'a> {
         trailing: Option<Indent>,
     ) -> Result<(), Unformatted> {
         let text = &self.source[token.start..token.end];
-        let decoded = self.decoded.decoded(token.start, token.end);
         match token.kind {
             TokenKind::Punct(_) => {
-                for c in decoded.chars() {
+                let decoded = escapes::decoded(text, token.start, self.decoded);
+                for (at, c) in decoded.char_indices() {
                     self.builder.add(Op::Token {
-                        text: &c.to_string(),
+                        text: &decoded[at..at + c.len_utf8()],
                         comments_indent: comments_indent.clone(),
                         trailing: trailing.clone(),
                     })?;
@@ -132,7 +133,7 @@ impl<'a> Visitor<'a> {
             | TokenKind::True
             | TokenKind::False
             | TokenKind::Null => self.builder.add(Op::Token {
-                text: &decoded,
+                text: &escapes::decoded(text, token.start, self.decoded),
                 comments_indent,
                 trailing,
             }),
