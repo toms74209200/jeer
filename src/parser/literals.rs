@@ -173,7 +173,7 @@ fn integral(spelling: &str) -> (Width, Radix, &str) {
     }
 }
 
-fn floating<T>(spelling: &str, floating: impl Fn(Floating) -> T) -> Fit<T> {
+fn floating<T>(spelling: &str, constant: impl Fn(Floating) -> T) -> Fit<T> {
     let (precision, body) = match (spelling.strip_suffix('f'), spelling.strip_suffix('d')) {
         (Some(body), _) => (Precision::Float, body),
         (None, Some(body)) => (Precision::Double, body),
@@ -194,18 +194,18 @@ fn floating<T>(spelling: &str, floating: impl Fn(Floating) -> T) -> Fit<T> {
                 precision,
                 whole.chars().chain(fraction.chars()),
                 power - 4 * fraction.chars().count() as i128,
-                floating,
+                constant,
             )
         }
         (None, Precision::Float) => match body.parse().unwrap_or(f32::NAN) {
             f32::INFINITY => Fit::Too(Message::FloatTooLarge),
-            0.0 => underflow(body, floating(Floating::Float(0.0))),
-            value => Fit::Fits(floating(Floating::Float(value))),
+            0.0 => underflow(body, constant(Floating::Float(0.0))),
+            value => Fit::Fits(constant(Floating::Float(value))),
         },
         (None, Precision::Double) => match body.parse().unwrap_or(f64::NAN) {
             f64::INFINITY => Fit::Too(Message::FloatTooLarge),
-            0.0 => underflow(body, floating(Floating::Double(0.0))),
-            value => Fit::Fits(floating(Floating::Double(value))),
+            0.0 => underflow(body, constant(Floating::Double(0.0))),
+            value => Fit::Fits(constant(Floating::Double(value))),
         },
     }
 }
