@@ -158,7 +158,7 @@ impl<'a> Visitor<'a> {
         base: &Base<'a>,
     ) -> Result<(), Unformatted> {
         let selection = match rest.iter().enumerate().rev().try_fold(
-            (VecDeque::new(), VecDeque::new()),
+            (VecDeque::new(), VecDeque::with_capacity(rest.len())),
             |(mut pending, mut later): (VecDeque<&'a Index>, VecDeque<Field<'a>>),
              (at, selector)| {
                 let (dot, name, suffix) = match selector {
