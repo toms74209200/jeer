@@ -160,8 +160,11 @@ impl Grammar for UnboundMemberRef {
             raw: 0,
             severed: input.severed,
         };
-        match (parser.kind(0), unbound(&parser, 0, 0)) {
-            (TokenKind::Punct(Punct::Lt), Unbound::Member) => Ok(((), input)),
+        match parser.kind(0) {
+            TokenKind::Punct(Punct::Lt) => match unbound(&parser, 0, 0) {
+                Unbound::Member => Ok(((), input)),
+                Unbound::Expression => Err(Miss::Declined),
+            },
             _ => Err(Miss::Declined),
         }
     }
