@@ -18,4 +18,5 @@ Six shapes that `scripts/benchmark.sh` does not have take more than 1.25 times t
 
 ## Done when
 - Each of the six shapes takes at most 1.25 times the instructions per byte at the larger n
+- `scripts/benchmark.sh` has the six shapes among its growing inputs
 - The dev corpus still matches every file
