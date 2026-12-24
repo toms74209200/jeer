@@ -146,6 +146,18 @@ def peak_memory(command, stdin, stdout):
     return int(ran.stderr)
 
 
+# What jeer allocates for an empty input it allocates once in every process: a
+# file costs the bytes beyond that.
+def beyond_empty(counts):
+    empty = {side: counted("bytes allocated", [jeer[side]] + STDIN) for side in SIDES}
+    beyond = {side: {source: total - empty[side] for source, total in counts[side].items()} for side in SIDES}
+    for side in SIDES:
+        for source, count in (("an empty input", empty[side]), *beyond[side].items()):
+            if count <= 0:
+                broken("dhat: %s allocates %d bytes for %s" % (jeer[side], count, source))
+    return beyond
+
+
 def hook_instructions(binary, source):
     path = shutil.copy(source, tempfile.mkdtemp(dir=work))
     return sum(counted("instructions", [binary, "--profile", "gjf", *mode, path]) for mode in HOOK)
@@ -328,6 +340,7 @@ with ThreadPoolExecutor(os.cpu_count()) as pool:
         for resource in COUNTERS
     )
 
+cold_bytes, shape_bytes = beyond_empty(cold_bytes), beyond_empty(shape_bytes)
 at = quantiles(sample, key=cold_counts["head"].get)
 with ThreadPoolExecutor(PARALLEL) as pool:
     crowded = {side: list(pool.map(lambda _: hook_instructions(jeer[side], at["p50"]), range(PARALLEL))) for side in SIDES}
@@ -373,7 +386,8 @@ counted_rows = [
         report("no regression: " + title, "regression", REGRESSION, *(sum(counts[side].values()) for side in SIDES))
         for title, counts in (
             ("instructions, cold sample", cold_counts), ("instructions, hook sample", hook_counts), ("instructions, growing inputs", shape_counts),
-            ("bytes allocated, cold sample", cold_bytes), ("bytes allocated, growing inputs", shape_bytes),
+            ("bytes allocated beyond an empty input, cold sample", cold_bytes),
+            ("bytes allocated beyond an empty input, growing inputs", shape_bytes),
         )
     ),
 ]

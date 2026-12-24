@@ -21,7 +21,7 @@ use json::Input;
 use verdict::{Change, Judged};
 
 pub use args::plan;
-pub use disk::{STACK, run_files};
+pub use disk::{STACK, run, run_files};
 
 pub enum Plan {
     Stdin(cli::Plan, Mode),
@@ -68,7 +68,7 @@ impl From<Usage> for Outcome {
     }
 }
 
-pub fn run<R, F>(plan: Plan, read_stdin: R, run_files: F) -> Response
+fn answer<R, F>(plan: Plan, read_stdin: R, run_files: F) -> Response
 where
     R: FnOnce() -> Result<Vec<u8>, String>,
     F: FnOnce(Files, Mode) -> Response,
@@ -110,7 +110,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn when_run_with_a_stdin_plan_then_returns_the_response_to_what_it_reads() {
+    fn when_answer_with_a_stdin_plan_then_returns_the_response_to_what_it_reads() {
         let cases = [
             (
                 vec![],
@@ -205,7 +205,7 @@ mod tests {
             let response = plan(&args).map_or_else(
                 |usage| Response::from(Outcome::from(usage)),
                 |plan| {
-                    run(
+                    answer(
                         plan,
                         || read,
                         |_, _| Response::from(Outcome::Internal("files were run".to_owned())),
@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn when_run_with_a_files_plan_then_returns_the_response_to_its_files_in_its_mode() {
+    fn when_answer_with_a_files_plan_then_returns_the_response_to_its_files_in_its_mode() {
         let cases: [(&[&str], &str); 4] = [
             (&[], "formatted"),
             (&["--check"], "checked"),
@@ -243,7 +243,7 @@ mod tests {
             let response = plan(&args).map_or_else(
                 |usage| Response::from(Outcome::from(usage)),
                 |plan| {
-                    run(
+                    answer(
                         plan,
                         || Err("stdin was read".to_owned()),
                         |files, mode| {

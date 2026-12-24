@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs::{DirEntry, OpenOptions};
+use std::hint::black_box;
 use std::io::Write;
 use std::num::NonZero;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
@@ -12,11 +13,15 @@ use super::json::{self, Input};
 use super::name::Name;
 use super::verdict::{self, Judged};
 use super::walk::{self, Listing, Unlisted};
-use super::{Files, Mode, Report, Selection, Targets, check, configuration, git, series, shown};
+use super::{
+    Files, Mode, Plan, Report, Selection, Targets, check, configuration, git, series, shown,
+};
 use crate::cli::{Outcome, Response};
 use crate::pipeline::Pipeline;
 
 pub const STACK: usize = 1 << 30;
+const BLOCK_WHOSE_RELEASE_RAISES_MMAP_THRESHOLD: usize = (32 << 20) - (64 << 10);
+const HEAP_GROWN_IN_ONE_STEP: usize = 24 << 20;
 
 fn list(path: &Path) -> std::io::Result<Listing> {
     match std::fs::metadata(path)?.is_dir() {
@@ -145,6 +150,27 @@ where
         .unwrap_or_else(PoisonError::into_inner)
         .into_values()
         .collect())
+}
+
+pub fn run<R, F>(plan: Plan, read_stdin: R, run_files: F) -> Response
+where
+    R: FnOnce() -> Result<Vec<u8>, String>,
+    F: FnOnce(Files, Mode) -> Response,
+{
+    [
+        BLOCK_WHOSE_RELEASE_RAISES_MMAP_THRESHOLD,
+        HEAP_GROWN_IN_ONE_STEP,
+    ]
+    .into_iter()
+    .map_while(|size| {
+        let mut block = Vec::<u8>::new();
+        block
+            .try_reserve_exact(size)
+            .ok()
+            .map(|()| black_box(block))
+    })
+    .for_each(drop);
+    super::answer(plan, read_stdin, run_files)
 }
 
 pub fn run_files(files: Files, mode: Mode) -> Response {
