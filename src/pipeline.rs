@@ -1307,6 +1307,20 @@ mod tests {
     }
 
     #[test]
+    fn when_converging_with_a_str_step_cycling_then_returns_the_least_text_in_utf16_units() {
+        let cycling = |text: &str| -> Result<String, Rejection> {
+            Ok(match text {
+                "\u{10000}" => "\u{E000}a".to_owned(),
+                _ => "\u{10000}".to_owned(),
+            })
+        };
+
+        let formatted = converging(vec![Box::new(cycling)])("x");
+
+        assert_eq!(formatted, Ok("\u{10000}".to_owned()));
+    }
+
+    #[test]
     fn when_padded_cell_with_texts_holding_lone_surrogates_then_returns_them_kept_or_least_in_utf16_units()
      {
         let cases: [(Vec<Vec<u16>>, Vec<u16>); 8] = [
