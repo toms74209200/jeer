@@ -13,11 +13,10 @@ from concurrent.futures import ThreadPoolExecutor
 # corpus file takes about 10 ms, startup included. A target in milliseconds is
 # judged as a count of instructions, which load does not change.
 INSTRUCTIONS_PER_MS = 5_000_000
-# Counts of one binary differ by about 0.1 % at most between runs.
+# Counts of one binary differ by about 0.1 % at most between runs, and the sums of two profiled builds of one tree by less.
 REGRESSION = 1.01
 # n log n costs log(4n) / log(n) times as much per byte, at most 1.25 from n = 250 on.
 NEAR_LINEAR = 1.25
-SAMPLE_EVERY = 50
 RUNS = 100
 PARALLEL = 64
 PARALLEL_ROUNDS = 10
@@ -100,15 +99,9 @@ def rotating(rounds, runs):
 # Files of the corpus
 
 
-def corpus_files():
-    names = [
-        os.path.relpath(os.path.join(directory, name), corpus)
-        for directory, _, names in os.walk(corpus)
-        for name in names
-        if name.endswith(".java")
-    ]
-    accepted = [name for name in names if os.path.exists(os.path.join(oracle, name))]
-    return sorted(accepted, key=lambda name: (os.path.getsize(os.path.join(corpus, name)), name))
+def corpus_files(role):
+    with open(os.path.join(work, role)) as names:
+        return names.read().splitlines()
 
 
 # Counts: what load does not change
@@ -324,10 +317,10 @@ def whole_corpus(files):
     )
 
 
-files = corpus_files()
-sample = [os.path.join(corpus, name) for name in files[SAMPLE_EVERY - 1 :: SAMPLE_EVERY]]
+files = corpus_files("accepted")
+sample = [os.path.join(corpus, name) for name in corpus_files("measured")]
 inputs = grown()
-print("%d of the %d dev corpus files, every %dth by size; load average %.2f" % (len(sample), len(files), SAMPLE_EVERY, os.getloadavg()[0]))
+print("%d of the %d dev corpus files, evenly spread by size; load average %.2f" % (len(sample), len(files), os.getloadavg()[0]))
 
 with ThreadPoolExecutor(os.cpu_count()) as pool:
     def each(count, binaries, sources):
