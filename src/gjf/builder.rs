@@ -480,6 +480,12 @@ impl<'a> Builder<'a> {
             role: Role::Plain,
             items: Vec::new(),
         }];
+        levels.reserve_exact(
+            spliced
+                .iter()
+                .filter(|event| matches!(event, Event::Open(..)))
+                .count(),
+        );
         let mut stack = vec![0];
         let mut append = 0;
         for event in spliced {
