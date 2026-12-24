@@ -14,7 +14,8 @@ scripts/oracle.sh gjf out/corpus/dev out/oracle/gjf/dev || exit 2
 
 base=$(git merge-base HEAD origin/master 2>/dev/null || git merge-base HEAD master) || exit 2
 base_bin=$(scripts/corpus-diff.sh --print-base-bin "$base") || exit 2
-cargo build --quiet --release --bin jeer || exit 1
+# The measured binary is the one with a profile, not the one of cargo build --release.
+scripts/build-profiled.sh "$root" || exit
 # valgrind counts no allocation of a malloc that is linked in, so the allocation rows run a dynamic build of each side.
 dynamic_base_bin=$(scripts/corpus-diff.sh --print-dynamic-base-bin "$base") || exit 2
 RUSTFLAGS=-Ctarget-feature=-crt-static cargo build --quiet --release --bin jeer --target-dir out/dynamic-target || exit 1
@@ -24,7 +25,7 @@ work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin/base" "$work/bin/head" "$work/gradle" || exit 2
 cp "$base_bin" "$work/bin/base/jeer" || exit 2
-cp target/release/jeer "$work/bin/head/jeer" || exit 2
+cp out/profiled/jeer "$work/bin/head/jeer" || exit 2
 cp "$dynamic_base_bin" "$work/bin/base/jeer-dynamic" || exit 2
 cp out/dynamic-target/release/jeer "$work/bin/head/jeer-dynamic" || exit 2
 cp -r oracle/gradle oracle/gradlew oracle/build.gradle.kts oracle/settings.gradle.kts "$work/gradle" || exit 2

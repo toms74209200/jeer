@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 # corpus file takes about 10 ms, startup included. A target in milliseconds is
 # judged as a count of instructions, which load does not change.
 INSTRUCTIONS_PER_MS = 5_000_000
-# Counts of one binary differ by about 0.1 % at most between runs.
+# Counts of one binary differ by about 0.1 % at most between runs, and the sums of two profiled builds of one tree by less.
 REGRESSION = 1.01
 # n log n costs log(4n) / log(n) times as much per byte, at most 1.25 from n = 250 on.
 NEAR_LINEAR = 1.25
