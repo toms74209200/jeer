@@ -46,7 +46,7 @@ impl<'a> Visitor<'a> {
         self.typed_declared(Declared {
             kind: Declaration::Parameter,
             modifiers: Some((&modifiers.modifiers, Direction::Horizontal)),
-            ty,
+            ty: Some(ty),
             varargs: None,
             name: Some(name),
             dimensions: &[],

@@ -2094,7 +2094,7 @@ impl<'a> Visitor<'a> {
                         &catch.modifiers.modifiers,
                         field_annotation_direction(&catch.modifiers.modifiers),
                     )),
-                    ty: DeclaredTree::Kept(catch.first.as_ref().into()),
+                    ty: Some(DeclaredTree::Kept(catch.first.as_ref().into())),
                     varargs: None,
                     name: Some(&catch.name),
                     dimensions: &catch.dimensions,
@@ -2124,7 +2124,7 @@ impl<'a> Visitor<'a> {
                 self.typed_declared(Declared {
                     kind: Declaration::Local,
                     modifiers: None,
-                    ty: DeclaredTree::Kept(last_type.as_ref().into()),
+                    ty: Some(DeclaredTree::Kept(last_type.as_ref().into())),
                     varargs: None,
                     name: Some(&catch.name),
                     dimensions: &catch.dimensions,

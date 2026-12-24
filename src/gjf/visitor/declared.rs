@@ -205,7 +205,7 @@ impl<'a> DeclaredTree<'a> {
 pub(super) struct Declared<'a> {
     pub(super) kind: Declaration,
     pub(super) modifiers: Option<(&'a [Modifier], Direction)>,
-    pub(super) ty: DeclaredTree<'a>,
+    pub(super) ty: Option<DeclaredTree<'a>>,
     pub(super) varargs: Option<(&'a [Annotation], &'a Lexeme)>,
     pub(super) name: Option<&'a Lexeme>,
     pub(super) dimensions: &'a [Dimension],
@@ -238,8 +238,9 @@ impl<'a> Visitor<'a> {
                 .name
                 .is_some_and(|name| &self.source[name.token.start..name.token.end] == "var");
             let (typed, trailing) = match declared.ty {
-                DeclaredTree::Kept(ty) => (Some(ty), declared.dimensions),
-                DeclaredTree::Dropped(
+                None => (None, declared.dimensions),
+                Some(DeclaredTree::Kept(ty)) => (Some(ty), declared.dimensions),
+                Some(DeclaredTree::Dropped(
                     head @ DeclaredHead::Type(Type {
                         base:
                             Base {
@@ -253,15 +254,15 @@ impl<'a> Visitor<'a> {
                             },
                         dimensions,
                     }),
-                ) if members.is_empty() && dimensions.is_empty() => {
+                )) if members.is_empty() && dimensions.is_empty() => {
                     (Some(DeclaredType::Selected(head)), declared.dimensions)
                 }
-                DeclaredTree::Dropped(head) if !named_var => {
+                Some(DeclaredTree::Dropped(head)) if !named_var => {
                     (Some(DeclaredType::Selected(head)), declared.dimensions)
                 }
-                DeclaredTree::Dropped(
+                Some(DeclaredTree::Dropped(
                     DeclaredHead::Type(dropped) | DeclaredHead::Tested { ty: dropped, .. },
-                ) => {
+                )) => {
                     let leading = match &dropped.base.kind {
                         BaseKind::Class(ClassType {
                             arguments: None,

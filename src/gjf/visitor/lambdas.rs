@@ -13,7 +13,14 @@ impl<'a> Visitor<'a> {
         match &lambda.parameters {
             Parameters::Single(name) => {
                 self.builder.add(OPEN_ZERO)?;
-                self.token(&name.token, ZERO, None)?;
+                self.typed_declared(Declared {
+                    kind: Declaration::Local,
+                    modifiers: None,
+                    ty: None,
+                    varargs: None,
+                    name: Some(name),
+                    dimensions: &[],
+                })?;
             }
             Parameters::Implicit(enclosed) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
@@ -28,10 +35,14 @@ impl<'a> Visitor<'a> {
                         self.token(&comma.token, ZERO, None)?;
                         self.builder.add(SPACE_BREAK)?;
                     }
-                    parameter
-                        .name
-                        .iter()
-                        .try_for_each(|name| self.token(&name.token, ZERO, None))?;
+                    self.typed_declared(Declared {
+                        kind: Declaration::Local,
+                        modifiers: None,
+                        ty: None,
+                        varargs: None,
+                        name: parameter.name.as_ref(),
+                        dimensions: &[],
+                    })?;
                 }
                 self.token(&enclosed.close.token, ZERO, None)?;
             }
@@ -57,10 +68,10 @@ impl<'a> Visitor<'a> {
                             &parameter.modifiers.modifiers,
                             field_annotation_direction(&parameter.modifiers.modifiers),
                         )),
-                        ty: DeclaredTree::Kept(DeclaredType::selected(
+                        ty: Some(DeclaredTree::Kept(DeclaredType::selected(
                             &parameter.declared,
                             &parameter.rest,
-                        )),
+                        ))),
                         varargs: parameter
                             .varargs
                             .as_ref()
