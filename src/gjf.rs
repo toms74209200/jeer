@@ -5,6 +5,7 @@ pub mod doc;
 pub mod imports;
 pub mod input;
 pub mod javadoc;
+mod ordered;
 pub mod output;
 pub mod partial;
 pub mod reflow;
@@ -14,10 +15,12 @@ pub mod walk;
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Deref;
 use std::rc::Rc;
 
 use builder::{Builder, Unformatted};
-use input::{CommentKind, Input, Tok, TokKind};
+use input::{CommentKind, Input, TokKind};
+use ordered::{Ordered, order_imports};
 use output::{JavaOutput, Lines, Pending};
 use partial::Formatted;
 use visitor::Visitor;
@@ -38,8 +41,19 @@ struct Parsed {
 }
 
 enum Parse {
-    ImportsOrdered(Rc<Parsed>),
+    ImportsOrdered(Ordered),
     ImportsUnread(Rc<Parsed>),
+}
+
+impl Deref for Parse {
+    type Target = Parsed;
+
+    fn deref(&self) -> &Parsed {
+        match self {
+            Parse::ImportsOrdered(ordered) => ordered,
+            Parse::ImportsUnread(unread) => unread,
+        }
+    }
 }
 
 enum Stepped {
@@ -83,8 +97,7 @@ impl TryFrom<Stepped> for Parse {
 
 impl Parse {
     fn stepped(self, text: String) -> Stepped {
-        let (Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) = &self;
-        match text == parsed.text {
+        match text == self.text {
             true => Stepped::Parsed(self),
             false => Stepped::Unparsed(text),
         }
@@ -108,8 +121,7 @@ pub fn step(options: Options) -> impl Fn(&str) -> Result<String, Rejection> {
         };
         let formatted = match stepped {
             Ok(Stepped::Parsed(parse)) => {
-                let (Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) = &parse;
-                let formatted = parsed.text.clone();
+                let formatted = parse.text.clone();
                 last.set(Some(parse));
                 Ok(formatted)
             }
@@ -128,34 +140,16 @@ fn settle(text: &str, result: Result<String, Refused>) -> Result<String, Rejecti
     }
 }
 
-fn order_imports<'s>(
-    parsed: &'s Rc<Parsed>,
-    toks: impl FnOnce() -> Vec<Tok<'s>>,
-) -> Result<Stepped, Located> {
-    let kept = unused_imports::kept(&parsed.text, &parsed.unit, &parsed.tokens)
-        .map_err(|rejection| Located::at(&parsed.text, rejection))?;
-    let ordered = match kept == parsed.text {
-        true => imports::ordered(&parsed.text, &toks())
-            .map_err(|rejection| Located::at(&parsed.text, rejection))?,
-        false => imports::reorder(&kept).map_err(|rejection| Located::at(&kept, rejection))?,
-    };
-    match ordered == parsed.text {
-        true => Ok(Stepped::Parsed(Parse::ImportsOrdered(Rc::clone(parsed)))),
-        false => Ok(Stepped::Unparsed(ordered)),
-    }
-}
-
 fn pass<'s>(cleaned: &'s Parse, input: Input<'s>) -> Result<Stepped, Refused> {
-    let (Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) = cleaned;
     let formatted =
-        format_cleaned(parsed, input).map_err(|error| located_in(&parsed.text, error))?;
+        format_cleaned(cleaned, input).map_err(|error| located_in(&cleaned.text, error))?;
     let replacements = formatted
-        .replacements(&parsed.text, std::iter::once((0, parsed.text.len())))
+        .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
         .map_err(Refused::Rejected)?;
-    let text = reflow::apply(&parsed.text, &replacements);
-    match (text == parsed.text, cleaned) {
+    let text = reflow::apply(&cleaned.text, &replacements);
+    match (text == cleaned.text, cleaned) {
         (true, Parse::ImportsOrdered(ordered)) => {
-            Ok(Stepped::Parsed(Parse::ImportsOrdered(Rc::clone(ordered))))
+            Ok(Stepped::Parsed(Parse::ImportsOrdered(ordered.clone())))
         }
         (true, Parse::ImportsUnread(unread)) => {
             order_imports(unread, || formatted.input.toks).map_err(Refused::Rejected)
@@ -175,9 +169,7 @@ const TERRIBLY_WRONG: &str = "Something has gone terribly wrong. We planned to m
 
 fn reflow_strings(ordered: Stepped) -> Result<Stepped, Refused> {
     let text = match &ordered {
-        Stepped::Parsed(Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) => {
-            &parsed.text
-        }
+        Stepped::Parsed(parse) => &parse.text,
         Stepped::Unparsed(text) => text,
     };
     let too_long = text.lines().any(|line| line.encode_utf16().count() > 100);
@@ -185,17 +177,16 @@ fn reflow_strings(ordered: Stepped) -> Result<Stepped, Refused> {
         return Ok(ordered);
     }
     let parse = Parse::try_from(ordered).map_err(Refused::Rejected)?;
-    let (Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) = &parse;
-    let replacements = reflow::wrap(&parsed.text, &parsed.unit.unit);
+    let replacements = reflow::wrap(&parse.text, &parse.unit.unit);
     if replacements.is_empty() {
         return Ok(Stepped::Parsed(parse));
     }
     let ranges = replacements.iter().map(|(range, _)| *range);
     let first_pass = reflow::apply(
-        &parsed.text,
-        &format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens))
-            .map_err(|error| located_in(&parsed.text, error))?
-            .replacements(&parsed.text, ranges)
+        &parse.text,
+        &format_cleaned(&parse, input::build(&parse.text, &parse.tokens))
+            .map_err(|error| located_in(&parse.text, error))?
+            .replacements(&parse.text, ranges)
             .map_err(Refused::Rejected)?,
     );
     let (parse, replacements) = match parse.stepped(first_pass) {
@@ -206,9 +197,8 @@ fn reflow_strings(ordered: Stepped) -> Result<Stepped, Refused> {
             (Parse::ImportsUnread(Rc::new(parsed)), replacements)
         }
     };
-    let (Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) = &parse;
-    let wrapped = reflow::apply(&parsed.text, &replacements);
-    if wrapped == parsed.text {
+    let wrapped = reflow::apply(&parse.text, &replacements);
+    if wrapped == parse.text {
         return Ok(Stepped::Parsed(parse));
     }
     let reparsed = parser::parse(&wrapped).map_err(|error| {
@@ -227,7 +217,7 @@ fn reflow_strings(ordered: Stepped) -> Result<Stepped, Refused> {
             ),
         })
     })?;
-    match reflow::folded(&parsed.text, &parsed.unit) == reflow::folded(&wrapped, &reparsed) {
+    match reflow::folded(&parse.text, &parse.unit) == reflow::folded(&wrapped, &reparsed) {
         true => Ok(Stepped::Unparsed(wrapped)),
         false => Err(Refused::Rejected(Located {
             line_column: None,
@@ -251,21 +241,17 @@ fn located_in(text: &str, unformatted: Unformatted) -> Refused {
 }
 
 fn format(parse: Parse) -> Result<Stepped, Refused> {
-    let (Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) = &parse;
-    let clean = cleanups::ast_cleanups(&parsed.text, &parsed.unit, &parsed.tokens);
+    let clean = cleanups::ast_cleanups(&parse.text, &parse.unit, &parse.tokens);
     let reparsed = |text: String| -> Result<Stepped, Refused> {
-        let cleaned = Rc::new(Parsed::try_from(text).map_err(Refused::Rejected)?);
-        pass(
-            &Parse::ImportsUnread(Rc::clone(&cleaned)),
-            input::build(&cleaned.text, &cleaned.tokens),
-        )
+        let cleaned =
+            Parse::ImportsUnread(Rc::new(Parsed::try_from(text).map_err(Refused::Rejected)?));
+        pass(&cleaned, input::build(&cleaned.text, &cleaned.tokens))
     };
     match parse.stepped(clean) {
         Stepped::Parsed(parse) => {
-            let (Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) = &parse;
-            let input = input::build(&parsed.text, &parsed.tokens);
-            let ordered = cleanups::in_jls_order(&parsed.text, &input, &parsed.unit.text);
-            match ordered == parsed.text {
+            let input = input::build(&parse.text, &parse.tokens);
+            let ordered = cleanups::in_jls_order(&parse.text, &input, &parse.unit.text);
+            match ordered == parse.text {
                 true => pass(&parse, input),
                 false => reparsed(ordered),
             }
@@ -2035,9 +2021,7 @@ mod tests {
 
             let formatted = parsed.map(|parsed| {
                 format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
-                    Stepped::Parsed(
-                        Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed),
-                    ) => parsed.text.clone(),
+                    Stepped::Parsed(parse) => parse.text.clone(),
                     Stepped::Unparsed(text) => text,
                 })
             });
@@ -3987,9 +3971,7 @@ mod tests {
 
             let formatted = parsed.map(|parsed| {
                 format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
-                    Stepped::Parsed(
-                        Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed),
-                    ) => parsed.text.clone(),
+                    Stepped::Parsed(parse) => parse.text.clone(),
                     Stepped::Unparsed(text) => text,
                 })
             });
@@ -4202,6 +4184,18 @@ mod tests {
             ["word"; 18].join(" "),
             ["word"; 6].join(" ")
         );
+        let imports_ordered = |text: &str| {
+            Parsed::try_from(text.to_owned())
+                .ok()
+                .map(Rc::new)
+                .and_then(|parsed| {
+                    order_imports(&parsed, || {
+                        let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
+                        toks
+                    })
+                    .ok()
+                })
+        };
         let cases = [
             (
                 Some(Stepped::Unparsed("class A {}\n".to_owned())),
@@ -4216,9 +4210,7 @@ mod tests {
                 "class A {}\n".to_owned(),
             ),
             (
-                Parsed::try_from("class A {}\n".to_owned())
-                    .ok()
-                    .map(|parsed| Stepped::Parsed(Parse::ImportsOrdered(Rc::new(parsed)))),
+                imports_ordered("class A {}\n"),
                 "imports ordered",
                 "class A {}\n".to_owned(),
             ),
@@ -4227,25 +4219,13 @@ mod tests {
                 "imports unread",
                 commented.clone(),
             ),
-            (
-                Parsed::try_from(commented.clone())
-                    .ok()
-                    .map(|parsed| Stepped::Parsed(Parse::ImportsOrdered(Rc::new(parsed)))),
-                "imports ordered",
-                commented,
-            ),
+            (imports_ordered(&commented), "imports ordered", commented),
             (
                 Some(Stepped::Unparsed(staying.clone())),
                 "imports unread",
                 staying.clone(),
             ),
-            (
-                Parsed::try_from(staying.clone())
-                    .ok()
-                    .map(|parsed| Stepped::Parsed(Parse::ImportsOrdered(Rc::new(parsed)))),
-                "imports ordered",
-                staying,
-            ),
+            (imports_ordered(&staying), "imports ordered", staying),
             (Some(Stepped::Unparsed(wrapping)), "unparsed", wrapped),
         ];
         for (ordered, kept, expected) in cases {
@@ -4326,95 +4306,6 @@ mod tests {
     }
 
     #[test]
-    fn when_order_imports_with_a_parsed_text_then_returns_it_with_its_used_imports_in_order() {
-        let cases = [
-            (
-                "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
-                true,
-                "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
-            ),
-            (
-                "import b.B;\nimport a.A;\n\nclass C {\n  A<A<B>> a;\n}\n",
-                false,
-                "import a.A;\nimport b.B;\n\nclass C {\n  A<A<B>> a;\n}\n",
-            ),
-            (
-                "import b.B;\nimport c.C;\nimport a.A;\n\nclass D {\n  A<A<B>> a;\n}\n",
-                false,
-                "import a.A;\nimport b.B;\n\nclass D {\n  A<A<B>> a;\n}\n",
-            ),
-        ];
-        for (input, is_the_parse_with_its_imports_ordered, expected) in cases {
-            let parsed = Parsed::try_from(input.to_owned()).ok().map(Rc::new);
-
-            let ordered = parsed.as_ref().map(|parsed| {
-                order_imports(parsed, || {
-                    let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
-                    toks
-                })
-                .map(|ordered| match ordered {
-                    Stepped::Parsed(Parse::ImportsOrdered(kept)) => {
-                        (Rc::ptr_eq(&kept, parsed), kept.text.clone())
-                    }
-                    Stepped::Parsed(Parse::ImportsUnread(unread)) => (false, unread.text.clone()),
-                    Stepped::Unparsed(text) => (false, text),
-                })
-            });
-
-            assert_eq!(
-                ordered,
-                Some(Ok((
-                    is_the_parse_with_its_imports_ordered,
-                    expected.to_owned()
-                ))),
-                "{input:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn when_order_imports_with_a_text_a_step_rejects_then_returns_its_place_in_the_text_it_read() {
-        let place = |line, column| Some(LineColumn { line, column });
-        let cases = [
-            (
-                "import a.A;\n/* c */\nimport b.B;\n\nclass C {\n  A<B> a;\n}\n",
-                place(1, 1),
-                "Imports not contiguous (perhaps a comment separates them?)",
-            ),
-            (
-                "import a.A;\nimport c.C;\n/* c */\nimport b.B;\n\nclass D {\n  A<B> a;\n}\n",
-                place(1, 1),
-                "Imports not contiguous (perhaps a comment separates them?)",
-            ),
-            (
-                "import a.B;\n\n/// -\ta\nclass A {}\n",
-                None,
-                "Range [4, 3) out of bounds for length 3 (...)",
-            ),
-        ];
-        for (input, line_column, message) in cases {
-            let parsed = Parsed::try_from(input.to_owned()).ok().map(Rc::new);
-
-            let ordered = parsed.as_ref().map(|parsed| {
-                order_imports(parsed, || {
-                    let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
-                    toks
-                })
-                .err()
-            });
-
-            assert_eq!(
-                ordered,
-                Some(Some(Located {
-                    line_column,
-                    message: message.to_owned(),
-                })),
-                "{input:?}"
-            );
-        }
-    }
-
-    #[test]
     fn when_settle_with_each_result_then_returns_the_text_or_its_rejection() {
         let cases = [
             (Ok("formatted".to_owned()), Ok("formatted".to_owned())),
@@ -4486,61 +4377,6 @@ mod tests {
             });
 
         assert_eq!(reflowed, Ok(("imports unread", input)));
-    }
-
-    #[test]
-    fn when_import_steps_with_any_parsed_imports_then_returns_text_that_parses() {
-        let seeds = std::iter::successors(Some(0x9e37_79b9_7f4a_7c15u64), |s| {
-            Some(
-                s.wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1_442_695_040_888_963_407),
-            )
-        });
-        let cases = seeds.take(64).map(|seed| {
-            let letters: String = (0..seed % 8 + 1)
-                .map(|i| char::from(b'a' + (seed >> (i * 5) & 0x0f) as u8))
-                .collect();
-            let trailing = match seed >> 50 & 1 {
-                0 => String::new(),
-                _ => format!(" // {letters}"),
-            };
-            let imports = [
-                format!("import q.U{letters};{trailing}\n"),
-                format!("import static q.S.m{letters};\n"),
-                format!("import p.V{letters};\n"),
-            ];
-            let rotated: String = imports
-                .iter()
-                .cycle()
-                .skip((seed >> 40) as usize % 3)
-                .take(3)
-                .map(String::as_str)
-                .collect();
-            format!(
-                "package p;\n\n{rotated}\nclass A {{\n  U{letters} f;\n  String s = \"{}\";\n}}\n",
-                "x".repeat(100)
-            )
-        });
-        for source in cases {
-            let parsed = Parsed::try_from(source.clone()).ok().map(Rc::new);
-
-            let ordered = parsed.as_ref().map(|parsed| {
-                order_imports(parsed, || {
-                    let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
-                    toks
-                })
-            });
-
-            let rejected = ordered.map(|ordered| {
-                ordered.map(|ordered| match ordered {
-                    Stepped::Parsed(
-                        Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed),
-                    ) => parser::parse(&parsed.text).err(),
-                    Stepped::Unparsed(text) => parser::parse(&text).err(),
-                })
-            });
-            assert_eq!(rejected, Some(Ok(None)), "{source:?}");
-        }
     }
 
     #[test]
@@ -7451,9 +7287,7 @@ mod tests {
 
             let formatted = parsed.map(|parsed| {
                 format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
-                    Stepped::Parsed(
-                        Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed),
-                    ) => parsed.text.clone(),
+                    Stepped::Parsed(parse) => parse.text.clone(),
                     Stepped::Unparsed(text) => text,
                 })
             });
@@ -7670,32 +7504,22 @@ mod tests {
 
     #[test]
     fn when_stepped_with_a_text_then_returns_the_parse_as_it_was_only_for_its_own_text() {
-        let parsed = || {
+        let unread = || {
             Parsed::try_from("class A {}\n".to_owned())
                 .ok()
-                .map(Rc::new)
+                .map(|parsed| Parse::ImportsUnread(Rc::new(parsed)))
+        };
+        let ordered = || {
+            unread().and_then(|parse| match format(parse) {
+                Ok(Stepped::Parsed(parse)) => Some(parse),
+                Ok(Stepped::Unparsed(_)) | Err(_) => None,
+            })
         };
         let cases = [
-            (
-                parsed().map(Parse::ImportsOrdered),
-                "class A {}\n",
-                "imports ordered",
-            ),
-            (
-                parsed().map(Parse::ImportsUnread),
-                "class A {}\n",
-                "imports unread",
-            ),
-            (
-                parsed().map(Parse::ImportsOrdered),
-                "class B {}\n",
-                "unparsed",
-            ),
-            (
-                parsed().map(Parse::ImportsUnread),
-                "class B {}\n",
-                "unparsed",
-            ),
+            (ordered(), "class A {}\n", "imports ordered"),
+            (unread(), "class A {}\n", "imports unread"),
+            (ordered(), "class B {}\n", "unparsed"),
+            (unread(), "class B {}\n", "unparsed"),
         ];
         for (parse, text, expected) in cases {
             let stepped = parse.map(|parse| match parse.stepped(text.to_owned()) {
@@ -7714,23 +7538,23 @@ mod tests {
 
     #[test]
     fn when_parse_try_from_with_a_stepped_text_then_returns_its_parse_or_one_with_imports_unread() {
-        let kept = Parsed::try_from("class A {}\n".to_owned())
-            .ok()
-            .map(Rc::new);
+        let parsed = || {
+            Parsed::try_from("class A {}\n".to_owned())
+                .ok()
+                .map(Rc::new)
+        };
         let cases = [
             (
-                kept.clone()
-                    .map(|parsed| Stepped::Parsed(Parse::ImportsOrdered(parsed))),
-                Ok(("imports ordered", true)),
+                parsed().and_then(|parsed| format(Parse::ImportsUnread(parsed)).ok()),
+                Ok("imports ordered"),
             ),
             (
-                kept.clone()
-                    .map(|parsed| Stepped::Parsed(Parse::ImportsUnread(parsed))),
-                Ok(("imports unread", true)),
+                parsed().map(|parsed| Stepped::Parsed(Parse::ImportsUnread(parsed))),
+                Ok("imports unread"),
             ),
             (
                 Some(Stepped::Unparsed("class A {}\n".to_owned())),
-                Ok(("imports unread", false)),
+                Ok("imports unread"),
             ),
             (
                 Some(Stepped::Unparsed("class A { int x = ; }\n".to_owned())),
@@ -7745,14 +7569,9 @@ mod tests {
         ];
         for (stepped, expected) in cases {
             let parse = stepped.map(|stepped| {
-                Parse::try_from(stepped).map(|parse| match (parse, &kept) {
-                    (Parse::ImportsOrdered(parsed), Some(kept)) => {
-                        ("imports ordered", Rc::ptr_eq(&parsed, kept))
-                    }
-                    (Parse::ImportsUnread(parsed), Some(kept)) => {
-                        ("imports unread", Rc::ptr_eq(&parsed, kept))
-                    }
-                    (Parse::ImportsOrdered(_) | Parse::ImportsUnread(_), None) => ("", false),
+                Parse::try_from(stepped).map(|parse| match parse {
+                    Parse::ImportsOrdered(_) => "imports ordered",
+                    Parse::ImportsUnread(_) => "imports unread",
                 })
             });
 
@@ -7761,53 +7580,35 @@ mod tests {
     }
 
     #[test]
-    fn when_pass_with_a_parse_then_returns_its_imports_ordered_unless_it_says_they_are() {
+    fn when_pass_with_a_parse_then_returns_the_parse_of_its_output_with_its_imports_ordered() {
         let unordered = "import b.B;\nimport a.A;\n\nclass C {\n  A a;\n  B b;\n}\n";
         let unformatted = "import b.B;\nimport a.A;\n\nclass C { A a; B b; }\n";
         let crowded = "import a.A;\nimport b.B;\n\nclass C { A a; B b; }\n";
         let ordered = "import a.A;\nimport b.B;\n\nclass C {\n  A a;\n  B b;\n}\n";
-        let parsed = |text: &str| Parsed::try_from(text.to_owned()).ok().map(Rc::new);
+        let unread = |text: &str| {
+            Parsed::try_from(text.to_owned())
+                .ok()
+                .map(|parsed| Parse::ImportsUnread(Rc::new(parsed)))
+        };
+        let passed_once = |text: &str| {
+            unread(text).and_then(|parse| {
+                match pass(&parse, input::build(&parse.text, &parse.tokens)) {
+                    Ok(Stepped::Parsed(parse)) => Some(parse),
+                    Ok(Stepped::Unparsed(_)) | Err(_) => None,
+                }
+            })
+        };
         let cases = [
-            (
-                parsed(unordered).map(Parse::ImportsUnread),
-                "unparsed",
-                ordered,
-            ),
-            (
-                parsed(unordered).map(Parse::ImportsOrdered),
-                "imports ordered",
-                unordered,
-            ),
-            (
-                parsed(unformatted).map(Parse::ImportsUnread),
-                "unparsed",
-                ordered,
-            ),
-            (
-                parsed(unformatted).map(Parse::ImportsOrdered),
-                "unparsed",
-                ordered,
-            ),
-            (
-                parsed(crowded).map(Parse::ImportsUnread),
-                "imports ordered",
-                ordered,
-            ),
-            (
-                parsed(crowded).map(Parse::ImportsOrdered),
-                "imports ordered",
-                ordered,
-            ),
-            (
-                parsed(ordered).map(Parse::ImportsUnread),
-                "imports ordered",
-                ordered,
-            ),
+            (unread(unordered), "unparsed", ordered),
+            (unread(unformatted), "unparsed", ordered),
+            (unread(crowded), "imports ordered", ordered),
+            (unread(ordered), "imports ordered", ordered),
+            (passed_once(crowded), "imports ordered", ordered),
+            (passed_once(ordered), "imports ordered", ordered),
         ];
         for (parse, kept, expected) in cases {
             let passed = parse.as_ref().map(|parse| {
-                let (Parse::ImportsOrdered(parsed) | Parse::ImportsUnread(parsed)) = parse;
-                pass(parse, input::build(&parsed.text, &parsed.tokens)).map(|passed| match passed {
+                pass(parse, input::build(&parse.text, &parse.tokens)).map(|passed| match passed {
                     Stepped::Parsed(Parse::ImportsOrdered(parsed)) => {
                         ("imports ordered", parsed.text.clone())
                     }
@@ -7823,42 +7624,61 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_a_parse_of_ordered_imports_then_returns_it_unless_a_cleanup_changes_it() {
+    fn when_format_with_a_parse_of_ordered_imports_then_returns_the_parse_of_its_output() {
         let cases = [
             (
-                "import b.B;\nimport a.A;\n\nclass C {\n  A a;\n  B b;\n}\n",
-                "imports ordered",
-                "import b.B;\nimport a.A;\n\nclass C {\n  A a;\n  B b;\n}\n",
+                "import a.A;\nimport b.B;\n\nclass C { A a; B b; }\n",
+                "import a.A;\nimport b.B;\n\nclass C {\n  A a;\n  B b;\n}\n",
             ),
             (
-                "import b.B;\nimport a.A;\n\nclass C {\n  static public A a;\n  B b;\n}\n",
-                "unparsed",
+                "import a.A;\nimport b.B;\n\nclass C {\n  static public A a;\n  B b;\n}\n",
                 "import a.A;\nimport b.B;\n\nclass C {\n  public static A a;\n  B b;\n}\n",
             ),
             (
-                "import b.B;\nimport a.A;\n\nclass C {\n  A a;;\n  B b;\n}\n",
-                "unparsed",
+                "import a.A;\nimport b.B;\n\nclass C {\n  A a;;\n  B b;\n}\n",
+                "import a.A;\nimport b.B;\n\nclass C {\n  A a;\n  B b;\n}\n",
+            ),
+            (
+                "import a.A;\nimport b.B;\n\nclass C {\n  A a;\n  B b;\n}\n",
                 "import a.A;\nimport b.B;\n\nclass C {\n  A a;\n  B b;\n}\n",
             ),
         ];
-        for (input, kept, expected) in cases {
-            let parsed = Parsed::try_from(input.to_owned()).ok().map(Rc::new);
+        for (input, expected) in cases {
+            let ordered = Parsed::try_from(input.to_owned())
+                .ok()
+                .map(Rc::new)
+                .and_then(|parsed| {
+                    order_imports(&parsed, || {
+                        let (toks, _, _) = input::toks(&parsed.text, &parsed.tokens);
+                        toks
+                    })
+                    .ok()
+                })
+                .and_then(|ordered| Parse::try_from(ordered).ok());
 
-            let formatted = parsed.map(|parsed| {
-                format(Parse::ImportsOrdered(parsed)).map(|formatted| match formatted {
+            let formatted = ordered.map(|ordered| {
+                let entered = match &ordered {
+                    Parse::ImportsOrdered(_) => "imports ordered",
+                    Parse::ImportsUnread(_) => "imports unread",
+                };
+                format(ordered).map(|formatted| match formatted {
                     Stepped::Parsed(Parse::ImportsOrdered(parsed)) => {
-                        ("imports ordered", parsed.text.clone())
+                        (entered, "imports ordered", parsed.text.clone())
                     }
                     Stepped::Parsed(Parse::ImportsUnread(parsed)) => {
-                        ("imports unread", parsed.text.clone())
+                        (entered, "imports unread", parsed.text.clone())
                     }
-                    Stepped::Unparsed(text) => ("unparsed", text),
+                    Stepped::Unparsed(text) => (entered, "unparsed", text),
                 })
             });
 
             assert_eq!(
                 formatted,
-                Some(Ok((kept, expected.to_owned()))),
+                Some(Ok((
+                    "imports ordered",
+                    "imports ordered",
+                    expected.to_owned()
+                ))),
                 "{input:?}"
             );
         }
