@@ -32,14 +32,14 @@ corpus = os.path.join(root, "out/corpus/dev")
 oracle = os.path.join(root, "out/oracle/gjf/dev")
 valgrind = os.path.join(root, "scripts/valgrind.sh")
 gradle = os.path.join(work, "gradle")
-jeer = {side: os.path.join(work, "bin", side, "jeer") for side in SIDES}
+jeer, dynamic_jeer = ({side: os.path.join(work, "bin", side, name) for side in SIDES} for name in ("jeer", "jeer-dynamic"))
 STDIN = ["--stdin", "--profile", "gjf"]
 # The runs of the post-edit hook: format, then --check.
 HOOK = ([], ["--check"])
-# How valgrind counts a resource: its tool and the total it prints.
+# How valgrind counts a resource: its tool, the total it prints and the binaries it can count in.
 COUNTERS = {
-    "instructions": ("callgrind", rb"Collected : (\d+)"),
-    "bytes allocated": ("dhat", rb"Total: +([\d,]+) bytes"),
+    "instructions": ("callgrind", rb"Collected : (\d+)", jeer),
+    "bytes allocated": ("dhat", rb"Total: +([\d,]+) bytes", dynamic_jeer),
 }
 GRADLE = ["./gradlew", "--console=plain", "-Dorg.gradle.daemon.registry.base=" + os.path.join(work, "daemon"), "-Pprofile=gjf"]
 
@@ -115,7 +115,7 @@ def corpus_files():
 
 
 def counted(resource, command, stdin="/dev/null"):
-    tool, pattern = COUNTERS[resource]
+    tool, pattern, _ = COUNTERS[resource]
     with open(stdin, "rb") as source:
         ran = subprocess.run(
             [valgrind, "--tool=" + tool, "--%s-out-file=/dev/null" % tool] + command,
@@ -149,12 +149,12 @@ def peak_memory(command, stdin, stdout):
 # What jeer allocates for an empty input it allocates once in every process: a
 # file costs the bytes beyond that.
 def beyond_empty(counts):
-    empty = {side: counted("bytes allocated", [jeer[side]] + STDIN) for side in SIDES}
+    empty = {side: counted("bytes allocated", [dynamic_jeer[side]] + STDIN) for side in SIDES}
     beyond = {side: {source: total - empty[side] for source, total in counts[side].items()} for side in SIDES}
     for side in SIDES:
         for source, count in (("an empty input", empty[side]), *beyond[side].items()):
             if count <= 0:
-                broken("dhat: %s allocates %d bytes for %s" % (jeer[side], count, source))
+                broken("dhat: %s allocates %d bytes for %s" % (dynamic_jeer[side], count, source))
     return beyond
 
 
@@ -330,14 +330,14 @@ inputs = grown()
 print("%d of the %d dev corpus files, every %dth by size; load average %.2f" % (len(sample), len(files), SAMPLE_EVERY, os.getloadavg()[0]))
 
 with ThreadPoolExecutor(os.cpu_count()) as pool:
-    def each(count, sources):
-        return {side: dict(zip(sources, pool.map(lambda source: count(jeer[side], source), sources))) for side in SIDES}
+    def each(count, binaries, sources):
+        return {side: dict(zip(sources, pool.map(lambda source: count(binaries[side], source), sources))) for side in SIDES}
 
-    hook_counts = each(hook_instructions, sample)
+    hook_counts = each(hook_instructions, jeer, sample)
     cold_counts, cold_bytes, shape_counts, shape_bytes = (
-        each(lambda binary, source: counted(resource, [binary] + STDIN, source), sources)
+        each(lambda binary, source: counted(resource, [binary] + STDIN, source), binaries, sources)
         for sources in (sample, list(inputs.values()))
-        for resource in COUNTERS
+        for resource, (_, _, binaries) in COUNTERS.items()
     )
 
 cold_bytes, shape_bytes = beyond_empty(cold_bytes), beyond_empty(shape_bytes)

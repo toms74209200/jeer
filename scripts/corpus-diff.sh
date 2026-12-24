@@ -1,10 +1,11 @@
 #!/bin/bash
 set -u
 
-usage="usage: corpus-diff.sh [dev|holdout] [--base <rev>] | --print-base-bin <rev>"
+usage="usage: corpus-diff.sh [dev|holdout] [--base <rev>] | --print-base-bin <rev> | --print-dynamic-base-bin <rev>"
 role=dev
 base_rev=''
 printed_rev=''
+linking=checked-in
 args=("$@")
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -14,8 +15,9 @@ while [ $# -gt 0 ]; do
 		base_rev=$2
 		shift
 		;;
-	--print-base-bin)
+	--print-base-bin | --print-dynamic-base-bin)
 		[ $# -eq 2 ] && [ ${#args[@]} -eq 2 ] && [ -n "$2" ] || { echo "$usage" >&2; exit 2; }
+		[ "$1" = --print-base-bin ] || linking=dynamic
 		printed_rev=$2
 		shift
 		;;
@@ -35,18 +37,24 @@ mkdir -p "$bins" || exit 2
 build_base_bin() {
 	base_sha=$1
 	base_bin="$bins/$base_sha"
+	base_target="$root/out/base-target"
+	if [ "$linking" = dynamic ]; then
+		base_bin="$base_bin-dynamic"
+		base_target="$root/out/base-dynamic-target"
+		export RUSTFLAGS=-Ctarget-feature=-crt-static
+	fi
 	if [ ! -e "$base_bin" ]; then
 		tree=$(mktemp -d) || exit 2
 		git worktree add --quiet --detach "$tree/src" "$base_sha" || exit 2
 		if [ ! -e "$tree/src/Cargo.toml" ]; then
 			printf '#!/bin/sh\nexit 3\n' >"$base_bin"
-		elif ! (cd "$tree/src" && cargo build --quiet --release --bin jeer --target-dir "$root/out/base-target"); then
+		elif ! (cd "$tree/src" && cargo build --quiet --release --bin jeer --target-dir "$base_target"); then
 			git worktree remove --force "$tree/src"
 			rm -rf "$tree"
 			echo "corpus-diff: the base $base_sha does not build" >&2
 			exit 2
 		else
-			cp "$root/out/base-target/release/jeer" "$base_bin" || exit 2
+			cp "$base_target/release/jeer" "$base_bin" || exit 2
 		fi
 		chmod +x "$base_bin"
 		git worktree remove --force "$tree/src" || exit 2

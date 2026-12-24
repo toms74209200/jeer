@@ -1,0 +1,3 @@
+# A string, not a list: tools/branching-results replaces it, where cargo would join two lists.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))']
+rustflags = "-Ctarget-feature=+crt-static"
