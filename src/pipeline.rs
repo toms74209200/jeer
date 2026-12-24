@@ -1,13 +1,17 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::char::DecodeUtf16Error;
 use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::fmt::Write;
 
 use crate::gjf;
 use crate::lexer;
 use crate::parser;
 use crate::steps;
+
+mod text;
+
+pub use text::Text;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct LineColumn {
@@ -84,30 +88,6 @@ pub fn compose(steps: Vec<Step>) -> impl Fn(&str) -> Result<String, Located> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Text {
-    pub units: Vec<u16>,
-}
-
-impl From<&str> for Text {
-    fn from(text: &str) -> Self {
-        Text {
-            units: text.encode_utf16().collect(),
-        }
-    }
-}
-
-impl std::fmt::Display for Text {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        char::decode_utf16(self.units.iter().copied())
-            .map(|decoded| match decoded {
-                Ok(c) => c,
-                Err(_unpaired) => '?',
-            })
-            .try_for_each(|c| f.write_char(c))
-    }
-}
-
 const BLOCK: usize = 0x800;
 
 pub struct View {
@@ -116,8 +96,9 @@ pub struct View {
 
 impl View {
     pub fn avoiding(text: &Text, avoided: &[char]) -> Result<View, Located> {
-        let taken: HashSet<u32> = char::decode_utf16(text.units.iter().copied())
-            .filter_map(Result::ok)
+        let taken: HashSet<u32> = text
+            .decoded(Result::ok)
+            .chars()
             .chain(avoided.iter().copied())
             .map(|c| u32::from(c) & !(BLOCK as u32 - 1))
             .collect();
@@ -148,9 +129,8 @@ impl View {
 
     pub fn string(&self) -> impl Fn(&Text) -> String + '_ {
         move |text| {
-            char::decode_utf16(text.units.iter().copied())
-                .map(|decoded| self.placeholder(decoded))
-                .collect()
+            text.decoded(|decoded| Some(self.placeholder(decoded)))
+                .into_owned()
         }
     }
 
@@ -162,14 +142,14 @@ impl View {
     }
 
     pub fn back(&self) -> impl Fn(&str) -> Text + '_ {
-        move |string| Text {
-            units: string.chars().fold(Vec::new(), |mut units, c| {
+        move |string| {
+            Text::from(string.chars().fold(Vec::new(), |mut units, c| {
                 match self.surrogate(c) {
                     Some(unit) => units.push(unit),
                     None => units.extend_from_slice(c.encode_utf16(&mut [0; 2])),
                 }
                 units
-            }),
+            }))
         }
     }
 }
@@ -180,29 +160,31 @@ enum Lens {
 }
 
 impl Lens {
-    fn of(text: &Text) -> Result<(Lens, String), Located> {
-        match String::from_utf16(&text.units) {
-            Ok(plain) => Ok((Lens::Identity, plain)),
-            Err(_unpaired) => {
+    fn of(text: &Text) -> Result<(Lens, Cow<'_, str>), Located> {
+        match text {
+            Text::Paired(paired) => Ok((Lens::Identity, Cow::Borrowed(paired))),
+            Text::Unpaired(_) => {
                 let view = View::avoiding(text, &[])?;
                 let string = view.string()(text);
-                Ok((Lens::Placeholders(view), string))
+                Ok((Lens::Placeholders(view), Cow::Owned(string)))
             }
         }
     }
 
-    fn back(&self, string: &str) -> Text {
+    fn back(&self, string: String) -> Text {
         match self {
-            Lens::Identity => Text::from(string),
-            Lens::Placeholders(view) => view.back()(string),
+            Lens::Identity => Text::Paired(string),
+            Lens::Placeholders(view) => view.back()(&string),
         }
     }
 
     fn show(&self, text: &Text) -> Option<String> {
-        match self {
-            Lens::Identity => String::from_utf16(&text.units).ok(),
-            Lens::Placeholders(view) => match char::decode_utf16(text.units.iter().copied())
-                .filter_map(Result::ok)
+        match (self, text) {
+            (Lens::Identity, Text::Paired(paired)) => Some(paired.clone()),
+            (Lens::Identity, Text::Unpaired(_)) => None,
+            (Lens::Placeholders(view), _) => match text
+                .decoded(Result::ok)
+                .chars()
                 .find_map(|c| view.surrogate(c))
             {
                 Some(_claimed) => None,
@@ -223,7 +205,7 @@ where
     fn apply(&self, text: &Text) -> Result<Text, Located> {
         let (lens, string) = Lens::of(text)?;
         self(&string)
-            .map(|formatted| lens.back(&formatted))
+            .map(|formatted| lens.back(formatted))
             .map_err(|rejection| Located::at(&string, rejection))
     }
 }
@@ -269,17 +251,15 @@ impl<F> Fenced<F>
 where
     F: Fn(&Text) -> Result<Text, Located>,
 {
-    fn run(&self, text: &Text, (lens, source): (Lens, String)) -> Result<Text, Located> {
+    fn run(&self, text: &Text, (lens, source): (Lens, Cow<'_, str>)) -> Result<Text, Located> {
         let claimed = RefCell::new(None);
         let preserved = steps::toggle::preserving(|part: &str| {
-            let formatted = self.0(&lens.back(part)).map_err(Rejection::from)?;
+            let formatted = self.0(&lens.back(part.to_owned())).map_err(Rejection::from)?;
             match lens.show(&formatted) {
                 Some(string) => Ok(string),
                 None => {
                     claimed.replace(Some(
-                        char::decode_utf16(formatted.units.iter().copied())
-                            .filter_map(Result::ok)
-                            .collect::<Vec<char>>(),
+                        formatted.decoded(Result::ok).chars().collect::<Vec<char>>(),
                     ));
                     Ok(part.to_owned())
                 }
@@ -290,9 +270,9 @@ where
             Some(code_points) => {
                 let view = View::avoiding(text, &code_points)?;
                 let string = view.string()(text);
-                self.run(text, (Lens::Placeholders(view), string))
+                self.run(text, (Lens::Placeholders(view), Cow::Owned(string)))
             }
-            None => preserved.map(|string| lens.back(&string)),
+            None => preserved.map(|string| lens.back(string)),
         }
     }
 }
@@ -325,18 +305,19 @@ where
     }
     match applied.iter().position(|text| *text == next.text) {
         Some(start) => Pass {
-            text: applied[start + 1..].iter().fold(
-                applied[start].clone(),
-                |least, text| match text
-                    .units
-                    .len()
-                    .cmp(&least.units.len())
-                    .then_with(|| text.units.cmp(&least.units))
-                {
-                    Ordering::Less => text.clone(),
-                    Ordering::Equal | Ordering::Greater => least,
-                },
-            ),
+            text: applied[start + 1..]
+                .iter()
+                .fold(applied[start].clone(), |least, text| {
+                    let (units, least_units) = (text.units(), least.units());
+                    match units
+                        .len()
+                        .cmp(&least_units.len())
+                        .then_with(|| units.cmp(&least_units))
+                    {
+                        Ordering::Less => text.clone(),
+                        Ordering::Equal | Ordering::Greater => least,
+                    }
+                }),
             last_rejecting: next.last_rejecting,
         },
         None => settle(
@@ -1302,18 +1283,17 @@ mod tests {
     #[test]
     fn when_converging_with_a_step_rejecting_a_lone_surrogate_then_returns_it_as_a_question_mark() {
         let yielding = Fenced(|text: &Text| {
-            Ok(Text {
-                units: text
-                    .units
+            Ok(Text::from(
+                text.units()
                     .iter()
                     .map(|&unit| match unit {
                         0x78 => 0xD800,
                         other => other,
                     })
-                    .collect(),
-            })
+                    .collect::<Vec<u16>>(),
+            ))
         });
-        let rejecting = Fenced(|text: &Text| match text.units.contains(&0xD800) {
+        let rejecting = Fenced(|text: &Text| match text.units().contains(&0xD800) {
             true => Err(Located {
                 line_column: None,
                 message: "a lone surrogate".to_owned(),
@@ -1329,7 +1309,7 @@ mod tests {
     #[test]
     fn when_padded_cell_with_texts_holding_lone_surrogates_then_returns_them_kept_or_least_in_utf16_units()
      {
-        let cases: [(Vec<Vec<u16>>, Vec<u16>); 3] = [
+        let cases: [(Vec<Vec<u16>>, Vec<u16>); 8] = [
             (
                 vec![vec![0xD800, 0x62], vec![0xD800, 0x62]],
                 vec![0xD800, 0x62],
@@ -1346,6 +1326,46 @@ mod tests {
                 ],
                 "ab".encode_utf16().collect(),
             ),
+            (
+                vec![
+                    "\u{E000}a".encode_utf16().collect(),
+                    "\u{10000}".encode_utf16().collect(),
+                    "\u{E000}a".encode_utf16().collect(),
+                ],
+                "\u{10000}".encode_utf16().collect(),
+            ),
+            (
+                vec![
+                    "aaa".encode_utf16().collect(),
+                    "\u{E000}\u{E000}".encode_utf16().collect(),
+                    "aaa".encode_utf16().collect(),
+                ],
+                "\u{E000}\u{E000}".encode_utf16().collect(),
+            ),
+            (
+                vec![
+                    "\u{10000}\u{10000}".encode_utf16().collect(),
+                    "aaa".encode_utf16().collect(),
+                    "\u{10000}\u{10000}".encode_utf16().collect(),
+                ],
+                "aaa".encode_utf16().collect(),
+            ),
+            (
+                vec![
+                    "\u{E000}".encode_utf16().collect(),
+                    vec![0xD800],
+                    "\u{E000}".encode_utf16().collect(),
+                ],
+                vec![0xD800],
+            ),
+            (
+                vec![
+                    vec![0xD800, 0x62],
+                    "ab".encode_utf16().collect(),
+                    vec![0xD800, 0x62],
+                ],
+                "ab".encode_utf16().collect(),
+            ),
         ];
         for (outputs, expected) in cases {
             let calls = std::cell::Cell::new(0);
@@ -1353,39 +1373,20 @@ mod tests {
                 let output = outputs[calls.get().min(outputs.len() - 1)].clone();
                 calls.set(calls.get() + 1);
                 Pass {
-                    text: Text { units: output },
+                    text: Text::from(output),
                     last_rejecting: None,
                 }
             };
 
             let canonical = padded_cell(format)(&Text::from("a"));
 
-            assert_eq!(canonical.text, Text { units: expected }, "{outputs:?}");
-        }
-    }
-
-    #[test]
-    fn when_to_string_with_a_text_then_returns_each_unpaired_surrogate_as_a_question_mark() {
-        let cases: [(Vec<u16>, &str); 4] = [
-            ("a\u{E000}".encode_utf16().collect(), "a\u{E000}"),
-            (vec![0x61, 0xD800, 0x62], "a?b"),
-            (vec![0xDC00, 0xD800], "??"),
-            ("\u{10000}".encode_utf16().collect(), "\u{10000}"),
-        ];
-        for (units, expected) in cases {
-            let text = Text { units };
-
-            let written = text.to_string();
-
-            assert_eq!(written, expected);
+            assert_eq!(canonical.text, Text::from(expected), "{outputs:?}");
         }
     }
 
     #[test]
     fn when_view_with_lone_surrogates_then_returns_a_string_mapping_back_to_the_same_text() {
-        let text = Text {
-            units: vec![0x61, 0xDFFF, 0xD800, 0x62],
-        };
+        let text = Text::from(vec![0x61, 0xDFFF, 0xD800, 0x62]);
 
         let view = View::avoiding(&text, &[]).map_err(|located| located.message);
         let string = view.as_ref().map(|view| view.string()(&text));
@@ -1400,16 +1401,12 @@ mod tests {
     #[test]
     fn when_view_placeholder_with_a_surrogate_absent_from_the_text_then_returns_its_place_in_the_block()
      {
-        let text = Text {
-            units: vec![0xD800],
-        };
-        let absent = Text {
-            units: vec![0x61, 0xDABC],
-        };
+        let text = Text::from(vec![0xD800]);
+        let absent = Text::from(vec![0x61, 0xDABC]);
 
         let view = View::avoiding(&text, &[]).map_err(|located| located.message);
         let placeholders = view.as_ref().map(|view| {
-            char::decode_utf16(absent.units.iter().copied())
+            char::decode_utf16(absent.units().iter().copied())
                 .map(|decoded| view.placeholder(decoded))
                 .collect::<String>()
         });
@@ -1449,23 +1446,21 @@ mod tests {
             ),
         ];
         for (taken, avoided, expected) in cases {
-            let text = Text {
-                units: blocks[..taken]
+            let text = Text::from(
+                blocks[..taken]
                     .iter()
                     .filter_map(|start| char::from_u32(start + 0x7FF))
                     .collect::<String>()
                     .encode_utf16()
                     .chain([0xD800])
-                    .collect(),
-            };
+                    .collect::<Vec<u16>>(),
+            );
 
             let view = View::avoiding(&text, avoided);
 
             assert_eq!(
-                view.map(|view| view.string()(&Text {
-                    units: vec![0xD800]
-                }))
-                .map_err(|located| (located.line_column, located.message)),
+                view.map(|view| view.string()(&Text::from(vec![0xD800])))
+                    .map_err(|located| (located.line_column, located.message)),
                 expected
                     .map(String::from)
                     .map_err(|message| (None, message.to_owned())),
@@ -1549,13 +1544,13 @@ mod tests {
             ),
         ];
         for (step, units, expected) in cases {
-            let text = Text { units };
+            let text = Text::from(units);
 
             let applied = step.apply(&text);
 
             assert_eq!(
                 applied
-                    .map(|text| text.units)
+                    .map(|text| text.units().into_owned())
                     .map_err(|located| located.line_column.map(|at| (at.line, at.column))),
                 expected,
                 "{text:?}",
@@ -1566,24 +1561,23 @@ mod tests {
     #[test]
     fn when_fenced_with_a_text_step_yielding_lone_surrogates_then_returns_them_outside_and_inside_the_fence()
      {
-        let source = Text {
-            units: "a\n// spotless:off\nb "
+        let source = Text::from(
+            "a\n// spotless:off\nb "
                 .encode_utf16()
                 .chain([0xD800])
                 .chain("\n// spotless:on\nb\n".encode_utf16())
-                .collect(),
-        };
+                .collect::<Vec<u16>>(),
+        );
         let fenced = Fenced(|text: &Text| {
-            Ok(Text {
-                units: text
-                    .units
+            Ok(Text::from(
+                text.units()
                     .iter()
                     .map(|&unit| match unit {
                         0x62 => 0xDC00,
                         other => other,
                     })
-                    .collect(),
-            })
+                    .collect::<Vec<u16>>(),
+            ))
         });
         let steps: Vec<Box<dyn TextStep>> =
             vec![Box::new(steps::line_endings::apply), Box::new(fenced)];
@@ -1592,7 +1586,7 @@ mod tests {
 
         assert_eq!(formatted.last_rejecting, None);
         assert_eq!(
-            formatted.text.units,
+            formatted.text.units().into_owned(),
             "a\n// spotless:off\nb "
                 .encode_utf16()
                 .chain([0xD800])
@@ -1627,16 +1621,15 @@ mod tests {
         ];
         for (yielded, source, units, expected) in cases {
             let step = move |text: &Text| {
-                Ok(Text {
-                    units: text
-                        .units
+                Ok(Text::from(
+                    text.units()
                         .iter()
                         .flat_map(|&unit| match unit {
                             0x78 => yielded.to_vec(),
                             other => vec![other],
                         })
-                        .collect(),
-                })
+                        .collect::<Vec<u16>>(),
+                ))
             };
             let line_endings = steps::line_endings::apply;
             let unfenced = |text: &Text| match step(text).and_then(|text| line_endings.apply(&text))
@@ -1653,17 +1646,13 @@ mod tests {
             let steps: Vec<Box<dyn TextStep>> =
                 vec![Box::new(line_endings), Box::new(Fenced(step))];
 
-            let through_the_way_back = padded_cell(unfenced)(&Text {
-                units: source.to_vec(),
-            });
-            let through_the_fence = padded_cell(passing_over(&steps))(&Text {
-                units: source.to_vec(),
-            });
+            let through_the_way_back = padded_cell(unfenced)(&Text::from(source.to_vec()));
+            let through_the_fence = padded_cell(passing_over(&steps))(&Text::from(source.to_vec()));
 
             assert_eq!(
                 (
                     through_the_way_back.text.to_string(),
-                    through_the_way_back.text.units,
+                    through_the_way_back.text.units().into_owned(),
                     through_the_way_back.last_rejecting,
                 ),
                 (expected.to_owned(), units.to_vec(), None),
@@ -1672,7 +1661,7 @@ mod tests {
             assert_eq!(
                 (
                     through_the_fence.text.to_string(),
-                    through_the_fence.text.units,
+                    through_the_fence.text.units().into_owned(),
                     through_the_fence.last_rejecting,
                 ),
                 (expected.to_owned(), units.to_vec(), None),
@@ -1733,11 +1722,11 @@ mod tests {
                 }),
             });
 
-            let applied = fenced.apply(&Text { units });
+            let applied = fenced.apply(&Text::from(units));
 
             assert_eq!(
                 applied
-                    .map(|text| text.units)
+                    .map(|text| text.units().into_owned())
                     .map_err(|located| located.line_column.map(|at| (at.line, at.column))),
                 expected,
             );
