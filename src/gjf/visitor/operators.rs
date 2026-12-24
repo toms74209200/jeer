@@ -232,13 +232,9 @@ fn infix(side: Side<'_>, root: Option<u8>) -> Infix<'_> {
 }
 
 fn split<'a>(left: Side<'a>, operator: &'a Lexeme, right: Side<'a>, root: Option<u8>) -> Infix<'a> {
-    let (first, before) = infix(left, root);
+    let (first, mut rest) = infix(left, root);
     let (second, after) = infix(right, root);
-    let rest = before
-        .into_iter()
-        .chain([(operator, second)])
-        .chain(after)
-        .collect();
+    rest.extend(std::iter::once((operator, second)).chain(after));
     (first, rest)
 }
 

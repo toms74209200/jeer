@@ -873,7 +873,10 @@ impl<'a> Visitor<'a> {
                     )?;
                 }
             }
-            length += self.source[start..link.end].encode_utf16().count();
+            length += self.source[start..link.end]
+                .encode_utf16()
+                .take(minimum + 1)
+                .count();
             dotted = true;
         }
         if !need_dot {
@@ -1151,7 +1154,10 @@ impl<'a> Visitor<'a> {
     }
 
     pub(super) fn short_items(&self, bounds: &[(&Token, &Token)]) -> Items {
-        match bounds.iter().any(|bound| self.actual_size(*bound) >= 10) {
+        match bounds
+            .iter()
+            .any(|bound| self.actual_units(*bound).take(10).count() >= 10)
+        {
             true => Items::Long,
             false => Items::Short,
         }
