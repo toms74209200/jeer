@@ -2,6 +2,7 @@ pub mod builder;
 pub mod cleanups;
 pub mod comments;
 pub mod doc;
+mod escapes;
 pub mod imports;
 pub mod input;
 pub mod javadoc;
