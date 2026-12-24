@@ -1,0 +1,22 @@
+# Borrow the text of a token and scan token texts as bytes
+
+Bounded context: `gjf` (`src/gjf/visitor.rs`, `src/gjf/input.rs`, `src/gjf/doc.rs`).
+
+Three places spend instructions on every token for what its bytes already say. Measured at a642e34e on the p99 file of `scripts/benchmark.sh` (ModuleDescriptor.java, 139628 heap blocks cold):
+
+- `Visitor::token` asks `Translated::decoded` for an owned `String` of every token (17445 blocks, the largest allocation site by count) and makes a `String` of each punctuation character (8342 blocks). A token without a backslash is its own decoded text, as `cleanups::in_jls_order` already knows, so `gjf` can borrow it with no change in `lexer` (the prototype borrowed it through a new accessor of `Translated`; that would be a second context and is not part of this task)
+- `input::toks` and `input::build` search each piece for a line break with the pattern searcher (`rfind`, `matches`, `contains`) and count its UTF-16 units by encoding it: 7.5M and 8.4M instructions in the two passes (7.1% of 226.0M)
+- `doc::first_break` and `Doc::width` do the same for each text of the document, once when a group is built and once when it is laid out
+
+A prototype that borrows the decoded text, scans for line breaks as bytes and takes the length of an ASCII text as its width gives the same output for all 5717 files of the dev corpus:
+
+| | master | prototype |
+|---|---|---|
+| cold sample, instructions | 2793.0M | 2715.5M (0.972x) |
+| cold p50 / p90 / p99 | 6.80M / 73.47M / 224.70M | 6.58M / 71.88M / 220.28M |
+| cold wall, ModuleDescriptor.java, median of 40 | 47.1 ms | 45.7 ms |
+
+## Done when
+- `Visitor::token` allocates nothing for a token without a unicode escape
+- `scripts/benchmark.sh` shows the cold sample at 0.98x of its merge-base or less
+- The dev corpus still matches every file
