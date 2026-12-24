@@ -350,6 +350,38 @@ mod tests {
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (
+                include_str!(
+                    "../tests/fixtures/gjf/comment-block-lines-before-block-lambda/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/comment-block-lines-before-block-lambda/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/comment-block-lines-before-block-lambda-and-argument/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/comment-block-lines-before-block-lambda-and-argument/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/comment-block-lines-before-expression-lambda/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/comment-block-lines-before-expression-lambda/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/comment-block-lines-in-lambda-parameters/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/comment-block-lines-in-lambda-parameters/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/lambda-parameter-primitive-selects/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/lambda-parameter-primitive-selects/expected.java"
