@@ -22,5 +22,5 @@ A file whose imports change in the first pass gains nothing (ModuleDescriptor.ja
 
 ## Done when
 - A pass over a parsed text whose imports the pass before has ordered does not walk it for unused imports again
-- `scripts/benchmark.sh` shows the cold p90 at 67.0M or less
+- `scripts/benchmark.sh` shows the cold p90 at 0.92x of its merge-base or less (0.906x measured alone, 0.908x on top of task 217q3's prototype)
 - The dev corpus still matches every file

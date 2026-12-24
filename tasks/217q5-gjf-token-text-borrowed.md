@@ -17,6 +17,6 @@ A prototype that borrows the decoded text, scans for line breaks as bytes and ta
 | cold wall, ModuleDescriptor.java, median of 40 | 47.1 ms | 45.7 ms |
 
 ## Done when
-- `Visitor::token` allocates nothing for a token without a unicode escape
+- `Visitor::token` makes no `String` of the text of a punctuation, identifier, keyword or literal token without a unicode escape. A text block still makes its stripped lines, and what `Builder::add` keeps is not part of this task
 - `scripts/benchmark.sh` shows the cold sample at 0.98x of its merge-base or less
 - The dev corpus still matches every file

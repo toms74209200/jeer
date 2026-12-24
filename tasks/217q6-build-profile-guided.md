@@ -16,9 +16,10 @@ On top of the prototypes of tasks 217q1 and 217q3 to 217q5 together it gives 244
 It costs two builds and a training run instead of one build (about five minutes here instead of under two), and the build needs the fetched dev corpus. Other target CPUs were measured too and are not part of this task: `-Ctarget-cpu=x86-64-v3` gives 0.964x alone.
 
 - The files that train the profile are not the files the benchmark samples
-- `scripts/benchmark.sh` builds both of its binaries the same way, so that its rows of regression compare like with like
+- The dynamic binaries that task 217q2 builds for the allocation rows need no profile: the bytes a run allocates do not depend on it
+- `scripts/benchmark.sh` builds each side as its own tree says: with the tree's build script when it has one, with a plain `cargo build --release` otherwise. Later runs then compare profile with profile, each trained on its own code, and the run of this task's pull request, whose merge-base has no such script, compares a build with a profile against one without
 
 ## Done when
-- One script builds the binary with a profile made from dev corpus files that the benchmark does not sample, and `scripts/benchmark.sh` measures binaries built by it, the merge-base's included
-- `scripts/benchmark.sh` shows the cold sample of that binary at 0.90x of the build without a profile or less
+- One script builds the binary with a profile made from dev corpus files that the benchmark does not sample, and `scripts/benchmark.sh` measures the binary built by it, and builds the merge-base with the merge-base's own script when it has one
+- The benchmark run of this task's pull request, whose merge-base is built without a profile, shows the cold sample at 0.90x of its merge-base or less
 - The dev corpus still matches every file with that binary

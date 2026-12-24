@@ -1,6 +1,6 @@
 # Link the C library statically
 
-Bounded context: none (build configuration and `scripts/`, no `src` change).
+Bounded context: none (build configuration and `scripts/`, no `src` change). Depends on task 217q1, which changes the same allocation rows of the benchmark.
 
 The binary calls `malloc`, `free`, `memcpy` and `memcmp` of the shared C library through the procedure linkage table, and the loader resolves the library at each start. With `-Ctarget-feature=+crt-static` both go away. The instruction counts hardly move, the time does. Measured at a642e34e on this machine (i7-8700B, glibc 2.41), median of 40 alternating runs, the same output for all 5717 files of the dev corpus:
 
@@ -18,9 +18,18 @@ A loop of this machine shows where it comes from: appending 16 bytes to a vector
 
 A binary without position independence (`-Crelocation-model=static`, still dynamic) gave less (42.57 ms for the p99 file) and is not part of this task.
 
-- Every build of the binary that is measured or released is linked the same way: `scripts/benchmark.sh`, the build of its merge-base in `scripts/corpus-diff.sh`, and the scripts that test the binary
+Two things of the benchmark depend on the linking:
+
+- The merge-base is built in a worktree of its own commit, so a setting checked in as `.cargo/config.toml` (`rustflags` of the target) links each side as its own tree says. Measured: with that file `ldd` says "statically linked" and the binary has 7294024 bytes. In the pull request of this task the merge-base is therefore still dynamic, and that run of the benchmark is the comparison of static against dynamic; later runs compare static with static
+- dhat counts nothing in a static binary, since valgrind cannot replace a `malloc` that is linked in: 0 bytes in 0 blocks for the p50 file, with `--soname-synonyms=somalloc=NONE` as well (measured, with the symbols of `malloc` in the binary), against 3,530,658 bytes in a dynamic one. The row would pass without measuring. The bytes a run allocates do not depend on the linking, so the allocation rows are counted on a dynamic build of each side: `RUSTFLAGS=-Ctarget-feature=-crt-static` with a target directory of its own overrides the checked-in setting (measured: `ldd` lists `libc.so.6`, dhat counts again)
+
+The rows of peak memory are read from `wait4` and need no change: 22.5 MiB static against 23.5 MiB dynamic for the p99 file.
+
+- The setting is checked in, so that every script that builds the binary links it the same way with no change of its own
+- `scripts/benchmark.sh` and the build of the merge-base in `scripts/corpus-diff.sh` build a second, dynamic binary of each side for the allocation rows
 
 ## Done when
 - `ldd` reports the release binary as not dynamic
-- `scripts/benchmark.sh` shows the p50 file's cold time at 0.90x of its merge-base or less
+- The benchmark run of this task's pull request, whose merge-base is still linked dynamically, shows the p50 file's cold time at 0.90x of its merge-base or less
+- The allocation rows still measure: both sides report more than zero bytes, counted on dynamic builds, and the benchmark stops if a count is zero
 - The dev corpus still matches every file, and every fixture passes
