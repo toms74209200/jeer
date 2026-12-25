@@ -36,8 +36,10 @@ judge() {
 	printf '%s\n' "$sizes" | sed '$d' | sort -rn | sed -n '1,12s/\t/ MB\t/p' || exit 2
 }
 
-# full after every build, check and benchmark: 4.2 GB; a quarter more is room for what grows with the sources
-judge "target, out" $((6 * 1024)) 2 target out
+ignored=$(git -c core.quotePath=false ls-files --others --ignored --exclude-standard --directory | sed -n 's#/$##p') || exit 2
+mapfile -t built <<<"$ignored" || exit 2
+# full after every build, check and benchmark: 4.8 GB; a quarter more is room for what grows with the sources
+judge "git-ignored directories of the workspace" $((6 * 1024)) 2 "${built[@]}"
 # a finished task leaves 0.1 to 0.3 GB, and one that runs may hold builds of its own
 judge "/tmp/claude-$user" $((3 * 1024)) 4 "/tmp/claude-$user"
 exit $result
