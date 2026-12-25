@@ -1,0 +1,2 @@
+command = "scripts/brief.sh scripts/check-disk-use.sh"
+size = "small"

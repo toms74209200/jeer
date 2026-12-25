@@ -1,0 +1,4 @@
+rule = "Build output does not pile up: `target` and `out` together, and `/tmp/claude-<uid>`, where agents work, stay under the limits in scripts/check-disk-use.sh."
+check = "disk-use"
+transitions = ["task"]
+judge = { exit = { 1 = "task-failure", other = "workflow-failure" } }
