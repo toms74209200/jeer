@@ -1,4 +1,5 @@
 use super::super::builder::{Op, Unformatted};
+use super::annotations::AnnotationKind;
 use super::expressions::{Anonymous, Head, Link};
 use super::primaries::{AnnotatedType, Primary, TypeHead};
 use super::{BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, Visitor, ZERO};
@@ -748,7 +749,7 @@ impl<'a> Visitor<'a> {
                     })?;
                     self.token(&dot.token, ZERO, None)?;
                     for annotation in annotations {
-                        self.typed_annotation(annotation)?;
+                        self.typed_annotation(annotation, AnnotationKind::Type)?;
                         self.builder.add(FILL_SPACE)?;
                     }
                     self.token(&name.token, ZERO, None)

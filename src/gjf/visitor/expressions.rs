@@ -1,5 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
+use super::annotations::AnnotationKind;
 use super::ends::annotation_end;
 use super::operators::{Assignment, assignment_end};
 use super::primaries::{Class, Ended, Innermost, Parameterized, Primary};
@@ -20,6 +21,7 @@ use crate::parser::selectors::{
     self, Dotted, End, Head as Started, Qualident, Qualified, Rest, Select, SuperSuffix,
 };
 use crate::parser::syntax::NodeKind;
+use crate::parser::types::{Base, CreatorArguments, Dimension};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Literal {
@@ -63,6 +65,23 @@ pub(super) enum Spread<'a> {
         rest: Vec<(&'a Token, Arrayed<'a>)>,
         trailing: Option<&'a Token>,
     },
+}
+
+pub(super) enum Creation<'a> {
+    Initialized {
+        new: &'a Lexeme,
+        base: &'a Base<CreatorArguments>,
+        dimensions: (&'a Dimension, &'a [Dimension]),
+        initializer: &'a ArrayInitializer,
+    },
+    Sized,
+    Other,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Parent {
+    Annotation(AnnotationKind),
+    Other,
 }
 
 #[derive(Clone, Copy)]
@@ -314,19 +333,37 @@ fn counted(element: Arrayed<'_>) -> Counted {
 }
 
 fn created(conditioned: &Conditioned) -> Counted {
+    match creation(conditioned) {
+        Creation::Initialized { initializer, .. } => counted(Arrayed::Nested(initializer)),
+        Creation::Sized => Counted::NewArray(1),
+        Creation::Other => Counted::Other,
+    }
+}
+
+pub(super) fn creation(conditioned: &Conditioned) -> Creation<'_> {
     match conditioned {
         Conditioned {
             condition: Operation::Operand(Operand::Headed(head, rest)),
             branches: None,
         } => match (head.as_ref(), rest.as_slice()) {
             (Started::Created(creator), []) => match &creator.created {
-                Created::Initialized { initializer, .. } => counted(Arrayed::Nested(initializer)),
-                Created::Sized { .. } => Counted::NewArray(1),
-                Created::Class(_) => Counted::Other,
+                Created::Initialized {
+                    base,
+                    first,
+                    more,
+                    initializer,
+                } => Creation::Initialized {
+                    new: &creator.new,
+                    base,
+                    dimensions: (first, more),
+                    initializer,
+                },
+                Created::Sized { .. } => Creation::Sized,
+                Created::Class(_) => Creation::Other,
             },
-            (_, _) => Counted::Other,
+            (_, _) => Creation::Other,
         },
-        _ => Counted::Other,
+        _ => Creation::Other,
     }
 }
 
@@ -1166,14 +1203,13 @@ impl<'a> Visitor<'a> {
     pub(super) fn array_layout(
         &mut self,
         braced: Braced<'a>,
-        annotation_distance: Option<usize>,
+        parent: Parent,
     ) -> Result<(), Unformatted> {
         let Braced {
             open,
             elements,
             close,
         } = braced;
-        let nested = annotation_distance.map(|distance| distance + 1);
         let (first, rest, trailing) = match elements {
             Spread::Listed {
                 first,
@@ -1191,9 +1227,9 @@ impl<'a> Visitor<'a> {
             }
         };
         let visit = |visitor: &mut Self, element: Arrayed<'a>| match element {
-            Arrayed::Nested(array) => visitor.typed_array_initializer(array, nested),
+            Arrayed::Nested(array) => visitor.typed_array_initializer(array, Parent::Other),
             Arrayed::Expression(expression) => visitor.typed_expression(expression),
-            Arrayed::Value(value) => visitor.typed_element_value(value, nested),
+            Arrayed::Value(value) => visitor.typed_element_value(value, Parent::Other),
         };
         let elements: Vec<Arrayed<'a>> = rest.iter().map(|(_, element)| *element).collect();
         let expressions: Vec<Arrayed<'a>> = std::iter::once(first)
@@ -1244,7 +1280,6 @@ impl<'a> Visitor<'a> {
                 self.token(close, PLUS_TWO, None)
             }
             Table::No => {
-                let in_pair = annotation_distance == Some(1);
                 let bounds: Vec<(&Token, &Token)> = expressions
                     .iter()
                     .map(|element| element_bounds(*element))
@@ -1254,9 +1289,12 @@ impl<'a> Visitor<'a> {
                     Items::Short => BreakMode::Fill,
                     Items::Long => BreakMode::Unified,
                 };
-                let own_line = match (items, in_pair) {
-                    (Items::Short, _) | (Items::Long, false) => true,
-                    (Items::Long, true) => false,
+                let own_line = match (items, parent) {
+                    (Items::Short, _)
+                    | (Items::Long, Parent::Annotation(AnnotationKind::Type) | Parent::Other) => {
+                        true
+                    }
+                    (Items::Long, Parent::Annotation(AnnotationKind::Declaration)) => false,
                 };
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, Some(PLUS_TWO))?;
@@ -1393,8 +1431,8 @@ impl<'a> Visitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Arrayed, Bodied, Counted, ExpressionKind, Literal, Lone, counted, element_bounds,
-        element_kind, lone, operation_start,
+        Arrayed, Bodied, Counted, Creation, ExpressionKind, Literal, Lone, counted, creation,
+        element_bounds, element_kind, lone, operation_start,
     };
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::blocks::{BlockStatement, Executable, Statement};
@@ -1507,6 +1545,63 @@ mod tests {
             assert_eq!(&source[start.start..end.end], element);
             assert!(counted(arrayed) == count, "{element}");
             assert!(element_kind(&source, arrayed) == kind, "{element}");
+        }
+    }
+
+    #[test]
+    fn when_creation_with_each_annotation_value_then_returns_the_array_created_by_the_whole_value()
+    {
+        let cases = [
+            ("new int[] {1, 2}", Ok(("new", 1, "{1, 2}"))),
+            ("new B[][] {{}, {1}}", Ok(("new", 2, "{{}, {1}}"))),
+            ("new int[2]", Err("sized")),
+            ("new B()", Err("other")),
+            ("new int[] {1}.length", Err("other")),
+            ("new int[] {1}[0]", Err("other")),
+            ("(new int[] {1})", Err("other")),
+            ("(int[]) new int[] {1}", Err("other")),
+            ("new int[] {1} ? a : b", Err("other")),
+            ("new int[] {1} + a", Err("other")),
+            ("1", Err("other")),
+            ("a", Err("other")),
+        ];
+        for (value, expected) in cases {
+            let source = format!("@A({value}) int a;");
+            let unit = crate::parser::parse(&source).unwrap();
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{value}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{value}");
+            };
+            let [Modifier::Annotation(annotation)] = field.modifiers.modifiers.as_slice() else {
+                panic!("{value}");
+            };
+            let AnnotationArguments::Closed(arguments) = &annotation.arguments else {
+                panic!("{value}");
+            };
+            let Some((Argument::Value(ElementValue::Expression(conditioned)), _)) =
+                &arguments.listed
+            else {
+                panic!("{value}");
+            };
+
+            let created = match creation(conditioned) {
+                Creation::Initialized {
+                    new,
+                    base: _,
+                    dimensions: (_, more),
+                    initializer,
+                } => Ok((
+                    &source[new.token.start..new.token.end],
+                    1 + more.len(),
+                    &source[initializer.open.token.start..initializer.close.token.end],
+                )),
+                Creation::Sized => Err("sized"),
+                Creation::Other => Err("other"),
+            };
+
+            assert_eq!(created, expected, "{value}");
         }
     }
 

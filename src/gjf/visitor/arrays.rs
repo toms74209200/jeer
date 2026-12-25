@@ -1,5 +1,5 @@
 use super::super::builder::Unformatted;
-use super::expressions::{Arrayed, Braced, Spread};
+use super::expressions::{Arrayed, Braced, Parent, Spread};
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, Visitor, ZERO};
 use crate::parser::creators::{ArrayInitializer, Elements, Sized};
 use crate::parser::grammar::Lexeme;
@@ -9,7 +9,7 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_array_initializer(
         &mut self,
         initializer: &'a ArrayInitializer,
-        annotation_distance: Option<usize>,
+        parent: Parent,
     ) -> Result<(), Unformatted> {
         let elements = match &initializer.elements {
             Elements::Empty => Spread::Empty,
@@ -32,7 +32,7 @@ impl<'a> Visitor<'a> {
             elements,
             close: &initializer.close.token,
         };
-        self.array_layout(braced, annotation_distance)
+        self.array_layout(braced, parent)
     }
 
     pub(super) fn typed_initialized_array(
@@ -40,6 +40,7 @@ impl<'a> Visitor<'a> {
         (new, base): (&'a Lexeme, &'a Base<CreatorArguments>),
         dimensions: (&'a Dimension, &'a [Dimension]),
         initializer: &'a ArrayInitializer,
+        parent: Parent,
     ) -> Result<(), Unformatted> {
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.token(&new.token, ZERO, None)?;
@@ -50,7 +51,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
         self.builder.add(SPACE)?;
-        self.typed_array_initializer(initializer, None)
+        self.typed_array_initializer(initializer, parent)
     }
 
     pub(super) fn typed_sized_array(

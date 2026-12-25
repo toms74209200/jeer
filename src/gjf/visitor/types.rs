@@ -1,4 +1,5 @@
 use super::super::builder::{Op, Unformatted};
+use super::annotations::AnnotationKind;
 use super::declared::{DeclaredHead, DeclaredType};
 use super::{
     BREAK, CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO,
@@ -133,7 +134,7 @@ impl<'a> Visitor<'a> {
         annotations: impl IntoIterator<Item = &'a Annotation>,
     ) -> Result<(), Unformatted> {
         for annotation in annotations {
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Type)?;
             self.builder.add(FILL_SPACE)?;
         }
         Ok(())

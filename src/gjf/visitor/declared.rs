@@ -1,5 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
+use super::annotations::AnnotationKind;
 use super::declarations::Declaration;
 use super::ends::{named_end, type_end};
 use super::types::{annotated_start, base_start};
@@ -424,7 +425,7 @@ impl<'a> Visitor<'a> {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.typed_annotation(annotation)?;
+                        self.typed_annotation(annotation, AnnotationKind::Type)?;
                     }
                     self.builder.add(FILL_SPACE)?;
                 }

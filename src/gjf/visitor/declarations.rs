@@ -2,8 +2,9 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
+use super::annotations::AnnotationKind;
 use super::declared::{Declared, DeclaredHead, DeclaredType, Typing};
-use super::expressions::operation_start;
+use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
 use super::statements::Collapse;
 use super::types::{ANNOTATION, annotated_start, base_start};
@@ -426,7 +427,7 @@ impl<'a> Visitor<'a> {
                     }
                     self.markdown_javadoc(module_start(module))?;
                     for annotation in module.modifiers.modifiers.iter().filter_map(ANNOTATION) {
-                        self.typed_annotation(annotation)?;
+                        self.typed_annotation(annotation, AnnotationKind::Declaration)?;
                         self.builder.add(FORCED)?;
                     }
                     self.module_declaration(module)?;
@@ -452,7 +453,7 @@ impl<'a> Visitor<'a> {
                 return Err(Unformatted::Deferred);
             };
             self.builder.add(FORCED)?;
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
         }
         if !package.modifiers.modifiers.is_empty() {
             self.builder.add(FORCED)?;
@@ -604,7 +605,7 @@ impl<'a> Visitor<'a> {
             if index > 0 {
                 self.builder.add(FILL_SPACE)?;
             }
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
         }
         Ok(())
     }
@@ -612,7 +613,7 @@ impl<'a> Visitor<'a> {
     fn vertical_annotations(&mut self, annotations: &[&'a Annotation]) -> Result<(), Unformatted> {
         for annotation in annotations {
             self.builder.add(FORCED)?;
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
             self.builder.add(FORCED)?;
         }
         Ok(())
@@ -658,7 +659,7 @@ impl<'a> Visitor<'a> {
             if index > 0 {
                 self.builder.add(separator.clone())?;
             }
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
             index += 1;
         }
         self.builder.add(CLOSE)?;
@@ -687,7 +688,9 @@ impl<'a> Visitor<'a> {
             }
             match item {
                 Modifier::Keyword(keyword) => self.token(&keyword.token, ZERO, None)?,
-                Modifier::Annotation(annotation) => self.typed_annotation(annotation)?,
+                Modifier::Annotation(annotation) => {
+                    self.typed_annotation(annotation, AnnotationKind::Declaration)?
+                }
             }
         }
         self.builder.add(CLOSE)?;
@@ -926,7 +929,7 @@ impl<'a> Visitor<'a> {
     fn typed_enum_constant(&mut self, constant: &'a EnumConstant) -> Result<(), Unformatted> {
         self.markdown_javadoc(annotated_start(&constant.annotations, &constant.name))?;
         for annotation in &constant.annotations {
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
             self.builder.add(FORCED)?;
         }
         self.token(&constant.name.token, ZERO, None)?;
@@ -977,7 +980,7 @@ impl<'a> Visitor<'a> {
                 if index > 0 {
                     self.builder.add(FILL_SPACE)?;
                 }
-                self.typed_annotation(annotation)?;
+                self.typed_annotation(annotation, AnnotationKind::Type)?;
             }
             if !parameter.annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
@@ -1398,7 +1401,7 @@ impl<'a> Visitor<'a> {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.typed_annotation(annotation)?;
+                        self.typed_annotation(annotation, AnnotationKind::Type)?;
                     }
                     self.builder.add(FILL_SPACE)?;
                 }
@@ -1528,7 +1531,7 @@ impl<'a> Visitor<'a> {
                         Initializer::Array(array) => {
                             self.builder.add(Op::Open(MINUS_FOUR))?;
                             self.builder.add(SPACE)?;
-                            self.typed_array_initializer(array, None)?;
+                            self.typed_array_initializer(array, Parent::Other)?;
                         }
                         Initializer::Expression(expression) => {
                             self.builder.add(Op::Open(Indent::If(
@@ -1573,7 +1576,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(SPACE_BREAK)?;
                         match initializer {
                             Initializer::Array(array) => {
-                                self.typed_array_initializer(array, None)?;
+                                self.typed_array_initializer(array, Parent::Other)?;
                             }
                             Initializer::Expression(expression) => {
                                 self.typed_expression(expression)?;
@@ -1629,7 +1632,7 @@ impl<'a> Visitor<'a> {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.typed_annotation(annotation)?;
+                        self.typed_annotation(annotation, AnnotationKind::Type)?;
                     }
                     self.dimension_tokens(FILL_SPACE, annotated)
                 }
@@ -1662,7 +1665,7 @@ impl<'a> Visitor<'a> {
                     if index > 0 {
                         self.builder.add(FILL_SPACE)?;
                     }
-                    self.typed_annotation(annotation)?;
+                    self.typed_annotation(annotation, AnnotationKind::Type)?;
                 }
                 self.builder.add(FILL_SPACE)
             }
@@ -2317,7 +2320,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(SPACE_BREAK)?;
                         match value {
                             Value::Array(array) => {
-                                self.typed_array_initializer(array, None)?;
+                                self.typed_array_initializer(array, Parent::Other)?;
                             }
                             Value::Expression(expression) => {
                                 self.typed_expression(expression)?;
@@ -2421,7 +2424,7 @@ impl<'a> Visitor<'a> {
                 Value::Array(array) => {
                     self.builder.add(Op::Open(MINUS_FOUR))?;
                     self.builder.add(SPACE)?;
-                    self.typed_array_initializer(array, None)?;
+                    self.typed_array_initializer(array, Parent::Other)?;
                 }
                 Value::Expression(expression) => {
                     self.builder.add(Op::Open(Indent::If(
@@ -2880,7 +2883,7 @@ impl<'a> Visitor<'a> {
                     self.builder.add(FILL_SPACE)?;
                 }
             }
-            self.typed_element_value(value, None)?;
+            self.typed_element_value(value, Parent::Other)?;
             self.builder.add(CLOSE)?;
         }
         self.builder.add(CLOSE)?;
