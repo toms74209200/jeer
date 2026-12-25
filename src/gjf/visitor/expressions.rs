@@ -1,5 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
+use super::annotations::AnnotationKind;
 use super::ends::annotation_end;
 use super::operators::{Assignment, assignment_end};
 use super::primaries::{Class, Ended, Innermost, Parameterized, Primary};
@@ -79,7 +80,7 @@ pub(super) enum Creation<'a> {
 
 #[derive(Clone, Copy)]
 pub(super) enum Parent {
-    Annotation,
+    Annotation(AnnotationKind),
     Other,
 }
 
@@ -1289,8 +1290,11 @@ impl<'a> Visitor<'a> {
                     Items::Long => BreakMode::Unified,
                 };
                 let own_line = match (items, parent) {
-                    (Items::Short, _) | (Items::Long, Parent::Other) => true,
-                    (Items::Long, Parent::Annotation) => false,
+                    (Items::Short, _)
+                    | (Items::Long, Parent::Annotation(AnnotationKind::Type) | Parent::Other) => {
+                        true
+                    }
+                    (Items::Long, Parent::Annotation(AnnotationKind::Declaration)) => false,
                 };
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, Some(PLUS_TWO))?;

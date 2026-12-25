@@ -2,6 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
+use super::annotations::AnnotationKind;
 use super::declared::{Declared, DeclaredHead, DeclaredType, Typing};
 use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
@@ -426,7 +427,7 @@ impl<'a> Visitor<'a> {
                     }
                     self.markdown_javadoc(module_start(module))?;
                     for annotation in module.modifiers.modifiers.iter().filter_map(ANNOTATION) {
-                        self.typed_annotation(annotation)?;
+                        self.typed_annotation(annotation, AnnotationKind::Declaration)?;
                         self.builder.add(FORCED)?;
                     }
                     self.module_declaration(module)?;
@@ -452,7 +453,7 @@ impl<'a> Visitor<'a> {
                 return Err(Unformatted::Deferred);
             };
             self.builder.add(FORCED)?;
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
         }
         if !package.modifiers.modifiers.is_empty() {
             self.builder.add(FORCED)?;
@@ -604,7 +605,7 @@ impl<'a> Visitor<'a> {
             if index > 0 {
                 self.builder.add(FILL_SPACE)?;
             }
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
         }
         Ok(())
     }
@@ -612,7 +613,7 @@ impl<'a> Visitor<'a> {
     fn vertical_annotations(&mut self, annotations: &[&'a Annotation]) -> Result<(), Unformatted> {
         for annotation in annotations {
             self.builder.add(FORCED)?;
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
             self.builder.add(FORCED)?;
         }
         Ok(())
@@ -658,7 +659,7 @@ impl<'a> Visitor<'a> {
             if index > 0 {
                 self.builder.add(separator.clone())?;
             }
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
             index += 1;
         }
         self.builder.add(CLOSE)?;
@@ -687,7 +688,9 @@ impl<'a> Visitor<'a> {
             }
             match item {
                 Modifier::Keyword(keyword) => self.token(&keyword.token, ZERO, None)?,
-                Modifier::Annotation(annotation) => self.typed_annotation(annotation)?,
+                Modifier::Annotation(annotation) => {
+                    self.typed_annotation(annotation, AnnotationKind::Declaration)?
+                }
             }
         }
         self.builder.add(CLOSE)?;
@@ -926,7 +929,7 @@ impl<'a> Visitor<'a> {
     fn typed_enum_constant(&mut self, constant: &'a EnumConstant) -> Result<(), Unformatted> {
         self.markdown_javadoc(annotated_start(&constant.annotations, &constant.name))?;
         for annotation in &constant.annotations {
-            self.typed_annotation(annotation)?;
+            self.typed_annotation(annotation, AnnotationKind::Declaration)?;
             self.builder.add(FORCED)?;
         }
         self.token(&constant.name.token, ZERO, None)?;
@@ -977,7 +980,7 @@ impl<'a> Visitor<'a> {
                 if index > 0 {
                     self.builder.add(FILL_SPACE)?;
                 }
-                self.typed_annotation(annotation)?;
+                self.typed_annotation(annotation, AnnotationKind::Type)?;
             }
             if !parameter.annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
@@ -1398,7 +1401,7 @@ impl<'a> Visitor<'a> {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.typed_annotation(annotation)?;
+                        self.typed_annotation(annotation, AnnotationKind::Type)?;
                     }
                     self.builder.add(FILL_SPACE)?;
                 }
@@ -1629,7 +1632,7 @@ impl<'a> Visitor<'a> {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.typed_annotation(annotation)?;
+                        self.typed_annotation(annotation, AnnotationKind::Type)?;
                     }
                     self.dimension_tokens(FILL_SPACE, annotated)
                 }
@@ -1662,7 +1665,7 @@ impl<'a> Visitor<'a> {
                     if index > 0 {
                         self.builder.add(FILL_SPACE)?;
                     }
-                    self.typed_annotation(annotation)?;
+                    self.typed_annotation(annotation, AnnotationKind::Type)?;
                 }
                 self.builder.add(FILL_SPACE)
             }

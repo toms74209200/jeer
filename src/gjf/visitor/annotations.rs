@@ -4,6 +4,12 @@ use super::{BREAK, CLOSE, FORCED, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK,
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::{Annotation, Argued, Argument, Arguments, ElementValue, Elements};
 
+#[derive(Clone, Copy)]
+pub(super) enum AnnotationKind {
+    Declaration,
+    Type,
+}
+
 enum Valued {
     NewArray,
     Other,
@@ -24,6 +30,7 @@ impl<'a> Visitor<'a> {
     pub(super) fn typed_annotation(
         &mut self,
         annotation: &'a Annotation,
+        kind: AnnotationKind,
     ) -> Result<(), Unformatted> {
         self.builder.add(Op::Sync(annotation.at.token.start))?;
         let name = annotation.name.rest.iter().map(|(dot, field)| (dot, field));
@@ -62,7 +69,7 @@ impl<'a> Visitor<'a> {
                 if let Valued::Other = valued {
                     self.builder.add(BREAK)?;
                 }
-                self.typed_element_value(value, Parent::Annotation)?;
+                self.typed_element_value(value, Parent::Annotation(kind))?;
                 self.builder.add(CLOSE)?;
                 self.token(&close.token, ZERO, None)
             }
@@ -98,7 +105,7 @@ impl<'a> Visitor<'a> {
                         self.token(&comma.token, ZERO, None)?;
                         self.builder.add(separator.clone())?;
                     }
-                    self.typed_annotation_argument(argument)?;
+                    self.typed_annotation_argument(argument, kind)?;
                 }
                 self.token(&close.token, ZERO, None)?;
                 self.builder.add(CLOSE)?;
@@ -107,7 +114,11 @@ impl<'a> Visitor<'a> {
         }
     }
 
-    fn typed_annotation_argument(&mut self, argument: &'a Argument) -> Result<(), Unformatted> {
+    fn typed_annotation_argument(
+        &mut self,
+        argument: &'a Argument,
+        kind: AnnotationKind,
+    ) -> Result<(), Unformatted> {
         match argument {
             Argument::Pair {
                 name,
@@ -127,10 +138,10 @@ impl<'a> Visitor<'a> {
                     Valued::NewArray => self.builder.add(SPACE)?,
                     Valued::Other => self.builder.add(SPACE_BREAK)?,
                 }
-                self.typed_element_value(value, Parent::Annotation)?;
+                self.typed_element_value(value, Parent::Annotation(kind))?;
                 self.builder.add(CLOSE)
             }
-            Argument::Value(value) => self.typed_element_value(value, Parent::Annotation),
+            Argument::Value(value) => self.typed_element_value(value, Parent::Annotation(kind)),
         }
     }
 
@@ -140,7 +151,9 @@ impl<'a> Visitor<'a> {
         parent: Parent,
     ) -> Result<(), Unformatted> {
         match value {
-            ElementValue::Annotation(annotation) => self.typed_annotation(annotation),
+            ElementValue::Annotation(annotation) => {
+                self.typed_annotation(annotation, AnnotationKind::Declaration)
+            }
             ElementValue::Array {
                 open,
                 elements,
