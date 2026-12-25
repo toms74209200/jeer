@@ -742,7 +742,6 @@ impl<'a> Visitor<'a> {
                 }
                 if let Some(clause) = permits {
                     self.typed_clause(clause, |visitor, name| {
-                        visitor.builder.add(Op::Sync(name.first.token.start))?;
                         visitor.typed_names(
                             &name.first.token,
                             name.rest.iter().map(|(dot, part)| (dot, part)),
@@ -773,7 +772,6 @@ impl<'a> Visitor<'a> {
                 }
                 if let Some(clause) = permits {
                     self.typed_clause(clause, |visitor, name| {
-                        visitor.builder.add(Op::Sync(name.first.token.start))?;
                         visitor.typed_names(
                             &name.first.token,
                             name.rest.iter().map(|(dot, part)| (dot, part)),
@@ -1429,7 +1427,6 @@ impl<'a> Visitor<'a> {
                     Some((name, dot)) => (&name.token, Some((dot, this))),
                     None => (&this.token, None),
                 };
-                self.builder.add(Op::Sync(name.start))?;
                 self.typed_names(name, field.into_iter())?;
             }
         }

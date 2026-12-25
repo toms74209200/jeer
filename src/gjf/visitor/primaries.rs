@@ -636,7 +636,6 @@ impl<'a> Visitor<'a> {
                 self.builder.add(CLOSE)
             }
             Primary::Type(TypeHead::Array(name, fields, first, dimensions)) => {
-                self.builder.add(Op::Sync(name.start))?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))?;
                 self.typed_dimensions(std::iter::once(first).chain(dimensions))?;

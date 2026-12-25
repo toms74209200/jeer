@@ -637,7 +637,6 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         match *qualifying {
             Qualifying::Names(name, fields) => {
-                self.builder.add(Op::Sync(name.start))?;
                 self.typed_names(name, fields.iter().map(|(dot, field)| (dot, field)))
             }
             Qualifying::Selected(rest, base) => self.typed_selectors(rest, &base),
@@ -706,6 +705,7 @@ impl<'a> Visitor<'a> {
         name: &'a Token,
         fields: impl Iterator<Item = (&'a Lexeme, &'a Lexeme)>,
     ) -> Result<(), Unformatted> {
+        self.builder.add(Op::Sync(name.start))?;
         let links: Vec<Link<'a>> = std::iter::once(Link {
             dot: None,
             name,

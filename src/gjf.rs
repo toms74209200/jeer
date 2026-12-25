@@ -7600,8 +7600,8 @@ mod tests {
     }
 
     #[test]
-    fn when_gjf_pipeline_with_an_annotation_of_another_name_then_returns_its_rejection_at_the_name()
-    {
+    fn when_gjf_pipeline_with_a_name_the_input_does_not_have_then_returns_its_rejection_at_the_name()
+     {
         let cases = [
             (
                 "class A { int @X [] c @Z [], d; }",
@@ -7630,6 +7630,22 @@ mod tests {
             (
                 "class A {\n  @\\u0042(a = 1) int x;\n}\n",
                 (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+            (
+                "module \\u0061 {}\n",
+                (1, 8, "expected token: '\\'; generated a instead"),
+            ),
+            (
+                "module a {\n  exports\n      \\u0062.c;\n}\n",
+                (3, 7, "expected token: '\\'; generated b instead"),
+            ),
+            (
+                "module a {\n  provides b with\n      \\u0063;\n}\n",
+                (3, 7, "expected token: '\\'; generated c instead"),
+            ),
+            (
+                "module a {\n  opens b to\n      c,\n      \\u0064.e;\n}\n",
+                (4, 7, "expected token: '\\'; generated d instead"),
             ),
         ];
         for (input, (line, column, message)) in cases {
