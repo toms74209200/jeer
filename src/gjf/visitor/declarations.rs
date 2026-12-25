@@ -2095,7 +2095,7 @@ impl<'a> Visitor<'a> {
                         &catch.modifiers.modifiers,
                         field_annotation_direction(&catch.modifiers.modifiers),
                     )),
-                    ty: Typing::Written {
+                    ty: Typing::Split {
                         ty: catch.first.as_ref().into(),
                         varargs: None,
                     },
@@ -2127,10 +2127,7 @@ impl<'a> Visitor<'a> {
                 self.typed_declared(Declared {
                     kind: Declaration::Local,
                     modifiers: None,
-                    ty: Typing::Written {
-                        ty: last_type.as_ref().into(),
-                        varargs: None,
-                    },
+                    ty: Typing::Whole(last_type.as_ref().into()),
                     name: Some(&catch.name),
                     dimensions: &catch.dimensions,
                 })?;

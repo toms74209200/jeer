@@ -66,7 +66,7 @@ impl<'a> Visitor<'a> {
                             &parameter.modifiers.modifiers,
                             field_annotation_direction(&parameter.modifiers.modifiers),
                         )),
-                        ty: Typing::Written {
+                        ty: Typing::Split {
                             ty: DeclaredType::selected(&parameter.declared, &parameter.rest),
                             varargs: parameter
                                 .varargs

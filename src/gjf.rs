@@ -614,6 +614,22 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/instanceof-long-array-type/input.java"),
+                include_str!("../tests/fixtures/gjf/instanceof-long-array-type/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/case-label-long-array-type/input.java"),
+                include_str!("../tests/fixtures/gjf/case-label-long-array-type/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/record-pattern-long-array-type/input.java"),
+                include_str!("../tests/fixtures/gjf/record-pattern-long-array-type/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/catch-union-long-array-type/input.java"),
+                include_str!("../tests/fixtures/gjf/catch-union-long-array-type/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/decl-fields-long-array-type/input.java"),
                 include_str!("../tests/fixtures/gjf/decl-fields-long-array-type/expected.java"),
             ),
@@ -7517,6 +7533,106 @@ mod tests {
             (
                 "class A { void f() { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c = d; } }",
                 "class A {\n  void f() {\n    BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[]\n        c = d;\n  }\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
+    fn when_format_with_the_type_of_a_pattern_or_an_alternative_then_returns_it_as_a_whole() {
+        let cases = [
+            (
+                "class A { boolean b = a instanceof BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c; }",
+                "class A {\n  boolean b =\n      a\n          instanceof\n          BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                      CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n                  []\n              c;\n}\n",
+            ),
+            (
+                "class A { boolean b = a instanceof B // d\n[] c; }",
+                "class A {\n  boolean b =\n      a\n          instanceof\n          B // d\n                  []\n              c;\n}\n",
+            ),
+            (
+                "class A { boolean b = a instanceof BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> c; }",
+                "class A {\n  boolean b =\n      a\n          instanceof\n          BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                  CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n              c;\n}\n",
+            ),
+            (
+                "class A { boolean b = a instanceof B[]<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c; }",
+                "class A {\n  boolean b =\n      a\n          instanceof\n          B[]<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c;\n}\n",
+            ),
+            (
+                "class A { boolean b = a instanceof B[].BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> // d\n[] c; }",
+                "class A {\n  boolean b =\n      a\n          instanceof\n          B[].BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                      CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> // d\n                  []\n              c;\n}\n",
+            ),
+            (
+                "class A { void f() { switch (a) { case final BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[][] c -> b(); } } }",
+                "class A {\n  void f() {\n    switch (a) {\n      case final BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                      CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n                  [][]\n              c ->\n          b();\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { switch (a) { case @X BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> @Y [] _ -> b(); } } }",
+                "class A {\n  void f() {\n    switch (a) {\n      case @X\n              BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                          CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n                      @Y []\n                  _ ->\n          b();\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { switch (a) { case R(final BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c) -> b(); } } }",
+                "class A {\n  void f() {\n    switch (a) {\n      case R(\n              final BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                          CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n                      []\n                  c) ->\n          b();\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try { } catch (Q | B // d\n[] c) { } } }",
+                "class A {\n  void f() {\n    try {\n    } catch (Q\n        | B // d\n                []\n            c) {\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try { } catch (Q | BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> c) { } } }",
+                "class A {\n  void f() {\n    try {\n    } catch (Q\n        | BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n            c) {\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try { } catch (Q | void c) { } } }",
+                "class A {\n  void f() {\n    try {\n    } catch (Q | void c) {\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try { } catch (Q | @X var.B c) { } } }",
+                "class A {\n  void f() {\n    try {\n    } catch (Q | @X var.B c) {\n    }\n  }\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
+    fn when_format_with_the_type_of_a_parameter_then_returns_a_level_around_its_dimensions() {
+        let cases = [
+            (
+                "class A { void f() { try { } catch (B // d\n[] c) { } } }",
+                "class A {\n  void f() {\n    try {\n    } catch (\n        B // d\n            []\n            c) {\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { Object b = (B // d\n[] c) -> d; }",
+                "class A {\n  Object b =\n      (B // d\n              []\n              c) -> d;\n}\n",
+            ),
+            (
+                "class A { Object b = (B[].C // d\n[] c) -> d; }",
+                "class A {\n  Object b =\n      (B[].C // d\n              []\n              c) -> d;\n}\n",
+            ),
+            (
+                "class A { Object b = (B // d\n... c) -> d; }",
+                "class A {\n  Object b =\n      (B // d\n              ...\n              c) -> d;\n}\n",
             ),
         ];
         for (input, expected) in cases {
