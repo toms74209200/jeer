@@ -1260,9 +1260,11 @@ impl<'a> Visitor<'a> {
                 };
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, Some(PLUS_TWO))?;
-                let opening = match trailing {
-                    Some(_) => BreakMode::Forced,
-                    None => BreakMode::Unified,
+                let (_, end) = element_bounds(elements.last().copied().unwrap_or(first));
+                let next = self.builder.input.covering(end.end);
+                let opening = match next.map(|token| token.tok.text) {
+                    Some(",") => BreakMode::Forced,
+                    Some(_) | None => BreakMode::Unified,
                 };
                 self.builder.add(Op::Break {
                     mode: opening,
