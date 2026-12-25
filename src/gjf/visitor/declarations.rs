@@ -24,7 +24,7 @@ use crate::parser::control::{Catch, Handled, If, Resources, Simple};
 use crate::parser::creators::ArrayInitializer;
 use crate::parser::declarations::{
     Body, Declarator as TypedDeclarator, Field, Initializer, LocalDeclarators, Member, Method,
-    Parameter, Returns,
+    Parameter, Returns, VariableDeclaratorId,
 };
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::{Annotation, AnnotationArguments, Arguments, Modifier};
@@ -170,6 +170,7 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
 
 impl<'a> From<&'a Component> for Formal<'a> {
     fn from(component: &'a Component) -> Self {
+        let VariableDeclaratorId { name, dimensions } = component.into();
         Formal {
             modifiers: &component.modifiers.modifiers,
             ty: DeclaredType::selected(&component.ty, &component.rest),
@@ -179,8 +180,8 @@ impl<'a> From<&'a Component> for Formal<'a> {
                     .ellipsis
                     .as_ref()
                     .map(|ellipsis| (component.annotations.as_slice(), ellipsis)),
-                name: &component.name,
-                dimensions: &[],
+                name,
+                dimensions,
             },
         }
     }
@@ -2946,7 +2947,7 @@ impl<'a> Visitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        declared_start, field_annotation_direction, headed_start, initializer_start,
+        Formal, Named, declared_start, field_annotation_direction, headed_start, initializer_start,
         leading_modifiers, member_start, unit_item, unit_start,
     };
     use crate::gjf::visitor::Direction;
@@ -3114,6 +3115,45 @@ mod tests {
             let start = declared_start(&modifiers.modifiers, ty.into());
 
             assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_formal_with_each_record_component_shape_then_returns_its_name_without_dimensions() {
+        let cases = [
+            ("record R(int a) {}", "a"),
+            ("record R(A a) {}", "a"),
+            ("record R(int[] a) {}", "a"),
+            ("record R(@B int a) {}", "a"),
+            ("record R(int... a) {}", "a"),
+            ("record R(int @B ... a) {}", "a"),
+            ("record R(A record) {}", "record"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Form::Record { header, .. } = &declaration.form else {
+                panic!("{source}");
+            };
+            let Some((component, _)) = &header.components else {
+                panic!("{source}");
+            };
+
+            let formal = Formal::from(component);
+
+            let Named::Name {
+                name, dimensions, ..
+            } = formal.named
+            else {
+                panic!("{source}");
+            };
+            assert_eq!(
+                (&source[name.token.start..name.token.end], dimensions.len()),
+                (expected, 0),
+                "{source}"
+            );
         }
     }
 
