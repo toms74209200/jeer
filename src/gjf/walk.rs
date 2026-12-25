@@ -14,7 +14,7 @@ use crate::parser::creators::{
 };
 use crate::parser::declarations::{
     Body, Declarator, Declarators, Initializer, LocalDeclarators, Member, Method, Parameter,
-    Returns, VarargsAnnotations,
+    Returns, VarargsAnnotations, VariableDeclaratorId,
 };
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{
@@ -403,6 +403,7 @@ impl Walk for Component {
             self.ty.walk(reader),
             self.rest.walk(reader),
             self.annotations.walk(reader),
+            VariableDeclaratorId::from(self).dimensions.walk(reader),
         ]
         .concat()
     }
