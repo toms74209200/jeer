@@ -183,19 +183,7 @@ fn floating<T>(spelling: &str, constant: impl Fn(Floating) -> T) -> Fit<T> {
     match (hexadecimal, precision) {
         (Some((mantissa, exponent)), _) => {
             let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-            let power =
-                exponent
-                    .parse::<i128>()
-                    .unwrap_or_else(|_| match exponent.starts_with('-') {
-                        true => i128::from(i64::MIN),
-                        false => i128::from(i64::MAX),
-                    });
-            binary(
-                precision,
-                whole.chars().chain(fraction.chars()),
-                power - 4 * fraction.chars().count() as i128,
-                constant,
-            )
+            binary(precision, whole, fraction, clamped(exponent), constant)
         }
         (None, Precision::Float) => match body.parse().unwrap_or(f32::NAN) {
             f32::INFINITY => Fit::Too(Message::FloatTooLarge),
@@ -265,24 +253,42 @@ fn underflow<T>(text: &str, zero: T) -> Fit<T> {
     }
 }
 
+fn clamped(exponent: &str) -> i64 {
+    let magnitude = exponent
+        .chars()
+        .filter_map(|c| c.to_digit(10))
+        .fold(0i64, |n, digit| match n < 1_000_000_000 {
+            true => 10 * n + i64::from(digit),
+            false => 10_000_000_000,
+        });
+    match exponent.starts_with('-') {
+        true => -magnitude,
+        false => magnitude,
+    }
+}
+
 fn binary<T>(
     precision: Precision,
-    nibbles: impl Iterator<Item = char>,
-    exponent: i128,
+    whole: &str,
+    fraction: &str,
+    exponent: i64,
     floating: impl Fn(Floating) -> T,
 ) -> Fit<T> {
     let (digits, top, tie, typed): (usize, i128, i128, fn(f64) -> Floating) = match precision {
         Precision::Float => (24, 128, -150, |value| Floating::Float(value as f32)),
         Precision::Double => (53, 1024, -1075, Floating::Double),
     };
-    let bits: Vec<bool> = nibbles
+    let bits: Vec<bool> = whole
+        .chars()
+        .chain(fraction.chars())
         .flat_map(|c| {
             let nibble = c.to_digit(16).unwrap_or(0);
             [8, 4, 2, 1].map(|bit| nibble & bit != 0)
         })
         .skip_while(|&bit| !bit)
         .collect();
-    let highest = bits.len() as i128 - 1 + exponent;
+    let last = i128::from(exponent) - 4 * fraction.chars().count() as i128;
+    let highest = bits.len() as i128 - 1 + last;
     let rounded_up = bits.len() > digits && bits.iter().take(digits + 1).all(|&bit| bit);
     let power_of_two = bits.iter().skip(1).all(|&bit| !bit);
     let lowest = (highest + 1 - digits as i128).max(tie + 1);
@@ -461,7 +467,7 @@ impl Grammar for Logged {
 
 #[cfg(test)]
 mod tests {
-    use super::{Constant, Floating, Integral, Literal, Negated, Negative, Signed};
+    use super::{Constant, Floating, Integral, Literal, Negated, Negative, Signed, clamped};
     use crate::parser::grammar::Opt;
     use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
@@ -553,6 +559,74 @@ mod tests {
                 "0x1p-99999999999999999999999999999999999999999",
                 Err((0, float_too_small)),
             ),
+            (
+                "0x.00000000001p-170141183460469231731687303715884105728",
+                Err((0, float_too_small)),
+            ),
+            (
+                "0x.00000000001p-170141183460469231731687303715884105728f",
+                Err((0, float_too_small)),
+            ),
+            (
+                "0x.1p-170141183460469231731687303715884105728",
+                Err((0, float_too_small)),
+            ),
+            (
+                "0x.00000000001p-170141183460469231731687303715884105685",
+                Err((0, float_too_small)),
+            ),
+            (
+                "0x.00000000001p-170141183460469231731687303715884105684",
+                Err((0, float_too_small)),
+            ),
+            (
+                "0x1p-170141183460469231731687303715884105728",
+                Err((0, float_too_small)),
+            ),
+            (
+                "0x1p-170141183460469231731687303715884105727",
+                Err((0, float_too_small)),
+            ),
+            (
+                "0x.0p-170141183460469231731687303715884105728",
+                Ok("(Literal)"),
+            ),
+            (
+                "0x0p-170141183460469231731687303715884105728",
+                Ok("(Literal)"),
+            ),
+            (
+                "0x3p170141183460469231731687303715884105727",
+                Err((0, float_too_large)),
+            ),
+            (
+                "0x2p170141183460469231731687303715884105727",
+                Err((0, float_too_large)),
+            ),
+            (
+                "0x10p170141183460469231731687303715884105727",
+                Err((0, float_too_large)),
+            ),
+            (
+                "0x10p170141183460469231731687303715884105724",
+                Err((0, float_too_large)),
+            ),
+            (
+                "0x10p170141183460469231731687303715884105723",
+                Err((0, float_too_large)),
+            ),
+            (
+                "0x1p170141183460469231731687303715884105727",
+                Err((0, float_too_large)),
+            ),
+            (
+                "0x1.8p170141183460469231731687303715884105727f",
+                Err((0, float_too_large)),
+            ),
+            (
+                "0x3p170141183460469231731687303715884105726",
+                Err((0, float_too_large)),
+            ),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -574,6 +648,34 @@ mod tests {
                     }),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_clamped_with_each_exponent_then_returns_it_up_to_javac_s_bound() {
+        let cases = [
+            ("0", 0),
+            ("-0", 0),
+            ("7", 7),
+            ("+7", 7),
+            ("-7", -7),
+            ("1074", 1074),
+            ("-1074", -1074),
+            ("0000000000001023", 1023),
+            ("-0000000000001023", -1023),
+            ("9999999999", 9_999_999_999),
+            ("+9999999999", 9_999_999_999),
+            ("-9999999999", -9_999_999_999),
+            ("10000000000", 10_000_000_000),
+            ("-10000000000", -10_000_000_000),
+            ("10000000001", 10_000_000_000),
+            ("-10000000001", -10_000_000_000),
+            ("99999999999", 10_000_000_000),
+            ("170141183460469231731687303715884105727", 10_000_000_000),
+            ("-170141183460469231731687303715884105728", -10_000_000_000),
+        ];
+        for (exponent, expected) in cases {
+            assert_eq!(clamped(exponent), expected, "{exponent}");
         }
     }
 
