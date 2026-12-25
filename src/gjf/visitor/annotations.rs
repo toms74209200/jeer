@@ -38,6 +38,8 @@ impl<'a> Visitor<'a> {
             Argued::Bare | Argued::Unclosed(_) => {
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&annotation.at.token, ZERO, None)?;
+                self.builder
+                    .add(Op::Sync(annotation.name.first.token.start))?;
                 self.typed_names(&annotation.name.first.token, name)?;
                 self.builder.add(CLOSE)
             }
@@ -48,6 +50,8 @@ impl<'a> Visitor<'a> {
             }) => {
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&annotation.at.token, ZERO, None)?;
+                self.builder
+                    .add(Op::Sync(annotation.name.first.token.start))?;
                 self.typed_names(&annotation.name.first.token, name)?;
                 self.token(&open.token, ZERO, None)?;
                 self.token(&close.token, ZERO, None)?;
@@ -64,6 +68,8 @@ impl<'a> Visitor<'a> {
                     Valued::Other => self.builder.add(OPEN_PLUS_FOUR)?,
                 }
                 self.token(&annotation.at.token, ZERO, None)?;
+                self.builder
+                    .add(Op::Sync(annotation.name.first.token.start))?;
                 self.typed_names(&annotation.name.first.token, name)?;
                 self.token(&open.token, ZERO, None)?;
                 if let Valued::Other = valued {
@@ -96,6 +102,8 @@ impl<'a> Visitor<'a> {
                 };
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&annotation.at.token, ZERO, None)?;
+                self.builder
+                    .add(Op::Sync(annotation.name.first.token.start))?;
                 self.typed_names(&annotation.name.first.token, name)?;
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.token(&open.token, ZERO, None)?;

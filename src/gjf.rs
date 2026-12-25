@@ -7506,6 +7506,41 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_an_annotation_of_another_name_then_returns_its_rejection_at_the_name()
+    {
+        let cases = [
+            (
+                "class A {\n  @\\u0042 int x;\n}\n",
+                (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+            (
+                "class A {\n  @\\u0042() int x;\n}\n",
+                (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+            (
+                "class A {\n  @\\u0042(1) int x;\n}\n",
+                (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+            (
+                "class A {\n  @\\u0042(a = 1) int x;\n}\n",
+                (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+        ];
+        for (input, (line, column, message)) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input).err();
+
+            assert_eq!(
+                rejection.map(|rejection| (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message
+                )),
+                Some((Some((line, column)), message.to_owned())),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
     fn when_compilation_unit_with_qualified_names_without_their_reference_then_returns_deferred() {
         let source = "class A{int x=a.b::m;}";
         let mut referenced = parser::parse(source).unwrap();
