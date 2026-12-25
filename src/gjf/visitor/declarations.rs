@@ -2244,8 +2244,15 @@ impl<'a> Visitor<'a> {
                     RuleBody::Expression {
                         expression: StatementExpression(value),
                         semicolon,
+                    } => {
+                        self.builder.add(SPACE_BREAK)?;
+                        self.builder
+                            .add(Op::Sync(operation_start(&value.target.condition).start))?;
+                        self.typed_expression(value)?;
+                        self.token(&semicolon.token, ZERO, None)?;
+                        self.builder.add(CLOSE)?;
                     }
-                    | RuleBody::Value { value, semicolon } => {
+                    RuleBody::Value { value, semicolon } => {
                         self.builder.add(SPACE_BREAK)?;
                         self.typed_expression(value)?;
                         self.builder.add(CLOSE)?;
