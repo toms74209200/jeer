@@ -7331,6 +7331,37 @@ mod tests {
     }
 
     #[test]
+    fn when_format_with_a_comment_before_the_semicolon_of_each_rule_body_then_returns_it_at_its_level()
+     {
+        let cases = [
+            (
+                "class A { void f() { switch (a) { default -> g()\n// c\n; } } }",
+                "class A {\n  void f() {\n    switch (a) {\n      default ->\n          g()\n          // c\n          ;\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { switch (a) { default -> throw g()\n// c\n; } } }",
+                "class A {\n  void f() {\n    switch (a) {\n      default ->\n          throw g()\n          // c\n          ;\n    }\n  }\n}\n",
+            ),
+            (
+                "class A { int x = switch (a) { default -> g()\n// c\n; }; }",
+                "class A {\n  int x =\n      switch (a) {\n        default -> g()\n        // c\n        ;\n      };\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
     fn when_compilation_unit_with_qualified_names_without_their_reference_then_returns_deferred() {
         let source = "class A{int x=a.b::m;}";
         let mut referenced = parser::parse(source).unwrap();
