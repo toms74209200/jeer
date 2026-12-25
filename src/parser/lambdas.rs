@@ -125,8 +125,6 @@ const LAX: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Enum),
 ]);
 
-const ELLIPSIS: OneOf = OneOf(&[TokenKind::Punct(Punct::Ellipsis)]);
-
 const ARROW: Is = Is(Accept::Arrow);
 
 const LEFT_PAREN: Is = Is(Accept::LeftParen);
@@ -287,17 +285,13 @@ impl Grammar for ExplicitParameter {
             ty,
             rest: type_rest,
         } = selection.into();
-        let (varargs, rest) = match &ty {
-            TypeOrVoid::Void { .. } => Map(Opt(ELLIPSIS), |ellipsis: Option<Lexeme>| {
-                ellipsis.map(|ellipsis| (VarargsAnnotations::Written(Vec::new()), ellipsis))
-            })
-            .run(rest),
-            TypeOrVoid::Type(_) => VarargsGrammar(&ty, in_type).run(rest),
-        }
-        .map_err(|failure| Failure {
-            committed: true,
-            ..failure
-        })?;
+        let (varargs, rest) =
+            VarargsGrammar(&ty, in_type)
+                .run(rest)
+                .map_err(|failure| Failure {
+                    committed: true,
+                    ..failure
+                })?;
         let requirement = match (modifiers.modified(), &varargs) {
             (Modified::Yes, _) | (_, Some(_)) => Requirement::Required,
             (Modified::No, None) => Requirement::Optional,

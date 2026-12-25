@@ -54,7 +54,7 @@ At 4e8b5f72, whose parser is that of master 78bfcde5, over 13668 sources, each w
 | `T _`, `T _ @X []` | places of `T _[]` with an initializer | formats or rejects | the same, except for the rejections of GJF itself below |
 | `T _`, `T _[]` | field | underscore | the same message |
 
-Not part of this task, since javac accepts them: GJF itself rejects `var c @X [] = x` as a local variable, in a `for` or as a resource, `int c @X [] = x` as a resource, and any dimensions after the name of a union `catch`, while jeer formats them. The dimensions of a record component belong to `217z11-parser-varargs-parameter-forms.md`.
+Not part of this task, since javac accepts them: GJF itself rejects `var c @X [] = x` as a local variable, in a `for` or as a resource, `int c @X [] = x` as a resource, and any dimensions after the name of a union `catch`, while jeer formats them. The dimensions of a record component belong to `217z11c-parser-record-component-dimensions.md`.
 
 Slice the task by rule if one branch gets too large; the three rules do not depend on each other.
 

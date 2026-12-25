@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 
 use super::grammar::{
     AT, Accept, Alt, Any, COMMA, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme, Many, Map,
-    Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Rule, Seq,
+    Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Refuse, Rule, Seq,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Flag, Modifiers, ModifiersGrammar};
@@ -821,7 +821,20 @@ impl Grammar for ComponentGrammar {
             ),
             after,
         ) = ParameterTypeGrammar.run(after)?;
-        let (name, rest) = VariableName(Message::ExpectedCommaParenOrBracket).run(after)?;
+        let legacy_array = match ellipsis {
+            Some(_) => Message::VarargsLegacyArray,
+            None => Message::ComponentLegacyArray,
+        };
+        let ((name, _), rest) = Seq(
+            VariableName(Message::ExpectedCommaParenOrBracket),
+            Opt(Refuse::<()>(
+                TokenKind::Punct(Punct::LBracket),
+                legacy_array,
+                Rule::Current,
+                PhantomData,
+            )),
+        )
+        .run(after)?;
         Ok((
             Component {
                 modifiers,
@@ -1127,7 +1140,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 77] = [
+        let cases: [Case; 83] = [
             (
                 "class A {}",
                 Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
@@ -1381,6 +1394,33 @@ mod tests {
                 Err((16, "reached end of file while parsing")),
             ),
             ("class {}", Err((5, "<identifier> expected"))),
+            (
+                "record R(int a[]) {}",
+                Err((14, "legacy array notation not allowed on record components")),
+            ),
+            (
+                "record R(void a [], int b) {}",
+                Err((16, "legacy array notation not allowed on record components")),
+            ),
+            (
+                "record R(int a, int... b[]) {}",
+                Err((
+                    24,
+                    "legacy array notation not allowed on variable-arity parameter",
+                )),
+            ),
+            (
+                "record R(int... a[], int b) {}",
+                Err((
+                    17,
+                    "legacy array notation not allowed on variable-arity parameter",
+                )),
+            ),
+            (
+                "record R(void @B... a) {}",
+                Err((13, "<identifier> expected")),
+            ),
+            ("record R(void @B a) {}", Err((13, "<identifier> expected"))),
             (
                 "record R(A this) {}",
                 Err((
