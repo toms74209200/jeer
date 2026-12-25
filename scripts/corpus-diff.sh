@@ -34,6 +34,11 @@ profile=gjf
 bins="$root/out/corpus-bin"
 mkdir -p "$bins" || exit 2
 
+# keep_newest removes all but the given number of files of a directory, those used last
+keep_newest() {
+	(set -o pipefail; cd "$1" && ls -t | tail -n "+$(($2 + 1))" | xargs -r -d '\n' rm -f --) || exit 2
+}
+
 build_base_bin() {
 	base_sha=$1
 	base_bin="$bins/$base_sha"
@@ -68,6 +73,8 @@ build_base_bin() {
 		git worktree remove --force "$tree/src" || exit 2
 		rm -rf "$tree"
 	fi
+	touch "$base_bin" || exit 2
+	keep_newest "$bins" 10
 }
 
 if [ -n "$printed_rev" ]; then
@@ -139,10 +146,12 @@ for side in base head; do
 		done <"$file" >"$file.tmp" || exit 2
 		mv "$file.tmp" "$file"
 	fi
+	touch "$file" || exit 2
 	printf -v "${side}_results" '%s' "$file"
 done
 
-cp "$head_results" "$results/latest-$role.tsv"
+cp "$head_results" "$results/latest-$role.tsv" || exit 2
+keep_newest "$results" 20
 total=$(wc -l <"$head_results")
 head_match=$(grep -c $'\tmatch$' "$head_results")
 base_match=$(grep -c $'\tmatch$' "$base_results")
