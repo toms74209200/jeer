@@ -127,7 +127,7 @@ enum Named<'a> {
         name: &'a Lexeme,
         dimensions: &'a [Dimension],
     },
-    Receiver(Option<&'a (Lexeme, Lexeme)>, &'a Lexeme),
+    Receiver(&'a [(Lexeme, Lexeme)], &'a Lexeme),
 }
 
 impl<'a> From<&'a Parameter> for Formal<'a> {
@@ -162,7 +162,7 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
             } => Formal {
                 modifiers: &modifiers.modifiers,
                 ty: DeclaredType::selected(ty, rest),
-                named: Named::Receiver(qualifier.as_ref(), this),
+                named: Named::Receiver(qualifier.as_slice(), this),
             },
         }
     }
@@ -1423,11 +1423,10 @@ impl<'a> Visitor<'a> {
                 self.typed_dimensions(dimensions)?;
             }
             Named::Receiver(qualifier, this) => {
-                let (name, field) = match qualifier {
-                    Some((name, dot)) => (&name.token, Some((dot, this))),
-                    None => (&this.token, None),
-                };
-                self.typed_names(name, field.into_iter())?;
+                let first = qualifier.first().map_or(this, |(name, _)| name);
+                let names = qualifier.iter().map(|(name, _)| name).chain([this]);
+                let dots = qualifier.iter().map(|(_, dot)| dot);
+                self.typed_names(&first.token, dots.zip(names.skip(1)))?;
             }
         }
         self.builder.add(CLOSE)?;
