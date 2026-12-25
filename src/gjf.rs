@@ -614,6 +614,18 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/decl-fields-long-array-type/input.java"),
+                include_str!("../tests/fixtures/gjf/decl-fields-long-array-type/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/local-long-array-type-of-several-declarators/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/local-long-array-type-of-several-declarators/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/decl-fields-annotated-dimensions/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/decl-fields-annotated-dimensions/expected.java"
@@ -7489,6 +7501,72 @@ mod tests {
             (
                 "class A { void f() { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c = d; } }",
                 "class A {\n  void f() {\n    BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[]\n        c = d;\n  }\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
+    fn when_format_with_the_type_of_several_declarators_then_returns_it_at_its_level() {
+        let cases = [
+            (
+                "class A { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] // e\nc, d; }",
+                "class A {\n  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n      [] // e\n      c,\n      d;\n}\n",
+            ),
+            (
+                "class A { void f() { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] // e\nc, d = e; } }",
+                "class A {\n  void f() {\n    BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n        [] // e\n        c,\n        d = e;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { for (BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c = d, e; ; ) { } } }",
+                "class A {\n  void f() {\n    for (BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n            []\n            c = d,\n            e;\n        ; ) {}\n  }\n}\n",
+            ),
+            (
+                "class A { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> @X [] c, d; }",
+                "class A {\n  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> @X\n      []\n      c,\n      d;\n}\n",
+            ),
+            (
+                "class A { void f() { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[][] c, d; } }",
+                "class A {\n  void f() {\n    BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n        [][]\n        c,\n        d;\n  }\n}\n",
+            ),
+            (
+                "class A { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c; }",
+                "class A {\n  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c;\n}\n",
+            ),
+            (
+                "class A { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> c, d; }",
+                "class A {\n  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> c, d;\n}\n",
+            ),
+            (
+                "class A { int @X [] c @X [], d @Y []; }",
+                "class A {\n  int @X [] c @X [], d @Y [];\n}\n",
+            ),
+            (
+                "class A { void f() { int @X [] c @X [], d @Y []; } }",
+                "class A {\n  void f() {\n    int @X [] c @X [], d @Y [];\n  }\n}\n",
+            ),
+            (
+                "class A { int[] c @X [], d; }",
+                "class A {\n  int[] c @X [], d;\n}\n",
+            ),
+            (
+                "class A { void f() { int[] c @X [], d; } }",
+                "class A {\n  void f() {\n    int[] c @X [], d;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { final void c, d; } }",
+                "class A {\n  void f() {\n    final void c, d;\n  }\n}\n",
             ),
         ];
         for (input, expected) in cases {

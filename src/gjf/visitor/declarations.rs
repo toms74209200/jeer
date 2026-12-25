@@ -1554,7 +1554,8 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(OPEN_ZERO)?;
-                self.field_type(&field.ty)?;
+                self.typed_base(&field.ty.base)?;
+                self.typed_dimensions(&field.ty.dimensions)?;
                 for (index, &(comma, declarator)) in fragments.iter().enumerate() {
                     if let Some(comma) = comma {
                         self.token(&comma.token, ZERO, None)?;
@@ -2300,7 +2301,13 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(OPEN_ZERO)?;
-                self.local_type(&variable.ty)?;
+                match &variable.ty {
+                    TypeOrVoid::Type(ty) => {
+                        self.typed_base(&ty.base)?;
+                        self.typed_dimensions(&ty.dimensions)?;
+                    }
+                    void @ TypeOrVoid::Void { .. } => self.typed_type_or_void(void)?,
+                }
                 for (index, fragment) in fragments.iter().enumerate() {
                     if let Some(comma) = fragment.comma {
                         self.token(&comma.token, ZERO, None)?;
