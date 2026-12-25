@@ -1,5 +1,6 @@
 use super::declarations::{
-    Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations, VariableName,
+    Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations, VariableDeclaratorId,
+    VariableName,
 };
 use std::marker::PhantomData;
 
@@ -135,6 +136,15 @@ pub(crate) struct Component {
     pub(crate) annotations: VarargsAnnotations,
     pub(crate) ellipsis: Option<Lexeme>,
     pub(crate) name: Lexeme,
+}
+
+impl<'a> From<&'a Component> for VariableDeclaratorId<'a> {
+    fn from(component: &'a Component) -> Self {
+        VariableDeclaratorId {
+            name: &component.name,
+            dimensions: &[],
+        }
+    }
 }
 
 const EXTENDS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Extends)]);
@@ -1088,6 +1098,7 @@ impl From<EnumBody> for Piece {
 impl From<RecordHeader> for Piece {
     fn from(header: RecordHeader) -> Self {
         let component = |component: Component| {
+            let declared = Vec::from(VariableDeclaratorId::from(&component));
             Piece::Tree(Tree {
                 kind: NodeKind::RecordComponent,
                 children: [
@@ -1108,7 +1119,7 @@ impl From<RecordHeader> for Piece {
                     .map(Piece::from),
                 )
                 .chain(component.ellipsis.map(Piece::Token))
-                .chain([Piece::Token(component.name)])
+                .chain(declared)
                 .collect(),
             })
         };
@@ -1129,10 +1140,11 @@ impl From<RecordHeader> for Piece {
 
 #[cfg(test)]
 mod tests {
-    use super::ComponentGrammar;
-    use crate::parser::declarations::VarargsAnnotations;
+    use super::{ComponentGrammar, RecordHeaderGrammar};
+    use crate::parser::declarations::{VarargsAnnotations, VariableDeclaratorId};
     use crate::parser::grammar::{Grammar, Input};
     use crate::parser::literals::Overflow;
+    use crate::parser::projection::Piece;
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
@@ -1525,5 +1537,63 @@ mod tests {
                 .collect();
             assert_eq!((placed, names), expected, "{source}");
         }
+    }
+
+    #[test]
+    fn when_view_with_a_component_then_returns_its_name_without_dimensions() {
+        let cases = [
+            ("int a", "a"),
+            ("int[] b", "b"),
+            ("@A String @B [] @C ... c", "c"),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                severed: None,
+                overflow: Overflow::Failing,
+            };
+            let Ok((component, _)) = ComponentGrammar.run(input) else {
+                panic!("the component reads: {source}");
+            };
+
+            let VariableDeclaratorId { name, dimensions } = VariableDeclaratorId::from(&component);
+
+            let read = (&source[name.token.start..name.token.end], dimensions.len());
+            assert_eq!(read, (expected, 0), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_project_with_a_record_header_then_returns_each_name_in_its_component() {
+        let source = "(int a, int... b)";
+        let (scanned, _) = Scanned::new(source).expect("the source lexes");
+        let read = Parser::from(&scanned)
+            .read(RecordHeaderGrammar)
+            .expect("the components read");
+
+        let Piece::Tree(tree) = Piece::from(read) else {
+            panic!("the components are a tree: {source}");
+        };
+
+        let tokens: Vec<Vec<&str>> = tree
+            .children
+            .iter()
+            .filter_map(|piece| match piece {
+                Piece::Tree(tree) => Some(&tree.children),
+                Piece::Token(_) => None,
+            })
+            .map(|children| {
+                children
+                    .iter()
+                    .filter_map(|piece| match piece {
+                        Piece::Token(lexeme) => Some(&source[lexeme.token.start..lexeme.token.end]),
+                        Piece::Tree(_) => None,
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(tokens, [vec!["a"], vec!["...", "b"]]);
     }
 }

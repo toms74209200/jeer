@@ -205,6 +205,11 @@ pub(crate) enum Parameter {
     },
 }
 
+pub(crate) struct VariableDeclaratorId<'a> {
+    pub(crate) name: &'a Lexeme,
+    pub(crate) dimensions: &'a [Dimension],
+}
+
 enum Start {
     Empty,
     Type,
@@ -1225,12 +1230,10 @@ impl From<FormalParameters> for Piece {
                     .map(Piece::from),
                 )
                 .chain(ellipsis.map(Piece::Token))
-                .chain([Piece::Token(name)])
-                .chain(
-                    dimensions
-                        .into_iter()
-                        .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
-                )
+                .chain(Vec::from(VariableDeclaratorId {
+                    name: &name,
+                    dimensions: &dimensions,
+                }))
                 .collect(),
             }),
             Parameter::Receiver {
@@ -1267,6 +1270,20 @@ impl From<FormalParameters> for Piece {
                 .chain([Piece::Token(formals.close)])
                 .collect(),
         })
+    }
+}
+
+impl From<VariableDeclaratorId<'_>> for Vec<Piece> {
+    fn from(declared: VariableDeclaratorId<'_>) -> Self {
+        std::iter::once(Piece::Token(*declared.name))
+            .chain(
+                declared
+                    .dimensions
+                    .iter()
+                    .cloned()
+                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+            )
+            .collect()
     }
 }
 
@@ -1339,9 +1356,15 @@ impl From<LocalDeclarators> for Vec<Piece> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FirstName, ParameterGrammar, VarargsAnnotations};
-    use crate::parser::grammar::{Grammar, Input, Lexeme};
+    use super::{
+        FirstName, FormalParametersGrammar, ParameterGrammar, VarargsAnnotations,
+        VariableDeclaratorId,
+    };
+    use crate::parser::grammar::{Grammar, Input, Lexeme, Name, Seq};
     use crate::parser::literals::Overflow;
+    use crate::parser::projection::Piece;
+    use crate::parser::syntax::NodeKind;
+    use crate::parser::types::DIMENSIONS;
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
@@ -2163,5 +2186,77 @@ mod tests {
                 .collect();
             assert_eq!((placed, names), expected, "{source}");
         }
+    }
+
+    #[test]
+    fn when_project_with_a_variable_declarator_id_then_returns_its_name_then_its_dimensions() {
+        let cases = [
+            ("a", ("a", vec![])),
+            ("a[]", ("a", vec![(NodeKind::Dimension, 2)])),
+            ("a @B []", ("a", vec![(NodeKind::Dimension, 3)])),
+            (
+                "a[] @B @C(1) []",
+                (
+                    "a",
+                    vec![(NodeKind::Dimension, 2), (NodeKind::Dimension, 4)],
+                ),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let (name, dimensions) = Parser::from(&scanned)
+                .read(Seq(Name, DIMENSIONS))
+                .expect("the name and the dimensions read");
+
+            let pieces = Vec::from(VariableDeclaratorId {
+                name: &name,
+                dimensions: &dimensions,
+            });
+
+            let [Piece::Token(first), rest @ ..] = pieces.as_slice() else {
+                panic!("the name comes first: {source}");
+            };
+            let trees = rest
+                .iter()
+                .map(|piece| match piece {
+                    Piece::Tree(tree) => (tree.kind, tree.children.len()),
+                    Piece::Token(_) => panic!("only the name is a token: {source}"),
+                })
+                .collect();
+            let read = (&source[first.token.start..first.token.end], trees);
+            assert_eq!(read, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_project_with_formal_parameters_then_returns_each_name_in_its_parameter() {
+        let source = "(int a, int b[], int... c)";
+        let (scanned, _) = Scanned::new(source).expect("the source lexes");
+        let read = Parser::from(&scanned)
+            .read(FormalParametersGrammar)
+            .expect("the parameters read");
+
+        let Piece::Tree(tree) = Piece::from(read) else {
+            panic!("the parameters are a tree: {source}");
+        };
+
+        let tokens: Vec<Vec<&str>> = tree
+            .children
+            .iter()
+            .filter_map(|piece| match piece {
+                Piece::Tree(tree) => Some(&tree.children),
+                Piece::Token(_) => None,
+            })
+            .map(|children| {
+                children
+                    .iter()
+                    .filter_map(|piece| match piece {
+                        Piece::Token(lexeme) => Some(&source[lexeme.token.start..lexeme.token.end]),
+                        Piece::Tree(_) => None,
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(tokens, [vec!["a"], vec!["b"], vec!["...", "c"]]);
     }
 }
