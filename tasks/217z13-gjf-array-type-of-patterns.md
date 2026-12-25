@@ -19,24 +19,25 @@ When the array type of a binding pattern does not fit on its line, the oracle ke
               c ->
 ```
 
-GJF's rule: `visitBindingPattern` and `visitUnionType` call `declareOne` with an empty `typeWithDims`, so the type is scanned as a whole. For an array type that is `visitArrayType`, which opens one level with `plusFour` around the element type and the dimensions. A type without dimensions gets no level. The other callers with an empty `typeWithDims` are `visitTry` and the receiver of `visitFormals`, and jeer has both. `visitVariables` and `visitToDeclare` pass the type with its dimensions, so fields, local variables, a single `catch` type, the enhanced `for`, method and lambda parameters and record components keep the level around the dimensions alone.
+GJF's rule: `visitBindingPattern` and `visitUnionType` call `declareOne` with an empty `typeWithDims`, so the type is scanned as a whole. For an array type that is `visitArrayType`, or `visitAnnotatedType` when its first dimension is annotated, which opens one level with `plusFour` around the element type and the dimensions. A type without dimensions gets no level. The other callers with an empty `typeWithDims` are `visitTry` and the receiver of `visitFormals`, and jeer has both. `visitVariables` and `visitToDeclare` pass the type with its dimensions, so fields, local variables, a single `catch` type, the enhanced `for`, method and lambda parameters and record components keep the level around the dimensions alone.
 
-`typed_declared` writes the type of all its callers with that level around the dimensions. Its callers are binding patterns, both forms of `catch` and lambda parameters.
+`typed_declared` writes the type of all its callers with that level around the dimensions. Its callers are binding patterns, both forms of `catch` and lambda parameters. Only binding patterns and the last alternative of a union `catch` change; a single `catch` type and lambda parameters go through `visitToDeclare`.
 
-Measured on the branch of the task of resources (master 4314c90f with that change), with no modifier, `final` or `@X`, and with no comment, `// d`, `/* d */` or `/** d */` before the name or after `@X`:
+Measured on master 24a4ce57 with generated sources: `instanceof`, `case` of statements and expressions with and without a guard, record patterns, one inside another too, with zero to three dimensions, a modifier or none, and a comment or none in each gap:
 
 | source | jeer |
 | --- | --- |
 | `Map<K, V>[]`, `Map<K, V>[][]` or `Map<K, V> @X []` too long for its line in `a instanceof`, `case` or a component of a record pattern | differs |
-| `B<C>[]` as a component of a record pattern after a block comment that fills the line | differs |
-| the last alternative of a union `catch` with dimensions, after `@X` with a comment that ends its line | differs |
+| any array type at these places with a line comment between the element type and the dimensions, such as `a instanceof B // d` before `[] c` | differs |
+| `B[]` or `B<C>[]` at these places when another comment moves the dimensions to a line of their own | differs |
+| the last alternative of a union `catch` with dimensions, in each of these forms | differs |
 | the same types without dimensions, at each of these places | agrees |
 | `B[]`, `B<C>[]` or a name of 66 characters with `[]` that fits | agrees |
 | a single `catch` type, a parameter of a lambda or a method, a record component, the variable of an enhanced `for` | agrees |
 
-A union with an array type parses but does not compile, so only the patterns matter for real code. A throwaway change that wrote the type of a pattern and of the last alternative with `typed_type` or `typed_type_or_void` made every row agree.
+A union with an array type parses but does not compile, so only the patterns matter for real code. The oracle crashes on a union whose name has dimensions of its own (`catch (Q | B c[])`), which jeer formats; that is not part of this task.
 
 ## Done when
 - Each row that differs gives the oracle's output, and each row that agrees still does
-- Oracle fixtures of our own in the gjf table cover a long generic array type in `instanceof`, in `case` and in a record pattern, and an array type in a union `catch`
+- Oracle fixtures of our own in the gjf table cover a long generic array type and a line comment before the dimensions in `instanceof`, in `case` and in a record pattern, and an array type in a union `catch`
 - The dev corpus still matches every file, and every fixture passes
