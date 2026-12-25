@@ -7620,7 +7620,7 @@ mod tests {
                 (2, 4, "expected token: '\\'; generated B instead"),
             ),
             (
-                "class A {\n  @\\u0042() int x;\n}\n",
+                "class A {\n  @\\u0042(/* b */) int x;\n}\n",
                 (2, 4, "expected token: '\\'; generated B instead"),
             ),
             (
