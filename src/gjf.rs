@@ -381,6 +381,30 @@ mod tests {
             ),
             (
                 include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-default-array-creations/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-default-array-creations/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-default-array-creations-after-comments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-default-array-creations-after-comments/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-default-array-creations-enclosed/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-default-array-creations-enclosed/expected.java"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/comment-block-lines-before-block-lambda/input.java"
                 ),
                 include_str!(

@@ -2,7 +2,7 @@ use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
-use super::annotations::AnnotationKind;
+use super::annotations::{AnnotationKind, Valued, valued};
 use super::declared::{Declared, DeclaredHead, DeclaredType, Typing};
 use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
@@ -27,9 +27,7 @@ use crate::parser::declarations::{
     Parameter, Returns,
 };
 use crate::parser::grammar::Lexeme;
-use crate::parser::modifiers::{
-    Annotation, AnnotationArguments, Arguments, ElementValue, Modifier,
-};
+use crate::parser::modifiers::{Annotation, AnnotationArguments, Arguments, Modifier};
 use crate::parser::operators::Assigned as Expression;
 use crate::parser::switch::{Entry, Label, RuleBody, Switch};
 use crate::parser::type_declarations::{
@@ -2873,12 +2871,12 @@ impl<'a> Visitor<'a> {
         if let Body::Default { keyword, value, .. } = &method.body {
             self.builder.add(SPACE)?;
             self.token(&keyword.token, ZERO, None)?;
-            match value {
-                ElementValue::Array { .. } => {
+            match valued(value) {
+                Valued::NewArray => {
                     self.builder.add(Op::Open(MINUS_FOUR))?;
                     self.builder.add(SPACE)?;
                 }
-                ElementValue::Annotation(_) | ElementValue::Expression(_) => {
+                Valued::Other => {
                     self.builder.add(OPEN_ZERO)?;
                     self.builder.add(FILL_SPACE)?;
                 }
