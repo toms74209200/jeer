@@ -18,7 +18,7 @@ All in `JavacParser` of JDK 25. "Restricted" is one of `var`, `yield`, `record`,
 2. `unannotatedType(false)` refuses a restricted name with plain dimensions or none. `parseType` reads the annotations before it, so they do not hide the name. `restrictedTypeName` does not look into an annotated array. A `catch` alternative, a cast, a bound of a cast and the type of a member all use it.
 3. `identOrUnderscore` reads the name of a local variable, a `for` variable, a resource, a pattern, and the `_` of a `catch` or lambda parameter. It refuses a `_` whose next token is `[` before anything else about the declaration is checked. An annotated dimension after the `_` is accepted.
 
-`variableDeclaratorId` reads the name of a method or constructor parameter and of a record component with `qualident`, which refuses every `_` at its place. `217z10b-parser-receiver-of-several-names.md` ports that rule. It is no part of this task.
+`variableDeclaratorId` reads the name of a method or constructor parameter and of a record component with `qualident`, which refuses every `_` at its place. jeer follows that rule already (`VariableName` and `FirstName` of `src/parser/declarations.rs`).
 
 ## jeer
 

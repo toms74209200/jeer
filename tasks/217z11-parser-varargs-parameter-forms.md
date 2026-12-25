@@ -35,7 +35,7 @@ Measured at ec5525d0, whose parser is that of master 20ef44dc. A method stands f
 | `int @X ... a`, `int.x @X ... a`, `A @X ... a`, `void... a`, `@X void... a`, `void a` | method, lambda, record component | formats | formats |
 | `int @X a`, `A @X a`, `void[] a`, `void[] @X ... a`, `var... a[]` | method, lambda, record component | rejects | the same message |
 
-The name `this` of a parameter that is not the first or of a record component is the rule of `allowThisIdent`, which `217z10b-parser-receiver-of-several-names.md` describes. It is no part of this task.
+The name `this` of a parameter that is not the first or of a record component is the rule of `allowThisIdent`, which jeer follows already.
 
 An annotated dimension of a record component is accepted, so the parsed component needs a place for it that `gjf` reads. Slice that row off if the change would touch both contexts at once.
 
