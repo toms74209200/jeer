@@ -20,19 +20,34 @@ GJF's rule: `visitTry` calls `declareOne` with an empty `typeWithDims`, so the t
 
 `typed_declare_one` writes the type of both with `local_type`, which always adds that level.
 
-Measured at master 77967d28, with a resource alone and with a second one after it, and with no modifier, `final` or an annotation:
+An array type of a resource goes through `visitArrayType`, which opens one level with `plusFour` around the element type and the dimensions together. The dimensions after the name of the resource belong to its type in javac, so `B c[]` has that level too. `local_type` puts the element type outside the level of the dimensions, so a long generic array type breaks at another place even without a comment:
+
+```java
+    try (Mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm<
+                    KKKKKKKKKKKKKKKKKKKKKKKKKKKKKK, VVVVVVVVVVVVVVVVVVVVVVVVVVVVVV>
+                []
+```
+
+```java
+    try (Mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm<
+                KKKKKKKKKKKKKKKKKKKKKKKKKKKKKK, VVVVVVVVVVVVVVVVVVVVVVVVVVVVVV>[]
+```
+
+Measured at master 4314c90f, with a resource alone and with a second one after it, and with no modifier, `final` or an annotation:
 
 | source | jeer |
 | --- | --- |
 | `// d` on the line of the type `B`, `B<C>`, `B.D`, `@X B`, `int` or `a.b.C`, with an initializer that does not fit | differs |
 | the same with the type `var`, `B[]`, `B @X []` or `B<C>[]` | agrees |
+| the same with the type `B` or `B<C>` and the name `c[]` or `c[][]` | agrees |
+| a generic type too long for its line, with dimensions after it or after the name, with or without a comment | differs |
 | the same with an initializer that fits | agrees |
-| `// d` on a line of its own, `/* d */`, `/** d */`, or no comment | agrees |
+| `// d` on a line of its own, `/* d */`, `/** d */`, or no comment, with a type that fits | agrees |
 | a local variable or a field with the same comments | agrees |
 
-A throwaway change that writes the type of a resource with `typed_type_or_void` made every row agree.
+A throwaway change that writes the type of a resource with `typed_type_or_void` made every row agree but those of a name with dimensions, which need the level of the array type as well.
 
 ## Done when
 - Each row that differs gives the oracle's output, and each row that agrees still does
-- Oracle fixtures of our own in the gjf table cover a line comment after the type of a resource with a long initializer, for a type with and without dimensions, and white-box tests check the levels of the type of a resource and of a local variable
+- Oracle fixtures of our own in the gjf table cover a line comment after the type of a resource with a long initializer, for a type with and without dimensions, and a long generic type with dimensions after it and after the name, and white-box tests check the levels of the type of a resource and of a local variable
 - The dev corpus still matches every file, and every fixture passes
