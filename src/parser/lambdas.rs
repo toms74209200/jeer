@@ -654,7 +654,55 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 51] = [
+        let cases: [Case; 59] = [
+            (
+                "x -> switch (a) { default -> 1; }.g()",
+                Ok(
+                    "(MethodCall (Lambda (LambdaParameters) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))) (Arguments))",
+                ),
+            ),
+            (
+                "(x) -> switch (a) { default -> 1; }[0]",
+                Ok(
+                    "(ArrayAccess (Lambda (LambdaParameters) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))) (Literal))",
+                ),
+            ),
+            (
+                "() -> switch (a) { default -> 1; }::g",
+                Ok(
+                    "(MethodReference (Lambda (LambdaParameters) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))))",
+                ),
+            ),
+            (
+                "x -> switch (a) { default -> 1; }++",
+                Ok(
+                    "(Postfix (Lambda (LambdaParameters) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))))",
+                ),
+            ),
+            (
+                "(x) -> switch (a) { default -> 1; }--",
+                Ok(
+                    "(Postfix (Lambda (LambdaParameters) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))))",
+                ),
+            ),
+            (
+                "() -> switch (a) { default -> 1; }.g++",
+                Ok(
+                    "(Postfix (FieldAccess (Lambda (LambdaParameters) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))))))",
+                ),
+            ),
+            (
+                "x -> y -> switch (a) { default -> 1; }.g()",
+                Ok(
+                    "(Lambda (LambdaParameters) (MethodCall (Lambda (LambdaParameters) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))) (Arguments)))",
+                ),
+            ),
+            (
+                "x -> switch (a) { default -> 1; } + 1",
+                Ok(
+                    "(Lambda (LambdaParameters) (Binary (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))) (Literal)))",
+                ),
+            ),
             ("x -> y", Ok("(Lambda (LambdaParameters) (Name))")),
             ("_ -> 1", Ok("(Lambda (LambdaParameters) (Literal))")),
             ("(a, b) -> a", Ok("(Lambda (LambdaParameters) (Name))")),

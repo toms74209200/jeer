@@ -9,8 +9,8 @@ use super::lambdas::SingleLambda;
 use super::literals::{Constant, Negative, Signed};
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
-use super::selectors::{Head, HeadGrammar, REST, Rest, RestSelector};
-use super::switch::{SwitchGrammar, Switching};
+use super::selectors::{Head, HeadGrammar, InvocationGrammar, Rest, RestSelector};
+use super::switch::{Switch, SwitchGrammar, Switching};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use std::marker::PhantomData;
 
@@ -175,7 +175,7 @@ pub(super) const QUESTION: OneOf = OneOf(&[TokenKind::Punct(Punct::Question)]);
 
 pub(super) const COLON: Is = Is(Accept::Colon);
 
-const FIX: fn((Operand, Vec<Lexeme>)) -> Operand = |(leaf, postfixes)| {
+pub(super) const FIX: fn((Operand, Vec<Lexeme>)) -> Operand = |(leaf, postfixes)| {
     postfixes.into_iter().fold(leaf, |operand, operator| {
         Operand::Postfix(Box::new(operand), operator)
     })
@@ -187,6 +187,13 @@ pub(super) enum Mode {
     NoLambda,
 }
 
+pub(super) type SwitchExpressionGrammar = Cut<Map<SwitchGrammar, fn(Switch) -> Operand>>;
+
+pub(super) const SWITCH_EXPRESSION: SwitchExpressionGrammar =
+    Cut(Map(SwitchGrammar(Switching::Expression), |switch| {
+        Operand::Headed(Box::new(Head::Switch(Box::new(switch))), Vec::new())
+    }));
+
 #[derive(Clone, Copy)]
 struct Term3(Mode);
 
@@ -194,30 +201,34 @@ impl Grammar for Term3 {
     type Output = Operand;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
-        let rest = Alt(
-            Parenthesis(self.0),
+        let selected = Alt(
+            Monkeys(self.0),
             Alt(
-                Monkeys(self.0),
+                Map(NameTerm(self.0), |named| Operand::Named(Box::new(named))),
                 Alt(
-                    Map(NameTerm(self.0), |named| Operand::Named(Box::new(named))),
-                    Alt(
-                        Map(BasicTermGrammar(self.0), |basic| {
-                            Operand::Basic(Box::new(basic))
-                        }),
-                        Alt(
-                            Map(
-                                Seq(HeadGrammar, Many(RestSelector(self.0))),
-                                |(head, rest)| Operand::Headed(Box::new(head), rest),
-                            ),
-                            Primary,
-                        ),
+                    Map(BasicTermGrammar(self.0), |basic| {
+                        Operand::Basic(Box::new(basic))
+                    }),
+                    Map(
+                        Seq(HeadGrammar, Many(RestSelector(self.0))),
+                        |(head, rest)| Operand::Headed(Box::new(head), rest),
                     ),
                 ),
             ),
         );
+        let rest = Alt(
+            Parenthesis(self.0),
+            Alt(
+                Map(Seq(selected, Many(POSTFIX)), FIX),
+                Alt(InvocationGrammar(self.0), Primary),
+            ),
+        );
         match self.0 {
             Mode::Lambdas => Alt(
-                Map(SingleLambda, |(lambda, rest)| Operand::Lambda(lambda, rest)),
+                Map(
+                    Seq(SingleLambda, Many(POSTFIX)),
+                    |((lambda, rest), postfixes)| FIX((Operand::Lambda(lambda, rest), postfixes)),
+                ),
                 rest,
             )
             .run(input),
@@ -235,11 +246,7 @@ impl Grammar for Primary {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
         let refused = |message| Cut(Fail(message, Rule::Current, PhantomData)).run(input);
         match input.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Keyword(Keyword::Switch)) => Cut(Map(
-                Seq(SwitchGrammar(Switching::Expression), REST),
-                |(switch, rest)| Operand::Headed(Box::new(Head::Switch(Box::new(switch))), rest),
-            ))
-            .run(input),
+            Some(TokenKind::Keyword(Keyword::Switch)) => SWITCH_EXPRESSION.run(input),
             Some(TokenKind::Keyword(Keyword::Underscore)) => refused(Message::UnderscoreName),
             Some(TokenKind::Keyword(Keyword::Assert)) => refused(Message::AssertName),
             Some(TokenKind::Keyword(Keyword::Enum)) => refused(Message::EnumName),
@@ -270,7 +277,7 @@ impl Grammar for Unary {
                 Map(Seq(PREFIX, *self), |(operator, operand)| {
                     Operand::Prefix(operator, Box::new(operand))
                 }),
-                Map(Seq(Term3(self.0), Many(POSTFIX)), FIX),
+                Term3(self.0),
             ),
         )
         .run(input)
@@ -453,7 +460,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_operator_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 47] = [
+        let cases: [Case; 64] = [
             (
                 "a instanceof void.<T>x;",
                 Ok("(InstanceOf (Name) (Modifiers) (VoidType))"),
@@ -558,6 +565,101 @@ mod tests {
             ),
             ("a >>>= b", Ok("(Assignment (Name) (Name))")),
             ("(int) -a", Ok("(Cast (PrimitiveType) (Unary (Name)))")),
+            (
+                "switch (a) { default -> 1; }.g()",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
+            (
+                "switch (a) { default -> 1; }[0]",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
+            (
+                "switch (a) { default -> 1; }::g",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
+            (
+                "switch (a) { default -> 1; }++",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
+            (
+                "switch (a) { default -> 1; }--",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
+            (
+                "switch (a) { default -> 1; }.new B()",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
+            (
+                "<T>switch (a) { default -> 1; }.g()",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
+            (
+                "<T>switch (a) { default -> 1; }++",
+                Ok(
+                    "(SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))",
+                ),
+            ),
+            (
+                "-switch (a) { default -> 1; }++",
+                Ok(
+                    "(Unary (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))))",
+                ),
+            ),
+            (
+                "(int) switch (a) { default -> 1; }++",
+                Ok(
+                    "(Cast (PrimitiveType) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))))",
+                ),
+            ),
+            ("(int) a++", Ok("(Cast (PrimitiveType) (Postfix (Name)))")),
+            (
+                "(switch (a) { default -> 1; }).g()++",
+                Ok(
+                    "(Postfix (MethodCall (Parenthesized (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal)))))) (Arguments)))",
+                ),
+            ),
+            (
+                "<T>this().g++",
+                Ok("(Postfix (FieldAccess (MethodCall (TypeArguments (ClassType)) (Arguments))))"),
+            ),
+            (
+                "switch (a) { default -> 1; } + switch (a) { default -> 1; }[0]",
+                Ok(
+                    "(Binary (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))) (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))))",
+                ),
+            ),
+            (
+                "switch (a) { default -> 1; } instanceof B",
+                Ok(
+                    "(InstanceOf (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))) (Modifiers) (ClassType))",
+                ),
+            ),
+            (
+                "switch (a) { default -> 1; } ? b : c",
+                Ok(
+                    "(Conditional (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))) (Name) (Name))",
+                ),
+            ),
+            (
+                "switch (a) { default -> 1; } = b",
+                Ok(
+                    "(Assignment (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))) (Name))",
+                ),
+            ),
             ("a ? b c", Err((5, ": expected"))),
             (
                 "a instanceof final B",

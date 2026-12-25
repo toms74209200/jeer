@@ -1955,8 +1955,8 @@ mod tests {
                 "@A({(int x)->x, (x)->x, (final int x, String... y)->x, (int[] x, int @B [] y)->x, (String @B @C ... y)->1, (int _)->1, (,y)->1, (x,y)->x, (x)->x, (List<T> x, a.B<?>[] y)->x, (int[]... x)->1, (int @C [] @B ... x)->1, (int @C [] @B [] x)->1, (int... )->1, (a.@B C<T> x)->1, (void x)->1, (int[].x y)->1, (int[].x[] y)->1, (int[].x @C [] @B [] y)->1, (int[].x[][] @B ... y)->1, (int x)->{\n})",
             ),
             (
-                r#"@A({switch (x) { default -> 1; }, switch ((x)) {}, switch (x = 1) { case 1 -> 2; }.y})"#,
-                "@A({switch (x) {\n, switch ((x)) {\n, switch (x = 1) {\n.y})",
+                r#"@A({switch (x) { default -> 1; }, switch ((x)) {}, switch (x = 1) { case 1 -> 2; }})"#,
+                "@A({switch (x) {\n, switch ((x)) {\n, switch (x = 1) {\n})",
             ),
             (
                 r#"@A({new X(), new <T, U>X<V>(1, y), new @B a.X(), new a.@B X<?>.Y<>(), new X<>().y, new X() { void g() {} }})"#,
