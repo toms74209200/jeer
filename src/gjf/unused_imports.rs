@@ -331,6 +331,12 @@ mod tests {
                 "import module java.base;\nclass A {}\n",
                 Some("import module java.base;\nclass A {}\n"),
             ),
+            (
+                "import a.B;\nimport a.C;\nimport a.D;\nimport a.E;\nrecord A(int b @B [] @E [], int c @D []) {}\n",
+                Some(
+                    "import a.B;\nimport a.D;\nimport a.E;\nrecord A(int b @B [] @E [], int c @D []) {}\n",
+                ),
+            ),
             ("import a.B;   \nclass A {}\n", Some("class A {}\n")),
             ("import a.B;\n", Some("\n")),
             ("", Some("")),

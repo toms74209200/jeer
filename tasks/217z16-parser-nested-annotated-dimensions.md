@@ -10,11 +10,12 @@ class A { void f(int a @X(new A() { void f(int a @X(...) []) {} }) []) {} }
 
 ## Measured
 
-At 5bf2a28fe, a release build with the profile `cst-roundtrip`, least of three runs, limited to 1.5 GB of memory and 12 s. `#` is `@X`, or `@X(new A() { member })` with the member of the row again. Times in ms by the number of levels. The table is a selection of the measured members: others of the same places, such as the dimension of a field, grow by the same factors.
+At 5bf2a28fe, a release build with the profile `cst-roundtrip`, least of three runs, limited to 1.5 GB of memory and 12 s. `#` is `@X`, or `@X(new A() { member })` with the member of the row again. Times in ms by the number of levels. The table is a selection of the measured members: others of the same places, such as the dimension of a field, grow by the same factors. The dimension of a record component was measured in the same way on the first parser that accepts it.
 
 | place | member | 8 | 12 | 16 | factor per level |
 | --- | --- | --- | --- | --- | --- |
 | dimension of a parameter | `void f(int a # []) {}` | 4.0 | 30 | 431 | 2 |
+| dimension of a record component | `record B(int a # []) {}` | 4.2 | 30 | 437 | 2 |
 | dimension of a local variable | `void f() { int a # []; }` | 4.1 | 31 | 452 | 2 |
 | dimension of a method | `int f() # [] { return a; }` | 4.3 | 34 | 492 | 2 |
 | dimension of a lambda parameter | `Object o = (int a # []) -> 1;` | 5.1 | 45 | 674 | 2 |
@@ -40,7 +41,7 @@ An annotation of a field, a parameter, a type parameter, a local variable, a pat
 
 ## Causes
 
-- `DIMENSIONS` in `src/parser/types.rs` is `Many(Map(Seq(Peek(DIMENSION), DIMENSION), ..))`, which reads every dimension twice. In a throwaway parser with `Many(DIMENSION)`, 7 of the 12 rows with an annotated dimension no longer grow by a factor per level. At 500 levels the dimension of a parameter took 450 ms (see below), and those of a local variable, a method, a lambda parameter, a cast, an `instanceof` and a type argument took 16 to 22 ms. The other 5 rows still grow, by the causes below: a local type, a class as a local type, a `for`, a class in a method reference and a dimension after a size. `Many(DIMENSION)` is not the fix: it refuses an annotated ellipsis, whose annotations have no `[` after them, with `'[' expected`. That place needs the annotations that were read without a dimension
+- `DIMENSIONS` in `src/parser/types.rs` is `Many(Map(Seq(Peek(DIMENSION), DIMENSION), ..))`, which reads every dimension twice. In a throwaway parser with `Many(DIMENSION)`, 8 of the 13 rows with an annotated dimension no longer grow by a factor per level. At 500 levels the dimensions of a parameter and of a record component took 450 to 461 ms (see below), and those of a local variable, a method, a lambda parameter, a cast, an `instanceof` and a type argument took 16 to 22 ms. The other 5 rows still grow, by the causes below: a local type, a class as a local type, a `for`, a class in a method reference and a dimension after a size. `Many(DIMENSION)` is not the fix: it refuses an annotated ellipsis, whose annotations have no `[` after them, with `'[' expected`. That place needs the annotations that were read without a dimension
 - `class_type!` in `src/parser/types.rs` looks ahead with `Peek(Ahead(Seq(DOT, ANNOTATIONS), MEMBER_START))` and then reads the segment
 - `Classify` in `src/parser/blocks.rs` reads a type to decide what a statement is, and `LocalStatement` and `ForInitGrammar` read it again with `TYPE`. For a class it also looks ahead with `Peek(Ahead(ANNOTATIONS, ..))`. With each dimension read once, `int # [] a;` still has the factor 2 and `B # [] a;` the factor 3
 - `each` in `src/parser/blocks.rs` looks ahead over the dimensions for the `:` and then reads them
@@ -49,7 +50,7 @@ An annotation of a field, a parameter, a type parameter, a local variable, a pat
 - `MemberGrammar` in `src/parser/declarations.rs` and `LocalStatement` with `class` in `src/parser/blocks.rs` read the modifiers to find a class, and `TypeDeclarationGrammar` reads them again
 - `declared` in `src/parser/declarations.rs` reads the annotations after the type parameters, and `Head::Typed` starts again before them
 
-The projection of `VariableDeclaratorId` in `src/parser/declarations.rs` clones the dimensions, so once the parse is linear every level copies all levels inside it. That is why a parameter took 450 ms at 500 levels in the throwaway parser while a local variable took 19 ms.
+The projection of `VariableDeclaratorId` in `src/parser/declarations.rs` clones the dimensions, so once the parse is linear every level copies all levels inside it. That is why a parameter or a record component took 450 to 461 ms at 500 levels in the throwaway parser while a local variable took 19 ms.
 
 Each cause can be fixed on its own. Slice the task by cause when the change is too large for one review.
 

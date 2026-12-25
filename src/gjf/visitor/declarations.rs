@@ -3119,15 +3119,18 @@ mod tests {
     }
 
     #[test]
-    fn when_formal_with_each_record_component_shape_then_returns_its_name_without_dimensions() {
+    fn when_formal_with_each_record_component_shape_then_returns_its_name_with_the_dimensions_after_it()
+     {
         let cases = [
-            ("record R(int a) {}", "a"),
-            ("record R(A a) {}", "a"),
-            ("record R(int[] a) {}", "a"),
-            ("record R(@B int a) {}", "a"),
-            ("record R(int... a) {}", "a"),
-            ("record R(int @B ... a) {}", "a"),
-            ("record R(A record) {}", "record"),
+            ("record R(int a) {}", ("a", vec![])),
+            ("record R(A a) {}", ("a", vec![])),
+            ("record R(int[] a) {}", ("a", vec![])),
+            ("record R(@B int a) {}", ("a", vec![])),
+            ("record R(int... a) {}", ("a", vec![])),
+            ("record R(int @B ... a) {}", ("a", vec![])),
+            ("record R(A record) {}", ("record", vec![])),
+            ("record R(int a @B [] [] @B @C []) {}", ("a", vec![1, 0, 2])),
+            ("record R(int[] @B ... a @B @C []) {}", ("a", vec![2])),
         ];
         for (source, expected) in cases {
             let unit = crate::parser::parse(source).expect("the source parses");
@@ -3149,9 +3152,13 @@ mod tests {
             else {
                 panic!("{source}");
             };
+            let annotations: Vec<usize> = dimensions
+                .iter()
+                .map(|dimension| dimension.annotations.len())
+                .collect();
             assert_eq!(
-                (&source[name.token.start..name.token.end], dimensions.len()),
-                (expected, 0),
+                (&source[name.token.start..name.token.end], annotations),
+                expected,
                 "{source}"
             );
         }

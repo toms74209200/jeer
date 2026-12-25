@@ -15,7 +15,8 @@ use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::selectors::{Call, CallGrammar};
 use super::syntax::NodeKind;
 use super::types::{
-    ANNOTATIONS, ArgumentType, NameKind, PARSED_TYPE, SimpleName, TYPE_OR_VOID, TypeOrVoid,
+    ANNOTATIONS, ArgumentType, DIMENSIONS, Dimension, NameKind, PARSED_TYPE, SimpleName,
+    TYPE_OR_VOID, TypeOrVoid,
 };
 use super::units::{QUALIFIED_NAME, QualifiedName};
 use super::{Parser, TypeContext};
@@ -136,13 +137,14 @@ pub(crate) struct Component {
     pub(crate) annotations: VarargsAnnotations,
     pub(crate) ellipsis: Option<Lexeme>,
     pub(crate) name: Lexeme,
+    pub(crate) dimensions: Vec<Dimension>,
 }
 
 impl<'a> From<&'a Component> for VariableDeclaratorId<'a> {
     fn from(component: &'a Component) -> Self {
         VariableDeclaratorId {
             name: &component.name,
-            dimensions: &[],
+            dimensions: &component.dimensions,
         }
     }
 }
@@ -835,14 +837,17 @@ impl Grammar for ComponentGrammar {
             Some(_) => Message::VarargsLegacyArray,
             None => Message::ComponentLegacyArray,
         };
-        let ((name, _), rest) = Seq(
+        let ((name, (_, dimensions)), rest) = Seq(
             VariableName(Message::ExpectedCommaParenOrBracket),
-            Opt(Refuse::<()>(
-                TokenKind::Punct(Punct::LBracket),
-                legacy_array,
-                Rule::Current,
-                PhantomData,
-            )),
+            Seq(
+                Opt(Refuse::<()>(
+                    TokenKind::Punct(Punct::LBracket),
+                    legacy_array,
+                    Rule::Current,
+                    PhantomData,
+                )),
+                DIMENSIONS,
+            ),
         )
         .run(after)?;
         Ok((
@@ -853,6 +858,7 @@ impl Grammar for ComponentGrammar {
                 annotations,
                 ellipsis,
                 name,
+                dimensions,
             },
             rest,
         ))
@@ -1152,7 +1158,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 83] = [
+        let cases: [Case; 87] = [
             (
                 "class A {}",
                 Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
@@ -1370,6 +1376,26 @@ mod tests {
                 ),
             ),
             ("record R(void.x a) {}", Err((13, "<identifier> expected"))),
+            (
+                "record R(int a @B [], int b) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (PrimitiveType) (Dimension (Annotation (QualifiedName)))) (RecordComponent (Modifiers) (PrimitiveType))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int a, void... b @B [] [] @B @C []) {}",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (PrimitiveType)) (RecordComponent (Modifiers) (VoidType) (Dimension (Annotation (QualifiedName))) (Dimension) (Dimension (Annotation (QualifiedName)) (Annotation (QualifiedName))))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(int... a @B [], int b) {}",
+                Err((16, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "record R(int[] a[] @B []) {}",
+                Err((16, "legacy array notation not allowed on record components")),
+            ),
             ("enum E { , A }", Err((10, "'}' or ';' expected"))),
             ("enum E { A B }", Err((10, "',', '}', or ';' expected"))),
             (
@@ -1540,11 +1566,14 @@ mod tests {
     }
 
     #[test]
-    fn when_view_with_a_component_then_returns_its_name_without_dimensions() {
+    fn when_view_with_a_component_then_returns_its_name_with_the_dimensions_after_it() {
         let cases = [
-            ("int a", "a"),
-            ("int[] b", "b"),
-            ("@A String @B [] @C ... c", "c"),
+            ("int a", ("a", vec![])),
+            ("int[] b", ("b", vec![])),
+            ("@A String @B [] @C ... c", ("c", vec![])),
+            ("int d @A []", ("d", vec![1])),
+            ("int @A [] e @A @B [] [] @C []", ("e", vec![2, 0, 1])),
+            ("int @A ... f @B @C []", ("f", vec![2])),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -1560,8 +1589,12 @@ mod tests {
 
             let VariableDeclaratorId { name, dimensions } = VariableDeclaratorId::from(&component);
 
-            let read = (&source[name.token.start..name.token.end], dimensions.len());
-            assert_eq!(read, (expected, 0), "{source}");
+            let annotations: Vec<usize> = dimensions
+                .iter()
+                .map(|dimension| dimension.annotations.len())
+                .collect();
+            let read = (&source[name.token.start..name.token.end], annotations);
+            assert_eq!(read, expected, "{source}");
         }
     }
 
