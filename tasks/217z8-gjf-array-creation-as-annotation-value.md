@@ -21,6 +21,8 @@ GJF's rule: `visitArrayInitializer` sets `inMemberValuePair` when the `NewArrayT
 
 The loop of `visitArrayInitializer` looks at two nodes of the path. The first is the `NewArrayTree` itself, never an annotation, so only the direct parent counts: a parenthesis, a cast, a conditional or an outer array between them gives the usual layout. The default value of an annotation member has the method as its parent.
 
+The loop asks for the kind `ANNOTATION`. javac gives `TYPE_ANNOTATION` to an annotation of a type (a type parameter, a type argument, a created class, a dimension, a varargs ellipsis, a type test), so an array there keeps the usual layout, written as `{...}` or `new int[] {...}`. An annotation within its values is an `ANNOTATION` again. Modifiers, enum constants and packages have `ANNOTATION`.
+
 `typed_initialized_array` always passes `None` as the distance to the annotation, and `typed_element_value` reaches it only through the layout of any expression, where the parent is no longer known. A distance also says more than the rule asks: whether the parent is the annotation is enough.
 
 Measured at master cc6f1729:
@@ -32,6 +34,8 @@ Measured at master cc6f1729:
 | `@B(new int[] {...})` with two elements of 47 characters and no trailing comma | differs |
 | `@B(c = new int[] {...})` with the same elements | agrees |
 | `@B(new int[] {1, 2,})`, or elements that fit on one line without a trailing comma | agrees |
+| `class A<@B({aaaaaaaaaaaa, 1,}) T> { }`, or another annotation of a type | differs |
+| the same with `new int[] {aaaaaaaaaaaa, 1,}` | agrees |
 | `@B(new int[][] {{aaaaaaaaaaaa, 1,}})`, `@B({new int[] {aaaaaaaaaaaa, 1,}})` | agrees |
 | `@B((new int[] {aaaaaaaaaaaa, 1,}))`, the same after a cast or in a conditional | agrees |
 
