@@ -10,7 +10,7 @@ class A { void f(int a @X(new A() { void f(int a @X(...) []) {} }) []) {} }
 
 ## Measured
 
-At 5bf2a28fe, a release build with the profile `cst-roundtrip`, least of three runs, limited to 1.5 GB of memory and 12 s. `#` is `@X`, or `@X(new A() { member })` with the member of the row again. Times in ms by the number of levels.
+At 5bf2a28fe, a release build with the profile `cst-roundtrip`, least of three runs, limited to 1.5 GB of memory and 12 s. `#` is `@X`, or `@X(new A() { member })` with the member of the row again. Times in ms by the number of levels. The table is a selection of the measured members: others of the same places, such as the dimension of a field, grow by the same factors.
 
 | place | member | 8 | 12 | 16 | factor per level |
 | --- | --- | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ An annotation of a field, a parameter, a type parameter, a local variable, a pat
 
 ## Causes
 
-- `DIMENSIONS` in `src/parser/types.rs` is `Many(Map(Seq(Peek(DIMENSION), DIMENSION), ..))`, which reads every dimension twice. In a throwaway parser with `Many(DIMENSION)`, 21 of the 29 measured members with an annotated dimension no longer grow by a factor per level: 20 took 14 to 26 ms at 500 levels, and the dimension of a parameter 450 ms (see below). `Many(DIMENSION)` is not the fix: it refuses an annotated ellipsis, whose annotations have no `[` after them, with `'[' expected`. That place needs the annotations that were read without a dimension
+- `DIMENSIONS` in `src/parser/types.rs` is `Many(Map(Seq(Peek(DIMENSION), DIMENSION), ..))`, which reads every dimension twice. In a throwaway parser with `Many(DIMENSION)`, 7 of the 12 rows with an annotated dimension no longer grow by a factor per level. At 500 levels the dimension of a parameter took 450 ms (see below), and those of a local variable, a method, a lambda parameter, a cast, an `instanceof` and a type argument took 16 to 22 ms. The other 5 rows still grow, by the causes below: a local type, a class as a local type, a `for`, a class in a method reference and a dimension after a size. `Many(DIMENSION)` is not the fix: it refuses an annotated ellipsis, whose annotations have no `[` after them, with `'[' expected`. That place needs the annotations that were read without a dimension
 - `class_type!` in `src/parser/types.rs` looks ahead with `Peek(Ahead(Seq(DOT, ANNOTATIONS), MEMBER_START))` and then reads the segment
 - `Classify` in `src/parser/blocks.rs` reads a type to decide what a statement is, and `LocalStatement` and `ForInitGrammar` read it again with `TYPE`. For a class it also looks ahead with `Peek(Ahead(ANNOTATIONS, ..))`. With each dimension read once, `int # [] a;` still has the factor 2 and `B # [] a;` the factor 3
 - `each` in `src/parser/blocks.rs` looks ahead over the dimensions for the `:` and then reads them
