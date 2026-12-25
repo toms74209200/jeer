@@ -13,7 +13,12 @@ rm -rf out/small.lcov out/traces && mkdir -p out/traces || exit 2
 # A target dir set from outside is shared between trees, whose binaries would mix in one report, so it is built anew
 keep=--no-clean
 [ -z "${CARGO_TARGET_DIR:-}" ] || keep=
-[ -z "$keep" ] || scripts/cargo-llvm-cov.sh clean --profraw-only || exit 2
+if [ -n "$keep" ]; then
+	scripts/cargo-llvm-cov.sh clean --profraw-only || exit 2
+else
+	# cargo-llvm-cov names these after the directory of the tree, so it leaves those of every other tree behind
+	rm -f "$CARGO_TARGET_DIR"/llvm-cov-target/*.profdata "$CARGO_TARGET_DIR"/llvm-cov-target/*-profraw-list || exit 2
+fi
 env "$runner=$root/scripts/trace-exec.sh" TRACE_DIR="$root/out/traces" TERM=dumb \
 	scripts/cargo-llvm-cov.sh --quiet $keep --bins --lcov --output-path out/small.lcov
 status=$?
