@@ -805,7 +805,7 @@ mod tests {
             ),
             (
                 "class A {\n  @Deprecated\n  @Ov\\u0065rride\n  void m() {}\n}\n",
-                Err(Some((3, 3))),
+                Err(Some((3, 4))),
             ),
             (
                 "import a.B;\nimport \\u0063.D;\n\nclass A {\n  B b;\n  D d;\n}\n",

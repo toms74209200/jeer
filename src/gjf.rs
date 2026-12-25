@@ -614,6 +614,18 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/decl-fields-long-array-type/input.java"),
+                include_str!("../tests/fixtures/gjf/decl-fields-long-array-type/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/local-long-array-type-of-several-declarators/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/local-long-array-type-of-several-declarators/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/decl-fields-annotated-dimensions/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/decl-fields-annotated-dimensions/expected.java"
@@ -3917,6 +3929,22 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-whitespace-newline-form-feed/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-fields-annotated-dimensions-around-first-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-fields-annotated-dimensions-around-first-name/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-locals-annotated-dimensions-around-first-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-locals-annotated-dimensions-around-first-name/expected.error"
                 ),
             ),
             (
@@ -7502,6 +7530,135 @@ mod tests {
             });
 
             assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
+    fn when_format_with_the_type_of_several_declarators_then_returns_it_at_its_level() {
+        let cases = [
+            (
+                "class A { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] // e\nc, d; }",
+                "class A {\n  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n      [] // e\n      c,\n      d;\n}\n",
+            ),
+            (
+                "class A { void f() { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] // e\nc, d = e; } }",
+                "class A {\n  void f() {\n    BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n        [] // e\n        c,\n        d = e;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { for (BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c = d, e; ; ) { } } }",
+                "class A {\n  void f() {\n    for (BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n            []\n            c = d,\n            e;\n        ; ) {}\n  }\n}\n",
+            ),
+            (
+                "class A { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> @X [] c, d; }",
+                "class A {\n  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> @X\n      []\n      c,\n      d;\n}\n",
+            ),
+            (
+                "class A { void f() { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[][] c, d; } }",
+                "class A {\n  void f() {\n    BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n        [][]\n        c,\n        d;\n  }\n}\n",
+            ),
+            (
+                "class A { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c; }",
+                "class A {\n  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c;\n}\n",
+            ),
+            (
+                "class A { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> c, d; }",
+                "class A {\n  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> c, d;\n}\n",
+            ),
+            (
+                "class A { int @X [] c @X [], d @Y []; }",
+                "class A {\n  int @X [] c @X [], d @Y [];\n}\n",
+            ),
+            (
+                "class A { void f() { int @X [] c @X [], d @Y []; } }",
+                "class A {\n  void f() {\n    int @X [] c @X [], d @Y [];\n  }\n}\n",
+            ),
+            (
+                "class A { int[] c @X [], d; }",
+                "class A {\n  int[] c @X [], d;\n}\n",
+            ),
+            (
+                "class A { void f() { int[] c @X [], d; } }",
+                "class A {\n  void f() {\n    int[] c @X [], d;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { final void c, d; } }",
+                "class A {\n  void f() {\n    final void c, d;\n  }\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_name_the_input_does_not_have_then_returns_its_rejection_at_the_name()
+     {
+        let cases = [
+            (
+                "class A { int @X [] c @Z [], d; }",
+                (1, 16, "expected token: 'Z'; generated X instead"),
+            ),
+            (
+                "class A { void f() { int @X [] c @Z [], d; } }",
+                (1, 27, "expected token: 'Z'; generated X instead"),
+            ),
+            (
+                "class A { void f() { for (int @X [] @\nY [] c @Z [], d; ; ) { } } }",
+                (2, 1, "expected token: 'Z'; generated X instead"),
+            ),
+            (
+                "class A {\n  @\\u0042 int x;\n}\n",
+                (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+            (
+                "class A {\n  @\\u0042(/* b */) int x;\n}\n",
+                (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+            (
+                "class A {\n  @\\u0042(1) int x;\n}\n",
+                (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+            (
+                "class A {\n  @\\u0042(a = 1) int x;\n}\n",
+                (2, 4, "expected token: '\\'; generated B instead"),
+            ),
+            (
+                "module \\u0061 {}\n",
+                (1, 8, "expected token: '\\'; generated a instead"),
+            ),
+            (
+                "module a {\n  exports\n      \\u0062.c;\n}\n",
+                (3, 7, "expected token: '\\'; generated b instead"),
+            ),
+            (
+                "module a {\n  provides b with\n      \\u0063;\n}\n",
+                (3, 7, "expected token: '\\'; generated c instead"),
+            ),
+            (
+                "module a {\n  opens b to\n      c,\n      \\u0064.e;\n}\n",
+                (4, 7, "expected token: '\\'; generated d instead"),
+            ),
+        ];
+        for (input, (line, column, message)) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input).err();
+
+            assert_eq!(
+                rejection.map(|rejection| (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message
+                )),
+                Some((Some((line, column)), message.to_owned())),
+                "{input}"
+            );
         }
     }
 

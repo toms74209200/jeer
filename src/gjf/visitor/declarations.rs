@@ -742,7 +742,6 @@ impl<'a> Visitor<'a> {
                 }
                 if let Some(clause) = permits {
                     self.typed_clause(clause, |visitor, name| {
-                        visitor.builder.add(Op::Sync(name.first.token.start))?;
                         visitor.typed_names(
                             &name.first.token,
                             name.rest.iter().map(|(dot, part)| (dot, part)),
@@ -773,7 +772,6 @@ impl<'a> Visitor<'a> {
                 }
                 if let Some(clause) = permits {
                     self.typed_clause(clause, |visitor, name| {
-                        visitor.builder.add(Op::Sync(name.first.token.start))?;
                         visitor.typed_names(
                             &name.first.token,
                             name.rest.iter().map(|(dot, part)| (dot, part)),
@@ -1429,7 +1427,6 @@ impl<'a> Visitor<'a> {
                     Some((name, dot)) => (&name.token, Some((dot, this))),
                     None => (&this.token, None),
                 };
-                self.builder.add(Op::Sync(name.start))?;
                 self.typed_names(name, field.into_iter())?;
             }
         }
@@ -1554,7 +1551,8 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(OPEN_ZERO)?;
-                self.field_type(&field.ty)?;
+                self.typed_base(&field.ty.base)?;
+                self.typed_dimensions(&field.ty.dimensions)?;
                 for (index, &(comma, declarator)) in fragments.iter().enumerate() {
                     if let Some(comma) = comma {
                         self.token(&comma.token, ZERO, None)?;
@@ -1562,7 +1560,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(SPACE_BREAK)?;
                     self.builder.add(OPEN_ZERO)?;
                     self.token(&declarator.name.token, ZERO, None)?;
-                    self.typed_dimensions(&declarator.dimensions)?;
+                    match comma {
+                        None => self.typed_dimensions(
+                            field.ty.dimensions.iter().chain(&declarator.dimensions),
+                        )?,
+                        Some(_) => self.typed_dimensions(&declarator.dimensions)?,
+                    }
                     if let Some((equals, initializer)) = &declarator.initializer {
                         self.builder.add(SPACE)?;
                         self.token(&equals.token, ZERO, None)?;
@@ -2300,7 +2303,13 @@ impl<'a> Visitor<'a> {
                 }
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(OPEN_ZERO)?;
-                self.local_type(&variable.ty)?;
+                match &variable.ty {
+                    TypeOrVoid::Type(ty) => {
+                        self.typed_base(&ty.base)?;
+                        self.typed_dimensions(&ty.dimensions)?;
+                    }
+                    void @ TypeOrVoid::Void { .. } => self.typed_type_or_void(void)?,
+                }
                 for (index, fragment) in fragments.iter().enumerate() {
                     if let Some(comma) = fragment.comma {
                         self.token(&comma.token, ZERO, None)?;
@@ -2308,7 +2317,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(SPACE_BREAK)?;
                     self.builder.add(OPEN_ZERO)?;
                     self.token(&fragment.declarator.name.token, ZERO, None)?;
-                    self.typed_dimensions(&fragment.declarator.dimensions)?;
+                    match (&variable.ty, fragment.comma) {
+                        (TypeOrVoid::Type(ty), None) => self.typed_dimensions(
+                            ty.dimensions.iter().chain(&fragment.declarator.dimensions),
+                        )?,
+                        _ => self.typed_dimensions(&fragment.declarator.dimensions)?,
+                    }
                     if let Some((equals, value)) = fragment.initializer {
                         self.builder.add(SPACE)?;
                         self.token(&equals.token, ZERO, None)?;
