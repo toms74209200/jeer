@@ -5,10 +5,9 @@ use super::blocks::{
 use super::declarations::VariableName;
 use super::grammar::{
     Accept, Ahead, Alt, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Name,
-    Not, OneOf, Opt, Peek, Proposition, PushBack, Ran, Reason, Rule, SEMICOLON, Seq,
+    Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{Modifiers, PatternModifiersGrammar};
-use super::names::BracketsTail;
 use super::operators::{Assigned, Expression};
 use super::switch::{Switch, SwitchGrammar, Switching, Yield, YieldStatement};
 use super::types::{DIMENSIONS, Dimension, TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
@@ -239,18 +238,12 @@ impl Grammar for CatchClause {
             ),
         )
         .run(input)?;
-        let ((name, (dimensions, ((), (close, body)))), remaining) = Cut(Seq(
+        let ((name, (dimensions, (close, body))), remaining) = Cut(Seq(
             Alt(
                 OneOf(&[TokenKind::Keyword(Keyword::Underscore)]),
                 VariableName(Message::Expected(Accept::RightParen)),
             ),
-            Seq(
-                DIMENSIONS,
-                Seq(
-                    BracketsTail(Message::IllegalStartOfType, PushBack::Refused),
-                    Seq(RIGHT_PAREN, BlockGrammar),
-                ),
-            ),
+            Seq(DIMENSIONS, Seq(RIGHT_PAREN, BlockGrammar)),
         ))
         .run(after)?;
         Ok((
@@ -586,7 +579,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_control_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 43] = [
+        let cases: [Case; 44] = [
             (
                 "{ if (a) b(); else c(); }",
                 Ok(
@@ -724,6 +717,10 @@ mod tests {
             ),
             ("{ do a(); b(); }", Err((9, "while expected"))),
             ("{ try () {} }", Err((7, "illegal start of expression"))),
+            (
+                "{ try (A a @B = b) {} }",
+                Err((11, "illegal start of type")),
+            ),
             ("{ if a {} }", Err((4, "'(' expected"))),
             (
                 "{ while (a) int b; }",
