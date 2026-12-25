@@ -3,7 +3,7 @@ use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
 use super::declared::{Declared, DeclaredHead, DeclaredType, Typing};
-use super::expressions::operation_start;
+use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
 use super::statements::Collapse;
 use super::types::{ANNOTATION, annotated_start, base_start};
@@ -1528,7 +1528,7 @@ impl<'a> Visitor<'a> {
                         Initializer::Array(array) => {
                             self.builder.add(Op::Open(MINUS_FOUR))?;
                             self.builder.add(SPACE)?;
-                            self.typed_array_initializer(array, None)?;
+                            self.typed_array_initializer(array, Parent::Other)?;
                         }
                         Initializer::Expression(expression) => {
                             self.builder.add(Op::Open(Indent::If(
@@ -1573,7 +1573,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(SPACE_BREAK)?;
                         match initializer {
                             Initializer::Array(array) => {
-                                self.typed_array_initializer(array, None)?;
+                                self.typed_array_initializer(array, Parent::Other)?;
                             }
                             Initializer::Expression(expression) => {
                                 self.typed_expression(expression)?;
@@ -2317,7 +2317,7 @@ impl<'a> Visitor<'a> {
                         self.builder.add(SPACE_BREAK)?;
                         match value {
                             Value::Array(array) => {
-                                self.typed_array_initializer(array, None)?;
+                                self.typed_array_initializer(array, Parent::Other)?;
                             }
                             Value::Expression(expression) => {
                                 self.typed_expression(expression)?;
@@ -2421,7 +2421,7 @@ impl<'a> Visitor<'a> {
                 Value::Array(array) => {
                     self.builder.add(Op::Open(MINUS_FOUR))?;
                     self.builder.add(SPACE)?;
-                    self.typed_array_initializer(array, None)?;
+                    self.typed_array_initializer(array, Parent::Other)?;
                 }
                 Value::Expression(expression) => {
                     self.builder.add(Op::Open(Indent::If(
@@ -2880,7 +2880,7 @@ impl<'a> Visitor<'a> {
                     self.builder.add(FILL_SPACE)?;
                 }
             }
-            self.typed_element_value(value, None)?;
+            self.typed_element_value(value, Parent::Other)?;
             self.builder.add(CLOSE)?;
         }
         self.builder.add(CLOSE)?;

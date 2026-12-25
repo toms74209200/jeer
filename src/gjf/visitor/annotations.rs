@@ -1,5 +1,5 @@
 use super::super::builder::{Op, Unformatted};
-use super::expressions::{Arrayed, Braced, Spread};
+use super::expressions::{Arrayed, Braced, Parent, Spread};
 use super::{BREAK, CLOSE, FORCED, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::creators::Created;
 use crate::parser::grammar::Lexeme;
@@ -74,7 +74,7 @@ impl<'a> Visitor<'a> {
                 if let Valued::Other = valued {
                     self.builder.add(BREAK)?;
                 }
-                self.typed_element_value(value, Some(1))?;
+                self.typed_element_value(value, Parent::Annotation)?;
                 self.builder.add(CLOSE)?;
                 self.token(&close.token, ZERO, None)
             }
@@ -139,17 +139,17 @@ impl<'a> Visitor<'a> {
                     Valued::NewArray => self.builder.add(SPACE)?,
                     Valued::Other => self.builder.add(SPACE_BREAK)?,
                 }
-                self.typed_element_value(value, Some(1))?;
+                self.typed_element_value(value, Parent::Annotation)?;
                 self.builder.add(CLOSE)
             }
-            Argument::Value(value) => self.typed_element_value(value, Some(1)),
+            Argument::Value(value) => self.typed_element_value(value, Parent::Annotation),
         }
     }
 
     pub(super) fn typed_element_value(
         &mut self,
         value: &'a ElementValue,
-        annotation_distance: Option<usize>,
+        parent: Parent,
     ) -> Result<(), Unformatted> {
         match value {
             ElementValue::Annotation(annotation) => self.typed_annotation(annotation),
@@ -179,7 +179,7 @@ impl<'a> Visitor<'a> {
                     elements: spread,
                     close: &close.token,
                 };
-                self.array_layout(braced, annotation_distance)
+                self.array_layout(braced, parent)
             }
             ElementValue::Expression(expression) => self.typed_conditioned(expression),
         }

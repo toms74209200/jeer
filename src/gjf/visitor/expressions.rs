@@ -66,6 +66,12 @@ pub(super) enum Spread<'a> {
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum Parent {
+    Annotation,
+    Other,
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum Arrayed<'a> {
     Nested(&'a ArrayInitializer),
     Expression(&'a Assigned),
@@ -1166,14 +1172,13 @@ impl<'a> Visitor<'a> {
     pub(super) fn array_layout(
         &mut self,
         braced: Braced<'a>,
-        annotation_distance: Option<usize>,
+        parent: Parent,
     ) -> Result<(), Unformatted> {
         let Braced {
             open,
             elements,
             close,
         } = braced;
-        let nested = annotation_distance.map(|distance| distance + 1);
         let (first, rest, trailing) = match elements {
             Spread::Listed {
                 first,
@@ -1191,9 +1196,9 @@ impl<'a> Visitor<'a> {
             }
         };
         let visit = |visitor: &mut Self, element: Arrayed<'a>| match element {
-            Arrayed::Nested(array) => visitor.typed_array_initializer(array, nested),
+            Arrayed::Nested(array) => visitor.typed_array_initializer(array, Parent::Other),
             Arrayed::Expression(expression) => visitor.typed_expression(expression),
-            Arrayed::Value(value) => visitor.typed_element_value(value, nested),
+            Arrayed::Value(value) => visitor.typed_element_value(value, Parent::Other),
         };
         let elements: Vec<Arrayed<'a>> = rest.iter().map(|(_, element)| *element).collect();
         let expressions: Vec<Arrayed<'a>> = std::iter::once(first)
@@ -1244,7 +1249,6 @@ impl<'a> Visitor<'a> {
                 self.token(close, PLUS_TWO, None)
             }
             Table::No => {
-                let in_pair = annotation_distance == Some(1);
                 let bounds: Vec<(&Token, &Token)> = expressions
                     .iter()
                     .map(|element| element_bounds(*element))
@@ -1254,9 +1258,9 @@ impl<'a> Visitor<'a> {
                     Items::Short => BreakMode::Fill,
                     Items::Long => BreakMode::Unified,
                 };
-                let own_line = match (items, in_pair) {
-                    (Items::Short, _) | (Items::Long, false) => true,
-                    (Items::Long, true) => false,
+                let own_line = match (items, parent) {
+                    (Items::Short, _) | (Items::Long, Parent::Other) => true,
+                    (Items::Long, Parent::Annotation) => false,
                 };
                 self.builder.add(OPEN_PLUS_TWO)?;
                 self.token(open, ZERO, Some(PLUS_TWO))?;
