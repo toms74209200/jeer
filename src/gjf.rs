@@ -7597,6 +7597,28 @@ mod tests {
                 "class A {\n  void f() {\n    try {\n    } catch (Q | void c) {\n    }\n  }\n}\n",
             ),
             (
+                "class A { void f() { try { } catch (Q | @X var.B c) { } } }",
+                "class A {\n  void f() {\n    try {\n    } catch (Q | @X var.B c) {\n    }\n  }\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
+    fn when_format_with_the_type_of_a_parameter_then_returns_a_level_around_its_dimensions() {
+        let cases = [
+            (
                 "class A { void f() { try { } catch (B // d\n[] c) { } } }",
                 "class A {\n  void f() {\n    try {\n    } catch (\n        B // d\n            []\n            c) {\n    }\n  }\n}\n",
             ),
@@ -7611,10 +7633,6 @@ mod tests {
             (
                 "class A { Object b = (B // d\n... c) -> d; }",
                 "class A {\n  Object b =\n      (B // d\n              ...\n              c) -> d;\n}\n",
-            ),
-            (
-                "class A { void f() { try { } catch (Q | @X var.B c) { } } }",
-                "class A {\n  void f() {\n    try {\n    } catch (Q | @X var.B c) {\n    }\n  }\n}\n",
             ),
         ];
         for (input, expected) in cases {
