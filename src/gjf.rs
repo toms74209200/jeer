@@ -7612,6 +7612,10 @@ mod tests {
                 "class A { Object b = (B // d\n... c) -> d; }",
                 "class A {\n  Object b =\n      (B // d\n              ...\n              c) -> d;\n}\n",
             ),
+            (
+                "class A { void f() { try { } catch (Q | @X var.B c) { } } }",
+                "class A {\n  void f() {\n    try {\n    } catch (Q | @X var.B c) {\n    }\n  }\n}\n",
+            ),
         ];
         for (input, expected) in cases {
             let parsed = Parsed::try_from(input.to_owned()).ok();
