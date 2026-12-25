@@ -2028,6 +2028,7 @@ impl<'a> Visitor<'a> {
                             ..fragment
                         },
                         None,
+                        Self::local_type,
                     )?;
                 }
                 self.builder.add(CLOSE)?;
@@ -2284,6 +2285,7 @@ impl<'a> Visitor<'a> {
                 variable,
                 *fragment,
                 Some(trailing),
+                Self::local_type,
             ),
             _ => {
                 let typed_modifiers: &'a [Modifier] = match &variable.modifiers {
@@ -2342,6 +2344,7 @@ impl<'a> Visitor<'a> {
         variable: &'a LocalVariable,
         fragment: Fragment<'a>,
         trailing: Option<&'a Lexeme>,
+        write_type: impl FnOnce(&mut Self, &'a TypeOrVoid) -> Result<(), Unformatted>,
     ) -> Result<(), Unformatted> {
         let typed_modifiers: &'a [Modifier] = match &variable.modifiers {
             LocalModifiers::Absent => &[],
@@ -2393,7 +2396,7 @@ impl<'a> Visitor<'a> {
             {
                 self.token(&lexeme.token, ZERO, None)?;
             }
-            local => self.local_type(local)?,
+            ty => write_type(self, ty)?,
         }
         self.builder.add(CLOSE)?;
         self.builder.add(Op::Break {
@@ -2466,6 +2469,22 @@ impl<'a> Visitor<'a> {
         }
     }
 
+    fn resource_type(
+        &mut self,
+        ty: &'a TypeOrVoid,
+        name_dimensions: &'a [Dimension],
+    ) -> Result<(), Unformatted> {
+        match (ty, name_dimensions) {
+            (TypeOrVoid::Type(ty), [_, ..]) => {
+                self.builder.add(OPEN_PLUS_FOUR)?;
+                self.typed_base(&ty.base)?;
+                self.typed_dimensions(&ty.dimensions)?;
+                self.builder.add(CLOSE)
+            }
+            (ty, _) => self.typed_type_or_void(ty),
+        }
+    }
+
     fn typed_resources(&mut self, resources: &'a Resources) -> Result<(), Unformatted> {
         let listed: Vec<(Option<&'a Lexeme>, &'a Resource)> =
             std::iter::once((None, &resources.first))
@@ -2504,6 +2523,9 @@ impl<'a> Visitor<'a> {
                             variable,
                             fragment,
                             None,
+                            |visitor, ty| {
+                                visitor.resource_type(ty, &fragment.declarator.dimensions)
+                            },
                         )?;
                     }
                 }

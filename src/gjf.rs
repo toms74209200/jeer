@@ -780,6 +780,22 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/try-resource-comment-after-array-type/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/try-resource-comment-after-array-type/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/try-resource-comment-after-type/input.java"),
+                include_str!("../tests/fixtures/gjf/try-resource-comment-after-type/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/try-resource-long-array-type/input.java"),
+                include_str!("../tests/fixtures/gjf/try-resource-long-array-type/expected.java"),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/void-final-local-after-newline/input.java"),
                 include_str!("../tests/fixtures/gjf/void-final-local-after-newline/expected.java"),
             ),
@@ -7423,6 +7439,56 @@ mod tests {
             (
                 "class A { int x = switch (a) { default -> g()\n// c\n; }; }",
                 "class A {\n  int x =\n      switch (a) {\n        default -> g()\n        // c\n        ;\n      };\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
+    fn when_format_with_the_type_of_a_resource_or_a_variable_then_returns_it_at_its_level() {
+        let cases = [
+            (
+                "class A { void f() { try (B // e\nc = dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg)) { } } }",
+                "class A {\n  void f() {\n    try (B // e\n        c =\n        dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg)) {}\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try (B[] // e\nc = dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg)) { } } }",
+                "class A {\n  void f() {\n    try (B[] // e\n        c =\n        dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg)) {}\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try (B // e\nc[] = dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg)) { } } }",
+                "class A {\n  void f() {\n    try (B // e\n        c[] =\n        dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg)) {}\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { B // e\nc = dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg); } }",
+                "class A {\n  void f() {\n    B // e\n        c = dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg);\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { for (B // e\nc : dddddddddddddddddddddddddddddddddddddddd(ggggggggggggggggggggggggggggggggggggggggggggg)) { } } }",
+                "class A {\n  void f() {\n    for (B // e\n        c :\n            dddddddddddddddddddddddddddddddddddddddd(\n                ggggggggggggggggggggggggggggggggggggggggggggg)) {}\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try (BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c = d) { } } }",
+                "class A {\n  void f() {\n    try (BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n            []\n        c = d) {}\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try (BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC> c[] = d) { } } }",
+                "class A {\n  void f() {\n    try (BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<\n                CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>\n        c[] = d) {}\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[] c = d; } }",
+                "class A {\n  void f() {\n    BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB<CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC>[]\n        c = d;\n  }\n}\n",
             ),
         ];
         for (input, expected) in cases {
