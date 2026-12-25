@@ -207,11 +207,18 @@ type Varargs<'a> = Option<(&'a [Annotation], &'a Lexeme)>;
 
 pub(super) enum Typing<'a> {
     Inferred,
-    Written {
+    Split {
         ty: DeclaredType<'a>,
         varargs: Varargs<'a>,
     },
+    Whole(DeclaredType<'a>),
     Pattern(DeclaredTree<'a>),
+}
+
+#[derive(Clone, Copy)]
+enum Written<'a> {
+    Split(Varargs<'a>),
+    Whole,
 }
 
 pub(super) struct Declared<'a> {
@@ -250,8 +257,12 @@ impl<'a> Visitor<'a> {
                 .is_some_and(|name| &self.source[name.token.start..name.token.end] == "var");
             let (typed, trailing) = match declared.ty {
                 Typing::Inferred => (None, declared.dimensions),
-                Typing::Written { ty, varargs } => (Some((ty, varargs)), declared.dimensions),
-                Typing::Pattern(DeclaredTree::Kept(ty)) => (Some((ty, None)), declared.dimensions),
+                Typing::Split { ty, varargs } => {
+                    (Some((ty, Written::Split(varargs))), declared.dimensions)
+                }
+                Typing::Whole(ty) | Typing::Pattern(DeclaredTree::Kept(ty)) => {
+                    (Some((ty, Written::Whole)), declared.dimensions)
+                }
                 Typing::Pattern(DeclaredTree::Dropped(
                     head @ DeclaredHead::Type(Type {
                         base:
@@ -267,11 +278,11 @@ impl<'a> Visitor<'a> {
                         dimensions,
                     }),
                 )) if members.is_empty() && dimensions.is_empty() => (
-                    Some((DeclaredType::Selected(head), None)),
+                    Some((DeclaredType::Selected(head), Written::Whole)),
                     declared.dimensions,
                 ),
                 Typing::Pattern(DeclaredTree::Dropped(head)) if !named_var => (
-                    Some((DeclaredType::Selected(head), None)),
+                    Some((DeclaredType::Selected(head), Written::Whole)),
                     declared.dimensions,
                 ),
                 Typing::Pattern(DeclaredTree::Dropped(
@@ -304,8 +315,8 @@ impl<'a> Visitor<'a> {
             }
             match typed {
                 None => {}
-                Some((DeclaredType::Selected(DeclaredHead::Type(typed)), varargs)) => match typed {
-                    Type {
+                Some((
+                    DeclaredType::Selected(DeclaredHead::Type(Type {
                         base:
                             Base {
                                 annotations,
@@ -321,22 +332,14 @@ impl<'a> Visitor<'a> {
                                     }),
                             },
                         dimensions,
-                    } if annotations.is_empty()
-                        && (!named_var
-                            || arguments.is_none()
-                                && members.is_empty()
-                                && dimensions.is_empty()) =>
-                    {
-                        self.token(&lexeme.token, ZERO, None)?;
-                    }
-                    typed => {
-                        self.typed_base(&typed.base)?;
-                        self.builder.add(OPEN_PLUS_FOUR)?;
-                        self.typed_dimensions(&typed.dimensions)?;
-                        self.declared_varargs(varargs)?;
-                        self.builder.add(CLOSE)?;
-                    }
-                },
+                    })),
+                    _,
+                )) if annotations.is_empty()
+                    && (!named_var
+                        || arguments.is_none() && members.is_empty() && dimensions.is_empty()) =>
+                {
+                    self.token(&lexeme.token, ZERO, None)?;
+                }
                 Some((
                     DeclaredType::Selected(DeclaredHead::Tested {
                         ty:
@@ -362,13 +365,26 @@ impl<'a> Visitor<'a> {
                 )) if annotations.is_empty() && !named_var => {
                     self.token(&lexeme.token, ZERO, None)?;
                 }
+                Some((ty, Written::Whole) | (ty @ DeclaredType::Referenced { .. }, _)) => {
+                    self.typed_type_or_void(ty)?;
+                }
+                Some((
+                    DeclaredType::Selected(DeclaredHead::Type(typed)),
+                    Written::Split(varargs),
+                )) => {
+                    self.typed_base(&typed.base)?;
+                    self.builder.add(OPEN_PLUS_FOUR)?;
+                    self.typed_dimensions(&typed.dimensions)?;
+                    self.declared_varargs(varargs)?;
+                    self.builder.add(CLOSE)?;
+                }
                 Some((
                     DeclaredType::Selected(DeclaredHead::Tested {
                         ty: tested,
                         arguments,
                         rest,
                     }),
-                    varargs,
+                    Written::Split(varargs),
                 )) => {
                     self.typed_selected_type(Vec::new(), tested, arguments, &rest.selected)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
@@ -378,10 +394,7 @@ impl<'a> Visitor<'a> {
                     self.declared_varargs(varargs)?;
                     self.builder.add(CLOSE)?;
                 }
-                Some((referenced @ DeclaredType::Referenced { .. }, _)) => {
-                    self.typed_type_or_void(referenced)?;
-                }
-                Some((void @ DeclaredType::Void { .. }, varargs)) => {
+                Some((void @ DeclaredType::Void { .. }, Written::Split(varargs))) => {
                     self.typed_type_or_void(void)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.declared_varargs(varargs)?;
