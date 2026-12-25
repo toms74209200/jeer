@@ -19,7 +19,8 @@ git -C "$tree" apply --index --allow-empty "$staged" || {
 }
 root=$(git rev-parse --show-toplevel)
 [ -d "$root/out/tools" ] && mkdir -p "$tree/out" && cp -r "$root/out/tools" "$tree/out/tools"
-(cd "$tree" && CARGO_TARGET_DIR="$root/out/pre-commit-target" scripts/check-small.sh)
+# each run has a new tree, for which cargo never reuses incremental output
+(cd "$tree" && CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$root/out/pre-commit-target" scripts/check-small.sh)
 small=$?
 coverage=0
 if [ $small -eq 0 ] || [ -f "$tree/out/small.lcov" ]; then
