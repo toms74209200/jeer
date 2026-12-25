@@ -3923,6 +3923,62 @@ import a.B;"#,
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/reject-receiver-wrong-name/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-receiver-wrong-name/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-receiver-wrong-name-after-this/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-receiver-wrong-name-after-this/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-receiver-legacy-array/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-receiver-legacy-array/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-nested-receiver-varargs/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-nested-receiver-varargs/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-receiver-keyword-name/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-receiver-keyword-name/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-receiver-underscore-qualifier/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-receiver-underscore-qualifier/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-parameter-underscore/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-parameter-underscore/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-later-parameter-this/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-later-parameter-this/expected.error"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-record-component-this/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-record-component-this/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-qualified-this/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-qualified-this/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-catch-parameter-this/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-catch-parameter-this/expected.error"),
+            ),
+            (
                 include_str!(
                     "../tests/fixtures/gjf/reject-lambda-varargs-legacy-array-after-newline/input.java"
                 ),

@@ -3,8 +3,8 @@ use std::marker::PhantomData;
 use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
-    Accept, Alt, Any, COMMA, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, OneOf,
-    Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
+    Accept, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message,
+    Name, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{
@@ -198,7 +198,7 @@ pub(crate) enum Parameter {
         modifiers: Modifiers,
         ty: TypeOrVoid,
         rest: TypeRest,
-        qualifier: Option<(Lexeme, Lexeme)>,
+        qualifier: Vec<(Lexeme, Lexeme)>,
         this: Lexeme,
     },
 }
@@ -221,6 +221,8 @@ enum Shape {
     Formals,
     Compact,
 }
+
+const THIS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::This)]);
 
 const THROWS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Throws)]);
 
@@ -599,7 +601,7 @@ impl Grammar for FormalParametersGrammar {
         let (parameters, after) = match kind_at(after, 0) {
             TokenKind::Punct(Punct::RParen) => (None, after),
             _ => {
-                let ((first, ellipsis), after) = ParameterGrammar.run(after)?;
+                let ((first, ellipsis), after) = ParameterGrammar(FirstName).run(after)?;
                 let (rest, after) = parameters(ellipsis, Vec::new(), after)?;
                 (Some((first, rest)), after)
             }
@@ -639,7 +641,11 @@ fn parameters(
         )
         .run(input),
         (TokenKind::Punct(Punct::Comma), None) => {
-            let ((comma, (parameter, ellipsis)), rest) = Seq(COMMA, ParameterGrammar).run(input)?;
+            let later = ParameterGrammar(Map(
+                VariableName(Message::ExpectedCommaParenOrBracket),
+                Identified::Variable,
+            ));
+            let ((comma, (parameter, ellipsis)), rest) = Seq(COMMA, later).run(input)?;
             read.push((comma, parameter));
             parameters(ellipsis, read, rest)
         }
@@ -648,9 +654,61 @@ fn parameters(
 }
 
 #[derive(Clone, Copy)]
-struct ParameterGrammar;
+pub(super) struct VariableName(pub(super) Message);
 
-impl Grammar for ParameterGrammar {
+impl Grammar for VariableName {
+    type Output = Lexeme;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
+        let ((name, fields), rest) = Seq(Name, Many(Seq(DOT, Name))).run(input)?;
+        match fields.as_slice() {
+            [] => Ok((name, rest)),
+            [_, ..] => Fail(self.0, Rule::PreviousEnd, PhantomData).run(rest),
+        }
+    }
+}
+
+enum Identified {
+    Variable(Lexeme),
+    Receiver {
+        qualifier: Vec<(Lexeme, Lexeme)>,
+        this: Lexeme,
+    },
+    Field,
+}
+
+#[derive(Clone, Copy)]
+struct FirstName;
+
+impl Grammar for FirstName {
+    type Output = Identified;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Identified> {
+        let name = Alt(THIS, Name);
+        let ((first, fields), rest) = Seq(name, Many(Seq(DOT, name))).run(input)?;
+        let (qualifier, last) = fields.into_iter().fold(
+            (Vec::new(), first),
+            |(mut qualifier, name), (dot, field)| {
+                qualifier.push((name, dot));
+                (qualifier, field)
+            },
+        );
+        let named = match (last.token.kind, qualifier.as_slice()) {
+            (TokenKind::Keyword(Keyword::This), _) => Identified::Receiver {
+                qualifier,
+                this: last,
+            },
+            (_, []) => Identified::Variable(last),
+            (_, [_, ..]) => Identified::Field,
+        };
+        Ok((named, rest))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ParameterGrammar<N>(N);
+
+impl<N: Grammar<Output = Identified, Failure = Failure>> Grammar for ParameterGrammar<N> {
     type Output = (Parameter, Option<Lexeme>);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Parameter, Option<Lexeme>)> {
@@ -680,76 +738,9 @@ impl Grammar for ParameterGrammar {
             ),
             after,
         ) = ParameterTypeGrammar.run(after)?;
-        match (
-            kind_at(after, 0),
-            kind_at(after, 1),
-            kind_at(after, 2),
-            ellipsis,
-        ) {
-            (TokenKind::Keyword(Keyword::This), _, _, Some(_)) => {
-                let (_, rest) = Any.run(after)?;
-                Fail(Message::VarargsReceiver, Rule::Current, PhantomData).run(rest)
-            }
-            (
-                TokenKind::Identifier,
-                TokenKind::Punct(Punct::Dot),
-                TokenKind::Keyword(Keyword::This),
-                Some(_),
-            ) => {
-                let (_, rest) = Seq(Any, Seq(Any, Any)).run(after)?;
-                Fail(Message::VarargsReceiver, Rule::Current, PhantomData).run(rest)
-            }
-            (TokenKind::Keyword(Keyword::This), _, _, None) => {
-                let (this, rest) = Any.run(after)?;
-                Ok((
-                    (
-                        Parameter::Receiver {
-                            modifiers,
-                            ty,
-                            rest: type_rest,
-                            qualifier: None,
-                            this,
-                        },
-                        None,
-                    ),
-                    rest,
-                ))
-            }
-            (
-                TokenKind::Identifier,
-                TokenKind::Punct(Punct::Dot),
-                TokenKind::Keyword(Keyword::This),
-                None,
-            ) => {
-                let ((name, (dot, this)), rest) = Seq(Any, Seq(Any, Any)).run(after)?;
-                Ok((
-                    (
-                        Parameter::Receiver {
-                            modifiers,
-                            ty,
-                            rest: type_rest,
-                            qualifier: Some((name, dot)),
-                            this,
-                        },
-                        None,
-                    ),
-                    rest,
-                ))
-            }
-            (_, _, _, _) => {
-                let (name, after) = match kind_at(after, 0) {
-                    TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => {
-                        Any.run(after)?
-                    }
-                    _ => {
-                        return Fail(
-                            Message::Expected(Accept::Identifier),
-                            Rule::PreviousEnd,
-                            PhantomData,
-                        )
-                        .run(after);
-                    }
-                };
+        let (named, after) = self.0.run(after)?;
+        match (named, ellipsis, kind_at(after, 0)) {
+            (Identified::Variable(name), _, _) => {
                 let (dimensions, rest) = DIMENSIONS.run(after)?;
                 Ok((
                     (
@@ -766,6 +757,30 @@ impl Grammar for ParameterGrammar {
                     ),
                     rest,
                 ))
+            }
+            (Identified::Receiver { .. } | Identified::Field, Some(_), _) => {
+                Fail(Message::VarargsReceiver, Rule::Current, PhantomData).run(after)
+            }
+            (
+                Identified::Receiver { .. } | Identified::Field,
+                None,
+                TokenKind::Punct(Punct::LBracket),
+            ) => Fail(Message::ArrayReceiver, Rule::Current, PhantomData).run(after),
+            (Identified::Receiver { qualifier, this }, None, _) => Ok((
+                (
+                    Parameter::Receiver {
+                        modifiers,
+                        ty,
+                        rest: type_rest,
+                        qualifier,
+                        this,
+                    },
+                    None,
+                ),
+                after,
+            )),
+            (Identified::Field, None, _) => {
+                Fail(Message::WrongReceiver, Rule::Current, PhantomData).run(after)
             }
         }
     }
@@ -1310,8 +1325,8 @@ impl From<LocalDeclarators> for Vec<Piece> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ParameterGrammar, VarargsAnnotations};
-    use crate::parser::grammar::{Grammar, Input};
+    use super::{FirstName, ParameterGrammar, VarargsAnnotations};
+    use crate::parser::grammar::{Grammar, Input, Lexeme};
     use crate::parser::literals::Overflow;
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
@@ -1797,6 +1812,170 @@ mod tests {
     }
 
     #[test]
+    fn when_parse_with_a_name_javac_refuses_for_a_parameter_then_returns_javac_s_error() {
+        let cases = [
+            (
+                "class A { void f(A... this) {} }",
+                (26, "varargs notation not allowed on receiver parameter"),
+            ),
+            (
+                "class A { void f(A... b.C) {} }",
+                (25, "varargs notation not allowed on receiver parameter"),
+            ),
+            (
+                "class A { void f(A... b.C[]) {} }",
+                (25, "varargs notation not allowed on receiver parameter"),
+            ),
+            (
+                "class A { void f(A this[]) {} }",
+                (
+                    23,
+                    "legacy array notation not allowed on receiver parameter",
+                ),
+            ),
+            (
+                "class A { void f(A b.C[]) {} }",
+                (
+                    22,
+                    "legacy array notation not allowed on receiver parameter",
+                ),
+            ),
+            (
+                "class A { void f(A b.C) {} }",
+                (22, "wrong receiver parameter name"),
+            ),
+            (
+                "class A { void f(A this.b) {} }",
+                (25, "wrong receiver parameter name"),
+            ),
+            (
+                "class A { void f(A _) {} }",
+                (19, "underscore not allowed here"),
+            ),
+            (
+                "class A { void f(A _.this) {} }",
+                (19, "underscore not allowed here"),
+            ),
+            (
+                "class A { void f(A b._) {} }",
+                (21, "underscore not allowed here"),
+            ),
+            (
+                "class A { void f(A b.int) {} }",
+                (21, "<identifier> expected"),
+            ),
+            (
+                "class A { void f(A b.enum) {} }",
+                (
+                    21,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                ),
+            ),
+            (
+                "class A { void f(int a, A this) {} }",
+                (
+                    26,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                ),
+            ),
+            (
+                "class A { void f(int a, A b.this) {} }",
+                (
+                    28,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                ),
+            ),
+            (
+                "class A { void f(int a, A... this) {} }",
+                (
+                    29,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                ),
+            ),
+            (
+                "class A { void f(int a, A this[]) {} }",
+                (
+                    26,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                ),
+            ),
+            (
+                "class A { void f(int a, A _) {} }",
+                (26, "underscore not allowed here"),
+            ),
+            (
+                "class A { void f(int a, A b.C []) {} }",
+                (29, "',', ')', or '[' expected"),
+            ),
+            (
+                "class A { void f(int a, A assert.c) {} }",
+                (
+                    26,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                ),
+            ),
+        ];
+        for (source, (offset, message)) in cases {
+            let result = crate::parser::parse(source).map(|_| source);
+
+            assert_eq!(
+                result,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_first_parameter_with_each_name_then_returns_a_variable_or_a_receiver_with_its_qualifier()
+     {
+        let cases = [
+            ("A a", ("variable", vec![], "a")),
+            ("A... a", ("variable", vec![], "a")),
+            ("A a[]", ("variable", vec![], "a")),
+            ("A this", ("receiver", vec![], "this")),
+            ("A b.this", ("receiver", vec!["b", "."], "this")),
+            ("A b.C.this", ("receiver", vec!["b", ".", "C", "."], "this")),
+            (
+                "A this.b.this",
+                ("receiver", vec!["this", ".", "b", "."], "this"),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                severed: None,
+                overflow: Overflow::Failing,
+            };
+
+            let Ok(((parameter, _), _)) = ParameterGrammar(FirstName).run(input) else {
+                panic!("the parameter reads: {source}");
+            };
+
+            let text = |lexeme: Lexeme| &source[lexeme.token.start..lexeme.token.end];
+            let read = match parameter {
+                super::Parameter::Formal { name, .. } => ("variable", vec![], text(name)),
+                super::Parameter::Receiver {
+                    qualifier, this, ..
+                } => (
+                    "receiver",
+                    qualifier
+                        .into_iter()
+                        .flat_map(|(name, dot)| [text(name), text(dot)])
+                        .collect(),
+                    text(this),
+                ),
+            };
+            assert_eq!(read, expected, "{source}");
+        }
+    }
+
+    #[test]
     fn when_parameter_with_pushed_back_annotations_then_returns_javac_s_varargs_annotations() {
         let cases = [
             (
@@ -1842,7 +2021,7 @@ mod tests {
             };
 
             let Ok(((super::Parameter::Formal { annotations, .. }, _), _)) =
-                ParameterGrammar.run(input)
+                ParameterGrammar(FirstName).run(input)
             else {
                 panic!("the parameter reads as a formal parameter: {source}");
             };

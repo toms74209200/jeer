@@ -2,9 +2,10 @@ use super::blocks::{
     Block, BlockGrammar, Embedded, EmbeddedStatement, ForInit, ForInitGrammar, ForStart, ForUpdate,
     ForUpdateGrammar, LAX_IDENTIFIER, LocalVariable, Resource, ResourceGrammar,
 };
+use super::declarations::VariableName;
 use super::grammar::{
-    Accept, Ahead, Alt, Any, Cut, Failure, Grammar, IDENTIFIER, Input, Is, Lexeme, Many, Map,
-    Message, Name, Not, OneOf, Opt, Peek, Proposition, PushBack, Ran, Reason, Rule, SEMICOLON, Seq,
+    Accept, Ahead, Alt, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Name,
+    Not, OneOf, Opt, Peek, Proposition, PushBack, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::modifiers::{Modifiers, PatternModifiersGrammar};
 use super::names::BracketsTail;
@@ -241,7 +242,7 @@ impl Grammar for CatchClause {
         let ((name, (dimensions, ((), (close, body)))), remaining) = Cut(Seq(
             Alt(
                 OneOf(&[TokenKind::Keyword(Keyword::Underscore)]),
-                IDENTIFIER,
+                VariableName(Message::Expected(Accept::RightParen)),
             ),
             Seq(
                 DIMENSIONS,
@@ -585,7 +586,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_control_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 37] = [
+        let cases: [Case; 43] = [
             (
                 "{ if (a) b(); else c(); }",
                 Ok(
@@ -684,6 +685,33 @@ mod tests {
             (
                 "{ try {} catch (E e @A) {} }",
                 Err((20, "illegal start of type")),
+            ),
+            (
+                "{ try {} catch (E this) {} }",
+                Err((
+                    18,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "{ try {} catch (E b.this) {} }",
+                Err((
+                    20,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            ("{ try {} catch (E b.C[]) {} }", Err((21, "')' expected"))),
+            ("{ try {} catch (E _.b) {} }", Err((19, "')' expected"))),
+            (
+                "{ try {} catch (E assert) {} }",
+                Err((
+                    18,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "{ try {} catch (E b._) {} }",
+                Err((20, "underscore not allowed here")),
             ),
             ("{ case 1: }", Err((2, "orphaned case"))),
             ("{ default: }", Err((2, "orphaned default"))),

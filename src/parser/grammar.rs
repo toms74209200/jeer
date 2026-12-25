@@ -132,6 +132,8 @@ pub(super) enum Message {
     RecordComponentModifiers,
     UnnamedMember,
     VarargsReceiver,
+    ArrayReceiver,
+    WrongReceiver,
     InitializerInInterface,
     InstanceInitializerInRecord,
     RecordInstanceField,
@@ -361,6 +363,10 @@ impl Scan<'_> {
             (Some(_), Message::VarargsReceiver) => {
                 "varargs notation not allowed on receiver parameter".to_owned()
             }
+            (Some(_), Message::ArrayReceiver) => {
+                "legacy array notation not allowed on receiver parameter".to_owned()
+            }
+            (Some(_), Message::WrongReceiver) => "wrong receiver parameter name".to_owned(),
             (Some(_), Message::InvalidCompactConstructor(record)) => format!(
                 "invalid compact constructor in record {} (...)",
                 &self.scanned.source[record.token.start..record.token.end]

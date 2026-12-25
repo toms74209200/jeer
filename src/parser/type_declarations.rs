@@ -1,4 +1,6 @@
-use super::declarations::{Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations};
+use super::declarations::{
+    Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations, VariableName,
+};
 use std::marker::PhantomData;
 
 use super::grammar::{
@@ -819,20 +821,7 @@ impl Grammar for ComponentGrammar {
             ),
             after,
         ) = ParameterTypeGrammar.run(after)?;
-        let (name, rest) = match after
-            .current()
-            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
-        {
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => Any.run(after)?,
-            _ => {
-                return Fail(
-                    Message::Expected(Accept::Identifier),
-                    Rule::PreviousEnd,
-                    PhantomData,
-                )
-                .run(after);
-            }
-        };
+        let (name, rest) = VariableName(Message::ExpectedCommaParenOrBracket).run(after)?;
         Ok((
             Component {
                 modifiers,
@@ -1138,7 +1127,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 69] = [
+        let cases: [Case; 77] = [
             (
                 "class A {}",
                 Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
@@ -1392,6 +1381,47 @@ mod tests {
                 Err((16, "reached end of file while parsing")),
             ),
             ("class {}", Err((5, "<identifier> expected"))),
+            (
+                "record R(A this) {}",
+                Err((
+                    11,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "record R(A b.this) {}",
+                Err((
+                    13,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "record R(A... this) {}",
+                Err((
+                    14,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "record R(A b.C[]) {}",
+                Err((14, "',', ')', or '[' expected")),
+            ),
+            ("record R(A _) {}", Err((11, "underscore not allowed here"))),
+            ("record R(A b.int) {}", Err((13, "<identifier> expected"))),
+            (
+                "record R(int a, A this) {}",
+                Err((
+                    18,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "record R(A assert) {}",
+                Err((
+                    11,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
             ("class A", Err((7, "reached end of file while parsing"))),
             (
                 "new A() {};",
