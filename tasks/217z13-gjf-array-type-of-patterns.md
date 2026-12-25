@@ -35,6 +35,8 @@ Measured on master 24a4ce57 with generated sources: `instanceof`, `case` of stat
 | `B[]`, `B<C>[]` or a name of 66 characters with `[]` that fits | agrees |
 | a single `catch` type, a parameter of a lambda or a method, a record component, the variable of an enhanced `for` | agrees |
 
+javac refuses a generic array type without a modifier after `case`, also in a record pattern there (`case Map<K, V>[] c`), so the sources of those have `final` or an annotation.
+
 A union with an array type parses but does not compile, so only the patterns matter for real code. The oracle crashes on a union whose name has dimensions of its own (`catch (Q | B c[])`), which jeer formats; that is not part of this task.
 
 ## Done when
