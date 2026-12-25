@@ -1,0 +1,2 @@
+record A(
+    A this) {}

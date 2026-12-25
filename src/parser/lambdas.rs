@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar};
-use super::declarations::{VarargsAnnotations, VarargsGrammar};
+use super::declarations::{VarargsAnnotations, VarargsGrammar, VariableName};
 use super::grammar::{
     AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Lexeme, Many,
     Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Pushing, Ran, Reason,
@@ -239,12 +239,13 @@ impl Grammar for ParameterName {
     type Output = Option<Lexeme>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
+        let name = VariableName(Message::ExpectedCommaParenOrBracket);
         match self.0 {
-            Requirement::Required => Alt(Map(UNDERSCORE, Some), Map(Name, Some)).run(input),
+            Requirement::Required => Alt(Map(UNDERSCORE, Some), Map(name, Some)).run(input),
             Requirement::Optional => Alt(
                 Map(UNDERSCORE, Some),
                 Alt(
-                    Map(Seq(Peek(LAX), Cut(Name)), |((), name)| Some(name)),
+                    Map(Seq(Peek(LAX), Cut(name)), |((), name)| Some(name)),
                     Map(Here, |_| None),
                 ),
             )
@@ -654,7 +655,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 59] = [
+        let cases: [Case; 67] = [
             (
                 "x -> switch (a) { default -> 1; }.g()",
                 Ok(
@@ -777,6 +778,38 @@ mod tests {
                 "(int... a, int b) -> a",
                 Err((8, "varargs parameter must be the last parameter")),
             ),
+            (
+                "(A b.this) -> 1",
+                Err((
+                    5,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            ("(A b.C[]) -> 1", Err((6, "',', ')', or '[' expected"))),
+            (
+                "(final A this) -> 1",
+                Err((
+                    9,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "(A enum.b) -> 1",
+                Err((
+                    3,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            ("(A _.b) -> 1", Err((4, "',', ')', or '[' expected"))),
+            (
+                "(A... this) -> 1",
+                Err((
+                    6,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            ("(A... b.C[]) -> 1", Err((9, "',', ')', or '[' expected"))),
+            ("(A b.int) -> 1", Err((5, "<identifier> expected"))),
             ("(B...) -> 1", Err((5, "<identifier> expected"))),
             (
                 "(int... a[]) -> 1",
