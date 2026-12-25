@@ -1328,11 +1328,8 @@ impl<'a> Visitor<'a> {
         if !annotations.is_empty() {
             self.builder.add(FILL_SPACE)?;
         }
-        let (varargs, name) = match formal.named {
-            Named::Name { varargs, name, .. } => (varargs, name),
-            Named::Receiver(_, this) => (None, this),
-        };
-        let varargs = match (ty, formal.named) {
+        let (Named::Name { name, .. } | Named::Receiver(_, name)) = formal.named;
+        match (ty, formal.named) {
             (
                 DeclaredType::Selected(
                     DeclaredHead::Type(Type {
@@ -1375,38 +1372,39 @@ impl<'a> Visitor<'a> {
                 _,
             ) if &self.source[name.token.start..name.token.end] != "var" => {
                 self.token(&var.token, ZERO, None)?;
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                None
             }
-            (DeclaredType::Selected(DeclaredHead::Type(ty)), _) => {
-                self.typed_base(&ty.base)?;
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                self.typed_dimensions(&ty.dimensions)?;
-                varargs
-            }
-            (ty, _) => {
-                self.typed_type_or_void(ty)?;
-                self.builder.add(OPEN_PLUS_FOUR)?;
-                varargs
-            }
-        };
-        if let Some((annotations, ellipsis)) = varargs {
-            match annotations.is_empty() {
-                true => self.builder.add(FILL)?,
-                false => {
-                    self.builder.add(FILL_SPACE)?;
-                    for (index, annotation) in annotations.iter().enumerate() {
-                        if index > 0 {
+            (ty, Named::Receiver(..)) => self.typed_type_or_void(ty)?,
+            (ty, Named::Name { varargs, .. }) => {
+                match ty {
+                    DeclaredType::Selected(DeclaredHead::Type(ty)) => {
+                        self.typed_base(&ty.base)?;
+                        self.builder.add(OPEN_PLUS_FOUR)?;
+                        self.typed_dimensions(&ty.dimensions)?;
+                    }
+                    ty => {
+                        self.typed_type_or_void(ty)?;
+                        self.builder.add(OPEN_PLUS_FOUR)?;
+                    }
+                }
+                if let Some((annotations, ellipsis)) = varargs {
+                    match annotations.is_empty() {
+                        true => self.builder.add(FILL)?,
+                        false => {
+                            self.builder.add(FILL_SPACE)?;
+                            for (index, annotation) in annotations.iter().enumerate() {
+                                if index > 0 {
+                                    self.builder.add(FILL_SPACE)?;
+                                }
+                                self.typed_annotation(annotation, AnnotationKind::Type)?;
+                            }
                             self.builder.add(FILL_SPACE)?;
                         }
-                        self.typed_annotation(annotation, AnnotationKind::Type)?;
                     }
-                    self.builder.add(FILL_SPACE)?;
+                    self.token(&ellipsis.token, ZERO, None)?;
                 }
+                self.builder.add(CLOSE)?;
             }
-            self.token(&ellipsis.token, ZERO, None)?;
         }
-        self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
         self.builder.add(Op::Break {
             mode: BreakMode::Fill,
@@ -1427,14 +1425,12 @@ impl<'a> Visitor<'a> {
                 self.typed_dimensions(dimensions)?;
             }
             Named::Receiver(qualifier, this) => {
-                self.builder.add(Op::Sync(
-                    qualifier.map_or(this, |(name, _)| name).token.start,
-                ))?;
-                if let Some((name, dot)) = qualifier {
-                    self.token(&name.token, ZERO, None)?;
-                    self.token(&dot.token, ZERO, None)?;
-                }
-                self.token(&this.token, ZERO, None)?;
+                let (name, field) = match qualifier {
+                    Some((name, dot)) => (&name.token, Some((dot, this))),
+                    None => (&this.token, None),
+                };
+                self.builder.add(Op::Sync(name.start))?;
+                self.typed_names(name, field.into_iter())?;
             }
         }
         self.builder.add(CLOSE)?;
