@@ -9,8 +9,10 @@ use super::grammar::{
 };
 use super::literals::{Constant, Literal, Negated};
 use super::names::TypedStart;
-use super::operators::{Assigned, Assignment, Expression, Mode, Unary};
-use super::switch::{Switch, SwitchGrammar, Switching};
+use super::operators::{
+    Assigned, Assignment, Expression, FIX, Mode, Operand, POSTFIX, SWITCH_EXPRESSION, Unary,
+};
+use super::switch::Switch;
 use super::types::{
     ANNOTATIONS, ArgumentType, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments,
 };
@@ -618,41 +620,46 @@ const THIS_OR_SUPER: OneOf = OneOf(&[
 ]);
 
 #[derive(Clone, Copy)]
-pub(super) struct InvocationGrammar;
+pub(super) struct InvocationGrammar(pub(super) Mode);
 
 impl Grammar for InvocationGrammar {
-    type Output = Head;
+    type Output = Operand;
     type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Head, Miss> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
         let (arguments, after) = EXPRESSION_ARGUMENTS.run(input)?;
         match after.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Keyword(Keyword::Switch)) => {
-                let (switch, rest) = SwitchGrammar(Switching::Expression).run(after)?;
-                Ok((Head::Switch(Box::new(switch)), rest))
+                SWITCH_EXPRESSION.run(after).map_err(Miss::from)
             }
-            _ => Cut(Map(
-                Seq(
-                    Alt(
-                        THIS_OR_SUPER,
+            _ => {
+                let (((keyword, call), (rest, postfixes)), after) = Cut(Seq(
+                    Seq(
                         Alt(
-                            AnnotatedAfterArguments,
-                            Fail(
-                                Message::IllegalStartOfExpression,
-                                Rule::Current,
-                                PhantomData,
+                            THIS_OR_SUPER,
+                            Alt(
+                                AnnotatedAfterArguments,
+                                Fail(
+                                    Message::IllegalStartOfExpression,
+                                    Rule::Current,
+                                    PhantomData,
+                                ),
                             ),
                         ),
+                        ARGUMENTS,
                     ),
-                    ARGUMENTS,
-                ),
-                |(keyword, call)| Head::Invocation {
-                    arguments: arguments.clone(),
+                    Seq(Many(RestSelector(self.0)), Many(POSTFIX)),
+                ))
+                .run(after)?;
+                let head = Head::Invocation {
+                    arguments,
                     keyword,
                     call,
-                },
-            ))
-            .run(after)
-            .map_err(Miss::from),
+                };
+                Ok((
+                    FIX((Operand::Headed(Box::new(head), rest), postfixes)),
+                    after,
+                ))
+            }
         }
     }
 }
@@ -675,10 +682,7 @@ impl Grammar for HeadGrammar {
                     Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
                         Head::Super(keyword, suffix)
                     }),
-                    Alt(
-                        Map(CREATOR, |creator| Head::Created(Box::new(creator))),
-                        InvocationGrammar,
-                    ),
+                    Map(CREATOR, |creator| Head::Created(Box::new(creator))),
                 ),
             ),
         )

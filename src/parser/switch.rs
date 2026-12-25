@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn when_block_with_a_switch_or_a_yield_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 26] = [
+        let cases: [Case; 36] = [
             (
                 "{ switch (x) { case 1: a(); b(); case 2: default: c(); } }",
                 Ok(
@@ -436,9 +436,50 @@ mod tests {
             ),
             (
                 "{ x = switch (y) { default -> 1; }.f(); }",
-                Ok(
-                    "(Block (ExpressionStmt (Assignment (Name) (MethodCall (SwitchExpr (Name) (SwitchBlock (SwitchRule (SwitchLabel) (ExpressionStmt (Literal))))) (Arguments)))))",
-                ),
+                Err((34, "';' expected")),
+            ),
+            (
+                "{ for (switch (a) { default -> f(); }.g(); ; ) {} }",
+                Err((7, "not a statement")),
+            ),
+            (
+                "{ for (; ; switch (a) { default -> f(); }.g()) {} }",
+                Err((11, "not a statement")),
+            ),
+            (
+                "{ for (f(), switch (a) { default -> f(); }.g(); ; ) {} }",
+                Err((12, "not a statement")),
+            ),
+            (
+                "{ for (; ; switch (a) { default -> f(); }++) {} }",
+                Err((11, "not a statement")),
+            ),
+            (
+                "{ x = (A) switch (a) { default -> 1; }++; }",
+                Err((38, "';' expected")),
+            ),
+            (
+                "{ x = b ? switch (a) { default -> 1; }.g() : c; }",
+                Err((38, ": expected")),
+            ),
+            (
+                "{ f(switch (a) { default -> 1; }.g()); }",
+                Err((32, "')' or ',' expected")),
+            ),
+            (
+                "{ x = <T>switch (a) { default -> 1; }.g(); }",
+                Err((37, "';' expected")),
+            ),
+            (
+                "{ try (switch (a) { default -> 1; }.g()) {} }",
+                Err((
+                    7,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ x = switch (a) { default -> { yield switch (a) { default -> 1; }.g(); } }; }",
+                Err((66, "';' expected")),
             ),
             ("{ yield ++x; }", Ok("(Block (YieldStmt (Unary (Name))))")),
             ("{ yield -1; }", Ok("(Block (YieldStmt (Unary (Literal))))")),

@@ -4,7 +4,7 @@ use super::grammar::{
 };
 use super::lambdas::LambdaTerm;
 use super::modifiers::annotation_end;
-use super::operators::{Assigned, Assignment, Mode, Operand, Unary};
+use super::operators::{Assigned, Assignment, FIX, Mode, Operand, POSTFIX, Unary};
 use super::selectors::{Rest, RestSelector};
 use super::types::{ArgumentType, UNRESTRICTED_SELECTED_TYPE_OR_VOID, Unrestricted};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -292,14 +292,19 @@ impl Grammar for Parenthesis {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
         let lambda = |term: LambdaTerm, input: Input<'a>| {
-            Map(term, |(lambda, rest)| Operand::Lambda(lambda, rest)).run(input)
+            Map(Seq(term, Many(POSTFIX)), |((lambda, rest), postfixes)| {
+                FIX((Operand::Lambda(lambda, rest), postfixes))
+            })
+            .run(input)
         };
         let (parens, _) = Analyzed(self.0).run(input)?;
         match parens {
             Parens::Cast => CastTerm(self.0).run(input),
             Parens::ExplicitLambda(explicitly) => lambda(explicitly.into(), input),
             Parens::ImplicitLambda(implicitly) => lambda(implicitly.into(), input),
-            Parens::Parenthesized => ParenthesizedTerm(self.0).run(input),
+            Parens::Parenthesized => {
+                Map(Seq(ParenthesizedTerm(self.0), Many(POSTFIX)), FIX).run(input)
+            }
         }
         .map_err(|failure| {
             Miss::Failed(Failure {
