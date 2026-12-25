@@ -1,0 +1,2 @@
+@Names({FIRST_NAME_OF_THIRTY_CHARACTERS, SECOND_NAME_OF_THIRTY_CHARACTERS /* last= */ ,})
+class Sums {}

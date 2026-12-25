@@ -86,6 +86,22 @@ impl<'s> Input<'s> {
         let first = self.tokens.get(from).unwrap_or(&self.eof);
         (first, &self.tokens[(from + 1).min(to)..to])
     }
+
+    pub fn covering(&self, position: usize) -> Option<&Token<'s>> {
+        let (started, later) = self.tokens.split_at(
+            self.tokens
+                .partition_point(|token| token.tok.position <= position),
+        );
+        started
+            .last()
+            .filter(|token| {
+                let (_, last) = token.last();
+                last.position + last.text.len() > position
+            })
+            .or(later
+                .first()
+                .filter(|token| token.first().1.position <= position))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -510,6 +526,45 @@ mod tests {
                 .map(|piece| piece.tok.text)
                 .collect();
             assert_eq!(pieces, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_covering_with_a_position_then_returns_the_token_whose_text_or_comments_are_there() {
+        let cases = [
+            ("a comma at the position", "{1,}", 2, Some(",")),
+            ("a comment after the element", "{1 /* c */ ,}", 2, Some("1")),
+            ("a comment of the comma", "{1/* x= */ ,}", 2, Some(",")),
+            ("a space before the comma", "{1 ,}", 2, None),
+            (
+                "a space before the comment of the comma",
+                "{1 /* x= */ ,}",
+                2,
+                None,
+            ),
+            (
+                "a newline before the comment of the comma",
+                "{1\n/* c */ ,}",
+                2,
+                None,
+            ),
+            (
+                "a space after the comment of the element",
+                "{1 /* c */ ,}",
+                10,
+                None,
+            ),
+            ("a position after the last token", "{1,}", 4, None),
+        ];
+        for (name, source, position, expected) in cases {
+            let tokens = lexer::scan(source)
+                .map(|lexed| lexed.tokens)
+                .unwrap_or_default();
+            let input = build(source, &tokens);
+
+            let covering = input.covering(position).map(|token| token.tok.text);
+
+            assert_eq!(covering, expected, "{name}");
         }
     }
 
