@@ -40,6 +40,7 @@ impl<'a> Visitor<'a> {
         (new, base): (&'a Lexeme, &'a Base<CreatorArguments>),
         dimensions: (&'a Dimension, &'a [Dimension]),
         initializer: &'a ArrayInitializer,
+        parent: Parent,
     ) -> Result<(), Unformatted> {
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.token(&new.token, ZERO, None)?;
@@ -50,7 +51,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
         self.builder.add(SPACE)?;
-        self.typed_array_initializer(initializer, Parent::Other)
+        self.typed_array_initializer(initializer, parent)
     }
 
     pub(super) fn typed_sized_array(

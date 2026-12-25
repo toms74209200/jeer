@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declared::{DeclaredHead, DeclaredType};
-use super::expressions::{self, Link, lambda_start, operand_start};
+use super::expressions::{self, Link, Parent, lambda_start, operand_start};
 use super::selectors::{Base, Leader, Named, Qualifying};
 use super::types::{ClassArguments, Parameters};
 use super::types::{annotated_start, base_start};
@@ -594,7 +594,12 @@ impl<'a> Visitor<'a> {
                     first,
                     more,
                     initializer,
-                } => self.typed_initialized_array((&creator.new, base), (first, more), initializer),
+                } => self.typed_initialized_array(
+                    (&creator.new, base),
+                    (first, more),
+                    initializer,
+                    Parent::Other,
+                ),
                 Created::Sized {
                     base,
                     first,

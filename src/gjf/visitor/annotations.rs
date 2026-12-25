@@ -1,11 +1,8 @@
 use super::super::builder::{Op, Unformatted};
-use super::expressions::{Arrayed, Braced, Parent, Spread};
+use super::expressions::{Arrayed, Braced, Creation, Parent, Spread, creation};
 use super::{BREAK, CLOSE, FORCED, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
-use crate::parser::creators::Created;
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::{Annotation, Argued, Argument, Arguments, ElementValue, Elements};
-use crate::parser::operators::{Conditioned, Operand, Operation};
-use crate::parser::selectors::Head;
 
 enum Valued {
     NewArray,
@@ -15,18 +12,9 @@ enum Valued {
 fn valued(value: &ElementValue) -> Valued {
     match value {
         ElementValue::Array { .. } => Valued::NewArray,
-        ElementValue::Expression(expression) => match expression.as_ref() {
-            Conditioned {
-                condition: Operation::Operand(Operand::Headed(head, rest)),
-                branches: None,
-            } if rest.is_empty() => match head.as_ref() {
-                Head::Created(creator) => match creator.created {
-                    Created::Initialized { .. } | Created::Sized { .. } => Valued::NewArray,
-                    Created::Class(_) => Valued::Other,
-                },
-                _ => Valued::Other,
-            },
-            _ => Valued::Other,
+        ElementValue::Expression(expression) => match creation(expression) {
+            Creation::Initialized { .. } | Creation::Sized => Valued::NewArray,
+            Creation::Other => Valued::Other,
         },
         ElementValue::Annotation(_) => Valued::Other,
     }
@@ -181,7 +169,15 @@ impl<'a> Visitor<'a> {
                 };
                 self.array_layout(braced, parent)
             }
-            ElementValue::Expression(expression) => self.typed_conditioned(expression),
+            ElementValue::Expression(expression) => match creation(expression) {
+                Creation::Initialized {
+                    new,
+                    base,
+                    dimensions,
+                    initializer,
+                } => self.typed_initialized_array((new, base), dimensions, initializer, parent),
+                Creation::Sized | Creation::Other => self.typed_conditioned(expression),
+            },
         }
     }
 }

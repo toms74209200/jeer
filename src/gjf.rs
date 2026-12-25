@@ -351,6 +351,30 @@ mod tests {
         let cases = [
             (
                 include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-array-creation-value-rows/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-array-creation-value-rows/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-named-array-creation-value-rows/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-named-array-creation-value-rows/expected.java"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-array-creation-enclosed-values/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-annotation-array-creation-enclosed-values/expected.java"
+                ),
+            ),
+            (
+                include_str!(
                     "../tests/fixtures/gjf/comment-block-lines-before-block-lambda/input.java"
                 ),
                 include_str!(

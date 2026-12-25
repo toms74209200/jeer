@@ -20,6 +20,7 @@ use crate::parser::selectors::{
     self, Dotted, End, Head as Started, Qualident, Qualified, Rest, Select, SuperSuffix,
 };
 use crate::parser::syntax::NodeKind;
+use crate::parser::types::{Base, CreatorArguments, Dimension};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Literal {
@@ -63,6 +64,17 @@ pub(super) enum Spread<'a> {
         rest: Vec<(&'a Token, Arrayed<'a>)>,
         trailing: Option<&'a Token>,
     },
+}
+
+pub(super) enum Creation<'a> {
+    Initialized {
+        new: &'a Lexeme,
+        base: &'a Base<CreatorArguments>,
+        dimensions: (&'a Dimension, &'a [Dimension]),
+        initializer: &'a ArrayInitializer,
+    },
+    Sized,
+    Other,
 }
 
 #[derive(Clone, Copy)]
@@ -320,19 +332,37 @@ fn counted(element: Arrayed<'_>) -> Counted {
 }
 
 fn created(conditioned: &Conditioned) -> Counted {
+    match creation(conditioned) {
+        Creation::Initialized { initializer, .. } => counted(Arrayed::Nested(initializer)),
+        Creation::Sized => Counted::NewArray(1),
+        Creation::Other => Counted::Other,
+    }
+}
+
+pub(super) fn creation(conditioned: &Conditioned) -> Creation<'_> {
     match conditioned {
         Conditioned {
             condition: Operation::Operand(Operand::Headed(head, rest)),
             branches: None,
         } => match (head.as_ref(), rest.as_slice()) {
             (Started::Created(creator), []) => match &creator.created {
-                Created::Initialized { initializer, .. } => counted(Arrayed::Nested(initializer)),
-                Created::Sized { .. } => Counted::NewArray(1),
-                Created::Class(_) => Counted::Other,
+                Created::Initialized {
+                    base,
+                    first,
+                    more,
+                    initializer,
+                } => Creation::Initialized {
+                    new: &creator.new,
+                    base,
+                    dimensions: (first, more),
+                    initializer,
+                },
+                Created::Sized { .. } => Creation::Sized,
+                Created::Class(_) => Creation::Other,
             },
-            (_, _) => Counted::Other,
+            (_, _) => Creation::Other,
         },
-        _ => Counted::Other,
+        _ => Creation::Other,
     }
 }
 
@@ -1397,8 +1427,8 @@ impl<'a> Visitor<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Arrayed, Bodied, Counted, ExpressionKind, Literal, Lone, counted, element_bounds,
-        element_kind, lone, operation_start,
+        Arrayed, Bodied, Counted, Creation, ExpressionKind, Literal, Lone, counted, creation,
+        element_bounds, element_kind, lone, operation_start,
     };
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::blocks::{BlockStatement, Executable, Statement};
@@ -1511,6 +1541,63 @@ mod tests {
             assert_eq!(&source[start.start..end.end], element);
             assert!(counted(arrayed) == count, "{element}");
             assert!(element_kind(&source, arrayed) == kind, "{element}");
+        }
+    }
+
+    #[test]
+    fn when_creation_with_each_annotation_value_then_returns_the_array_created_by_the_whole_value()
+    {
+        let cases = [
+            ("new int[] {1, 2}", Ok(("new", 1, "{1, 2}"))),
+            ("new B[][] {{}, {1}}", Ok(("new", 2, "{{}, {1}}"))),
+            ("new int[2]", Err("sized")),
+            ("new B()", Err("other")),
+            ("new int[] {1}.length", Err("other")),
+            ("new int[] {1}[0]", Err("other")),
+            ("(new int[] {1})", Err("other")),
+            ("(int[]) new int[] {1}", Err("other")),
+            ("new int[] {1} ? a : b", Err("other")),
+            ("new int[] {1} + a", Err("other")),
+            ("1", Err("other")),
+            ("a", Err("other")),
+        ];
+        for (value, expected) in cases {
+            let source = format!("@A({value}) int a;");
+            let unit = crate::parser::parse(&source).unwrap();
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{value}");
+            };
+            let Member::Field(field) = member.as_ref() else {
+                panic!("{value}");
+            };
+            let [Modifier::Annotation(annotation)] = field.modifiers.modifiers.as_slice() else {
+                panic!("{value}");
+            };
+            let AnnotationArguments::Closed(arguments) = &annotation.arguments else {
+                panic!("{value}");
+            };
+            let Some((Argument::Value(ElementValue::Expression(conditioned)), _)) =
+                &arguments.listed
+            else {
+                panic!("{value}");
+            };
+
+            let created = match creation(conditioned) {
+                Creation::Initialized {
+                    new,
+                    base: _,
+                    dimensions: (_, more),
+                    initializer,
+                } => Ok((
+                    &source[new.token.start..new.token.end],
+                    1 + more.len(),
+                    &source[initializer.open.token.start..initializer.close.token.end],
+                )),
+                Creation::Sized => Err("sized"),
+                Creation::Other => Err("other"),
+            };
+
+            assert_eq!(created, expected, "{value}");
         }
     }
 
