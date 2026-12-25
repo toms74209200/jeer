@@ -9,7 +9,6 @@ jeer formats declarations that the oracle rejects, because javac refuses the nam
 - `class A { yield @X [] c; }`: `'yield' is not allowed here`
 - `catch (Q | @X var c)`: `'var' is not allowed here`
 - `try (B _[] = c) {}`: `the underscore keyword '_' is not allowed to be followed by brackets`
-- `class A { void f(int _) {} }`: `underscore not allowed here`
 
 ## javac's rules
 
@@ -18,14 +17,14 @@ All in `JavacParser` of JDK 25. "Restricted" is one of `var`, `yield`, `record`,
 1. `variableDeclaratorRest` declares the variables of fields, locals, a `for` and resources. It reads the dimensions and the initializer, then takes the innermost element type without its annotations. A restricted name other than `var` is `not allowed here`. For `var`, the first declarator is refused as `an element type of an array` when the outermost level of its type is a plain array. An annotated outermost level is no `TYPEARRAY`, so it passes. Each later declarator is refused as `a compound declaration`. The error stands at the name of the type.
 2. `unannotatedType(false)` refuses a restricted name with plain dimensions or none. `parseType` reads the annotations before it, so they do not hide the name. `restrictedTypeName` does not look into an annotated array. A `catch` alternative, a cast, a bound of a cast and the type of a member all use it.
 3. `identOrUnderscore` reads the name of a local variable, a `for` variable, a resource, a pattern, and the `_` of a `catch` or lambda parameter. It refuses a `_` whose next token is `[` before anything else about the declaration is checked. An annotated dimension after the `_` is accepted.
-4. `variableDeclaratorId` reads the name of a method or constructor parameter and of a record component with `qualident`, which refuses every `_` at its place.
+
+`variableDeclaratorId` reads the name of a method or constructor parameter and of a record component with `qualident`, which refuses every `_` at its place. `217z10b-parser-receiver-of-several-names.md` ports that rule. It is no part of this task.
 
 ## jeer
 
 - Rule 1: `field` of `src/parser/declarations.rs` calls `declarators` with `VariableType::Explicit`, whatever the type. Local variables pass `VariableType::from(&ty)` and follow the rule. A throwaway change that passed the type of the field too left 10 of 1134 differing rows of fields, all of which crash GJF, with no new one.
 - Rule 2: `Type::named` of `src/parser/types.rs` gives no name when the type has annotations of its own. `Restriction` is therefore `Unrestricted` at the places that read the annotations as part of the type: `UNRESTRICTED_TYPE_OR_VOID` in `CatchClause`, casts (`src/parser/parens.rs`) and the type after the type parameters of a method.
 - Rule 3: no grammar reports this message. The names are read by `Named` and `DeclaratorGrammar` (`src/parser/declarations.rs`), `CatchClause` (`src/parser/control.rs`), `ParameterName` (`src/parser/lambdas.rs`) and the grammars of patterns.
-- Rule 4: `ParameterGrammar` (`src/parser/declarations.rs`) and `ComponentGrammar` (`src/parser/type_declarations.rs`) take a `_` as a name.
 
 ## Measured
 
@@ -53,14 +52,11 @@ At 4e8b5f72, whose parser is that of master 78bfcde5, over 13668 sources, each w
 | `T _[]`, `var @X [] _[]` | `instanceof`, `case`, component of a record pattern | brackets | `';' expected`, `: or -> expected`, `')' expected` |
 | `T _[]` | lambda parameter after `var b` | brackets | `invalid lambda parameter declaration` |
 | `T _`, `T _ @X []` | places of `T _[]` with an initializer | formats or rejects | the same, except for the rejections of GJF itself below |
-| `T _`, `T _[]`, `T _ @X []`, `T... _` | method or constructor parameter | underscore | formats |
-| `T _` | record component | underscore | formats |
-| `T _[]`, `T _ @X []` | record component | underscore | `',', ')', or '[' expected` |
 | `T _`, `T _[]` | field | underscore | the same message |
 
 Not part of this task, since javac accepts them: GJF itself rejects `var c @X [] = x` as a local variable, in a `for` or as a resource, `int c @X [] = x` as a resource, and any dimensions after the name of a union `catch`, while jeer formats them. The dimensions of a record component belong to `217z11-parser-varargs-parameter-forms.md`.
 
-Slice the task by rule if one branch gets too large; the four rules do not depend on each other.
+Slice the task by rule if one branch gets too large; the three rules do not depend on each other.
 
 ## Done when
 - Each row that differs gives the oracle's rejection at its line and column, and each row that agrees still does
