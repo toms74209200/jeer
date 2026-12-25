@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::output::BlankLine;
 use super::declarations::{Declaration, field_annotation_direction};
-use super::declared::{Declared, DeclaredTree, DeclaredType};
+use super::declared::{Declared, DeclaredType, Typing};
 use super::expressions::lambda_start;
 use super::statements::Collapse;
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
@@ -16,8 +16,7 @@ impl<'a> Visitor<'a> {
                 self.typed_declared(Declared {
                     kind: Declaration::Local,
                     modifiers: None,
-                    ty: None,
-                    varargs: None,
+                    ty: Typing::Inferred,
                     name: Some(name),
                     dimensions: &[],
                 })?;
@@ -38,8 +37,7 @@ impl<'a> Visitor<'a> {
                     self.typed_declared(Declared {
                         kind: Declaration::Local,
                         modifiers: None,
-                        ty: None,
-                        varargs: None,
+                        ty: Typing::Inferred,
                         name: parameter.name.as_ref(),
                         dimensions: &[],
                     })?;
@@ -68,14 +66,13 @@ impl<'a> Visitor<'a> {
                             &parameter.modifiers.modifiers,
                             field_annotation_direction(&parameter.modifiers.modifiers),
                         )),
-                        ty: Some(DeclaredTree::Kept(DeclaredType::selected(
-                            &parameter.declared,
-                            &parameter.rest,
-                        ))),
-                        varargs: parameter
-                            .varargs
-                            .as_ref()
-                            .map(|(annotations, ellipsis)| (annotations.as_slice(), ellipsis)),
+                        ty: Typing::Written {
+                            ty: DeclaredType::selected(&parameter.declared, &parameter.rest),
+                            varargs: parameter
+                                .varargs
+                                .as_ref()
+                                .map(|(annotations, ellipsis)| (annotations.as_slice(), ellipsis)),
+                        },
                         name: parameter.name.as_ref(),
                         dimensions: &parameter.dimensions,
                     })?;

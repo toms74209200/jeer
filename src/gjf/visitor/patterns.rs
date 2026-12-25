@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::declarations::{Declaration, declared_start};
-use super::declared::{Declared, DeclaredTree, DeclaredType};
+use super::declared::{Declared, DeclaredTree, DeclaredType, Typing};
 use super::{BREAK, CLOSE, Direction, OPEN_PLUS_FOUR, SPACE_BREAK, Visitor, ZERO};
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::Modifiers;
@@ -46,8 +46,7 @@ impl<'a> Visitor<'a> {
         self.typed_declared(Declared {
             kind: Declaration::Parameter,
             modifiers: Some((&modifiers.modifiers, Direction::Horizontal)),
-            ty: Some(ty),
-            varargs: None,
+            ty: Typing::Pattern(ty),
             name: Some(name),
             dimensions: &[],
         })
