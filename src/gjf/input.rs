@@ -88,13 +88,19 @@ impl<'s> Input<'s> {
     }
 
     pub fn covering(&self, position: usize) -> Option<&Token<'s>> {
-        let ended = self.tokens.partition_point(|token| {
-            let (_, last) = token.last();
-            last.position + last.text.len() <= position
-        });
-        self.tokens
-            .get(ended)
-            .filter(|token| token.first().1.position <= position)
+        let (started, later) = self.tokens.split_at(
+            self.tokens
+                .partition_point(|token| token.tok.position <= position),
+        );
+        started
+            .last()
+            .filter(|token| {
+                let (_, last) = token.last();
+                last.position + last.text.len() > position
+            })
+            .or(later
+                .first()
+                .filter(|token| token.first().1.position <= position))
     }
 }
 
