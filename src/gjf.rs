@@ -3932,6 +3932,22 @@ mod tests {
                 ),
             ),
             (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-fields-annotated-dimensions-around-first-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-fields-annotated-dimensions-around-first-name/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-locals-annotated-dimensions-around-first-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-locals-annotated-dimensions-around-first-name/expected.error"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-form-feed-line-after-class/input.java"),
                 include_str!(
                     "../tests/fixtures/gjf/reject-form-feed-line-after-class/expected.error"
@@ -7587,6 +7603,18 @@ mod tests {
     fn when_gjf_pipeline_with_an_annotation_of_another_name_then_returns_its_rejection_at_the_name()
     {
         let cases = [
+            (
+                "class A { int @X [] c @Z [], d; }",
+                (1, 16, "expected token: 'Z'; generated X instead"),
+            ),
+            (
+                "class A { void f() { int @X [] c @Z [], d; } }",
+                (1, 27, "expected token: 'Z'; generated X instead"),
+            ),
+            (
+                "class A { void f() { for (int @X [] @\nY [] c @Z [], d; ; ) { } } }",
+                (2, 1, "expected token: 'Z'; generated X instead"),
+            ),
             (
                 "class A {\n  @\\u0042 int x;\n}\n",
                 (2, 4, "expected token: '\\'; generated B instead"),

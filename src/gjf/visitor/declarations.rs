@@ -1563,7 +1563,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(SPACE_BREAK)?;
                     self.builder.add(OPEN_ZERO)?;
                     self.token(&declarator.name.token, ZERO, None)?;
-                    self.typed_dimensions(&declarator.dimensions)?;
+                    match comma {
+                        None => self.typed_dimensions(
+                            field.ty.dimensions.iter().chain(&declarator.dimensions),
+                        )?,
+                        Some(_) => self.typed_dimensions(&declarator.dimensions)?,
+                    }
                     if let Some((equals, initializer)) = &declarator.initializer {
                         self.builder.add(SPACE)?;
                         self.token(&equals.token, ZERO, None)?;
@@ -2315,7 +2320,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(SPACE_BREAK)?;
                     self.builder.add(OPEN_ZERO)?;
                     self.token(&fragment.declarator.name.token, ZERO, None)?;
-                    self.typed_dimensions(&fragment.declarator.dimensions)?;
+                    match (&variable.ty, fragment.comma) {
+                        (TypeOrVoid::Type(ty), None) => self.typed_dimensions(
+                            ty.dimensions.iter().chain(&fragment.declarator.dimensions),
+                        )?,
+                        _ => self.typed_dimensions(&fragment.declarator.dimensions)?,
+                    }
                     if let Some((equals, value)) = fragment.initializer {
                         self.builder.add(SPACE)?;
                         self.token(&equals.token, ZERO, None)?;
