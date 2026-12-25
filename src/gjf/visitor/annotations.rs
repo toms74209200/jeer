@@ -10,12 +10,12 @@ pub(super) enum AnnotationKind {
     Type,
 }
 
-enum Valued {
+pub(super) enum Valued {
     NewArray,
     Other,
 }
 
-fn valued(value: &ElementValue) -> Valued {
+pub(super) fn valued(value: &ElementValue) -> Valued {
     match value {
         ElementValue::Array { .. } => Valued::NewArray,
         ElementValue::Expression(expression) => match creation(expression) {
