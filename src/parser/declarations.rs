@@ -27,6 +27,8 @@ use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
 
+const ELLIPSIS: OneOf = OneOf(&[TokenKind::Punct(Punct::Ellipsis)]);
+
 pub(super) enum VariableType {
     Explicit,
     Var(Diagnostic),
@@ -740,6 +742,9 @@ impl<N: Grammar<Output = Identified, Failure = Failure>> Grammar for ParameterGr
         ) = ParameterTypeGrammar.run(after)?;
         let (named, after) = self.0.run(after)?;
         match (named, ellipsis, kind_at(after, 0)) {
+            (Identified::Variable(_), Some(_), TokenKind::Punct(Punct::LBracket)) => {
+                Fail(Message::VarargsLegacyArray, Rule::Current, PhantomData).run(after)
+            }
             (Identified::Variable(name), _, _) => {
                 let (dimensions, rest) = DIMENSIONS.run(after)?;
                 Ok((
@@ -815,6 +820,15 @@ impl Grammar for VarargsGrammar<'_> {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<(VarargsAnnotations, Lexeme)>> {
         let VarargsGrammar(ty, in_type) = *self;
+        let ty = match ty {
+            TypeOrVoid::Void { .. } => {
+                return Map(Opt(ELLIPSIS), |ellipsis: Option<Lexeme>| {
+                    ellipsis.map(|ellipsis| (VarargsAnnotations::Written(Vec::new()), ellipsis))
+                })
+                .run(input);
+            }
+            TypeOrVoid::Type(ty) => ty,
+        };
         let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(input)?;
         let nested = in_annotations.or(in_type);
         match (
@@ -825,7 +839,7 @@ impl Grammar for VarargsGrammar<'_> {
             (TokenKind::Punct(Punct::Ellipsis), None, Some(at))
                 if !matches!(
                     ty,
-                    TypeOrVoid::Type(Type {
+                    Type {
                         base: Base {
                             kind: BaseKind::Class(ClassType {
                                 arguments: None,
@@ -835,7 +849,7 @@ impl Grammar for VarargsGrammar<'_> {
                             ..
                         },
                         dimensions,
-                    }) if dimensions.is_empty()
+                    } if dimensions.is_empty()
                         && members.iter().all(|member| member.arguments.is_none())
                 ) =>
             {
@@ -1971,6 +1985,119 @@ mod tests {
                     text(this),
                 ),
             };
+            assert_eq!(read, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_parameter_javac_refuses_after_its_type_then_returns_javac_s_error() {
+        let cases = [
+            (
+                "class A { void f(int... a[]) {} }",
+                (
+                    25,
+                    "legacy array notation not allowed on variable-arity parameter",
+                ),
+            ),
+            (
+                "class A { void f(int... a[], int b) {} }",
+                (
+                    25,
+                    "legacy array notation not allowed on variable-arity parameter",
+                ),
+            ),
+            (
+                "class A { void f(int a, int... b[][]) {} }",
+                (
+                    32,
+                    "legacy array notation not allowed on variable-arity parameter",
+                ),
+            ),
+            (
+                "class A { void f(A @B... a // c\n []) {} }",
+                (
+                    33,
+                    "legacy array notation not allowed on variable-arity parameter",
+                ),
+            ),
+            (
+                "class A { void f(void... a[]) {} }",
+                (
+                    26,
+                    "legacy array notation not allowed on variable-arity parameter",
+                ),
+            ),
+            (
+                "class A { void f(void @B... a) {} }",
+                (21, "<identifier> expected"),
+            ),
+            (
+                "class A { void f(void @B a) {} }",
+                (21, "<identifier> expected"),
+            ),
+            (
+                "class A { void f(void @B[] a) {} }",
+                (21, "<identifier> expected"),
+            ),
+            (
+                "class A { void f(void @B... a[]) {} }",
+                (21, "<identifier> expected"),
+            ),
+            (
+                "class A { void f(void @B... a, int b) {} }",
+                (21, "<identifier> expected"),
+            ),
+            (
+                "class A { void f(int a, void @B... b) {} }",
+                (28, "<identifier> expected"),
+            ),
+        ];
+        for (source, (offset, message)) in cases {
+            let result = crate::parser::parse(source).map(|_| source);
+
+            assert_eq!(
+                result,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parameter_with_an_ellipsis_or_dimensions_then_returns_both() {
+        let cases = [
+            ("int a", (None, vec![])),
+            ("int a[] @B []", (None, vec![0, 1])),
+            ("int... a", (Some("..."), vec![])),
+            ("int... a @B [] []", (Some("..."), vec![1, 0])),
+            ("void a[]", (None, vec![0])),
+            ("void... a", (Some("..."), vec![])),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                severed: None,
+                overflow: Overflow::Failing,
+            };
+
+            let Ok(((super::Parameter::Formal { dimensions, .. }, ellipsis), _)) =
+                ParameterGrammar(FirstName).run(input)
+            else {
+                panic!("the parameter reads as a formal parameter: {source}");
+            };
+
+            let read = (
+                ellipsis.map(|ellipsis| &source[ellipsis.token.start..ellipsis.token.end]),
+                dimensions
+                    .iter()
+                    .map(|dimension| dimension.annotations.len())
+                    .collect::<Vec<usize>>(),
+            );
             assert_eq!(read, expected, "{source}");
         }
     }

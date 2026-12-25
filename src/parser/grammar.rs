@@ -96,6 +96,7 @@ pub(super) enum Message {
     VarArrayElement,
     ExpectedCommaParenOrBracket,
     VarargsLegacyArray,
+    ComponentLegacyArray,
     DotClassExpected,
     NoAnnotationsOnDotClass,
     RecordPatternAnnotations,
@@ -425,6 +426,9 @@ impl Scan<'_> {
             }
             (Some(_), Message::VarargsLegacyArray) => {
                 "legacy array notation not allowed on variable-arity parameter".to_owned()
+            }
+            (Some(_), Message::ComponentLegacyArray) => {
+                "legacy array notation not allowed on record components".to_owned()
             }
             (Some(_), Message::DotClassExpected) => "'.class' expected".to_owned(),
             (Some(_), Message::RecordPatternAnnotations) => {
