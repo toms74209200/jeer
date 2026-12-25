@@ -658,8 +658,32 @@ mod tests {
                 ),
             ),
             (
+                include_str!("../tests/fixtures/gjf/decl-qualified-receiver-comments/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-qualified-receiver-comments/expected.java"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/decl-qualified-receiver-long/input.java"),
+                include_str!("../tests/fixtures/gjf/decl-qualified-receiver-long/expected.java"),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/decl-receiver-comment-after-type/input.java"),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-receiver-comment-after-type/expected.java"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/decl-receiver-parameter/input.java"),
                 include_str!("../tests/fixtures/gjf/decl-receiver-parameter/expected.java"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/decl-varargs-javadoc-before-ellipsis/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/decl-varargs-javadoc-before-ellipsis/expected.java"
+                ),
             ),
             (
                 include_str!("../tests/fixtures/gjf/decl-void-parameter/input.java"),
