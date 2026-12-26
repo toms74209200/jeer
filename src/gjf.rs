@@ -4241,25 +4241,46 @@ mod tests {
 
     #[test]
     fn when_reflow_strings_with_a_wrap_that_does_not_parse_then_returns_the_oracle_message() {
-        let input = include_str!(
-            "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/input.java"
-        );
-        let error = include_str!(
-            "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/expected.error"
-        );
+        let cases = [
+            (
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand-after-tab/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand-after-tab/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand-after-emoji/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf-reflow/reject-reflow-text-block-operand-after-emoji/expected.error"
+                ),
+            ),
+        ];
+        for (input, error) in cases {
+            let reflowed = reflow_strings(Stepped::Unparsed(input.to_owned()));
 
-        let reflowed = reflow_strings(Stepped::Unparsed(input.to_owned()));
-
-        let expected = error
-            .strip_prefix("LINE_UNDEFINED google-java-format(com.google.googlejavaformat.java.FormatterException) error: ")
-            .and_then(|message| message.strip_suffix('\n'))
-            .map(|message| {
-                Refused::Rejected(Located {
-                    line_column: None,
-                    message: message.to_owned(),
-                })
-            });
-        assert_eq!(reflowed.err(), expected);
+            let expected = error
+                .strip_prefix("LINE_UNDEFINED google-java-format(com.google.googlejavaformat.java.FormatterException) error: ")
+                .and_then(|message| message.strip_suffix('\n'))
+                .map(|message| {
+                    Refused::Rejected(Located {
+                        line_column: None,
+                        message: message.to_owned(),
+                    })
+                });
+            assert_eq!(reflowed.err(), expected, "{input:?}");
+        }
     }
 
     #[test]
