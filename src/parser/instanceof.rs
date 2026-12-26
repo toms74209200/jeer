@@ -1,14 +1,14 @@
 use super::continued::{Continued, ContinuedGrammar, Operated, OperatedGrammar};
 use super::grammar::{
-    Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
-    Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    Accept, DOT, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input, LEFT_BRACKET, Lexeme, Many,
+    Map, Message, Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::literals::LoggingOverflow;
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
 use super::operators::POSTFIX;
-use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
+use super::patterns::{Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
 use super::selectors::{REST, Rest};
@@ -421,7 +421,7 @@ impl Grammar for TypeTestTarget {
         let tested = Box::new(Tested { modifiers, ty });
         match rest.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore)) => {
-                let (name, rest) = BINDING.run(rest).map_err(commit)?;
+                let (name, rest) = IDENT_OR_UNDERSCORE.run(rest).map_err(commit)?;
                 Ok((Target::Binding(tested, name), rest))
             }
             Some(TokenKind::Punct(Punct::LParen)) => {
@@ -623,7 +623,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 114] = [
+        let cases: [Case; 116] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -1049,6 +1049,20 @@ mod tests {
                 Ok("(InstanceOf (Name) (TypePattern (Modifiers) (ClassType)))"),
             ),
             ("a instanceof var x", Err((13, "'var' is not allowed here"))),
+            (
+                "a instanceof int _[]",
+                Err((
+                    17,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "a instanceof B(var _[])",
+                Err((
+                    19,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
             (
                 "a instanceof var[] x",
                 Err((16, "'var' is not allowed here")),

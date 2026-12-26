@@ -3,9 +3,9 @@ use std::marker::PhantomData;
 use super::blocks::{Block, BlockGrammar};
 use super::declarations::{VarargsAnnotations, VariableName, varargs};
 use super::grammar::{
-    AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Lexeme, Many,
-    Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Pushing, Ran, Reason,
-    Refuse, Rule, Seq,
+    AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE,
+    Input, Is, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition,
+    Pushing, Ran, Reason, Refuse, Rule, Seq, Underscore,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Modified, Modifiers, ModifiersGrammar};
@@ -117,8 +117,6 @@ enum Requirement {
     Optional,
 }
 
-const UNDERSCORE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Underscore)]);
-
 const LAX: OneOf = OneOf(&[
     TokenKind::Identifier,
     TokenKind::Keyword(Keyword::Assert),
@@ -130,10 +128,6 @@ const ARROW: Is = Is(Accept::Arrow);
 const LEFT_PAREN: Is = Is(Accept::LeftParen);
 
 const RIGHT_PAREN: Is = Is(Accept::RightParen);
-
-type SingleGrammar = Alt<OneOf, Name>;
-
-const SINGLE: SingleGrammar = Alt(UNDERSCORE, Name);
 
 type IllegalAnnotationsGrammar = Map<
     Opt<Seq<Probe<Seq<Peek<Is>, super::types::AnnotationsGrammar>, Here>, Cut<Fail<()>>>>,
@@ -162,7 +156,7 @@ impl Grammar for ImplicitName {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
         Alt(
-            Map(UNDERSCORE, Some),
+            Map(Underscore, Some),
             Alt(
                 Map(
                     Seq(
@@ -239,9 +233,9 @@ impl Grammar for ParameterName {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
         let name = VariableName(Message::ExpectedCommaParenOrBracket);
         match self.0 {
-            Requirement::Required => Alt(Map(UNDERSCORE, Some), Map(name, Some)).run(input),
+            Requirement::Required => Alt(Map(Underscore, Some), Map(name, Some)).run(input),
             Requirement::Optional => Alt(
-                Map(UNDERSCORE, Some),
+                Map(Underscore, Some),
                 Alt(
                     Map(Seq(Peek(LAX), Cut(name)), |((), name)| Some(name)),
                     Map(Here, |_| None),
@@ -597,7 +591,7 @@ impl Grammar for LambdaHead {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Parameters, Lexeme)> {
         let (parameters, rest) = match self.0.0 {
-            Start::Single => Map(SINGLE, Parameters::Single).run(input),
+            Start::Single => Map(IDENT_OR_UNDERSCORE, Parameters::Single).run(input),
             Start::Implicit => ImplicitParameters.run(input),
             Start::Explicit => ExplicitParameters.run(input),
         }?;
@@ -649,7 +643,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 69] = [
+        let cases: [Case; 72] = [
             (
                 "x -> switch (a) { default -> 1; }.g()",
                 Ok(
@@ -795,6 +789,27 @@ mod tests {
                 )),
             ),
             ("(A _.b) -> 1", Err((4, "',', ')', or '[' expected"))),
+            (
+                "(int _[]) -> 1",
+                Err((
+                    5,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "(final int _[]) -> 1",
+                Err((
+                    11,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "(_[], a) -> 1",
+                Err((
+                    1,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
             (
                 "(A... this) -> 1",
                 Err((

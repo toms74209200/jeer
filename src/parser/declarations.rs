@@ -3,8 +3,8 @@ use std::marker::PhantomData;
 use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
-    Accept, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message,
-    Name, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
+    Accept, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input, Is, Lexeme,
+    Many, Map, Message, Name, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{
@@ -936,18 +936,7 @@ impl Grammar for Named {
     type Output = Declarator;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Declarator> {
-        let (name, after) = match kind_at(input, 0) {
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore) => Any.run(input)?,
-            _ => {
-                return Fail(
-                    Message::Expected(Accept::Identifier),
-                    Rule::PreviousEnd,
-                    PhantomData,
-                )
-                .run(input);
-            }
-        };
-        let (dimensions, rest) = DIMENSIONS.run(after)?;
+        let ((name, dimensions), rest) = Seq(IDENT_OR_UNDERSCORE, DIMENSIONS).run(input)?;
         Ok((
             Declarator {
                 name,
@@ -998,24 +987,12 @@ impl Grammar for DeclaratorGrammar {
     type Output = Declarator;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Declarator> {
-        let (name, after) = match (kind_at(input, 0), self.0) {
-            (TokenKind::Identifier, _)
-            | (TokenKind::Keyword(Keyword::Underscore), Scope::Local) => Any.run(input)?,
-            (TokenKind::Keyword(Keyword::Underscore), Scope::Member | Scope::Constant) => {
-                return Fail(Message::UnnamedMember, Rule::Current, PhantomData).run(input);
-            }
-            (_, _) => {
-                return Fail(
-                    Message::Expected(Accept::Identifier),
-                    Rule::PreviousEnd,
-                    PhantomData,
-                )
-                .run(input);
-            }
-        };
-        let (dimensions, after) = DIMENSIONS.run(after)?;
+        let ((name, dimensions), after) = Seq(IDENT_OR_UNDERSCORE, DIMENSIONS).run(input)?;
         let unnamed = name.token.kind == TokenKind::Keyword(Keyword::Underscore);
         let (initializer, rest) = match (kind_at(after, 0), self.0, unnamed) {
+            (_, Scope::Member | Scope::Constant, true) => {
+                return Fail(Message::UnnamedMember, Rule::Current, PhantomData).run(input);
+            }
             (TokenKind::Punct(Punct::Assign), _, _) => {
                 let ((assign, initializer), rest) =
                     Seq(Any, VariableInitializerGrammar).run(after)?;
@@ -1355,7 +1332,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 118] = [
+        let cases: [Case; 123] = [
             (
                 "class A { var @X [] c, d; }",
                 Err((10, "'var' is not allowed in a compound declaration")),
@@ -1413,6 +1390,32 @@ mod tests {
             (
                 "class A { int _ = 1; }",
                 Err((14, "underscore not allowed here")),
+            ),
+            (
+                "class A { int a, _[]; }",
+                Err((
+                    17,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "class A { int a, _ = 1; }",
+                Err((17, "underscore not allowed here (...)")),
+            ),
+            (
+                "interface I { int a = 1, _; }",
+                Err((25, "underscore not allowed here (...)")),
+            ),
+            (
+                "class A { int a, _ @B c; }",
+                Err((19, "illegal start of type")),
+            ),
+            (
+                "class A { int a, assert; }",
+                Err((
+                    17,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
             ),
             ("class A { void f() }", Err((18, "'{' or ';' expected"))),
             (

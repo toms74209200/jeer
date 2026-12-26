@@ -73,6 +73,7 @@ pub(super) enum Message {
     Expected(Accept),
     EndOfInput,
     UnderscoreName,
+    UnderscoreBrackets,
     AssertName,
     EnumName,
     ThisName,
@@ -334,6 +335,9 @@ impl Scan<'_> {
             (Some(_), Message::Expected(accept)) => format!("{} expected", accept.javac_name()),
             (Some(_), Message::EndOfInput) => "<end of input> expected".to_owned(),
             (Some(_), Message::UnderscoreName) => "underscore not allowed here".to_owned(),
+            (Some(_), Message::UnderscoreBrackets) => {
+                "the underscore keyword '_' is not allowed to be followed by brackets".to_owned()
+            }
             (Some(_), Message::AssertName) => super::ASSERT_KEYWORD.to_owned(),
             (Some(_), Message::EnumName) => super::ENUM_KEYWORD.to_owned(),
             (Some(_), Message::ThisName) => super::RECEIVER_THIS.to_owned(),
@@ -592,6 +596,31 @@ impl Grammar for Name {
         }
     }
 }
+
+#[derive(Clone, Copy)]
+pub(super) struct Underscore;
+
+impl Grammar for Underscore {
+    type Output = Lexeme;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
+        let (underscore, rest) = OneOf(&[TokenKind::Keyword(Keyword::Underscore)]).run(input)?;
+        match rest.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::LBracket)) => Err(Miss::Failed(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::UnderscoreBrackets,
+                    rule: Rule::Current,
+                    at: input.pos,
+                    severed: input.severed,
+                }),
+                committed: true,
+            })),
+            Some(_) | None => Ok((underscore, rest)),
+        }
+    }
+}
+
+pub(super) const IDENT_OR_UNDERSCORE: Alt<Underscore, Name> = Alt(Underscore, Name);
 
 #[derive(Clone, Copy)]
 pub(super) struct Here;
@@ -1061,7 +1090,58 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("|")
         };
-        let cases: [Case; 67] = [
+        let cases: [Case; 73] = [
+            (
+                "_",
+                &|i| Underscore.run(i).map(|(o, r)| (text("_", o), r.pos)),
+                Ok(("_", 1)),
+            ),
+            (
+                "_ a",
+                &|i| Underscore.run(i).map(|(o, r)| (text("_ a", o), r.pos)),
+                Ok(("_", 1)),
+            ),
+            (
+                "_ []",
+                &|i| Underscore.run(i).map(|(o, r)| (text("_ []", o), r.pos)),
+                Err((
+                    0,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "_ []",
+                &|i| {
+                    Opt(IDENT_OR_UNDERSCORE)
+                        .run(i)
+                        .map(|(o, r)| (o.map_or_else(String::new, |o| text("_ []", o)), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((
+                    0,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "_",
+                &|i| {
+                    IDENT_OR_UNDERSCORE
+                        .run(i)
+                        .map(|(o, r)| (text("_", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok(("_", 1)),
+            ),
+            (
+                "a []",
+                &|i| {
+                    IDENT_OR_UNDERSCORE
+                        .run(i)
+                        .map(|(o, r)| (text("a []", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok(("a", 1)),
+            ),
             (
                 "a",
                 &|i| {

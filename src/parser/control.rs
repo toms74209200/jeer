@@ -5,7 +5,7 @@ use super::blocks::{
 use super::declarations::VariableName;
 use super::grammar::{
     Accept, Ahead, Alt, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Name,
-    Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq,
+    Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Underscore,
 };
 use super::modifiers::{Modifiers, PatternModifiersGrammar};
 use super::operators::{Assigned, Expression};
@@ -240,7 +240,7 @@ impl Grammar for CatchClause {
         .run(input)?;
         let ((name, (dimensions, (close, body))), remaining) = Cut(Seq(
             Alt(
-                OneOf(&[TokenKind::Keyword(Keyword::Underscore)]),
+                Underscore,
                 VariableName(Message::Expected(Accept::RightParen)),
             ),
             Seq(DIMENSIONS, Seq(RIGHT_PAREN, BlockGrammar)),
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_control_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 47] = [
+        let cases: [Case; 48] = [
             (
                 "{ if (a) b(); else c(); }",
                 Ok(
@@ -695,6 +695,13 @@ mod tests {
             ),
             ("{ try {} catch (E b.C[]) {} }", Err((21, "')' expected"))),
             ("{ try {} catch (E _.b) {} }", Err((19, "')' expected"))),
+            (
+                "{ try {} catch (A _[]) {} }",
+                Err((
+                    18,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
             (
                 "{ try {} catch (@A var b) {} }",
                 Err((19, "'var' is not allowed here")),

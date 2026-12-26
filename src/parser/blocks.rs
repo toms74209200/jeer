@@ -937,7 +937,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_block_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 46] = [
+        let cases: [Case; 49] = [
             (
                 "{ int x; }",
                 Ok("(Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))"),
@@ -962,6 +962,21 @@ mod tests {
                 "{ var x = 1, y; }",
                 Err((2, "'var' is not allowed in a compound declaration")),
             ),
+            (
+                "{ int _[]; }",
+                Err((
+                    6,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "{ int a, _[] = b; }",
+                Err((
+                    9,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            ("{ int a, _; }", Err((10, "= expected"))),
             (
                 "{ final sealed[] a = b; }",
                 Err((14, "'sealed' is not allowed here")),
@@ -1131,7 +1146,7 @@ mod tests {
 
     #[test]
     fn when_block_with_a_for_loop_or_a_try_resource_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 36] = [
+        let cases: [Case; 39] = [
             (
                 "{ for (int i = 0; i < 1; i++) {} }",
                 Ok(
@@ -1207,6 +1222,27 @@ mod tests {
             (
                 "{ for (var[] x : a) {} }",
                 Err((7, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "{ for (var _[] = a; ; ) {} }",
+                Err((
+                    11,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "{ for (var _[] : a) {} }",
+                Err((
+                    11,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "{ try (A _[] = b) {} }",
+                Err((
+                    9,
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
             ),
             (
                 "{ for (final permits _; ; ) {} }",
