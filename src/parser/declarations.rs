@@ -355,12 +355,18 @@ impl Grammar for MemberGrammar {
                 .run(after)
             }
             Start::Declared => declared(self.0, modifiers, after),
-            Start::Defaulted => declared(self.0, modifiers, after).map_err(|failure| Failure {
-                committed: failure.committed,
-                reason: Reason::ReadPast(after.scan.error(failure)),
-            }),
+            Start::Defaulted => defaulted(after),
         }
     }
+}
+
+#[inline(never)]
+fn defaulted(input: Input<'_>) -> Ran<'_, Member> {
+    let refused = Fail(Message::IllegalStartOfType, Rule::Current, PhantomData).run(input);
+    refused.map_err(|failure| Failure {
+        committed: failure.committed,
+        reason: Reason::ReadPast(input.scan.error(failure)),
+    })
 }
 
 fn initializer(context: TypeContext, static_: Option<Lexeme>, input: Input<'_>) -> Ran<'_, Member> {
@@ -1355,7 +1361,11 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 127] = [
+        let cases: [Case; 128] = [
+            (
+                "class A { default { } }",
+                Err((18, "illegal start of type")),
+            ),
             (
                 "class A { non-x class B { } }",
                 Err((13, "<identifier> expected")),
