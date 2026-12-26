@@ -406,6 +406,7 @@ mod tests {
             ("\"\\u005cq\"", LexErrorKind::IllegalEscape, 7),
             ("\"\"\"\n \\x\"\"\"", LexErrorKind::IllegalEscape, 6),
             ("\"\"\"\nopen", LexErrorKind::UnterminatedTextBlock, 0),
+            ("x \"\"\"\nopen", LexErrorKind::UnterminatedTextBlock, 2),
             ("x \"\"\"", LexErrorKind::IllegalTextBlockOpen, 5),
             ("\"\"\" x\"\"\"", LexErrorKind::IllegalTextBlockOpen, 4),
             (
@@ -485,6 +486,7 @@ mod tests {
         let cases = [
             ("#\\u12", LexErrorKind::IllegalCharacter('#'), 0),
             ("1_ \\u12", LexErrorKind::IllegalUnderscore, 1),
+            ("\\u0041 1_ \\u12", LexErrorKind::IllegalUnderscore, 8),
             ("1_\\u12", LexErrorKind::IllegalUnicodeEscape, 6),
             ("0_\\u12", LexErrorKind::IllegalUnicodeEscape, 6),
             ("0_x\\u12", LexErrorKind::IllegalUnderscore, 1),
@@ -526,6 +528,8 @@ mod tests {
     fn when_scan_with_a_number_then_returns_its_kind_up_to_its_suffix() {
         let cases = [
             ("0_7;", TokenKind::IntegerLiteral, 3),
+            ("0_0;", TokenKind::IntegerLiteral, 3),
+            ("0_9;", TokenKind::IntegerLiteral, 3),
             ("0__1_2L;", TokenKind::IntegerLiteral, 7),
             ("0b1_0l;", TokenKind::IntegerLiteral, 6),
             ("0b12;", TokenKind::IntegerLiteral, 4),
@@ -540,6 +544,10 @@ mod tests {
             ("0_1.5;", TokenKind::FloatingLiteral, 5),
             ("08.5;", TokenKind::FloatingLiteral, 4),
             ("1f_;", TokenKind::FloatingLiteral, 2),
+            ("1F;", TokenKind::FloatingLiteral, 2),
+            ("1d;", TokenKind::FloatingLiteral, 2),
+            ("1D;", TokenKind::FloatingLiteral, 2),
+            ("0x1.fp1;", TokenKind::FloatingLiteral, 7),
             ("1.D;", TokenKind::FloatingLiteral, 3),
             ("1.0L;", TokenKind::FloatingLiteral, 3),
             (".5e-1_0F;", TokenKind::FloatingLiteral, 8),

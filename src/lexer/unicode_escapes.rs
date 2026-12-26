@@ -72,7 +72,6 @@ fn backslash(source: &str, position: usize) -> Backslash {
                 + source
                     .bytes()
                     .skip(digits)
-                    .take(4)
                     .take_while(u8::is_ascii_hexdigit)
                     .count(),
         ),
@@ -158,9 +157,14 @@ mod tests {
 
     #[test]
     fn when_translate_with_unicode_escapes_then_returns_the_chars_with_their_source_offsets() {
-        let cases: [(&str, &str, &[usize]); 25] = [
+        let cases: [(&str, &str, &[usize]); 26] = [
             ("ab", "ab", &[0, 1, 2]),
             ("\\u0041b", "Ab", &[0, 6, 7]),
+            (
+                "\\u0041\\\\u0041",
+                "A\\\\u0041",
+                &[0, 6, 7, 8, 9, 10, 11, 12, 13],
+            ),
             ("\\uuu0041", "A", &[0, 8]),
             ("\\\\u0041", "\\\\u0041", &[0, 1, 2, 3, 4, 5, 6, 7]),
             ("\\\\\\u0041", "\\\\A", &[0, 1, 2, 8]),
