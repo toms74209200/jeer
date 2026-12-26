@@ -1343,7 +1343,9 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 123] = [
+        let cases: [Case; 125] = [
+            ("class A { default : }", Err((18, "illegal start of type"))),
+            ("class A { default -> }", Err((18, "illegal start of type"))),
             (
                 "class A { var @X [] c, d; }",
                 Err((10, "'var' is not allowed in a compound declaration")),

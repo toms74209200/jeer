@@ -1499,9 +1499,7 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
             let (lexeme, rest) = Any.run(input)?;
             (Flag::Keyword(keyword), vec![lexeme], rest)
         }
-        (TokenKind::Keyword(Keyword::Default), next, _)
-            if !matches!(next, TokenKind::Punct(Punct::Colon | Punct::Arrow)) =>
-        {
+        (TokenKind::Keyword(Keyword::Default), _, _) => {
             let (lexeme, rest) = Any.run(input)?;
             (Flag::Keyword(Keyword::Default), vec![lexeme], rest)
         }
