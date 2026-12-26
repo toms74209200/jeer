@@ -1048,19 +1048,45 @@ impl<N: Grammar<Failure = Failure> + Copy> Grammar for Unselected<N> {
     }
 }
 
-type ThrownGrammar = Map<
-    Seq<AnnotationsGrammar, ClassTypeGrammar<Arguments, TypeArguments>>,
-    fn((Vec<Annotation>, ClassType<TypeArguments>)) -> Type,
+type QualifiedMemberGrammar = Map<
+    Seq<Is, Seq<AnnotationsGrammar, Name>>,
+    fn((Lexeme, (Vec<Annotation>, Lexeme))) -> Member<TypeArguments>,
 >;
 
-pub(super) const THROWN_TYPE: ThrownGrammar =
-    Map(Seq(ANNOTATIONS, CLASS_TYPE), |(annotations, class)| Type {
+type ThrownGrammar = Map<
+    Seq<AnnotationsGrammar, Seq<SimpleName, Many<QualifiedMemberGrammar>>>,
+    fn((Vec<Annotation>, (TypeName, Vec<Member<TypeArguments>>))) -> Type,
+>;
+
+pub(super) const THROWN_TYPE: ThrownGrammar = Map(
+    Seq(
+        ANNOTATIONS,
+        Seq(
+            SimpleName,
+            Many(Map(
+                Seq(DOT, Seq(ANNOTATIONS, Name)),
+                |(dot, (annotations, name))| Member {
+                    lost: Vec::new(),
+                    dot,
+                    annotations,
+                    name,
+                    arguments: None,
+                },
+            )),
+        ),
+    ),
+    |(annotations, (name, members))| Type {
         base: Base {
             annotations,
-            kind: BaseKind::Class(class),
+            kind: BaseKind::Class(ClassType {
+                name,
+                arguments: None,
+                members,
+            }),
         },
         dimensions: Vec::new(),
-    });
+    },
+);
 
 const VOID: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Void)]);
 
@@ -1557,6 +1583,30 @@ mod tests {
                 (16, "<identifier> expected"),
             ),
             ("class A extends int[]. { }", (22, "<identifier> expected")),
+            (
+                "class A { void f() throws B. { } }",
+                (28, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() throws B<C> { } }",
+                (27, "'{' or ';' expected"),
+            ),
+            (
+                "class A { void f() throws B<C>.d { } }",
+                (27, "'{' or ';' expected"),
+            ),
+            (
+                "class A { void f() throws B.<C>d { } }",
+                (28, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() throws @X B.@Y { } }",
+                (33, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() throws B.this { } }",
+                (28, crate::parser::RECEIVER_THIS),
+            ),
             (
                 "class A { void f() { try { } catch (B. | C x) { } } }",
                 (38, "<identifier> expected"),
