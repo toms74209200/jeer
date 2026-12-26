@@ -11,10 +11,14 @@ javac's rule (`JavacParser` of JDK 25). `parseType` reads the type with `term3` 
 - `ident` reports a `this` at `token.pos`, the `this` itself
 - `typeArgumentsOpt(EXPR)` calls `illegal()` on a `<` in the mode `TYPE`, which reports "illegal start of type" at `token.pos`, the `<`
 - `term3Rest` reads `typeAnnotationsOpt` before a dot as well, and goes on with the dot. The annotations are lost without an error, so google-java-format fails on the first of them when nothing else is wrong
+- A thrown type is no `parseType`: `qualidentList` reads names with dots and annotations only. Type arguments end it, so `throws B<C>` is rejected with "'{' or ';' expected", and `throws B.<C>d` with "<identifier> expected"
+- `void` and an array of a type with type arguments end the type at once. A dot after one of them in a type argument is reported with "> or ',' expected" at the dot
 
-jeer (`class_type!` in `src/parser/types.rs`) takes a dot only when a name or the start of one follows. Otherwise the type ends before the dot, and what comes next fails there, at the end of the token before the dot and with the message of its own place. A parameter is reported as javac does today.
+jeer (`class_type!` in `src/parser/types.rs`) takes a dot only when a name or the start of one follows. Otherwise the type ends before the dot, and what comes next fails there, at the end of the token before the dot and with the message of its own place. A parameter is reported as javac does today. A thrown type is read with type arguments, so `throws B<C>` is accepted. In a type argument the name after the dot of a `void` or of such an array is read first, and its error is reported.
 
-Measured at master 9dca40503 with the profile gjf. A second piece of code in a cell is the next line.
+javac also accepts a dot after a primitive type or after dimensions, as in `int.x y;`. The output of such a type of a declaration needs `gjf` too, so jeer rejects it before and after this task. Only an error inside such a type, or a missing name after it, belongs to this task.
+
+Measured at master eb1310bcb with the profile gjf. A second piece of code in a cell is the next line.
 
 A name missing after the dot, the usual state while a type is typed. The next line follows:
 
@@ -57,7 +61,18 @@ Annotations before the dot, in the same place:
 | `try (B<C> @X() .g()) { }` | 1:39: ')' expected | 1:32: illegal start of type |
 | `try (B<C> @X() .g) { }` | 1:29: expected token: '@'; generated . instead | 1:32: illegal start of type |
 
+A thrown type, and a dot in a type argument after a type that has ended:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `class A { void f() throws B<C> { } }` | 1:28: '{' or ';' expected | accepted |
+| `class A { void f() throws B<C>.d { } }` | 1:28: '{' or ';' expected | accepted |
+| `class A { void f() throws B.<C>d { } }` | 1:29: <identifier> expected | 1:28: '{' or ';' expected |
+| `class A { B<void.> x; }` | 1:17: > or ',' expected | 1:18: <identifier> expected |
+| `class A { B<a<b>[].> x; }` | 1:19: > or ',' expected | 1:20: <identifier> expected |
+| `class A { B<void[]> x; }` | 1:17: > or ',' expected | 1:18: ']' expected |
+
 ## Done when
 - Every row is rejected at the oracle's line and column with its message, pinned by a small test
-- The sources that jeer reads today are read as before
+- The sources that jeer reads today and the oracle accepts are read as before
 - The dev corpus still matches every file, and every fixture passes
