@@ -30,99 +30,122 @@ pub(crate) struct CaseLabels {
     pub(crate) rest: Vec<(Lexeme, CaseLabel)>,
 }
 
-pub(crate) enum Allowing {
+#[derive(Clone, Copy)]
+enum Allowing {
     Default,
     NoDefault,
 }
 
-pub(super) fn labels<'a>(allowing: Allowing, input: Input<'a>) -> Ran<'a, CaseLabels> {
-    let refused = Failure {
-        reason: Reason::Failed(Proposition {
-            message: Message::DefaultLabelNotAllowed,
-            rule: Rule::Current,
-            at: input.pos,
-            severed: input.severed,
-        }),
-        committed: true,
-    };
-    let (label, after) = match (input.current().map(|lexeme| lexeme.token.kind), allowing) {
-        (Some(TokenKind::Keyword(Keyword::Default)), Allowing::Default) => {
-            Map(Any, CaseLabel::Default).run(input)?
+impl From<&CaseLabel> for Allowing {
+    fn from(previous: &CaseLabel) -> Self {
+        match previous {
+            CaseLabel::Null(_) => Allowing::Default,
+            CaseLabel::Default(_) | CaseLabel::Pattern(_) | CaseLabel::Constant(_) => {
+                Allowing::NoDefault
+            }
         }
-        (Some(TokenKind::Keyword(Keyword::Default)), Allowing::NoDefault) => return Err(refused),
-        (_, _) => {
-            let (modified, after): (Modified, _) = Seq(Here, PatternModifiersGrammar).run(input)?;
-            let parser = Parser {
-                scan: after.scan,
-                pos: after.pos,
-                raw: 0,
-                severed: after.severed,
-            };
-            match (
-                &modified.1.0,
-                analyze(&parser, 0, 0, 0, Analyzed::Expression),
-            ) {
-                (PatternModifiers::None, Analyzed::Expression) => {
-                    let (constant, rest) =
-                        Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY).run(after)?;
-                    match &constant {
-                        Assigned {
-                            target:
-                                Conditioned {
-                                    condition: Operation::Operand(Operand::Headed(head, selectors)),
-                                    branches: None,
-                                },
-                            value: None,
-                        } if selectors.is_empty()
-                            && matches!(
-                                **head,
-                                Head::Literal(Constant::Other(Lexeme {
-                                    token: Token {
-                                        kind: TokenKind::Null,
-                                        ..
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CaseLabelGrammar(Allowing);
+
+impl Grammar for CaseLabelGrammar {
+    type Output = CaseLabel;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, CaseLabel> {
+        let refused = Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::DefaultLabelNotAllowed,
+                rule: Rule::Current,
+                at: input.pos,
+                severed: input.severed,
+            }),
+            committed: true,
+        };
+        match (input.current().map(|lexeme| lexeme.token.kind), self.0) {
+            (Some(TokenKind::Keyword(Keyword::Default)), Allowing::Default) => {
+                Map(Any, CaseLabel::Default).run(input)
+            }
+            (Some(TokenKind::Keyword(Keyword::Default)), Allowing::NoDefault) => Err(refused),
+            (_, _) => {
+                let (modified, after): (Modified, _) =
+                    Seq(Here, PatternModifiersGrammar).run(input)?;
+                let parser = Parser {
+                    scan: after.scan,
+                    pos: after.pos,
+                    raw: 0,
+                    severed: after.severed,
+                };
+                match &modified.1.0 {
+                    PatternModifiers::None
+                        if analyze(&parser, 0, 0, 0, Analyzed::Expression)
+                            == Analyzed::Expression =>
+                    {
+                        let (constant, rest) =
+                            Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY).run(after)?;
+                        match &constant {
+                            Assigned {
+                                target:
+                                    Conditioned {
+                                        condition:
+                                            Operation::Operand(Operand::Headed(head, selectors)),
+                                        branches: None,
                                     },
-                                    ..
-                                }))
-                            ) =>
-                        {
-                            (CaseLabel::Null(constant), rest)
+                                value: None,
+                            } if selectors.is_empty()
+                                && matches!(
+                                    **head,
+                                    Head::Literal(Constant::Other(Lexeme {
+                                        token: Token {
+                                            kind: TokenKind::Null,
+                                            ..
+                                        },
+                                        ..
+                                    }))
+                                ) =>
+                            {
+                                Ok((CaseLabel::Null(constant), rest))
+                            }
+                            _ => Ok((CaseLabel::Constant(constant), rest)),
                         }
-                        _ => (CaseLabel::Constant(constant), rest),
                     }
-                }
-                (_, _) => {
-                    let (pattern, rest) = patterned(modified, PatternPosition::Top, after)?;
-                    (CaseLabel::Pattern(Box::new(pattern)), rest)
+                    _ => {
+                        let (pattern, rest) = patterned(modified, PatternPosition::Top, after)?;
+                        Ok((CaseLabel::Pattern(Box::new(pattern)), rest))
+                    }
                 }
             }
         }
-    };
-    let next = match &label {
-        CaseLabel::Null(_) => Allowing::Default,
-        CaseLabel::Default(_) | CaseLabel::Pattern(_) | CaseLabel::Constant(_) => {
-            Allowing::NoDefault
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CaseLabelsGrammar;
+
+impl Grammar for CaseLabelsGrammar {
+    type Output = Box<CaseLabels>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Box<CaseLabels>> {
+        let (first, after) = CaseLabelGrammar(Allowing::NoDefault).run(input)?;
+        let (rest, after) = following(Vec::new(), Allowing::from(&first), after)?;
+        Ok((Box::new(CaseLabels { first, rest }), after))
+    }
+}
+
+fn following<'a>(
+    mut read: Vec<(Lexeme, CaseLabel)>,
+    allowing: Allowing,
+    input: Input<'a>,
+) -> Ran<'a, Vec<(Lexeme, CaseLabel)>> {
+    match Opt(COMMA).run(input)? {
+        (Some(comma), after) => {
+            let (label, rest) = CaseLabelGrammar(allowing).run(after)?;
+            let next = Allowing::from(&label);
+            read.push((comma, label));
+            following(read, next, rest)
         }
-    };
-    match Opt(COMMA).run(after)? {
-        (Some(comma), rest) => {
-            let (more, rest) = labels(next, rest)?;
-            Ok((
-                CaseLabels {
-                    first: label,
-                    rest: std::iter::once((comma, more.first))
-                        .chain(more.rest)
-                        .collect(),
-                },
-                rest,
-            ))
-        }
-        (None, rest) => Ok((
-            CaseLabels {
-                first: label,
-                rest: Vec::new(),
-            },
-            rest,
-        )),
+        (None, rest) => Ok((read, rest)),
     }
 }
 
@@ -241,7 +264,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_case_label_or_pattern_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 44] = [
+        let cases: [Case; 49] = [
             (
                 "{ switch (o) { case 1, 2 -> {} } }",
                 Ok(
@@ -287,6 +310,30 @@ mod tests {
                 Ok(
                     "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Literal)) (Block)))))",
                 ),
+            ),
+            (
+                "{ switch (o) { case 1, A, a[0], B b, -1 -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Literal) (Name) (ArrayAccess (Name) (Literal)) (TypePattern (Modifiers) (ClassType)) (Unary (Literal))) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case 1, null, default -> {} } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Literal) (Literal)) (Block)))))",
+                ),
+            ),
+            (
+                "{ switch (o) { case null, default, default -> {} } }",
+                Err((35, "default label not allowed here")),
+            ),
+            (
+                "{ switch (o) { case null, 1, default -> {} } }",
+                Err((29, "default label not allowed here")),
+            ),
+            (
+                "{ switch (o) { case null, A a, default -> {} } }",
+                Err((31, "default label not allowed here")),
             ),
             (
                 "{ switch (o) { case null, default when b -> {} } }",
