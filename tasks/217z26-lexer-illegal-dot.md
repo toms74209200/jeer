@@ -17,6 +17,9 @@ Measured at master 9264ea57f with the profile gjf:
 
 It was the oracle's answer for 12 of 30,000 generated sources with literals.
 
+The tokenizer reads behind the first dot to see the second, so with a malformed unicode escape right behind two dots, as in `a ..\u12`, the first dot is not read whole either. `lexer::read` drops only the last token in front of such an escape and still returns that dot.
+
 ## Done when
 - Every row is reported as the oracle does, pinned by small tests
+- `lexer::read` returns no dot for two dots in front of a malformed unicode escape
 - The dev corpus still matches every file, and every fixture passes
