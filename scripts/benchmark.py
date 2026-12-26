@@ -213,6 +213,16 @@ SHAPES = {
             for i in range(n)
         ) + "}\n",
     ),
+    "long line comment": (5000, lambda n: "class A {\n  // " + "word " * n + "\n}\n"),
+    "long condition": (2000, lambda n: "class A { boolean x = " + " || ".join(["a && b"] * n) + "; }"),
+    "long else-if chain": (1000, lambda n: "class A { void f() { " + "if (a) {} else " * n + "{} } }"),
+    "long sum of names": (1000, lambda n: "class A { String x = " + " + ".join("someLongName%d" % i for i in range(n)) + "; }"),
+    "long instanceof chain": (1000, lambda n: "class A { boolean x = " + " && ".join(["a instanceof B"] * n) + "; }"),
+    "many static imports": (
+        2000,
+        lambda n: "".join("import static a.B.c%d;\n" % i for i in range(n))
+        + "\nclass A { int x = " + " + ".join("c%d" % i for i in range(n)) + "; }\n",
+    ),
 }
 
 
