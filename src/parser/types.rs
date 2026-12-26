@@ -3,9 +3,9 @@ use std::marker::PhantomData;
 use super::ParseError;
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar,
-    IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
-    Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
+    AT, Accept, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
+    IDENT_OR_UNDERSCORE, IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss,
+    Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Underscore,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar};
@@ -64,6 +64,7 @@ pub(crate) struct TypeName {
 
 #[derive(Clone)]
 pub(crate) struct Member<A> {
+    pub(crate) lost: Vec<Annotation>,
     pub(crate) dot: Lexeme,
     pub(crate) annotations: Vec<Annotation>,
     pub(crate) name: Lexeme,
@@ -75,6 +76,15 @@ pub(crate) struct ClassType<A> {
     pub(crate) name: TypeName,
     pub(crate) arguments: Option<A>,
     pub(crate) members: Vec<Member<A>>,
+}
+
+impl<A> ClassType<A> {
+    fn applied(&self) -> Option<&A> {
+        match (&self.arguments, self.members.as_slice()) {
+            (Some(arguments), _) => Some(arguments),
+            (None, members) => members.iter().find_map(|member| member.arguments.as_ref()),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -180,19 +190,13 @@ impl TypeOrVoid {
         match self {
             void @ TypeOrVoid::Void { .. } => Ending::Void(void),
             TypeOrVoid::Type(Type { base, dimensions }) => {
-                let generic = match &base.kind {
-                    BaseKind::Class(class) => {
-                        class.arguments.is_some()
-                            || class
-                                .members
-                                .iter()
-                                .any(|member| member.arguments.is_some())
-                    }
-                    BaseKind::Primitive(_) => false,
+                let applied = match &base.kind {
+                    BaseKind::Class(class) => class.applied(),
+                    BaseKind::Primitive(_) => None,
                 };
                 let mut dimensions = dimensions.into_iter();
-                match (generic, dimensions.next()) {
-                    (true, Some(first)) => Ending::Closed {
+                match (applied, dimensions.next()) {
+                    (Some(_), Some(first)) => Ending::Closed {
                         base,
                         first,
                         dimensions: dimensions.collect(),
@@ -536,9 +540,6 @@ const NAME_START: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Enum),
 ]);
 
-const MEMBER_START: Alt<OneOf, OneOf> =
-    Alt(NAME_START, OneOf(&[TokenKind::Keyword(Keyword::This)]));
-
 const LESS_THAN: OneOf = OneOf(&[TokenKind::Punct(Punct::Lt)]);
 
 const GREATER: OneOf = OneOf(&[TokenKind::Punct(Punct::Gt)]);
@@ -876,50 +877,45 @@ impl Grammar for Arguments {
     }
 }
 
+pub(super) const UNTYPED: Opt<Refuse<()>> = Opt(Refuse(
+    TokenKind::Punct(Punct::Lt),
+    Message::IllegalStartOfType,
+    Rule::Current,
+    PhantomData,
+));
+
 type MemberGrammar<A, O> = Map<
-    Seq<
-        Peek<Ahead<Seq<Is, AnnotationsGrammar>, Alt<OneOf, OneOf>>>,
-        Seq<Is, Seq<AnnotationsGrammar, Seq<Name, Opt<A>>>>,
-    >,
-    fn(((), (Lexeme, (Vec<Annotation>, (Lexeme, Option<O>))))) -> Member<O>,
+    Seq<Is, Seq<Opt<Refuse<()>>, Seq<AnnotationsGrammar, Seq<Name, Opt<A>>>>>,
+    fn((Lexeme, (Option<()>, (Vec<Annotation>, (Lexeme, Option<O>))))) -> Member<O>,
 >;
+
+const MEMBER: MemberGrammar<Arguments, TypeArguments> = Map(
+    Seq(
+        DOT,
+        Seq(UNTYPED, Seq(ANNOTATIONS, Seq(Name, Opt(Arguments)))),
+    ),
+    |(dot, (_, (annotations, (name, arguments))))| Member {
+        lost: Vec::new(),
+        dot,
+        annotations,
+        name,
+        arguments,
+    },
+);
 
 type ClassTypeGrammar<A, O> = Map<
     Seq<SimpleName, Seq<Opt<A>, Many<MemberGrammar<A, O>>>>,
     fn((TypeName, (Option<O>, Vec<Member<O>>))) -> ClassType<O>,
 >;
 
-macro_rules! class_type {
-    ($arguments:expr) => {
-        Map(
-            Seq(
-                SimpleName,
-                Seq(
-                    Opt($arguments),
-                    Many(Map(
-                        Seq(
-                            Peek(Ahead(Seq(DOT, ANNOTATIONS), MEMBER_START)),
-                            Seq(DOT, Seq(ANNOTATIONS, Seq(Name, Opt($arguments)))),
-                        ),
-                        |((), (dot, (annotations, (name, arguments))))| Member {
-                            dot,
-                            annotations,
-                            name,
-                            arguments,
-                        },
-                    )),
-                ),
-            ),
-            |(name, (arguments, members))| ClassType {
-                name,
-                arguments,
-                members,
-            },
-        )
-    };
-}
-
-pub(super) const CLASS_TYPE: ClassTypeGrammar<Arguments, TypeArguments> = class_type!(Arguments);
+const CLASS_TYPE: ClassTypeGrammar<Arguments, TypeArguments> = Map(
+    Seq(SimpleName, Seq(Opt(Arguments), Many(MEMBER))),
+    |(name, (arguments, members))| ClassType {
+        name,
+        arguments,
+        members,
+    },
+);
 
 type BaseGrammar<A, O> = Map<
     Seq<
@@ -963,15 +959,94 @@ pub(super) const TYPE_BASE: BaseGrammar<Arguments, TypeArguments> = base!(
     Fail(Message::IllegalStartOfType, Rule::Current, PhantomData)
 );
 
-pub(super) type TypeGrammar = Map<
-    Seq<BaseGrammar<Arguments, TypeArguments>, DimensionsGrammar>,
-    fn((Base<TypeArguments>, Vec<Dimension>)) -> Type,
->;
+#[derive(Clone, Copy)]
+pub(super) struct TypeTerm;
 
-pub(super) const TYPE: TypeGrammar = Map(Seq(TYPE_BASE, DIMENSIONS), |(base, dimensions)| Type {
-    base,
-    dimensions,
-});
+impl Grammar for TypeTerm {
+    type Output = (Type, Option<Unbracketed>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Type, Option<Unbracketed>)> {
+        let (base, rest) = TYPE_BASE.run(input)?;
+        self.gather(base, rest)
+    }
+}
+
+impl TypeTerm {
+    fn gather<'a>(
+        &self,
+        base: Base<TypeArguments>,
+        input: Input<'a>,
+    ) -> Ran<'a, (Type, Option<Unbracketed>)> {
+        let ((dimensions, unbracketed), after) = BracketsOpt.run(input)?;
+        let Some(Unbracketed { first, rest }) = unbracketed else {
+            return Ok(((Type { base, dimensions }, None), after));
+        };
+        match (
+            base,
+            dimensions.is_empty(),
+            after.current().map(|lexeme| lexeme.token.kind),
+        ) {
+            (
+                Base {
+                    annotations,
+                    kind: BaseKind::Class(mut class),
+                },
+                true,
+                Some(TokenKind::Punct(Punct::Dot)),
+            ) if let Some(_) = class.applied() => {
+                let ((member, more), after) = Seq(MEMBER, Many(MEMBER)).run(after)?;
+                class.members.push(Member {
+                    lost: std::iter::once(first).chain(rest).collect(),
+                    ..member
+                });
+                class.members.extend(more);
+                self.gather(
+                    Base {
+                        annotations,
+                        kind: BaseKind::Class(class),
+                    },
+                    after,
+                )
+            }
+            (base, _, _) => Ok((
+                (Type { base, dimensions }, Some(Unbracketed { first, rest })),
+                after,
+            )),
+        }
+    }
+}
+
+pub(super) type TypeGrammar = Refusing<TypeTerm>;
+
+pub(super) const TYPE: TypeGrammar = Refusing(TypeTerm, Message::IllegalStartOfType);
+
+#[derive(Clone, Copy)]
+pub(super) struct Unselected<N>(pub(super) N);
+
+impl<N: Grammar<Failure = Failure> + Copy> Grammar for Unselected<N> {
+    type Output = Type;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Type> {
+        let (ty, rest) = TYPE.run(input)?;
+        match (
+            &ty.base.kind,
+            rest.current().map(|lexeme| lexeme.token.kind),
+        ) {
+            (BaseKind::Class(class), Some(TokenKind::Punct(Punct::Dot)))
+                if let Some(_) = class.applied() =>
+            {
+                Ok((ty, rest))
+            }
+            (_, Some(TokenKind::Punct(Punct::Dot))) => Seq(
+                Refusing(TypeRestGrammar, Message::IllegalStartOfType),
+                self.0,
+            )
+            .run(rest)
+            .and(Ok((ty, rest))),
+            (_, _) => Ok((ty, rest)),
+        }
+    }
+}
 
 type ThrownGrammar = Map<
     Seq<AnnotationsGrammar, ClassTypeGrammar<Arguments, TypeArguments>>,
@@ -1012,19 +1087,25 @@ pub(super) type TypeOrVoidGrammar<G> = Map<
     fn((Vec<Annotation>, TypeOrVoid)) -> TypeOrVoid,
 >;
 
-pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = Map(
-    Seq(
-        ANNOTATIONS,
-        Alt(
-            Map(VOID, |keyword| TypeOrVoid::Void {
-                annotations: Vec::new(),
-                keyword,
-            }),
-            Map(TYPE, TypeOrVoid::Type),
-        ),
-    ),
-    ANNOTATED,
-);
+macro_rules! type_or_void {
+    ($ty:expr) => {
+        Map(
+            Seq(
+                ANNOTATIONS,
+                Alt(
+                    Map(VOID, |keyword| TypeOrVoid::Void {
+                        annotations: Vec::new(),
+                        keyword,
+                    }),
+                    Map($ty, TypeOrVoid::Type),
+                ),
+            ),
+            ANNOTATED,
+        )
+    };
+}
+
+pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = type_or_void!(TYPE);
 
 type Pushed = (TypeOrVoid, Option<Unbracketed>);
 
@@ -1033,10 +1114,7 @@ type PushedGrammar = Map<
         AnnotationsGrammar,
         Alt<
             Map<OneOf, fn(Lexeme) -> Pushed>,
-            Map<
-                Seq<BaseGrammar<Arguments, TypeArguments>, BracketsOpt>,
-                fn((Base<TypeArguments>, (Vec<Dimension>, Option<Unbracketed>))) -> Pushed,
-            >,
+            Map<TypeTerm, fn((Type, Option<Unbracketed>)) -> Pushed>,
         >,
     >,
     fn((Vec<Annotation>, Pushed)) -> Pushed,
@@ -1055,12 +1133,9 @@ const PUSHED_TYPE_OR_VOID: PushedGrammar = Map(
                     None,
                 )
             }),
-            Map(
-                Seq(TYPE_BASE, BracketsOpt),
-                |(base, (dimensions, unbracketed))| {
-                    (TypeOrVoid::Type(Type { base, dimensions }), unbracketed)
-                },
-            ),
+            Map(TypeTerm, |(ty, unbracketed)| {
+                (TypeOrVoid::Type(ty), unbracketed)
+            }),
         ),
     ),
     |(annotations, (read, unbracketed))| (ANNOTATED((annotations, read)), unbracketed),
@@ -1069,8 +1144,8 @@ const PUSHED_TYPE_OR_VOID: PushedGrammar = Map(
 pub(super) type UnrestrictedGrammar<G, T, U = T> =
     Check<G, fn(T) -> Result<Unrestricted<U>, Failure>>;
 
-pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<TypeGrammar, Type> =
-    Check(TYPE, |ty| match ty.restriction() {
+pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<Unselected<Name>, Type> =
+    Check(Unselected(Name), |ty| match ty.restriction() {
         Restriction::Unrestricted => Ok(Unrestricted(ty)),
         Restriction::Var(_, failure) | Restriction::Restricted(failure) => Err(failure),
     });
@@ -1082,22 +1157,25 @@ const UNRESTRICTED: fn(TypeOrVoid) -> Result<Unrestricted<TypeOrVoid>, Failure> 
     };
 
 pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
-    TypeOrVoidGrammar<TypeGrammar>,
+    TypeOrVoidGrammar<Unselected<Here>>,
     TypeOrVoid,
-> = Check(TYPE_OR_VOID, UNRESTRICTED);
+> = Check(type_or_void!(Unselected(Here)), UNRESTRICTED);
 
 pub(super) type InferredGrammar<G, T> = Check<G, fn(T) -> Result<T, Failure>>;
 
 pub(super) const INFERRED_TYPE_OR_VOID: InferredGrammar<
-    TypeOrVoidGrammar<TypeGrammar>,
+    TypeOrVoidGrammar<Unselected<Alt<Underscore, Name>>>,
     TypeOrVoid,
-> = Check(TYPE_OR_VOID, |ty| match ty.restriction() {
-    Restriction::Unrestricted | Restriction::Var(..) => Ok(ty),
-    Restriction::Restricted(failure) => Err(failure),
-});
+> = Check(
+    type_or_void!(Unselected(IDENT_OR_UNDERSCORE)),
+    |ty| match ty.restriction() {
+        Restriction::Unrestricted | Restriction::Var(..) => Ok(ty),
+        Restriction::Restricted(failure) => Err(failure),
+    },
+);
 
 pub(super) type ParsedTypeGrammar = Map<
-    UnrestrictedGrammar<TypeOrVoidGrammar<TypeGrammar>, TypeOrVoid>,
+    UnrestrictedGrammar<TypeOrVoidGrammar<Unselected<Here>>, TypeOrVoid>,
     fn(Unrestricted<TypeOrVoid>) -> TypeOrVoid,
 >;
 
@@ -1377,6 +1455,313 @@ mod tests {
                 super::Annotated::annotations(&super::ArgumentType::from(selection)).len();
             let read = (kind, selected, annotations, pushed);
             assert_eq!(read, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_type_wrong_after_its_dot_then_returns_javac_s_error() {
+        let cases = [
+            ("class A { B. }", (12, "<identifier> expected")),
+            ("class A { B.\n  int x; }", (12, "<identifier> expected")),
+            (
+                "class A { B.\n  void f() {} }",
+                (12, "<identifier> expected"),
+            ),
+            ("class A { B.\n  @X int x; }", (17, "<identifier> expected")),
+            (
+                "class A { private B.\n  int x; }",
+                (20, "<identifier> expected"),
+            ),
+            ("class A { B<C>.\n  int x; }", (15, "<identifier> expected")),
+            (
+                "class A { void f() { final B.\n    int x; } }",
+                (29, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { @X B.\n    return; } }",
+                (26, "<identifier> expected"),
+            ),
+            ("class A { a.@Y int x; }", (14, "<identifier> expected")),
+            ("class A extends B. { }", (18, "<identifier> expected")),
+            ("class A implements B. { }", (21, "<identifier> expected")),
+            ("class A { void f(B.) { } }", (19, "<identifier> expected")),
+            (
+                "class A { void f(B.\n  int x) { } }",
+                (19, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { @X a.class; } }",
+                (26, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { @X a.<T>b; } }",
+                (26, "illegal start of type"),
+            ),
+            (
+                "class A { void f() { @X B<C>.<D>b; } }",
+                (29, "illegal start of type"),
+            ),
+            (
+                "class A { void f() { @X int[].this; } }",
+                (30, crate::parser::RECEIVER_THIS),
+            ),
+            (
+                "class A { void f() { @X int[].class; } }",
+                (30, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { @X int.x; } }",
+                (29, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { try (final B.class x = y) { } } }",
+                (34, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { for (final B.class x : y) { } } }",
+                (34, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { @X B<C> @X() .b; } }",
+                (36, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { try (B<C> @X() .g()) { } } }",
+                (38, "')' expected"),
+            ),
+            (
+                "class A { B<C>. @X D.<E>f x; }",
+                (21, "illegal start of type"),
+            ),
+            (
+                "class A { B<C> @X() .<D>e x; }",
+                (21, "illegal start of type"),
+            ),
+            ("class A { B<C>[]. x; }", (16, "<identifier> expected")),
+            ("class A { B @X() .c x; }", (12, "illegal start of type")),
+            (
+                "class A { B<C>[] @X() .d x; }",
+                (17, "illegal start of type"),
+            ),
+            ("class A { int[] x.y; }", (17, "';' expected")),
+            ("class A { boolean.<T>b x; }", (18, "illegal start of type")),
+            ("class A { int. x; }", (16, "<identifier> expected")),
+            ("class A { int.b @X x; }", (16, "illegal start of type")),
+            ("class A { int. }", (14, "<identifier> expected")),
+            (
+                "class A { <T extends B.> void f() { } }",
+                (23, "<identifier> expected"),
+            ),
+            (
+                "class A { int[].class f() { } }",
+                (16, "<identifier> expected"),
+            ),
+            ("class A extends int[]. { }", (22, "<identifier> expected")),
+            (
+                "class A { void f() { try { } catch (B. | C x) { } } }",
+                (38, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { try { } catch (int.this x) { } } }",
+                (40, crate::parser::RECEIVER_THIS),
+            ),
+            (
+                "class A { void f() { final int.b 1; } }",
+                (32, "<identifier> expected"),
+            ),
+            (
+                "class A { void f() { B<C> @X() .d; } }",
+                (26, "not a statement"),
+            ),
+            (
+                "class A { void f() { B<C> @X() .@Y d; } }",
+                (32, "not a statement"),
+            ),
+            (
+                "class A { boolean f = x instanceof B<C> @X() .1; }",
+                (40, "illegal start of type"),
+            ),
+            (
+                "class A { B f = new <B<C> @X() .d>E[1]; }",
+                (26, "cannot create array with type arguments"),
+            ),
+            (
+                "class A { B f = new <B<C> @X() .@Y d>E[1]; }",
+                (32, "cannot create array with type arguments"),
+            ),
+            (
+                "class A { B f = new <B<C> @X() .d<F>>E[1]; }",
+                (33, "cannot create array with type arguments"),
+            ),
+            (
+                "class A { B f = new <B<C>.d>E[1]; }",
+                (25, "cannot create array with type arguments"),
+            ),
+        ];
+        for (source, (offset, message)) in cases {
+            let error = crate::parser::parse(source).err();
+
+            assert_eq!(
+                error,
+                Some(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_annotations_javac_loses_before_a_dot_then_returns_the_tree_with_them() {
+        let cases = [
+            (
+                "class A { B<C> @X() .b x; }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType (TypeArguments (ClassType)) (Annotation (QualifiedName) (AnnotationArguments))) (VariableDeclarator)))))",
+            ),
+            (
+                "class A { B<C> @X() .@Y b[] x; }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ArrayType (ClassType (TypeArguments (ClassType)) (Annotation (QualifiedName) (AnnotationArguments)) (Annotation (QualifiedName))) (Dimension)) (VariableDeclarator)))))",
+            ),
+            (
+                "class A { void f() { B<C> @X() .b x; } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalVariableDecl (Modifiers) (ClassType (TypeArguments (ClassType)) (Annotation (QualifiedName) (AnnotationArguments))) (VariableDeclarator)))))))",
+            ),
+            (
+                "class A { void f() { try (B<C> @X() .g) { } } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (ClassType (TypeArguments (ClassType)) (Annotation (QualifiedName) (AnnotationArguments))))) (Block)))))))",
+            ),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+
+            let tree = crate::parser::syntax::Node::from(&unit).to_string();
+
+            assert_eq!(tree, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_type_term_with_annotations_after_a_type_then_returns_those_of_a_dot_with_its_name() {
+        type Read<'c> = (Vec<Vec<usize>>, usize, Vec<usize>, &'c str);
+        let cases: [(&str, Read); 10] = [
+            ("a.b<c>.d x", (vec![vec![], vec![]], 0, vec![], "x")),
+            ("a<b> @A() .c x", (vec![vec![5]], 0, vec![], "x")),
+            (
+                "a<b> @A() @B() .c.d<e> @C() .f[] x",
+                (vec![vec![5, 10], vec![], vec![23]], 1, vec![], "x"),
+            ),
+            ("a.b<c> @A() .d x", (vec![vec![], vec![7]], 0, vec![], "x")),
+            ("a<b> @A() .c @B x", (vec![vec![5]], 0, vec![13], "x")),
+            ("a<b> @A [] x", (vec![], 1, vec![], "x")),
+            ("a<b> @A x", (vec![], 0, vec![5], "x")),
+            ("a<b>[] @A() .c x", (vec![], 1, vec![7], ".")),
+            ("a @A() .b x", (vec![], 0, vec![2], ".")),
+            ("int @A() .b x", (vec![], 0, vec![4], ".")),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let (ty, unbracketed) = parser.read(super::TypeTerm).expect("the type reads");
+
+            let next = parser
+                .read(super::super::grammar::Any)
+                .expect("a token follows");
+            let starts = |annotations: Vec<super::Annotation>| {
+                annotations
+                    .iter()
+                    .map(|annotation| annotation.at.token.start)
+                    .collect::<Vec<_>>()
+            };
+            let lost = match ty.base.kind {
+                super::BaseKind::Primitive(_) => Vec::new(),
+                super::BaseKind::Class(class) => class
+                    .members
+                    .into_iter()
+                    .map(|member| starts(member.lost))
+                    .collect(),
+            };
+            let pushed = unbracketed
+                .into_iter()
+                .flat_map(|unbracketed| std::iter::once(unbracketed.first).chain(unbracketed.rest))
+                .collect();
+            let read = (
+                lost,
+                ty.dimensions.len(),
+                starts(pushed),
+                &source[next.token.start..next.token.end],
+            );
+            assert_eq!(read, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_unselected_with_a_dot_after_a_type_then_returns_the_type_before_it_or_javac_s_error() {
+        let named: fn(&mut Parser) -> Result<super::Type, ParseError> =
+            |parser| parser.read(super::Unselected(super::IDENT_OR_UNDERSCORE));
+        let unnamed: fn(&mut Parser) -> Result<super::Type, ParseError> =
+            |parser| parser.read(super::Unselected(super::Here));
+        let field: fn(&mut Parser) -> Result<super::Type, ParseError> = |parser| {
+            parser
+                .read(super::UNRESTRICTED_TYPE)
+                .map(|super::Unrestricted(ty)| ty)
+        };
+        let cases = [
+            ("a.b x", named, Ok("x")),
+            ("a.b 1", named, Ok("1")),
+            ("int.b x", named, Ok(".")),
+            ("int.b _", named, Ok(".")),
+            ("int.b 1", named, Err((5, "<identifier> expected"))),
+            ("int.b _", field, Err((6, "underscore not allowed here"))),
+            ("a[].b @A x", named, Err((6, "illegal start of type"))),
+            ("a[].b 1", unnamed, Ok(".")),
+            ("a[]. 1", unnamed, Err((4, "<identifier> expected"))),
+            ("a<b>[].c 1", named, Ok(".")),
+            ("a.b<c>[].class", named, Ok(".")),
+        ];
+        for (source, take, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read = take(&mut parser).map(|_| {
+                let next = parser
+                    .read(super::super::grammar::Any)
+                    .expect("a token follows");
+                &source[next.token.start..next.token.end]
+            });
+
+            assert_eq!(
+                read,
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_applied_with_type_arguments_at_each_name_then_returns_the_first_or_none() {
+        let cases = [
+            ("a", None),
+            ("a.b", None),
+            ("a<b>.c", Some(1)),
+            ("a.b.c<d>", Some(5)),
+            ("a.b<c>.d<e>", Some(3)),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let class = Parser::from(&scanned)
+                .read(super::CLASS_TYPE)
+                .expect("the type reads");
+
+            let applied = class.applied().map(|arguments| arguments.open.token.start);
+
+            assert_eq!(applied, expected, "{source}");
         }
     }
 

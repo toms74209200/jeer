@@ -895,7 +895,11 @@ impl<A: Projected> Projected for ClassType<A> {
             .members
             .into_iter()
             .flat_map(|member| {
-                std::iter::once(Piece::Token(member.dot))
+                member
+                    .lost
+                    .into_iter()
+                    .map(Piece::from)
+                    .chain([Piece::Token(member.dot)])
                     .chain(member.annotations.into_iter().map(Piece::from))
                     .chain([Piece::Token(member.name)])
                     .chain(listed(member.arguments))
