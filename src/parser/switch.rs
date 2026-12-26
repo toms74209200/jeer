@@ -3,7 +3,7 @@ use super::blocks::{
     Block, BlockGrammar, BlockStatement, BlockStatementGrammar, Embedded, EmbeddedStatement,
     Executable, StatementExpression, Unclosed,
 };
-use super::case_labels::{Allowing, CaseLabel, CaseLabels, labels};
+use super::case_labels::{CaseLabel, CaseLabels, CaseLabelsGrammar};
 use super::control::{Condition, ParExpression, Simple, ThrowStatement, Thrown};
 use super::grammar::{
     Accept, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, Opt, Peek,
@@ -185,7 +185,7 @@ impl Grammar for SwitchLabel {
             }
             _ => {
                 let (keyword, after) = Any.run(input)?;
-                let (labels, after) = labels(Allowing::NoDefault, after)?;
+                let (labels, after) = CaseLabelsGrammar.run(after)?;
                 let (guard, rest) = Opt(GuardGrammar).run(after)?;
                 let last = labels.rest.last().map_or(&labels.first, |(_, label)| label);
                 match (last, guard) {
@@ -196,7 +196,7 @@ impl Grammar for SwitchLabel {
                     (_, guard) => Ok((
                         Label::Case {
                             keyword,
-                            labels: Box::new(labels),
+                            labels,
                             guard,
                         },
                         rest,
