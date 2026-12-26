@@ -73,7 +73,7 @@ pub fn read(source: &str) -> Read {
                 }) if read < before.text.len() => (tokens, error),
                 Err(Stopped { before: tokens, .. }) => (tokens, escape),
                 Ok(mut tokens) => {
-                    tokens.truncate(tokens.len().saturating_sub(1));
+                    tokens.pop();
                     (tokens, escape)
                 }
             };
