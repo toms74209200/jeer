@@ -28,9 +28,13 @@ struct Names<'a>(&'a Translated);
 impl Reader for Names<'_> {
     type Found = String;
 
-    fn read(&self, construct: Construct) -> Vec<String> {
+    fn read(&self, construct: Construct, found: Vec<String>) -> Vec<String> {
         match construct {
-            Construct::Name(name) => vec![self.0.decoded(name.token.start, name.token.end)],
+            Construct::Name(name) => {
+                let mut found = found;
+                found.push(self.0.decoded(name.token.start, name.token.end));
+                found
+            }
             Construct::CompilationUnit(_)
             | Construct::Module(_)
             | Construct::Member(_)
@@ -40,12 +44,12 @@ impl Reader for Names<'_> {
             | Construct::EnumConstant(_)
             | Construct::Anonymous(_)
             | Construct::Statements(_)
-            | Construct::Lambda(_) => Vec::new(),
+            | Construct::Lambda(_) => found,
         }
     }
 
-    fn take(&self, taken: Taken) -> Vec<String> {
-        taken.walk(self)
+    fn take(&self, taken: Taken, found: Vec<String>) -> Vec<String> {
+        taken.walk(self, found)
     }
 }
 
@@ -61,7 +65,7 @@ fn typed(part: &str) -> Result<Vec<String>, Invalid> {
             } = &declaration.form
                 && body.open.token.start >= EXTENDS.len() + part.len() =>
         {
-            Ok(unit.unit.walk(&Names(&unit.text)))
+            Ok(unit.unit.walk(&Names(&unit.text), Vec::new()))
         }
         _ => Err(Invalid),
     }

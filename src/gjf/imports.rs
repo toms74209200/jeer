@@ -179,21 +179,10 @@ pub fn ordered(text: &str, all: &[Tok]) -> Result<String, Rejection> {
     };
     let imports = {
         let unsorted: Vec<Import> = scanned.into_iter().map(|(import, _)| import).collect();
-        let sorted = {
-            let mut sorted = unsorted;
-            sorted.sort_by(|a, b| java_order(a, b));
-            sorted
-        };
+        let mut sorted = unsorted;
+        sorted.sort_by(|a, b| java_order(a, b));
+        sorted.dedup_by(|import, kept| java_order(kept, import) == Ordering::Equal);
         sorted
-            .into_iter()
-            .fold(Vec::<Import>::new(), |kept, import| {
-                match kept.last().map(|last| java_order(last, &import)) {
-                    Some(Ordering::Equal) => kept,
-                    Some(Ordering::Less | Ordering::Greater) | None => {
-                        kept.into_iter().chain([import]).collect()
-                    }
-                }
-            })
     };
     let start = all[unindented].position;
     let prefix = &text[..start];

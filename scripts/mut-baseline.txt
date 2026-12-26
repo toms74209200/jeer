@@ -1,6 +1,6 @@
 src/cli/args.rs	parse	3
 src/gjf/builder.rs	build	17
-src/gjf/comments.rs	rewrite	5
+src/gjf/comments.rs	rewrite	3
 src/gjf/doc.rs	group	4
 src/gjf/input.rs	build	6
 src/gjf/input.rs	toks	4

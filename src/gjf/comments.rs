@@ -23,29 +23,47 @@ pub fn rewrite<'a>(text: &'a str, max_width: usize, column: usize) -> String {
                         .is_some_and(|(digits, _)| {
                             !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
                         });
-                let mut line = match missing_space && !exempt {
+                let line = match missing_space && !exempt {
                     true => Cow::Owned(format!("{} {rest}", &line[..slashes])),
                     false => Cow::Borrowed(line),
                 };
-                if line.starts_with("// MOE:") {
-                    wrapped.push(line);
-                    continue;
-                }
-                while line.encode_utf16().count() + column > max_width {
-                    let units: Vec<u16> = line.encode_utf16().collect();
-                    let mut index = max_width.saturating_sub(column);
-                    while index >= 2
-                        && !char::from_u32(u32::from(units[index])).is_some_and(char::is_whitespace)
-                    {
-                        index -= 1;
+                match line.starts_with("// MOE:")
+                    || line.encode_utf16().count() + column <= max_width
+                {
+                    true => wrapped.push(line),
+                    false => {
+                        let units: Vec<u16> = line.encode_utf16().collect();
+                        let starts: Vec<(usize, usize)> =
+                            std::iter::successors(Some((0, 0)), |&(start, slashes)| {
+                                match slashes + units.len() - start + column > max_width {
+                                    true => (2..=max_width.saturating_sub(column))
+                                        .rev()
+                                        .find(|index| {
+                                            char::from_u32(u32::from(
+                                                units[start + index - slashes],
+                                            ))
+                                            .is_some_and(char::is_whitespace)
+                                        })
+                                        .filter(|&index| index > 2)
+                                        .map(|index| (start + index - slashes, 2)),
+                                    false => None,
+                                }
+                            })
+                            .collect();
+                        let ends = starts
+                            .iter()
+                            .skip(1)
+                            .map(|&(end, _)| end)
+                            .chain([units.len()]);
+                        wrapped.extend(starts.iter().zip(ends).map(|(&(start, slashes), end)| {
+                            Cow::Owned(format!(
+                                "{}{}",
+                                &"//"[..slashes],
+                                String::from_utf16_lossy(&units[start..end])
+                            ))
+                        }));
                     }
-                    if index <= 2 {
-                        break;
-                    }
-                    wrapped.push(Cow::Owned(String::from_utf16_lossy(&units[..index])));
-                    line = Cow::Owned(format!("//{}", String::from_utf16_lossy(&units[index..])));
                 }
-                wrapped.push(line);
             }
             match wrapped.as_slice() {
                 [line] => line.trim_matches(|c: char| c <= ' ').to_owned(),
@@ -146,6 +164,44 @@ mod tests {
             let rewritten = rewrite(text, max_width, column);
 
             assert_eq!(rewritten, expected, "{text:?} {max_width} {column}");
+        }
+    }
+
+    #[test]
+    fn when_rewrite_with_a_rest_at_or_over_the_width_with_its_slashes_then_returns_only_the_longer_one_wrapped()
+     {
+        let (first, at_width, over_width) = ("a".repeat(95), "b".repeat(88), "b".repeat(90));
+        let cases = [
+            (
+                format!("// {first} {at_width} cccccc"),
+                format!("// {first}\n  // {at_width} cccccc"),
+            ),
+            (
+                format!("// {first} {over_width} cccccc"),
+                format!("// {first}\n  // {over_width}\n  // cccccc"),
+            ),
+        ];
+        for (text, expected) in cases {
+            let rewritten = rewrite(&text, 100, 2);
+
+            assert_eq!(rewritten, expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_rewrite_with_each_place_to_break_a_line_then_returns_the_lines_broken_there() {
+        let (word, first, second) = ("b".repeat(100), "a".repeat(50), "b".repeat(60));
+        let cases = [
+            (format!("//  {word}"), format!("//\n  // {word}")),
+            (
+                format!("// {first}\t{second}"),
+                format!("// {first}\n  //\t{second}"),
+            ),
+        ];
+        for (text, expected) in cases {
+            let rewritten = rewrite(&text, 100, 2);
+
+            assert_eq!(rewritten, expected, "{text:?}");
         }
     }
 }
