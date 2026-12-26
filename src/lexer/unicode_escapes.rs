@@ -1,5 +1,3 @@
-use super::token::{LexError, LexErrorKind};
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Translated {
     pub(super) text: String,
@@ -44,9 +42,15 @@ impl Translated {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Malformed {
+    pub(super) before: Translated,
+    pub(super) offset: usize,
+}
+
 enum Backslash {
     Raw,
-    Malformed,
+    Malformed(usize),
     Unit(u32, usize),
 }
 
@@ -63,7 +67,14 @@ fn backslash(source: &str, position: usize) -> Backslash {
         .and_then(|d| u32::from_str_radix(d, 16).ok());
     match (us, unit) {
         (0, _) => Backslash::Raw,
-        (_, None) => Backslash::Malformed,
+        (_, None) => Backslash::Malformed(
+            digits
+                + source
+                    .bytes()
+                    .skip(digits)
+                    .take_while(u8::is_ascii_hexdigit)
+                    .count(),
+        ),
         (_, Some(unit)) => Backslash::Unit(unit, digits + 4),
     }
 }
@@ -73,14 +84,16 @@ struct Unescaping {
     escapes: Vec<Escape>,
     copied: usize,
     resume: usize,
+    unpaired: Option<usize>,
 }
 
-pub fn translate(source: &str) -> Result<Translated, LexError> {
+pub fn translate(source: &str) -> Result<Translated, Malformed> {
     let start = Unescaping {
         text: String::with_capacity(source.len()),
         escapes: Vec::new(),
         copied: 0,
         resume: 0,
+        unpaired: None,
     };
     let unescaped = source
         .match_indices('\\')
@@ -88,12 +101,18 @@ pub fn translate(source: &str) -> Result<Translated, LexError> {
             match (position >= unescaping.resume).then(|| backslash(source, position)) {
                 None => Ok(unescaping),
                 Some(Backslash::Raw) => Ok(Unescaping {
-                    resume: position + 2,
+                    resume: match unescaping.unpaired {
+                        Some(second) if second == position => position + 1,
+                        Some(_) | None => position + 2,
+                    },
                     ..unescaping
                 }),
-                Some(Backslash::Malformed) => Err(LexError {
-                    kind: LexErrorKind::IllegalUnicodeEscape,
-                    offset: position,
+                Some(Backslash::Malformed(offset)) => Err(Malformed {
+                    before: Translated {
+                        text: unescaping.text + &source[unescaping.copied..position],
+                        escapes: unescaping.escapes,
+                    },
+                    offset,
                 }),
                 Some(Backslash::Unit(unit, end)) => {
                     let low = source[end..]
@@ -120,6 +139,8 @@ pub fn translate(source: &str) -> Result<Translated, LexError> {
                         escapes,
                         copied: end,
                         resume: end,
+                        unpaired: (unit == 0x5c && unescaping.unpaired != Some(position))
+                            .then_some(end),
                     })
                 }
             }
@@ -136,9 +157,14 @@ mod tests {
 
     #[test]
     fn when_translate_with_unicode_escapes_then_returns_the_chars_with_their_source_offsets() {
-        let cases: [(&str, &str, &[usize]); 20] = [
+        let cases: [(&str, &str, &[usize]); 26] = [
             ("ab", "ab", &[0, 1, 2]),
             ("\\u0041b", "Ab", &[0, 6, 7]),
+            (
+                "\\u0041\\\\u0041",
+                "A\\\\u0041",
+                &[0, 6, 7, 8, 9, 10, 11, 12, 13],
+            ),
             ("\\uuu0041", "A", &[0, 8]),
             ("\\\\u0041", "\\\\u0041", &[0, 1, 2, 3, 4, 5, 6, 7]),
             ("\\\\\\u0041", "\\\\A", &[0, 1, 2, 8]),
@@ -155,6 +181,23 @@ mod tests {
             ("\\uD83D\\uE000", "\u{fffd}\u{e000}", &[0, 6, 12]),
             ("\\uD83D\\uDBFF", "\u{fffd}\u{fffd}", &[0, 6, 12]),
             ("a\\", "a\\", &[0, 1, 2]),
+            ("\\u005c\\\\u0041", "\\\\A", &[0, 6, 7, 13]),
+            ("\\u005c\\u005c\\u0041", "\\\\A", &[0, 6, 12, 18]),
+            (
+                "\\u005c\\u005c\\\\u0041",
+                "\\\\\\\\u0041",
+                &[0, 6, 12, 13, 14, 15, 16, 17, 18, 19],
+            ),
+            (
+                "\\u005c\\\\\\u0041",
+                "\\\\\\\\u0041",
+                &[0, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+            ),
+            (
+                "\\u005ca\\\\u0041",
+                "\\a\\\\u0041",
+                &[0, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+            ),
             (
                 "\\\\\\\\u0041",
                 "\\\\\\\\u0041",
@@ -243,27 +286,26 @@ mod tests {
     }
 
     #[test]
-    fn when_translate_with_a_malformed_escape_then_returns_illegal_unicode_escape() {
+    fn when_translate_with_a_malformed_escape_then_returns_the_text_before_it_with_the_offset_after_its_digits()
+     {
         let cases = [
-            ("a\\u12", 1),
-            ("\\uXYZW", 0),
-            ("\\uu12g4", 0),
-            ("\\u+123", 0),
-            ("\\u00é", 0),
-            ("\\uD83D\\uDE0", 6),
-            ("\\\\\\u", 2),
+            ("a\\u12", "a", 5),
+            ("\\uXYZW", "", 2),
+            ("\\uu12g4", "", 5),
+            ("\\u+123", "", 2),
+            ("\\u00é", "", 4),
+            ("\\u123g", "", 5),
+            ("\\u", "", 2),
+            ("\\uD83D\\uDE0", "\u{fffd}", 11),
+            ("\\\\\\u", "\\\\", 4),
+            ("é\\u0041b\\u1", "éAb", 12),
         ];
-        for (source, offset) in cases {
-            let translated = translate(source).err();
+        for (source, before, offset) in cases {
+            let malformed = translate(source)
+                .err()
+                .map(|malformed| (malformed.before.text, malformed.offset));
 
-            assert_eq!(
-                translated,
-                Some(LexError {
-                    kind: LexErrorKind::IllegalUnicodeEscape,
-                    offset
-                }),
-                "{source:?}"
-            );
+            assert_eq!(malformed, Some((before.to_owned(), offset)), "{source:?}");
         }
     }
 }

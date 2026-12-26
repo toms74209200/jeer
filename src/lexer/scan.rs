@@ -1,7 +1,13 @@
 use super::identifier::{self, CharClass};
 use super::token::{LexErrorKind, Punct, TokenKind};
 
-type Scanned = Result<(TokenKind, usize), LexErrorKind>;
+type Scanned = Result<(TokenKind, usize), Fault>;
+
+pub struct Fault {
+    pub kind: LexErrorKind,
+    pub at: usize,
+    pub read: usize,
+}
 
 pub fn next_token(text: &str, start: usize, first: char) -> Scanned {
     let bytes = text.as_bytes();
@@ -28,7 +34,11 @@ pub fn next_token(text: &str, start: usize, first: char) -> Scanned {
                 .match_indices('*')
                 .map(|(index, _)| start + 2 + index)
                 .find(|&star| at(star + 1) == Some(b'/'))
-                .ok_or(LexErrorKind::UnterminatedComment)?;
+                .ok_or(Fault {
+                    kind: LexErrorKind::UnterminatedComment,
+                    at: start,
+                    read: bytes.len(),
+                })?;
             let javadoc = at(start + 2) == Some(b'*') && close > start + 2;
             let kind = if javadoc {
                 TokenKind::JavadocComment
@@ -41,17 +51,26 @@ pub fn next_token(text: &str, start: usize, first: char) -> Scanned {
             text_block(bytes, start)
         }
         '"' => string(bytes, start),
-        '\'' if at(start + 1) == Some(b'\'') => Err(LexErrorKind::EmptyChar),
         '\'' => {
-            let content_end = match text[start + 1..].chars().next() {
-                None | Some('\n' | '\r') => Err(LexErrorKind::UnterminatedChar),
-                Some('\\') => escape(bytes, start + 1),
-                Some(c) if c.len_utf16() == 2 => Err(LexErrorKind::UnterminatedChar),
-                Some(c) => Ok(start + 1 + c.len_utf8()),
+            let content = start + 1;
+            let fault = |kind, read| Fault {
+                kind,
+                at: start,
+                read,
+            };
+            let content_end = match text[content..].chars().next() {
+                Some('\'') => Err(fault(LexErrorKind::EmptyChar, content + 1)),
+                Some('\n' | '\r') => Err(fault(LexErrorKind::LineEndInChar, content)),
+                Some('\\') => escape(bytes, content),
+                Some(c) if c.len_utf16() == 2 => {
+                    Err(fault(LexErrorKind::SurrogatePairInChar, content))
+                }
+                Some(c) => Ok(content + c.len_utf8()),
+                None => Ok(content),
             }?;
             match at(content_end) {
                 Some(b'\'') => Ok((TokenKind::CharLiteral, content_end + 1)),
-                _ => Err(LexErrorKind::UnterminatedChar),
+                _ => Err(fault(LexErrorKind::UnterminatedChar, content_end)),
             }
         }
         '0'..='9' => number(bytes, start),
@@ -66,7 +85,11 @@ pub fn next_token(text: &str, start: usize, first: char) -> Scanned {
         }
         illegal => Punct::leading(&bytes[start..])
             .map(|(punct, length)| (TokenKind::Punct(punct), start + length))
-            .ok_or(LexErrorKind::IllegalCharacter(illegal)),
+            .ok_or(Fault {
+                kind: LexErrorKind::IllegalCharacter(illegal),
+                at: start,
+                read: start,
+            }),
     }
 }
 
@@ -98,12 +121,16 @@ pub fn escape_value<U: Copy + Into<char>>(units: &[U], backslash: usize) -> (Opt
     }
 }
 
-fn escape(bytes: &[u8], backslash: usize) -> Result<usize, LexErrorKind> {
+fn escape(bytes: &[u8], backslash: usize) -> Result<usize, Fault> {
     match bytes.get(backslash + 1) {
         Some(b'b' | b's' | b't' | b'n' | b'f' | b'r' | b'"' | b'\'' | b'\\' | b'0'..=b'7') => {
             Ok(escape_value(bytes, backslash).1)
         }
-        _ => Err(LexErrorKind::IllegalEscape),
+        _ => Err(Fault {
+            kind: LexErrorKind::IllegalEscape,
+            at: backslash + 1,
+            read: backslash + 1,
+        }),
     }
 }
 
@@ -111,7 +138,13 @@ fn string(bytes: &[u8], start: usize) -> Scanned {
     let mut i = start + 1;
     loop {
         match bytes.get(i) {
-            None | Some(b'\n' | b'\r') => return Err(LexErrorKind::UnterminatedString),
+            None | Some(b'\n' | b'\r') => {
+                return Err(Fault {
+                    kind: LexErrorKind::UnterminatedString,
+                    at: start,
+                    read: i,
+                });
+            }
             Some(b'\\') => i = escape(bytes, i)?,
             Some(b'"') => return Ok((TokenKind::StringLiteral, i + 1)),
             Some(_) => i += 1,
@@ -126,11 +159,21 @@ fn text_block(bytes: &[u8], start: usize) -> Scanned {
         i += 1;
     }
     if !matches!(at(i), Some(b'\n' | b'\r')) {
-        return Err(LexErrorKind::IllegalTextBlockOpen);
+        return Err(Fault {
+            kind: LexErrorKind::IllegalTextBlockOpen,
+            at: i,
+            read: i,
+        });
     }
     loop {
         match (at(i), at(i + 1), at(i + 2)) {
-            (None, _, _) => return Err(LexErrorKind::UnterminatedTextBlock),
+            (None, _, _) => {
+                return Err(Fault {
+                    kind: LexErrorKind::UnterminatedTextBlock,
+                    at: start,
+                    read: i,
+                });
+            }
             (Some(b'"'), Some(b'"'), Some(b'"')) => return Ok((TokenKind::TextBlock, i + 3)),
             (Some(b'\\'), Some(b'\r'), Some(b'\n')) => i += 3,
             (Some(b'\\'), Some(b'\n' | b'\r'), _) => i += 2,
@@ -142,7 +185,6 @@ fn text_block(bytes: &[u8], start: usize) -> Scanned {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Radix {
-    Binary,
     Decimal,
     Hex,
 }
@@ -150,74 +192,139 @@ enum Radix {
 impl Radix {
     fn digit(self, c: u8) -> bool {
         match self {
-            Radix::Binary => c == b'0' || c == b'1',
             Radix::Decimal => c.is_ascii_digit(),
             Radix::Hex => c.is_ascii_hexdigit(),
         }
     }
 }
 
+#[derive(Clone, Copy)]
 enum Run {
-    Empty,
+    Empty(usize),
     Digits(usize),
 }
 
-fn digits(bytes: &[u8], start: usize, radix: Radix) -> Result<Run, LexErrorKind> {
+fn digits(bytes: &[u8], start: usize, radix: Radix) -> Result<Run, Fault> {
     let end = (start..bytes.len())
         .find(|&i| !(radix.digit(bytes[i]) || bytes[i] == b'_'))
         .unwrap_or(bytes.len());
-    match (
-        end > start,
-        bytes.get(start),
-        bytes.get(end.wrapping_sub(1)),
-    ) {
-        (false, _, _) => Ok(Run::Empty),
-        (true, Some(b'_'), _) | (true, _, Some(b'_')) => Err(LexErrorKind::IllegalUnderscore),
-        (true, _, _) => Ok(Run::Digits(end)),
+    let underscore = |at, read| Fault {
+        kind: LexErrorKind::IllegalUnderscore,
+        at,
+        read,
+    };
+    match bytes.get(start..end) {
+        None | Some([]) => Ok(Run::Empty(start)),
+        Some([b'_', ..]) => Err(underscore(start, start)),
+        Some([.., b'_']) => Err(underscore(end - 1, end)),
+        Some(_) => Ok(Run::Digits(end)),
+    }
+}
+
+fn exponent(bytes: &[u8], number: usize, start: usize) -> Result<usize, Fault> {
+    let sign = usize::from(matches!(bytes.get(start), Some(b'+' | b'-')));
+    match digits(bytes, start + sign, Radix::Decimal)? {
+        Run::Digits(end) => Ok(end),
+        Run::Empty(read) => Err(Fault {
+            kind: LexErrorKind::MalformedFloat,
+            at: number,
+            read,
+        }),
+    }
+}
+
+fn hexadecimal(bytes: &[u8], start: usize) -> Scanned {
+    let without_digits = |read| Fault {
+        kind: LexErrorKind::HexWithoutDigits,
+        at: start,
+        read,
+    };
+    let integer = digits(bytes, start + 2, Radix::Hex)?;
+    let (Run::Empty(point) | Run::Digits(point)) = integer;
+    let mantissa_end = match (integer, bytes.get(point)) {
+        (_, Some(b'.')) => match (integer, digits(bytes, point + 1, Radix::Hex)?) {
+            (Run::Empty(_), Run::Empty(read)) => return Err(without_digits(read)),
+            (_, Run::Empty(end) | Run::Digits(end)) => end,
+        },
+        (Run::Empty(read), _) => return Err(without_digits(read)),
+        (Run::Digits(end), Some(b'p' | b'P')) => end,
+        (Run::Digits(end), _) => return Ok((TokenKind::IntegerLiteral, end)),
+    };
+    match bytes.get(mantissa_end) {
+        Some(b'p' | b'P') => Ok((
+            TokenKind::FloatingLiteral,
+            exponent(bytes, start, mantissa_end + 1)?,
+        )),
+        _ => Err(Fault {
+            kind: LexErrorKind::MalformedFloat,
+            at: start,
+            read: mantissa_end,
+        }),
+    }
+}
+
+fn binary(bytes: &[u8], start: usize) -> Scanned {
+    match digits(bytes, start + 2, Radix::Decimal)? {
+        Run::Digits(end) => Ok((TokenKind::IntegerLiteral, end)),
+        Run::Empty(read) => Err(Fault {
+            kind: LexErrorKind::BinaryWithoutDigits,
+            at: start,
+            read,
+        }),
+    }
+}
+
+fn decimal(bytes: &[u8], start: usize) -> Scanned {
+    let at = |i: usize| bytes.get(i).copied();
+    let first = match (at(start), at(start + 1)) {
+        (Some(b'0'), Some(b'_')) => {
+            let after = (start + 1..bytes.len())
+                .find(|&i| bytes[i] != b'_')
+                .unwrap_or(bytes.len());
+            match at(after) {
+                Some(b'0'..=b'9') => after,
+                _ => {
+                    return Err(Fault {
+                        kind: LexErrorKind::IllegalUnderscore,
+                        at: start + 1,
+                        read: after,
+                    });
+                }
+            }
+        }
+        _ => start,
+    };
+    let (Run::Empty(point) | Run::Digits(point)) = digits(bytes, first, Radix::Decimal)?;
+    let fraction = match at(point) {
+        Some(b'.') => Some(digits(bytes, point + 1, Radix::Decimal)?),
+        _ => None,
+    };
+    let mantissa_end = match fraction {
+        Some(Run::Empty(end) | Run::Digits(end)) => end,
+        None => point,
+    };
+    let exponent = match at(mantissa_end) {
+        Some(b'e' | b'E') => Some(exponent(bytes, start, mantissa_end + 1)?),
+        _ => None,
+    };
+    let end = exponent.unwrap_or(mantissa_end);
+    match (fraction, exponent, at(end)) {
+        (Some(_), _, _) | (_, Some(_), _) | (_, _, Some(b'f' | b'F' | b'd' | b'D')) => {
+            Ok((TokenKind::FloatingLiteral, end))
+        }
+        (None, None, _) => Ok((TokenKind::IntegerLiteral, end)),
     }
 }
 
 fn number(bytes: &[u8], start: usize) -> Scanned {
-    let at = |i: usize| bytes.get(i).copied();
-    let (radix, body) = match (at(start), at(start + 1)) {
-        (Some(b'0'), Some(b'x' | b'X')) => (Radix::Hex, start + 2),
-        (Some(b'0'), Some(b'b' | b'B')) => (Radix::Binary, start + 2),
-        _ => (Radix::Decimal, start),
-    };
-    let integer = digits(bytes, body, radix)?;
-    let integer_end = match integer {
-        Run::Digits(end) => end,
-        Run::Empty => body,
-    };
-    let fraction = match (radix, at(integer_end)) {
-        (Radix::Decimal | Radix::Hex, Some(b'.')) => Some(digits(bytes, integer_end + 1, radix)?),
-        (Radix::Binary, _) | (Radix::Decimal | Radix::Hex, _) => None,
-    };
-    let mantissa_end = match (&integer, &fraction) {
-        (Run::Empty, None | Some(Run::Empty)) => return Err(LexErrorKind::MalformedNumber),
-        (_, Some(Run::Digits(end))) => *end,
-        (_, Some(Run::Empty)) => integer_end + 1,
-        (Run::Digits(end), None) => *end,
-    };
-    let exponent = match (radix, at(mantissa_end)) {
-        (Radix::Hex, Some(b'p' | b'P')) | (Radix::Decimal, Some(b'e' | b'E')) => {
-            let sign = usize::from(matches!(at(mantissa_end + 1), Some(b'+' | b'-')));
-            match digits(bytes, mantissa_end + 1 + sign, Radix::Decimal)? {
-                Run::Digits(end) => Some(end),
-                Run::Empty => return Err(LexErrorKind::MalformedNumber),
-            }
-        }
-        (Radix::Binary | Radix::Decimal | Radix::Hex, _) => None,
-    };
-    let end = exponent.unwrap_or(mantissa_end);
-    let floating = fraction.is_some() || exponent.is_some();
-    match (radix, floating, exponent, at(end)) {
-        (Radix::Hex, true, None, _) => Err(LexErrorKind::MalformedNumber),
-        (Radix::Decimal | Radix::Hex, _, _, Some(b'f' | b'F' | b'd' | b'D')) => {
-            Ok((TokenKind::FloatingLiteral, end + 1))
-        }
-        (_, false, _, Some(b'l' | b'L')) => Ok((TokenKind::IntegerLiteral, end + 1)),
-        (_, true, _, _) => Ok((TokenKind::FloatingLiteral, end)),
-        (_, false, _, _) => Ok((TokenKind::IntegerLiteral, end)),
+    let (kind, end) = match (bytes.get(start), bytes.get(start + 1)) {
+        (Some(b'0'), Some(b'x' | b'X')) => hexadecimal(bytes, start),
+        (Some(b'0'), Some(b'b' | b'B')) => binary(bytes, start),
+        _ => decimal(bytes, start),
+    }?;
+    match (kind, bytes.get(end)) {
+        (TokenKind::IntegerLiteral, Some(b'l' | b'L'))
+        | (TokenKind::FloatingLiteral, Some(b'f' | b'F' | b'd' | b'D')) => Ok((kind, end + 1)),
+        _ => Ok((kind, end)),
     }
 }
