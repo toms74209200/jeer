@@ -319,35 +319,36 @@ fn permits(sealing: Sealing, input: Input<'_>) -> Ran<'_, Option<Clause<Qualifie
 }
 
 fn without_type_parameters(input: Input<'_>) -> Result<Input<'_>, Failure> {
-    match (
-        input
-            .current()
-            .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind),
-        input
+    match input
+        .current()
+        .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
+    {
+        TokenKind::Punct(Punct::Lt) => match input
             .scan
             .scanned
             .lexeme(input.pos + 1)
-            .map(|l| l.token.kind),
-    ) {
-        (TokenKind::Punct(Punct::Lt), Some(TokenKind::Punct(Punct::Gt))) => {
-            Fail(Message::GenericEnum, Rule::Current, PhantomData)
-                .run(input)
-                .map(|((), rest)| rest)
-        }
-        (TokenKind::Punct(Punct::Lt), _) => {
-            let (parameters, _) = TypeParametersGrammar.run(input)?;
-            let first = parameters.map_or(input.pos, |parameters| {
-                parameters
-                    .first
-                    .annotations
-                    .first()
-                    .map_or(parameters.first.name.at, |annotation| annotation.at.at)
-            });
-            Fail(Message::GenericEnum, Rule::Earlier(first), PhantomData)
-                .run(input)
-                .map(|((), rest)| rest)
-        }
-        (_, _) => Ok(input),
+            .map(|l| l.token.kind)
+        {
+            Some(TokenKind::Punct(Punct::Gt)) => {
+                Fail(Message::GenericEnum, Rule::Current, PhantomData)
+                    .run(input)
+                    .map(|((), rest)| rest)
+            }
+            _ => {
+                let (parameters, _) = TypeParametersGrammar.run(input)?;
+                let first = parameters.map_or(input.pos, |parameters| {
+                    parameters
+                        .first
+                        .annotations
+                        .first()
+                        .map_or(parameters.first.name.at, |annotation| annotation.at.at)
+                });
+                Fail(Message::GenericEnum, Rule::Earlier(first), PhantomData)
+                    .run(input)
+                    .map(|((), rest)| rest)
+            }
+        },
+        _ => Ok(input),
     }
 }
 
