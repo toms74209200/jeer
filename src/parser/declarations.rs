@@ -301,27 +301,23 @@ impl Grammar for MemberGrammar {
             }
             _ => Leading::Member,
         };
-        let start = match (
-            kind_at(input, 0),
-            view.kind(0),
-            view.text(0),
-            view.kind(1),
-            leading,
-        ) {
-            (TokenKind::Punct(Punct::Semicolon), _, _, _, _) => Start::Empty,
+        let start = match (kind_at(input, 0), view.kind(0), view.text(0), leading) {
+            (TokenKind::Punct(Punct::Semicolon), _, _, _) => Start::Empty,
             (
                 _,
                 TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
                 | TokenKind::Punct(Punct::At),
                 _,
                 _,
-                _,
-            )
-            | (_, TokenKind::Identifier, "record", TokenKind::Identifier, _) => Start::Type,
-            (_, TokenKind::Punct(Punct::LBrace), _, _, Leading::Initializer(static_)) => {
+            ) => Start::Type,
+            (_, TokenKind::Identifier, "record", _) => match view.kind(1) {
+                TokenKind::Identifier => Start::Type,
+                _ => Start::Declared,
+            },
+            (_, TokenKind::Punct(Punct::LBrace), _, Leading::Initializer(static_)) => {
                 Start::Initializer(static_)
             }
-            (_, TokenKind::Punct(Punct::LBrace), _, _, Leading::Defaulted) => Start::Defaulted,
+            (_, TokenKind::Punct(Punct::LBrace), _, Leading::Defaulted) => Start::Defaulted,
             (
                 _,
                 TokenKind::Keyword(
@@ -339,9 +335,8 @@ impl Grammar for MemberGrammar {
                 ),
                 _,
                 _,
-                _,
             ) => Start::Statement,
-            (_, _, _, _, _) => Start::Declared,
+            (_, _, _, _) => Start::Declared,
         };
         match start {
             Start::Empty => Map(SEMICOLON, Member::Empty).run(input),
@@ -398,36 +393,28 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
             ANNOTATIONS.run(after)?
         }
     };
-    let head = match (
-        kind_at(typed, 0),
-        kind_at(typed, 1),
-        context,
-        annotations.first(),
-    ) {
-        (TokenKind::Keyword(Keyword::Void), _, _, _) => Head::Void,
-        (
-            TokenKind::Identifier,
-            TokenKind::Punct(Punct::LParen),
-            TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
-            _,
-        ) => Head::Constructor(Shape::Formals),
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), _) => {
-            Head::Constructor(Shape::Compact)
-        }
-        (
-            TokenKind::Identifier,
-            TokenKind::Keyword(Keyword::Throws),
-            TypeContext::Record(record),
-            None,
-        ) => {
-            return Fail(
-                Message::InvalidCompactConstructor(record),
-                Rule::Earlier(typed.pos + 1),
-                PhantomData,
-            )
-            .run(typed);
-        }
-        (_, _, _, _) => Head::Typed,
+    let head = match kind_at(typed, 0) {
+        TokenKind::Keyword(Keyword::Void) => Head::Void,
+        TokenKind::Identifier => match (kind_at(typed, 1), context, annotations.first()) {
+            (
+                TokenKind::Punct(Punct::LParen),
+                TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
+                _,
+            ) => Head::Constructor(Shape::Formals),
+            (TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), _) => {
+                Head::Constructor(Shape::Compact)
+            }
+            (TokenKind::Keyword(Keyword::Throws), TypeContext::Record(record), None) => {
+                return Fail(
+                    Message::InvalidCompactConstructor(record),
+                    Rule::Earlier(typed.pos + 1),
+                    PhantomData,
+                )
+                .run(typed);
+            }
+            (_, _, _) => Head::Typed,
+        },
+        _ => Head::Typed,
     };
     match head {
         Head::Constructor(shape) => {

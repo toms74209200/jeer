@@ -2959,6 +2959,7 @@ import a.B;"#,
             ),
             ("class A { sealed 1 # }", 10, "'sealed' is not allowed here"),
             ("class A { non 1 # }", 13, "<identifier> expected"),
+            ("class A { default : # }", 18, "illegal start of type"),
             (
                 "class A { default -> 1; int x = #; }",
                 18,
@@ -2971,6 +2972,15 @@ import a.B;"#,
                 "class A { default final { } } #",
                 24,
                 "illegal start of type",
+            ),
+            ("class A { default 1 } #", 18, "illegal start of type"),
+            ("class A { static 1 # }", 17, "illegal start of type"),
+            ("class A { @B 1 # }", 13, "illegal start of type"),
+            ("class A { B { # }", 11, "<identifier> expected"),
+            (
+                "class A { void f() { break a; . # } }",
+                30,
+                "illegal start of expression",
             ),
         ];
         for (source, offset, message) in cases {
@@ -3062,6 +3072,13 @@ import a.B;"#,
             (
                 "class A { static default { } } #",
                 31,
+                "illegal character: '#'",
+            ),
+            ("class A { static record # }", 24, "illegal character: '#'"),
+            ("class A { B # }", 12, "illegal character: '#'"),
+            (
+                "class A { void f() { record # } }",
+                28,
                 "illegal character: '#'",
             ),
         ];
