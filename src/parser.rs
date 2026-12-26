@@ -2966,6 +2966,12 @@ import a.B;"#,
             ),
             ("class A { non - sealed # }", 13, "<identifier> expected"),
             ("class A { non-sealed 1 # }", 13, "<identifier> expected"),
+            ("class A { default @B { } } #", 21, "illegal start of type"),
+            (
+                "class A { default final { } } #",
+                24,
+                "illegal start of type",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
@@ -3052,6 +3058,12 @@ import a.B;"#,
             ("class A { sealed # }", 17, "illegal character: '#'"),
             ("class A { @ # }", 12, "illegal character: '#'"),
             ("class A { default # }", 18, "illegal character: '#'"),
+            ("class A { default { } } #", 24, "illegal character: '#'"),
+            (
+                "class A { static default { } } #",
+                31,
+                "illegal character: '#'",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());

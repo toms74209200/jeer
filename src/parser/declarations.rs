@@ -222,6 +222,13 @@ enum Start {
     Initializer(Option<Lexeme>),
     Statement,
     Declared,
+    Defaulted,
+}
+
+enum Leading {
+    Initializer(Option<Lexeme>),
+    Defaulted,
+    Member,
 }
 
 enum Head {
@@ -272,21 +279,34 @@ impl Grammar for MemberGrammar {
             raw: 0,
             severed: after.severed,
         };
-        let initializer_static = match modifiers.modifiers.as_slice() {
-            [] => Some(None),
+        let leading = match modifiers.modifiers.as_slice() {
+            [] => Leading::Initializer(None),
             [Modifier::Keyword(keyword)]
                 if keyword.token.kind == TokenKind::Keyword(Keyword::Static) =>
             {
-                Some(Some(*keyword))
+                Leading::Initializer(Some(*keyword))
             }
-            _ => None,
+            unannotated
+                if unannotated.iter().all(|modifier| {
+                    matches!(
+                        modifier,
+                        Modifier::Keyword(keyword) if matches!(
+                            keyword.token.kind,
+                            TokenKind::Keyword(Keyword::Static | Keyword::Default)
+                        )
+                    )
+                }) =>
+            {
+                Leading::Defaulted
+            }
+            _ => Leading::Member,
         };
         let start = match (
             kind_at(input, 0),
             view.kind(0),
             view.text(0),
             view.kind(1),
-            initializer_static,
+            leading,
         ) {
             (TokenKind::Punct(Punct::Semicolon), _, _, _, _) => Start::Empty,
             (
@@ -298,9 +318,10 @@ impl Grammar for MemberGrammar {
                 _,
             )
             | (_, TokenKind::Identifier, "record", TokenKind::Identifier, _) => Start::Type,
-            (_, TokenKind::Punct(Punct::LBrace), _, _, Some(static_)) => {
+            (_, TokenKind::Punct(Punct::LBrace), _, _, Leading::Initializer(static_)) => {
                 Start::Initializer(static_)
             }
+            (_, TokenKind::Punct(Punct::LBrace), _, _, Leading::Defaulted) => Start::Defaulted,
             (
                 _,
                 TokenKind::Keyword(
@@ -339,6 +360,10 @@ impl Grammar for MemberGrammar {
                 .run(after)
             }
             Start::Declared => declared(self.0, modifiers, after),
+            Start::Defaulted => declared(self.0, modifiers, after).map_err(|failure| Failure {
+                committed: failure.committed,
+                reason: Reason::ReadPast(after.scan.error(failure)),
+            }),
         }
     }
 }
