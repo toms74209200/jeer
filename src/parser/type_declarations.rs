@@ -326,8 +326,7 @@ fn without_type_parameters(input: Input<'_>) -> Result<Input<'_>, Failure> {
         input
             .scan
             .scanned
-            .lexemes
-            .get(input.pos + 1)
+            .lexeme(input.pos + 1)
             .map(|l| l.token.kind),
     ) {
         (TokenKind::Punct(Punct::Lt), Some(TokenKind::Punct(Punct::Gt))) => {

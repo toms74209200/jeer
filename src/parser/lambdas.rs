@@ -554,15 +554,8 @@ impl Grammar for SingleLambda {
     type Output = (Box<Lambda>, Vec<Rest>);
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Box<Lambda>, Vec<Rest>), Miss> {
-        let next = input
-            .scan
-            .scanned
-            .lexemes
-            .get(input.pos + 1)
-            .map(|lexeme| lexeme.token.kind);
         match (
             input.current().map(|lexeme| lexeme.token.kind),
-            next,
             input.scan.pending(input.pos, input.severed),
         ) {
             (
@@ -570,14 +563,23 @@ impl Grammar for SingleLambda {
                     TokenKind::Identifier
                     | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
                 ),
-                Some(TokenKind::Punct(Punct::Arrow)),
                 None,
-            ) => LambdaTerm(Start::Single).run(input).map_err(|failure| {
-                Miss::Failed(Failure {
-                    committed: true,
-                    ..failure
-                })
-            }),
+            ) => match input
+                .scan
+                .scanned
+                .lexeme(input.pos + 1)
+                .map(|lexeme| lexeme.token.kind)
+            {
+                Some(TokenKind::Punct(Punct::Arrow)) => {
+                    LambdaTerm(Start::Single).run(input).map_err(|failure| {
+                        Miss::Failed(Failure {
+                            committed: true,
+                            ..failure
+                        })
+                    })
+                }
+                Some(_) | None => Err(Miss::Declined),
+            },
             _ => Err(Miss::Declined),
         }
     }

@@ -100,8 +100,7 @@ fn package(input: Input<'_>) -> Result<(Option<Package>, Carried, Input<'_>), Fa
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let (modifiers, after) = match kind(input, 0) {
@@ -138,8 +137,7 @@ fn items(
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let (semicolons, after) = match (turn, carried) {
@@ -195,8 +193,7 @@ fn semicolons(mut read: Vec<Lexeme>, input: Input<'_>) -> Ran<'_, Vec<Lexeme>> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     match kind(input, 0) {
@@ -247,7 +244,13 @@ fn definition<'a>(
             rest
         }
         Some(Start::Member) => {
-            let (member, rest) = MemberGrammar(TypeContext::TopLevel).run(input)?;
+            let (member, rest) =
+                MemberGrammar(TypeContext::TopLevel)
+                    .run(input)
+                    .map_err(|failure| Failure {
+                        committed: failure.committed,
+                        reason: Reason::ReadPast(input.scan.error(failure)),
+                    })?;
             read.push(Item::Member(Box::new(member)));
             rest
         }
@@ -288,8 +291,7 @@ fn start(
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(declared);
@@ -333,8 +335,7 @@ fn speculated(input: Input<'_>) -> Result<Option<Start>, Failure> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let (parameters, after) = match kind(input, 0) {

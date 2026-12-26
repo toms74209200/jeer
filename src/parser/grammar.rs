@@ -1,5 +1,5 @@
 use super::literals::Overflow;
-use super::{Diagnostic, ParseError, Scan};
+use super::{Asked, Diagnostic, ParseError, Scan};
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -246,6 +246,13 @@ pub(super) enum Reason {
     Failed(Proposition),
     Logged(Proposition),
     Reported(ParseError),
+    ReadPast(ParseError),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Reading {
+    Short(ParseError),
+    NotKnown,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -291,7 +298,7 @@ impl Input<'_> {
                 token,
                 at: self.pos,
             }),
-            None => self.scan.scanned.lexemes.get(self.pos).copied(),
+            None => self.scan.scanned.lexeme(self.pos),
         }
     }
 }
@@ -308,7 +315,20 @@ impl Scan<'_> {
     pub(super) fn error(&self, failure: Failure) -> ParseError {
         match failure.reason {
             Reason::Failed(proposition) | Reason::Logged(proposition) => self.diagnose(proposition),
-            Reason::Reported(error) => error,
+            Reason::Reported(error) | Reason::ReadPast(error) => error,
+        }
+    }
+
+    pub(super) fn reading(&self, failure: Failure) -> Reading {
+        match failure.reason {
+            Reason::Failed(_) | Reason::Logged(_) | Reason::Reported(_) => {
+                let reported = self.error(failure);
+                match self.scanned.asked.get() {
+                    Asked::Within => Reading::Short(reported),
+                    Asked::End => Reading::NotKnown,
+                }
+            }
+            Reason::ReadPast(_) => Reading::NotKnown,
         }
     }
 
