@@ -1,6 +1,6 @@
 # Report two dots in a row as javac's tokenizer does
 
-Bounded context: `lexer`. Prerequisite: 217z25, which orders the errors of the lexer behind the earlier ones of the parser. Without it the fourth row, which agrees today, would get worse.
+Bounded context: `lexer`. Prerequisite: 217z25b, which orders the errors of the lexer behind the earlier ones of the parser. Without it the fourth row, which agrees today, would get worse.
 
 `JavaTokenizer.readToken` (JDK 25) refuses a dot with another one right behind it, unless there are three, with "illegal '.'" at the second one. jeer reads two tokens, and the parser refuses the second.
 
