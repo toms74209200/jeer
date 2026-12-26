@@ -1823,7 +1823,7 @@ impl<'a> Visitor<'a> {
                 self.token(&semicolon.token, ZERO, None)
             }
             Simple::If(typed) => {
-                let (chained, last) = Self::typed_clauses(typed);
+                let (chained, last) = Self::typed_clauses(typed, Vec::new());
                 let count = 1 + chained.len();
                 let collapse = match count == 1 && last.is_none() {
                     true => Collapse::Empty,
@@ -2633,6 +2633,7 @@ impl<'a> Visitor<'a> {
     )]
     fn typed_clauses(
         typed: &'a If,
+        before: Vec<(&'a Lexeme, &'a If)>,
     ) -> (
         Vec<(&'a Lexeme, &'a If)>,
         Option<(&'a Lexeme, &'a EmbeddedStatement)>,
@@ -2641,16 +2642,12 @@ impl<'a> Visitor<'a> {
             Some((word, EmbeddedStatement::Simple(chained)))
                 if let Simple::If(chained) = chained.as_ref() =>
             {
-                let (rest, last) = Self::typed_clauses(chained);
-                (
-                    std::iter::once((word, chained.as_ref()))
-                        .chain(rest)
-                        .collect(),
-                    last,
-                )
+                let mut clauses = before;
+                clauses.push((word, chained.as_ref()));
+                Self::typed_clauses(chained, clauses)
             }
-            Some((word, otherwise)) => (Vec::new(), Some((word, otherwise))),
-            None => (Vec::new(), None),
+            Some((word, otherwise)) => (before, Some((word, otherwise))),
+            None => (before, None),
         }
     }
 
