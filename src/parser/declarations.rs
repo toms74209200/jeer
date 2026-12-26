@@ -219,16 +219,15 @@ pub(crate) struct VariableDeclaratorId<'a> {
 enum Start {
     Empty,
     Type,
-    Initializer(Option<Lexeme>),
+    Initializer(Leading),
     Statement,
     Declared,
-    Defaulted,
 }
 
 enum Leading {
-    Initializer(Option<Lexeme>),
+    Unmodified,
+    Static(Lexeme),
     Defaulted,
-    Member,
 }
 
 enum Head {
@@ -280,11 +279,11 @@ impl Grammar for MemberGrammar {
             severed: after.severed,
         };
         let leading = match modifiers.modifiers.as_slice() {
-            [] => Leading::Initializer(None),
+            [] => Some(Leading::Unmodified),
             [Modifier::Keyword(keyword)]
                 if keyword.token.kind == TokenKind::Keyword(Keyword::Static) =>
             {
-                Leading::Initializer(Some(*keyword))
+                Some(Leading::Static(*keyword))
             }
             unannotated
                 if unannotated.iter().all(|modifier| {
@@ -297,9 +296,9 @@ impl Grammar for MemberGrammar {
                     )
                 }) =>
             {
-                Leading::Defaulted
+                Some(Leading::Defaulted)
             }
-            _ => Leading::Member,
+            _ => None,
         };
         let start = match (kind_at(input, 0), view.kind(0), view.text(0), leading) {
             (TokenKind::Punct(Punct::Semicolon), _, _, _) => Start::Empty,
@@ -314,10 +313,7 @@ impl Grammar for MemberGrammar {
                 TokenKind::Identifier => Start::Type,
                 _ => Start::Declared,
             },
-            (_, TokenKind::Punct(Punct::LBrace), _, Leading::Initializer(static_)) => {
-                Start::Initializer(static_)
-            }
-            (_, TokenKind::Punct(Punct::LBrace), _, Leading::Defaulted) => Start::Defaulted,
+            (_, TokenKind::Punct(Punct::LBrace), _, Some(leading)) => Start::Initializer(leading),
             (
                 _,
                 TokenKind::Keyword(
@@ -344,7 +340,7 @@ impl Grammar for MemberGrammar {
                 Member::Type(Box::new(declaration))
             })
             .run(input),
-            Start::Initializer(static_) => initializer(self.0, static_, after),
+            Start::Initializer(leading) => initializer(self.0, leading, after),
             Start::Statement => {
                 BlockStatementGrammar.run(after)?;
                 Fail(
@@ -355,34 +351,49 @@ impl Grammar for MemberGrammar {
                 .run(after)
             }
             Start::Declared => declared(self.0, modifiers, after),
-            Start::Defaulted => defaulted(after),
         }
     }
 }
 
-#[inline(never)]
-fn defaulted(input: Input<'_>) -> Ran<'_, Member> {
-    let refused = Fail(Message::IllegalStartOfType, Rule::Current, PhantomData).run(input);
-    refused.map_err(|failure| Failure {
-        committed: failure.committed,
-        reason: Reason::ReadPast(input.scan.error(failure)),
-    })
-}
-
-fn initializer(context: TypeContext, static_: Option<Lexeme>, input: Input<'_>) -> Ran<'_, Member> {
-    match (context, static_) {
-        (TypeContext::Interface, _) => {
+fn initializer(context: TypeContext, leading: Leading, input: Input<'_>) -> Ran<'_, Member> {
+    match (context, leading) {
+        (_, Leading::Defaulted) => Fail(Message::IllegalStartOfType, Rule::Current, PhantomData)
+            .run(input)
+            .map_err(|failure| Failure {
+                committed: failure.committed,
+                reason: Reason::ReadPast(input.scan.error(failure)),
+            }),
+        (TypeContext::Interface, Leading::Unmodified | Leading::Static(_)) => {
             Fail(Message::InitializerInInterface, Rule::Current, PhantomData).run(input)
         }
-        (TypeContext::Record(_), None) => Fail(
+        (TypeContext::Record(_), Leading::Unmodified) => Fail(
             Message::InstanceInitializerInRecord,
             Rule::Current,
             PhantomData,
         )
         .run(input),
-        (TypeContext::Record(_), Some(_)) | (TypeContext::Class(_) | TypeContext::TopLevel, _) => {
+        (
+            TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
+            Leading::Static(keyword),
+        ) => {
             let (block, rest) = BlockGrammar.run(input)?;
-            Ok((Member::Initializer { static_, block }, rest))
+            Ok((
+                Member::Initializer {
+                    static_: Some(keyword),
+                    block,
+                },
+                rest,
+            ))
+        }
+        (TypeContext::Class(_) | TypeContext::TopLevel, Leading::Unmodified) => {
+            let (block, rest) = BlockGrammar.run(input)?;
+            Ok((
+                Member::Initializer {
+                    static_: None,
+                    block,
+                },
+                rest,
+            ))
         }
     }
 }
