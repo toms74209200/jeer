@@ -363,16 +363,16 @@ impl Grammar for TypeName {
         match name.kind {
             NameKind::Var => Fail(
                 Message::RestrictedTypeName("var"),
-                Rule::Current,
+                Rule::Earlier(input.pos),
                 PhantomData,
             )
-            .run(input),
+            .run(rest),
             NameKind::Restricted(word) => Fail(
                 Message::RestrictedTypeName(word),
-                Rule::Current,
+                Rule::Earlier(input.pos),
                 PhantomData,
             )
-            .run(input),
+            .run(rest),
             NameKind::Plain => Ok((name.lexeme, rest)),
         }
     }
@@ -1161,7 +1161,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 89] = [
+        let cases: [Case; 91] = [
             (
                 "class A {}",
                 Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
@@ -1256,6 +1256,7 @@ mod tests {
             ("enum E<> {}", Err((6, "enums cannot be generic"))),
             ("enum E<@A T> {}", Err((7, "enums cannot be generic"))),
             ("class var {}", Err((6, "'var' not allowed here (...)"))),
+            ("class var", Err((6, "reached end of file while parsing"))),
             (
                 "class A extends var {}",
                 Err((16, "'var' is not allowed here")),
@@ -1296,6 +1297,7 @@ mod tests {
             ),
             ("class _ {}", Err((6, "underscore not allowed here"))),
             ("class yield {}", Err((6, "'yield' not allowed here (...)"))),
+            ("class yield", Err((6, "reached end of file while parsing"))),
             (
                 "record R(final int x) {}",
                 Err((9, "record components cannot have modifiers")),
