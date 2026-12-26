@@ -737,6 +737,28 @@ impl Grammar for PushedSelection {
                 let ((selected, unbracketed), after) = TypeRestGrammar.run(rest)?;
                 Ok(((Selection::Selects(ty, selected), unbracketed), after))
             }
+            (
+                Some(Unbracketed { first, .. }),
+                Ending::Open(Type {
+                    base:
+                        Base {
+                            kind: BaseKind::Class(_),
+                            ..
+                        },
+                    dimensions,
+                }),
+                next,
+            ) if dimensions.is_empty() && next != Some(TokenKind::Punct(Punct::Ellipsis)) => {
+                Err(Failure {
+                    reason: Reason::Failed(Proposition {
+                        message: Message::IllegalStartOfType,
+                        rule: Rule::Current,
+                        at: first.at.at,
+                        severed: None,
+                    }),
+                    committed: true,
+                })
+            }
             (unbracketed, ending, _) => Ok(((Selection::Plain(ending.into()), unbracketed), rest)),
         }
     }
@@ -1326,7 +1348,8 @@ mod tests {
             ("@A void @B x", ("void", 0, 1, vec![])),
             ("int[] x", ("type", 0, 0, vec![])),
             ("@A int @B [] @C @D ... x", ("type", 0, 2, vec![13, 16])),
-            ("a.b @A x", ("type", 0, 0, vec![4])),
+            ("a.b @A ... x", ("type", 0, 0, vec![4])),
+            ("a.b[] @A x", ("type", 0, 0, vec![6])),
             ("int @A() .b x", ("type", 0, 0, vec![4])),
             ("a<b>[].c x", ("type", 0, 0, vec![])),
             ("int.b.c x", ("selects", 2, 0, vec![])),

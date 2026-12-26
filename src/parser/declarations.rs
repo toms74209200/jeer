@@ -1355,7 +1355,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 117] = [
+        let cases: [Case; 118] = [
             (
                 "class A { var @X [] c, d; }",
                 Err((10, "'var' is not allowed in a compound declaration")),
@@ -1432,6 +1432,10 @@ mod tests {
             (
                 "class A { void m(var a) {} }",
                 Err((17, "'var' is not allowed here")),
+            ),
+            (
+                "class A { void m(var @B a) {} }",
+                Err((21, "illegal start of type")),
             ),
             (
                 "class A { void m(var[] @B a) {} }",
