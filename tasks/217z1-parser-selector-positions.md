@@ -4,7 +4,7 @@ Bounded context: `parser`.
 
 The oracle rejects `class A { void f() { a.g() @A [0]; } }` with "not a statement" at 1:28, the `@`, while jeer reports it at 1:31, the `[`. It rejects `class A { void f() { try (a.new B()) { } } }` at 1:29, the `new`, while jeer reports it at 1:28, the `.`.
 
-javac's rule (`JavacParser` of JDK 25, `term3Rest`): it reads `pos1` before `typeAnnotationsOpt`, and gives it to an array access (`Indexed`) and to a field access (`Select`). Both are therefore at the first annotation before the bracket or the dot, and at the bracket or the dot itself only without one. An inner creation takes `pos2`, the position of the `new` after the dot, here and in the identifier loop of `term3`. A call is at its `(` and a method reference at the start of its qualifier, whatever annotations stand before them. `checkExprStat` reports "not a statement" and `resource` the resource error at the position of that tree.
+javac's rule (`JavacParser` of JDK 25, `term3Rest`): it reads `pos1` before `typeAnnotationsOpt`, and gives it to an array access (`Indexed`) and to a field access (`Select`). Both are therefore at the first annotation before the bracket or the dot, and at the bracket or the dot itself only without one. An inner creation takes `pos2`, the position of the `new` after the dot, here and in the identifier loop of `term3`. A call is at its `(` and a method reference at the start of its qualifier, whatever annotations stand before them; the annotations in front of a whole reference are inserted into the qualifier afterwards (`term3`, `MONKEYS_AT`), so they do not move it. `checkExprStat` reports "not a statement" and `resource` the resource error at the position of that tree.
 
 Measured at master 9dca40503, each as the only statement of `class A { void f() { ... } }`. The messages agree, only the position differs:
 
@@ -19,6 +19,8 @@ Measured at master 9dca40503, each as the only statement of `class A { void f() 
 | `r = x -> { (a) @A [0]; };` | 1:37 | 1:40 |
 | `a.g() @A() .b;` | 1:28 | 1:33 |
 | `(a) @A(1) @B() .b;` | 1:26 | 1:37 |
+| `for (; ; @A B::m) { }` | 1:34 | 1:31 |
+| `for (; ; @A @B(1) p.B::m) { }` | 1:40 | 1:31 |
 | `try ((a) @A [0]) { }` | 1:31 | 1:34 |
 | `try (a.new B()) { }` | 1:29 | 1:28 |
 | `try ((a).new B()) { }` | 1:31 | 1:30 |
