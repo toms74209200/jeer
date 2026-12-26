@@ -2901,7 +2901,9 @@ import a.B;"#,
                 "<identifier> expected",
             ),
             ("class A { int 1; # }", 13, "<identifier> expected"),
+            ("class A { int 1 # }", 13, "<identifier> expected"),
             ("class A { int 1; /* open", 13, "<identifier> expected"),
+            ("class A { int 1;\\u12 }", 13, "<identifier> expected"),
             ("class A { a b c; char d = ''; }", 13, "';' expected"),
             (
                 "class A { int x = 1 + ; # }",
@@ -2948,12 +2950,22 @@ import a.B;"#,
                 25,
                 ENUM_KEYWORD,
             ),
+            ("class A { record 1 # }", 10, "'record' is not allowed here"),
             ("enum E { A, B c # }", 13, "',', '}', or ';' expected"),
             (
                 "class A { void f() { var x = 1, y = 2; } int z = #; }",
                 21,
                 "'var' is not allowed in a compound declaration",
             ),
+            ("class A { sealed 1 # }", 10, "'sealed' is not allowed here"),
+            ("class A { non 1 # }", 13, "<identifier> expected"),
+            (
+                "class A { default -> 1; int x = #; }",
+                18,
+                "illegal start of type",
+            ),
+            ("class A { non - sealed # }", 13, "<identifier> expected"),
+            ("class A { non-sealed 1 # }", 13, "<identifier> expected"),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
@@ -3035,6 +3047,11 @@ import a.B;"#,
                 27,
                 "illegal character: '#'",
             ),
+            ("class A { non # }", 14, "illegal character: '#'"),
+            ("class A { non - # }", 16, "illegal character: '#'"),
+            ("class A { sealed # }", 17, "illegal character: '#'"),
+            ("class A { @ # }", 12, "illegal character: '#'"),
+            ("class A { default # }", 18, "illegal character: '#'"),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());

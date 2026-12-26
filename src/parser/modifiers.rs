@@ -1379,22 +1379,21 @@ pub(super) fn annotation_end(parser: &Parser, at: usize) -> usize {
 }
 
 pub(super) fn sealed_modifier(parser: &Parser) -> Option<(Sealed, usize)> {
-    match (
-        parser.kind(0),
-        parser.text(0),
-        parser.token(0),
-        parser.token(1),
-        parser.token(2),
-    ) {
-        (TokenKind::Identifier, "sealed", _, _, _) => Some((Sealed::Sealed, 1)),
-        (TokenKind::Identifier, "non", Some(non), Some(minus), Some(sealed))
-            if non.end == minus.start
-                && minus.end == sealed.start
-                && parser.text(1) == "-"
-                && parser.text(2) == "sealed" =>
-        {
-            Some((Sealed::NonSealed, 3))
-        }
+    match (parser.kind(0), parser.text(0)) {
+        (TokenKind::Identifier, "sealed") => Some((Sealed::Sealed, 1)),
+        (TokenKind::Identifier, "non") => match parser.text(1) {
+            "-" => match (parser.token(0), parser.token(1), parser.token(2)) {
+                (Some(non), Some(minus), Some(sealed))
+                    if non.end == minus.start
+                        && minus.end == sealed.start
+                        && parser.text(2) == "sealed" =>
+                {
+                    Some((Sealed::NonSealed, 3))
+                }
+                _ => None,
+            },
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -1465,53 +1464,52 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
         raw: 0,
         severed: input.severed,
     };
-    let (flag, lexemes, rest) = match (parser.kind(0), parser.kind(1), sealing(&parser)) {
-        (TokenKind::Punct(Punct::At), TokenKind::Keyword(Keyword::Interface), _) => {
-            return Ok((read, input));
-        }
-        (TokenKind::Punct(Punct::At), _, _) => {
-            let start = input
-                .current()
-                .map_or(input.scan.scanned.source.len(), |at| at.token.start);
-            let (annotation, rest) = AnnotationGrammar.run(input)?;
-            read.modifiers
-                .push(Modifier::Annotation(Box::new(annotation)));
-            read.flags.push(Flag::Annotation(start));
-            return gathered(read, rest);
-        }
-        (
-            TokenKind::Keyword(
-                keyword @ (Keyword::Public
-                | Keyword::Protected
-                | Keyword::Private
-                | Keyword::Static
-                | Keyword::Abstract
-                | Keyword::Final
-                | Keyword::Native
-                | Keyword::Synchronized
-                | Keyword::Transient
-                | Keyword::Volatile
-                | Keyword::Strictfp),
-            ),
-            _,
-            _,
+    let (flag, lexemes, rest) = match parser.kind(0) {
+        TokenKind::Punct(Punct::At) => match parser.kind(1) {
+            TokenKind::Keyword(Keyword::Interface) => return Ok((read, input)),
+            _ => {
+                let start = input
+                    .current()
+                    .map_or(input.scan.scanned.source.len(), |at| at.token.start);
+                let (annotation, rest) = AnnotationGrammar.run(input)?;
+                read.modifiers
+                    .push(Modifier::Annotation(Box::new(annotation)));
+                read.flags.push(Flag::Annotation(start));
+                return gathered(read, rest);
+            }
+        },
+        TokenKind::Keyword(
+            keyword @ (Keyword::Public
+            | Keyword::Protected
+            | Keyword::Private
+            | Keyword::Static
+            | Keyword::Abstract
+            | Keyword::Final
+            | Keyword::Native
+            | Keyword::Synchronized
+            | Keyword::Transient
+            | Keyword::Volatile
+            | Keyword::Strictfp),
         ) => {
             let (lexeme, rest) = Any.run(input)?;
             (Flag::Keyword(keyword), vec![lexeme], rest)
         }
-        (TokenKind::Keyword(Keyword::Default), _, _) => {
+        TokenKind::Keyword(Keyword::Default) => {
             let (lexeme, rest) = Any.run(input)?;
             (Flag::Keyword(Keyword::Default), vec![lexeme], rest)
         }
-        (TokenKind::Identifier, _, Some(Sealed::Sealed)) => {
-            let (lexeme, rest) = Any.run(input)?;
-            (Flag::Sealed, vec![lexeme], rest)
-        }
-        (TokenKind::Identifier, _, Some(Sealed::NonSealed)) => {
-            let ((non, (minus, sealed)), rest) = Seq(Any, Seq(Any, Any)).run(input)?;
-            (Flag::NonSealed, vec![non, minus, sealed], rest)
-        }
-        (_, _, _) => return Ok((read, input)),
+        TokenKind::Identifier => match sealing(&parser) {
+            Some(Sealed::Sealed) => {
+                let (lexeme, rest) = Any.run(input)?;
+                (Flag::Sealed, vec![lexeme], rest)
+            }
+            Some(Sealed::NonSealed) => {
+                let ((non, (minus, sealed)), rest) = Seq(Any, Seq(Any, Any)).run(input)?;
+                (Flag::NonSealed, vec![non, minus, sealed], rest)
+            }
+            None => return Ok((read, input)),
+        },
+        _ => return Ok((read, input)),
     };
     match read.flags.contains(&flag) {
         true => Err(Failure {
