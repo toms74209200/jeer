@@ -68,6 +68,7 @@ enum Start {
     Member,
     Statement,
     Empty,
+    Recovered,
 }
 
 #[derive(Clone, Copy)]
@@ -268,8 +269,8 @@ fn definition<'a>(
             read.push(Item::Empty(semicolon));
             rest
         }
-        None => {
-            return Fail(
+        absent @ (None | Some(Start::Recovered)) => {
+            let refused = Fail(
                 match packaged {
                     Packaged::Declared => Message::TypeDeclarationExpected,
                     Packaged::Absent => Message::DefinitionExpected,
@@ -278,6 +279,13 @@ fn definition<'a>(
                 PhantomData,
             )
             .run(declared);
+            return match absent {
+                None => refused,
+                Some(_) => refused.map_err(|failure| Failure {
+                    committed: failure.committed,
+                    reason: Reason::ReadPast(declared.scan.error(failure)),
+                }),
+            };
         }
     };
     items(read, packaged, Turn::Later, Carried::Nothing, rest)
@@ -362,8 +370,8 @@ fn speculated(input: Input<'_>) -> Result<Option<Start>, Failure> {
             (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
             (_, _) => None,
         },
-        (_, _) => TYPE.run(after).ok().and_then(|(_, named)| {
-            match (kind(named, 0), kind(named, 1), parameters) {
+        (first, _) => match (TYPE.run(after), first) {
+            (Ok((_, named)), _) => match (kind(named, 0), kind(named, 1), parameters) {
                 (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), _)
                 | (
                     TokenKind::Identifier,
@@ -371,8 +379,10 @@ fn speculated(input: Input<'_>) -> Result<Option<Start>, Failure> {
                     Parameters::Untyped,
                 ) => Some(Start::Member),
                 (_, _, _) => None,
-            }
-        }),
+            },
+            (Err(_), TokenKind::Identifier) => Some(Start::Recovered),
+            (Err(_), _) => None,
+        },
     })
 }
 

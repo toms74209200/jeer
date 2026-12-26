@@ -2978,6 +2978,16 @@ import a.B;"#,
             ("class A { @B 1 # }", 13, "illegal start of type"),
             ("class A { B { # }", 11, "<identifier> expected"),
             (
+                "int [ ( ; class A { } #",
+                0,
+                "class, interface, annotation type, enum, record, method or field expected",
+            ),
+            (
+                "x 1 class A { } #",
+                0,
+                "class, interface, annotation type, enum, record, method or field expected",
+            ),
+            (
                 "class A { void f() { break a; . # } }",
                 30,
                 "illegal start of expression",
@@ -3102,6 +3112,12 @@ import a.B;"#,
         let cases = [
             ("int x = 1 + ; #", 14, "illegal character: '#'"),
             ("var x = 1, y = 2; #", 18, "illegal character: '#'"),
+            ("record [ (int a) { } #", 21, "illegal character: '#'"),
+            (
+                "package a.b; record [ (int a) { } #",
+                34,
+                "illegal character: '#'",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
