@@ -320,14 +320,14 @@ impl Type {
     pub(super) fn named(&self) -> Option<TypeName> {
         match &self.base {
             Base {
-                annotations,
                 kind:
                     BaseKind::Class(ClassType {
                         name,
                         arguments: None,
                         members,
                     }),
-            } if annotations.is_empty() && members.is_empty() => Some(*name),
+                ..
+            } if members.is_empty() => Some(*name),
             Base { .. } => None,
         }
     }
@@ -737,6 +737,28 @@ impl Grammar for PushedSelection {
                 let ((selected, unbracketed), after) = TypeRestGrammar.run(rest)?;
                 Ok(((Selection::Selects(ty, selected), unbracketed), after))
             }
+            (
+                Some(Unbracketed { first, .. }),
+                Ending::Open(Type {
+                    base:
+                        Base {
+                            kind: BaseKind::Class(_),
+                            ..
+                        },
+                    dimensions,
+                }),
+                next,
+            ) if dimensions.is_empty() && next != Some(TokenKind::Punct(Punct::Ellipsis)) => {
+                Err(Failure {
+                    reason: Reason::Failed(Proposition {
+                        message: Message::IllegalStartOfType,
+                        rule: Rule::Current,
+                        at: first.at.at,
+                        severed: None,
+                    }),
+                    committed: true,
+                })
+            }
             (unbracketed, ending, _) => Ok(((Selection::Plain(ending.into()), unbracketed), rest)),
         }
     }
@@ -1064,33 +1086,32 @@ pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
     TypeOrVoid,
 > = Check(TYPE_OR_VOID, UNRESTRICTED);
 
+pub(super) type InferredGrammar<G, T> = Check<G, fn(T) -> Result<T, Failure>>;
+
+pub(super) const INFERRED_TYPE_OR_VOID: InferredGrammar<
+    TypeOrVoidGrammar<TypeGrammar>,
+    TypeOrVoid,
+> = Check(TYPE_OR_VOID, |ty| match ty.restriction() {
+    Restriction::Unrestricted | Restriction::Var(..) => Ok(ty),
+    Restriction::Restricted(failure) => Err(failure),
+});
+
 pub(super) type ParsedTypeGrammar = Map<
-    Seq<AnnotationsGrammar, UnrestrictedGrammar<TypeOrVoidGrammar<TypeGrammar>, TypeOrVoid>>,
-    fn((Vec<Annotation>, Unrestricted<TypeOrVoid>)) -> TypeOrVoid,
+    UnrestrictedGrammar<TypeOrVoidGrammar<TypeGrammar>, TypeOrVoid>,
+    fn(Unrestricted<TypeOrVoid>) -> TypeOrVoid,
 >;
 
-pub(super) const PARSED_TYPE: ParsedTypeGrammar = Map(
-    Seq(ANNOTATIONS, UNRESTRICTED_TYPE_OR_VOID),
-    |(annotations, Unrestricted(ty))| ANNOTATED((annotations, ty)),
-);
+pub(super) const PARSED_TYPE: ParsedTypeGrammar =
+    Map(UNRESTRICTED_TYPE_OR_VOID, |Unrestricted(ty)| ty);
 
 pub(super) type ParsedArgumentGrammar = Map<
-    Seq<
-        AnnotationsGrammar,
-        UnrestrictedGrammar<Finished<TypeOrVoidGrammar<TypeGrammar>>, Selection, ArgumentType>,
-    >,
-    fn((Vec<Annotation>, Unrestricted<ArgumentType>)) -> ArgumentType,
+    UnrestrictedGrammar<Finished<TypeOrVoidGrammar<TypeGrammar>>, Selection, ArgumentType>,
+    fn(Unrestricted<ArgumentType>) -> ArgumentType,
 >;
 
 const PARSED_ARGUMENT: ParsedArgumentGrammar = Map(
-    Seq(
-        ANNOTATIONS,
-        Check(Finished(TYPE_OR_VOID), UNRESTRICTED_SELECTION),
-    ),
-    |(annotations, Unrestricted(ArgumentType { ty, rest }))| ArgumentType {
-        ty: ANNOTATED((annotations, ty)),
-        rest,
-    },
+    Check(Finished(TYPE_OR_VOID), UNRESTRICTED_SELECTION),
+    |Unrestricted(argument)| argument,
 );
 
 impl From<Unrestricted<Type>> for Construct {
@@ -1327,7 +1348,8 @@ mod tests {
             ("@A void @B x", ("void", 0, 1, vec![])),
             ("int[] x", ("type", 0, 0, vec![])),
             ("@A int @B [] @C @D ... x", ("type", 0, 2, vec![13, 16])),
-            ("a.b @A x", ("type", 0, 0, vec![4])),
+            ("a.b @A ... x", ("type", 0, 0, vec![4])),
+            ("a.b[] @A x", ("type", 0, 0, vec![6])),
             ("int @A() .b x", ("type", 0, 0, vec![4])),
             ("a<b>[].c x", ("type", 0, 0, vec![])),
             ("int.b.c x", ("selects", 2, 0, vec![])),
@@ -1570,7 +1592,7 @@ mod tests {
             ("permits[]", "restricted"),
             ("a.var", "unrestricted"),
             ("var<a>", "unrestricted"),
-            ("@A var", "unrestricted"),
+            ("@A var", "var unarrayed"),
             ("int", "unrestricted"),
         ];
         for (source, expected) in cases {

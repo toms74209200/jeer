@@ -1,6 +1,6 @@
 use super::grammar::{
-    Accept, Alt, Any, COMMA, Failure, Grammar, Here, Input, Is, Lexeme, Many, Map, Message, Name,
-    OneOf, Peek, Proposition, Ran, Reason, Rule, Seq,
+    Accept, Alt, Any, COMMA, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input, Is, Lexeme, Many,
+    Map, Message, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
@@ -45,9 +45,6 @@ pub(crate) enum Pattern {
 pub(super) type Modified = (Spot, (PatternModifiers, Modifiers));
 
 type Spot = (usize, Option<usize>);
-
-pub(super) const BINDING: Alt<OneOf, Name> =
-    Alt(OneOf(&[TokenKind::Keyword(Keyword::Underscore)]), Name);
 
 pub(super) const RECORD_ANNOTATIONS: &str = "annotations not allowed on record patterns";
 
@@ -147,7 +144,7 @@ pub(super) fn patterned<'a>(
                     }
                 }
                 _ => {
-                    let (name, rest) = BINDING.run(after)?;
+                    let (name, rest) = IDENT_OR_UNDERSCORE.run(after)?;
                     Ok((
                         Pattern::Binding {
                             modifiers: read,
