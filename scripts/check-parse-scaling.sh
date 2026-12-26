@@ -8,7 +8,7 @@ bin="$root/target/release/jeer"
 work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
 
-shapes='nest chain binary blocks locals labels elses loops tries switches yields annotations classes local-classes lambdas generics block-lambdas conditionals arguments'
+shapes='nest chain binary blocks locals labels elses loops tries switches yields annotations classes local-classes lambdas generics block-lambdas conditionals arguments annotated-dimensions'
 generate() {
 	python3 -I - "$1" "$2" "$3" <<'PY'
 import sys
@@ -33,6 +33,7 @@ body = {
     "block-lambdas": "class A { void f() { " + "f(() -> { " * n + "}); " * n + "} }",
     "conditionals": "class A { void f() { x = " + "a ? (" * n + "c" + ") : d" * n + "; } }",
     "arguments": "class A { void f() { x = " + "f(a, (" * n + "c" + "))" * n + "; } }",
+    "annotated-dimensions": "class A { void f(" + "int a @X(new A() { void f(" * n + "int a" + ") {} }) []" * n + ") {} }",
 }[shape]
 open(path, "w").write(body)
 PY

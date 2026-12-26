@@ -5,7 +5,7 @@ use super::declarations::{Compound, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar,
     IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
-    Probe, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
+    Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar};
@@ -443,25 +443,80 @@ pub(super) const ANNOTATIONS: AnnotationsGrammar =
         annotation
     }));
 
-pub(super) type DimensionGrammar =
-    Map<Seq<AnnotationsGrammar, Seq<Is, Is>>, fn((Vec<Annotation>, (Lexeme, Lexeme))) -> Dimension>;
+pub(crate) struct Unbracketed {
+    pub(super) first: Annotation,
+    pub(super) rest: Vec<Annotation>,
+}
 
-pub(super) const DIMENSION: DimensionGrammar = Map(
-    Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET)),
-    |(annotations, (open, close))| Dimension {
-        annotations,
-        open,
-        close,
-    },
-);
+impl Unbracketed {
+    pub(super) fn read(annotations: Vec<Annotation>) -> Option<Unbracketed> {
+        let mut annotations = annotations.into_iter();
+        annotations.next().map(|first| Unbracketed {
+            first,
+            rest: annotations.collect(),
+        })
+    }
+}
 
-type DimensionsGrammar =
-    Many<Map<Seq<Peek<DimensionGrammar>, DimensionGrammar>, fn(((), Dimension)) -> Dimension>>;
+#[derive(Clone, Copy)]
+pub(super) struct BracketsOpt;
 
-pub(super) const DIMENSIONS: DimensionsGrammar =
-    Many(Map(Seq(Peek(DIMENSION), DIMENSION), |((), dimension)| {
-        dimension
-    }));
+impl Grammar for BracketsOpt {
+    type Output = (Vec<Dimension>, Option<Unbracketed>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Vec<Dimension>, Option<Unbracketed>)> {
+        self.gather(Vec::new(), input)
+    }
+}
+
+impl BracketsOpt {
+    fn gather<'a>(
+        &self,
+        mut read: Vec<Dimension>,
+        input: Input<'a>,
+    ) -> Ran<'a, (Vec<Dimension>, Option<Unbracketed>)> {
+        let (annotations, after) = ANNOTATIONS.run(input)?;
+        match after.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::LBracket)) => {
+                let ((open, close), rest) = Seq(LEFT_BRACKET, RIGHT_BRACKET).run(after)?;
+                read.push(Dimension {
+                    annotations,
+                    open,
+                    close,
+                });
+                self.gather(read, rest)
+            }
+            Some(_) | None => Ok(((read, Unbracketed::read(annotations)), after)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Refusing<G>(pub(super) G, pub(super) Message);
+
+impl<T, G: Grammar<Output = (T, Option<Unbracketed>), Failure = Failure>> Grammar for Refusing<G> {
+    type Output = T;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
+        let ((read, unbracketed), rest) = self.0.run(input)?;
+        match unbracketed {
+            None => Ok((read, rest)),
+            Some(Unbracketed { first, .. }) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: self.1,
+                    rule: Rule::Current,
+                    at: first.at.at,
+                    severed: None,
+                }),
+                committed: true,
+            }),
+        }
+    }
+}
+
+pub(super) type DimensionsGrammar = Refusing<BracketsOpt>;
+
+pub(super) const DIMENSIONS: DimensionsGrammar = Refusing(BracketsOpt, Message::IllegalStartOfType);
 
 pub(super) const PRIMITIVE: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Boolean),
@@ -604,7 +659,8 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
         let (ty, rest) = self.0.run(input)?;
         match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
             (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let (selected, after) = TypeRestGrammar(PushBack::Refused).run(rest)?;
+                let (selected, after) =
+                    Refusing(TypeRestGrammar, Message::IllegalStartOfType).run(rest)?;
                 Ok((Selection::Selects(ty, selected), after))
             }
             (
@@ -644,9 +700,6 @@ impl From<Ending<TypeOrVoid, Type, Base<TypeArguments>>> for TypeOrVoid {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Selects<T>(T, PushBack);
-
 pub(super) enum Selection {
     Plain(TypeOrVoid),
     Selects(Type, TypeRest),
@@ -667,17 +720,24 @@ impl From<Selection> for ArgumentType {
     }
 }
 
-impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Selects<T> {
-    type Output = Selection;
+#[derive(Clone, Copy)]
+pub(super) struct PushedSelection;
+
+impl Grammar for PushedSelection {
+    type Output = (Selection, Option<Unbracketed>);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Selection> {
-        let (ty, rest) = self.0.run(input)?;
-        match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
-            (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let (selected, after) = TypeRestGrammar(self.1).run(rest)?;
-                Ok((Selection::Selects(ty, selected), after))
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Selection, Option<Unbracketed>)> {
+        let ((ty, unbracketed), rest) = PUSHED_TYPE_OR_VOID.run(input)?;
+        match (
+            unbracketed,
+            ty.ending(),
+            rest.current().map(|lexeme| lexeme.token.kind),
+        ) {
+            (None, Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
+                let ((selected, unbracketed), after) = TypeRestGrammar.run(rest)?;
+                Ok(((Selection::Selects(ty, selected), unbracketed), after))
             }
-            (ending, _) => Ok((Selection::Plain(ending.into()), rest)),
+            (unbracketed, ending, _) => Ok(((Selection::Plain(ending.into()), unbracketed), rest)),
         }
     }
 }
@@ -881,55 +941,29 @@ pub(super) const TYPE_BASE: BaseGrammar<Arguments, TypeArguments> = base!(
     Fail(Message::IllegalStartOfType, Rule::Current, PhantomData)
 );
 
-type UncheckedOf<A, O> =
-    Map<Seq<BaseGrammar<A, O>, DimensionsGrammar>, fn((Base<O>, Vec<Dimension>)) -> Type<O>>;
-
-type UncheckedGrammar = UncheckedOf<Arguments, TypeArguments>;
-
-pub(super) const UNCHECKED_TYPE: UncheckedGrammar =
-    Map(Seq(TYPE_BASE, DIMENSIONS), |(base, dimensions)| Type {
-        base,
-        dimensions,
-    });
-
-type ThrownGrammar = Map<
-    Seq<Seq<AnnotationsGrammar, ClassTypeGrammar<Arguments, TypeArguments>>, DimensionsGrammar>,
-    fn(((Vec<Annotation>, ClassType<TypeArguments>), Vec<Dimension>)) -> Type,
+pub(super) type TypeGrammar = Map<
+    Seq<BaseGrammar<Arguments, TypeArguments>, DimensionsGrammar>,
+    fn((Base<TypeArguments>, Vec<Dimension>)) -> Type,
 >;
 
-pub(super) const THROWN_TYPE: ThrownGrammar = Map(
-    Seq(Seq(ANNOTATIONS, CLASS_TYPE), DIMENSIONS),
-    |((annotations, class), dimensions)| Type {
+pub(super) const TYPE: TypeGrammar = Map(Seq(TYPE_BASE, DIMENSIONS), |(base, dimensions)| Type {
+    base,
+    dimensions,
+});
+
+type ThrownGrammar = Map<
+    Seq<AnnotationsGrammar, ClassTypeGrammar<Arguments, TypeArguments>>,
+    fn((Vec<Annotation>, ClassType<TypeArguments>)) -> Type,
+>;
+
+pub(super) const THROWN_TYPE: ThrownGrammar =
+    Map(Seq(ANNOTATIONS, CLASS_TYPE), |(annotations, class)| Type {
         base: Base {
             annotations,
             kind: BaseKind::Class(class),
         },
-        dimensions,
-    },
-);
-
-pub(super) type TypeGrammar = Map<
-    Seq<UncheckedGrammar, Opt<Seq<Peek<Is>, Alt<Probe<AnnotationsGrammar, Is>, Cut<Fail<()>>>>>>,
-    fn((Type, Option<((), ())>)) -> Type,
->;
-
-pub(super) const TYPE: TypeGrammar = Map(
-    Seq(
-        UNCHECKED_TYPE,
-        Opt(Seq(
-            Peek(AT),
-            Alt(
-                Probe(ANNOTATIONS, LEFT_BRACKET),
-                Cut(Fail(
-                    Message::IllegalStartOfType,
-                    Rule::Current,
-                    PhantomData,
-                )),
-            ),
-        )),
-    ),
-    |(ty, _)| ty,
-);
+        dimensions: Vec::new(),
+    });
 
 const VOID: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Void)]);
 
@@ -956,28 +990,59 @@ pub(super) type TypeOrVoidGrammar<G> = Map<
     fn((Vec<Annotation>, TypeOrVoid)) -> TypeOrVoid,
 >;
 
-macro_rules! type_or_void {
-    ($ty:expr) => {
-        Map(
-            Seq(
-                ANNOTATIONS,
-                Alt(
-                    Map(VOID, |keyword| TypeOrVoid::Void {
+pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = Map(
+    Seq(
+        ANNOTATIONS,
+        Alt(
+            Map(VOID, |keyword| TypeOrVoid::Void {
+                annotations: Vec::new(),
+                keyword,
+            }),
+            Map(TYPE, TypeOrVoid::Type),
+        ),
+    ),
+    ANNOTATED,
+);
+
+type Pushed = (TypeOrVoid, Option<Unbracketed>);
+
+type PushedGrammar = Map<
+    Seq<
+        AnnotationsGrammar,
+        Alt<
+            Map<OneOf, fn(Lexeme) -> Pushed>,
+            Map<
+                Seq<BaseGrammar<Arguments, TypeArguments>, BracketsOpt>,
+                fn((Base<TypeArguments>, (Vec<Dimension>, Option<Unbracketed>))) -> Pushed,
+            >,
+        >,
+    >,
+    fn((Vec<Annotation>, Pushed)) -> Pushed,
+>;
+
+const PUSHED_TYPE_OR_VOID: PushedGrammar = Map(
+    Seq(
+        ANNOTATIONS,
+        Alt(
+            Map(VOID, |keyword| {
+                (
+                    TypeOrVoid::Void {
                         annotations: Vec::new(),
                         keyword,
-                    }),
-                    Map($ty, TypeOrVoid::Type),
-                ),
+                    },
+                    None,
+                )
+            }),
+            Map(
+                Seq(TYPE_BASE, BracketsOpt),
+                |(base, (dimensions, unbracketed))| {
+                    (TypeOrVoid::Type(Type { base, dimensions }), unbracketed)
+                },
             ),
-            ANNOTATED,
-        )
-    };
-}
-
-pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = type_or_void!(TYPE);
-
-pub(super) const UNCHECKED_TYPE_OR_VOID: TypeOrVoidGrammar<UncheckedGrammar> =
-    type_or_void!(UNCHECKED_TYPE);
+        ),
+    ),
+    |(annotations, (read, unbracketed))| (ANNOTATED((annotations, read)), unbracketed),
+);
 
 pub(super) type UnrestrictedGrammar<G, T, U = T> =
     Check<G, fn(T) -> Result<Unrestricted<U>, Failure>>;
@@ -1034,31 +1099,23 @@ impl From<Unrestricted<Type>> for Construct {
     }
 }
 
-pub(super) const SELECTED_TYPE_OR_VOID: Selects<TypeOrVoidGrammar<TypeGrammar>> =
-    Selects(TYPE_OR_VOID, PushBack::Refused);
+pub(super) const SELECTED_TYPE_OR_VOID: Refusing<PushedSelection> =
+    Refusing(PushedSelection, Message::IllegalStartOfType);
 
-const UNRESTRICTED_SELECTION: fn(Selection) -> Result<Unrestricted<ArgumentType>, Failure> =
-    |selection| match selection {
-        Selection::Plain(ty) => {
-            UNRESTRICTED(ty).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
-        }
-        Selection::Selects(..) => Ok(Unrestricted(selection.into())),
-    };
+pub(super) const UNRESTRICTED_SELECTION: fn(
+    Selection,
+) -> Result<Unrestricted<ArgumentType>, Failure> = |selection| match selection {
+    Selection::Plain(ty) => {
+        UNRESTRICTED(ty).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
+    }
+    Selection::Selects(..) => Ok(Unrestricted(selection.into())),
+};
 
 pub(super) const UNRESTRICTED_SELECTED_TYPE_OR_VOID: UnrestrictedGrammar<
-    Selects<TypeOrVoidGrammar<TypeGrammar>>,
+    Refusing<PushedSelection>,
     Selection,
     ArgumentType,
 > = Check(SELECTED_TYPE_OR_VOID, UNRESTRICTED_SELECTION);
-
-pub(super) const SELECTED_UNCHECKED_TYPE_OR_VOID: Selects<TypeOrVoidGrammar<UncheckedGrammar>> =
-    Selects(UNCHECKED_TYPE_OR_VOID, PushBack::Permitted);
-
-pub(super) const UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID: UnrestrictedGrammar<
-    Selects<TypeOrVoidGrammar<UncheckedGrammar>>,
-    Selection,
-    ArgumentType,
-> = Check(SELECTED_UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_SELECTION);
 
 impl From<Unrestricted<TypeOrVoid>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
@@ -1116,53 +1173,188 @@ mod tests {
     }
 
     #[test]
-    fn when_dimensions_with_each_shape_then_returns_the_dimensions_read_and_their_shape() {
+    fn when_unbracketed_with_annotations_then_returns_the_first_and_the_rest_or_none() {
         let cases = [
-            (
-                "[] [] x",
-                "(Dimension)(Dimension)",
-                "[] []",
-                Dimensions::Plain,
-            ),
+            ("x", None),
+            ("@A x", Some((0, 0))),
+            ("@A @B @C x", Some((0, 2))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let annotations = Parser::from(&scanned)
+                .read(super::ANNOTATIONS)
+                .expect("the annotations read");
+
+            let read = super::Unbracketed::read(annotations)
+                .map(|unbracketed| (unbracketed.first.at.token.start, unbracketed.rest.len()));
+
+            assert_eq!(read, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_brackets_with_each_source_then_returns_the_dimensions_and_the_annotations_without_one()
+    {
+        type Read<'c> = Result<(Vec<usize>, Dimensions, Vec<usize>, &'c str), (usize, &'c str)>;
+        let cases: [(&str, Read); 9] = [
+            ("x", Ok((vec![], Dimensions::Absent, vec![], "x"))),
+            ("[] [] x", Ok((vec![0, 0], Dimensions::Plain, vec![], "x"))),
             (
                 "[] @A [] x",
-                "(Dimension)(Dimension (Annotation (QualifiedName)))",
-                "[] @A []",
-                Dimensions::Annotated,
+                Ok((vec![0, 1], Dimensions::Annotated, vec![], "x")),
             ),
-            ("@A x", "", "", Dimensions::Absent),
-            ("[ x", "", "", Dimensions::Absent),
+            (
+                "@A @B [] x",
+                Ok((vec![2], Dimensions::Annotated, vec![], "x")),
+            ),
+            ("@A x", Ok((vec![], Dimensions::Absent, vec![0], "x"))),
+            (
+                "[] @A @B(1) ...",
+                Ok((vec![0], Dimensions::Plain, vec![3, 6], "...")),
+            ),
+            ("[ x", Err((1, "']' expected"))),
+            ("@A [1]", Err((4, "']' expected"))),
+            ("[] @A(, x", Err((6, "illegal start of expression"))),
         ];
-        for (source, trees, text, shape) in cases {
+        for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
-            let mut dimensions = Vec::new();
 
-            let read = parser.read(super::DIMENSIONS).expect("the dimensions read");
-            let read_shape = super::shape(&read);
-            dimensions.extend(read.into_iter().map(|dimension| {
-                Element::Node(parser.weave(super::super::projection::project(
-                    super::super::projection::Construct::Dimension(dimension),
-                )))
-            }));
+            let read = parser
+                .read(super::BracketsOpt)
+                .map(|(dimensions, unbracketed)| {
+                    let next = parser
+                        .read(super::super::grammar::Any)
+                        .expect("a token follows");
+                    (
+                        dimensions
+                            .iter()
+                            .map(|dimension| dimension.annotations.len())
+                            .collect::<Vec<_>>(),
+                        super::shape(&dimensions),
+                        unbracketed
+                            .into_iter()
+                            .flat_map(|unbracketed| {
+                                std::iter::once(unbracketed.first).chain(unbracketed.rest)
+                            })
+                            .map(|annotation| annotation.at.token.start)
+                            .collect::<Vec<_>>(),
+                        &source[next.token.start..next.token.end],
+                    )
+                });
 
-            let shown: String = dimensions
-                .iter()
-                .map(|element| match element {
-                    Element::Node(node) => node.to_string(),
-                    Element::Token(_) => String::new(),
-                })
-                .collect();
-            let read: String = dimensions
-                .iter()
-                .flat_map(Element::tokens)
-                .map(|token| &source[token.start..token.end])
-                .collect();
             assert_eq!(
-                (shown.as_str(), read.as_str(), read_shape),
-                (trees, text, shape),
+                read,
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_refusing_with_annotations_without_a_bracket_then_returns_javac_s_error_at_the_first() {
+        let brackets = |message| {
+            move |parser: &mut Parser| {
+                parser
+                    .read(super::Opt(super::Refusing(super::BracketsOpt, message)))
+                    .map(|dimensions| dimensions.map_or(0, |dimensions| dimensions.len()))
+            }
+        };
+        let rest = |parser: &mut Parser| {
+            parser
+                .read(super::Refusing(
+                    super::TypeRestGrammar,
+                    super::Message::IllegalStartOfType,
+                ))
+                .map(|rest| rest.selected.len())
+        };
+        let selected = |parser: &mut Parser| {
+            parser
+                .read(super::SELECTED_TYPE_OR_VOID)
+                .map(|selection| super::ArgumentType::from(selection).rest.selected.len())
+        };
+        type Count<'c> = &'c dyn Fn(&mut Parser) -> Result<usize, ParseError>;
+        let cases: [(&str, Count, _); 8] = [
+            (
+                "[] [] x",
+                &brackets(super::Message::IllegalStartOfType),
+                Ok(2),
+            ),
+            (
+                "[] @A @B x",
+                &brackets(super::Message::IllegalStartOfType),
+                Err((3, "illegal start of type")),
+            ),
+            (
+                "@A x",
+                &brackets(super::Message::IllegalStartOfExpression),
+                Err((0, "illegal start of expression")),
+            ),
+            (".b.c x", &rest, Ok(2)),
+            (".b @A x", &rest, Err((3, "illegal start of type"))),
+            (".b[] @A x", &rest, Err((5, "illegal start of type"))),
+            ("int.b.c x", &selected, Ok(2)),
+            ("int.b @A x", &selected, Err((6, "illegal start of type"))),
+        ];
+        for (source, take, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read = take(&mut parser);
+
+            assert_eq!(
+                read,
+                expected.map_err(|(offset, message): (usize, &str)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_pushed_selection_with_each_type_then_returns_it_with_the_annotations_pushed_back() {
+        let cases = [
+            ("void x", ("void", 0, 0, vec![])),
+            ("@A void @B x", ("void", 0, 1, vec![])),
+            ("int[] x", ("type", 0, 0, vec![])),
+            ("@A int @B [] @C @D ... x", ("type", 0, 2, vec![13, 16])),
+            ("a.b @A x", ("type", 0, 0, vec![4])),
+            ("int @A() .b x", ("type", 0, 0, vec![4])),
+            ("a<b>[].c x", ("type", 0, 0, vec![])),
+            ("int.b.c x", ("selects", 2, 0, vec![])),
+            ("@A int.b @B x", ("selects", 1, 1, vec![9])),
+            ("int[].b[] @A x", ("selects", 1, 0, vec![10])),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let (selection, unbracketed) =
+                parser.read(super::PushedSelection).expect("the type reads");
+
+            let pushed = unbracketed
+                .into_iter()
+                .flat_map(|unbracketed| std::iter::once(unbracketed.first).chain(unbracketed.rest))
+                .map(|annotation| annotation.at.token.start)
+                .collect::<Vec<_>>();
+            let (kind, selected) = match &selection {
+                super::Selection::Plain(super::TypeOrVoid::Void { .. }) => ("void", 0),
+                super::Selection::Plain(super::TypeOrVoid::Type(_)) => ("type", 0),
+                super::Selection::Selects(_, rest) => ("selects", rest.selected.len()),
+            };
+            let annotations =
+                super::Annotated::annotations(&super::ArgumentType::from(selection)).len();
+            let read = (kind, selected, annotations, pushed);
+            assert_eq!(read, expected, "{source}");
         }
     }
 
@@ -1178,13 +1370,6 @@ mod tests {
     fn when_take_with_each_type_construct_then_returns_its_tree_or_javac_s_error() {
         let ty: Take = &|p| {
             p.read(super::TYPE).map(|output| {
-                Element::Node(p.weave(super::super::projection::project(
-                    super::super::projection::Construct::Type(output),
-                )))
-            })
-        };
-        let unchecked: Take = &|p| {
-            p.read(super::UNCHECKED_TYPE).map(|output| {
                 Element::Node(p.weave(super::super::projection::project(
                     super::super::projection::Construct::Type(output),
                 )))
@@ -1243,7 +1428,7 @@ mod tests {
                 )))
             })
         };
-        let cases: [Case; 31] = [
+        let cases: [Case; 30] = [
             ("int", ty, Ok(("(PrimitiveType)", "int"))),
             (
                 "@A int",
@@ -1278,7 +1463,6 @@ mod tests {
             ("enum", ty, Err((0, crate::parser::ENUM_KEYWORD))),
             ("assert", ty, Err((0, crate::parser::ASSERT_KEYWORD))),
             ("int @A x", ty, Err((4, "illegal start of type"))),
-            ("int @A x", unchecked, Ok(("(PrimitiveType)", "int"))),
             (
                 "@A e",
                 thrown,
@@ -1392,7 +1576,7 @@ mod tests {
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
-            let ty = parser.read(super::UNCHECKED_TYPE).expect("the type reads");
+            let ty = parser.read(super::TYPE).expect("the type reads");
 
             let restriction = match ty.restriction() {
                 super::Restriction::Unrestricted => "unrestricted",

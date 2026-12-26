@@ -3,8 +3,8 @@ use std::marker::PhantomData;
 use super::Parser;
 use super::grammar::{
     AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, PushBack, RIGHT_BRACKET,
-    Ran, Reason, Rule, Seq,
+    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
+    Reason, Rule, Seq,
 };
 use super::operators::Mode;
 use super::selectors::{
@@ -12,8 +12,8 @@ use super::selectors::{
     RestSelector, Segment,
 };
 use super::types::{
-    ACCEPTED_TYPE_ARGUMENTS, ANNOTATIONS, DIMENSIONS, Dimension, PRIMITIVE, TYPE_ARGUMENTS,
-    TypeArguments,
+    ACCEPTED_TYPE_ARGUMENTS, ANNOTATIONS, BracketsOpt, Dimension, PRIMITIVE, Refusing,
+    TYPE_ARGUMENTS, TypeArguments,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -170,39 +170,6 @@ impl Grammar for UnboundMemberRef {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct BracketsTail(pub(super) Message, pub(super) PushBack);
-
-impl Grammar for BracketsTail {
-    type Output = ();
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
-        let (annotations, rest) = ANNOTATIONS.run(input)?;
-        let refused = |message: Message, rule: Rule, at: usize| Failure {
-            reason: Reason::Failed(Proposition {
-                message,
-                rule,
-                at,
-                severed: None,
-            }),
-            committed: true,
-        };
-        match (
-            rest.current().map(|lexeme| lexeme.token.kind),
-            annotations.is_empty(),
-            self.1,
-        ) {
-            (Some(TokenKind::Punct(Punct::LBracket)), _, _) => Err(refused(
-                Message::Expected(Accept::RightBracket),
-                Rule::PreviousEnd,
-                rest.pos + 1,
-            )),
-            (_, false, PushBack::Refused) => Err(refused(self.0, Rule::Current, input.pos)),
-            (_, true, _) | (_, false, PushBack::Permitted) => Ok(((), input)),
-        }
-    }
-}
-
 const CLASS: Is = Is(Accept::Class);
 
 const CLOSE_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::RBracket)]);
@@ -280,12 +247,9 @@ impl Grammar for ArrayEnd {
             Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET))
                 .run(input)
                 .map_err(commit)?;
-        let ((dimensions, ()), rest) = Seq(
-            DIMENSIONS,
-            BracketsTail(Message::IllegalStartOfExpression, PushBack::Refused),
-        )
-        .run(rest)
-        .map_err(commit)?;
+        let (dimensions, rest) = Refusing(BracketsOpt, Message::IllegalStartOfExpression)
+            .run(rest)
+            .map_err(commit)?;
         let first = Dimension {
             annotations,
             open,
@@ -336,9 +300,7 @@ impl Grammar for GenericEnd {
             true => Message::IllegalStartOfExpression,
             false => Message::IllegalStartOfType,
         };
-        let ((dimensions, ()), rest) = Seq(DIMENSIONS, BracketsTail(illegal, PushBack::Refused))
-            .run(rest)
-            .map_err(commit)?;
+        let (dimensions, rest) = Refusing(BracketsOpt, illegal).run(rest).map_err(commit)?;
         match rest.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Punct(Punct::ColonColon)) => Ok((
                 Typed::Generic(Generic {
@@ -518,12 +480,9 @@ impl Grammar for BasicTermGrammar {
         let selectors = Many(RestSelector(self.0));
         match (PRIMITIVE.run(input), VOID.run(input)) {
             (Ok((keyword, rest)), _) => {
-                let ((dimensions, ()), rest) = Seq(
-                    DIMENSIONS,
-                    BracketsTail(Message::IllegalStartOfExpression, PushBack::Refused),
-                )
-                .run(rest)
-                .map_err(commit)?;
+                let (dimensions, rest) = Refusing(BracketsOpt, Message::IllegalStartOfExpression)
+                    .run(rest)
+                    .map_err(commit)?;
                 let (suffix, rest) = match dimensions
                     .iter()
                     .any(|dimension| !dimension.annotations.is_empty())
@@ -588,7 +547,7 @@ mod tests {
     #[test]
     fn when_expression_with_a_name_or_basic_type_that_starts_a_type_then_returns_its_tree_or_javac_s_error()
      {
-        let cases: [Case; 32] = [
+        let cases: [Case; 36] = [
             ("a.class", Ok("(ClassLiteral (ClassType))")),
             ("a.b.class", Ok("(ClassLiteral (ClassType))")),
             ("a.b::m", Ok("(MethodReference (ClassType))")),
@@ -653,6 +612,10 @@ mod tests {
             ("a.<T>b<c>::m", Err((9, "illegal start of expression"))),
             ("a @A [b c];", Err((2, "illegal start of expression"))),
             ("a @A [b];", Err((2, "illegal start of expression"))),
+            ("a[] @A ::new", Err((4, "illegal start of expression"))),
+            ("int[] @A ::new", Err((6, "illegal start of expression"))),
+            ("a<b>[] @A ::new", Err((7, "illegal start of expression"))),
+            ("a<b>.c[] @A ::new", Err((9, "illegal start of type"))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect(source);

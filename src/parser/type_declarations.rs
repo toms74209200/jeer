@@ -1,6 +1,6 @@
 use super::declarations::{
-    Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations, VariableDeclaratorId,
-    VariableName,
+    Declarator, Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations,
+    VariableDeclaratorId, VariableName,
 };
 use std::marker::PhantomData;
 
@@ -1104,7 +1104,6 @@ impl From<EnumBody> for Piece {
 impl From<RecordHeader> for Piece {
     fn from(header: RecordHeader) -> Self {
         let component = |component: Component| {
-            let declared = Vec::from(VariableDeclaratorId::from(&component));
             Piece::Tree(Tree {
                 kind: NodeKind::RecordComponent,
                 children: [
@@ -1125,7 +1124,11 @@ impl From<RecordHeader> for Piece {
                     .map(Piece::from),
                 )
                 .chain(component.ellipsis.map(Piece::Token))
-                .chain(declared)
+                .chain(Vec::from(Declarator {
+                    name: component.name,
+                    dimensions: component.dimensions,
+                    initializer: None,
+                }))
                 .collect(),
             })
         };
@@ -1158,7 +1161,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 87] = [
+        let cases: [Case; 89] = [
             (
                 "class A {}",
                 Ok("(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))"),
@@ -1376,6 +1379,8 @@ mod tests {
                 ),
             ),
             ("record R(void.x a) {}", Err((13, "<identifier> expected"))),
+            ("record R(int a @B) {}", Err((15, "illegal start of type"))),
+            ("record R(int a @B [1]) {}", Err((19, "']' expected"))),
             (
                 "record R(int a @B [], int b) {}",
                 Ok(

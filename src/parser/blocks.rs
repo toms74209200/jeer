@@ -4,19 +4,18 @@ use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, en
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Failure, Grammar, Here, IDENTIFIER, Input, Is,
     LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
-    Proposition, PushBack, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+    Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
-use super::names::BracketsTail;
 use super::operators::{Assigned, Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Piece, Root, Rooted, Tree};
 use super::switch::{Yielding, yielding};
 use super::syntax::NodeKind;
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
 use super::types::{
-    ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, Member, PRIMITIVE, TYPE,
-    TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
+    ANNOTATIONS, Arguments, Base, BaseKind, BracketsOpt, ClassType, DIMENSIONS, Member, PRIMITIVE,
+    Refusing, TYPE, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
@@ -223,14 +222,11 @@ impl Grammar for Classify {
             Seq(
                 PRIMITIVE,
                 Seq(
-                    DIMENSIONS,
-                    Seq(
-                        BracketsTail(Message::IllegalStartOfExpression, PushBack::Refused),
-                        ending,
-                    ),
+                    Refusing(BracketsOpt, Message::IllegalStartOfExpression),
+                    ending,
                 ),
             ),
-            |(_, (_, ((), decision)))| decision,
+            |(_, (_, decision))| decision,
         );
         let array = Map(
             Seq(
@@ -238,15 +234,12 @@ impl Grammar for Classify {
                 Seq(
                     Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET)),
                     Seq(
-                        DIMENSIONS,
-                        Seq(
-                            BracketsTail(Message::IllegalStartOfExpression, PushBack::Refused),
-                            ending,
-                        ),
+                        Refusing(BracketsOpt, Message::IllegalStartOfExpression),
+                        ending,
                     ),
                 ),
             ),
-            |((), (_, (_, ((), decision))))| decision,
+            |((), (_, (_, decision)))| decision,
         );
         let after = Alt(
             array,
@@ -258,7 +251,7 @@ impl Grammar for Classify {
                             Seq(
                                 Opt(Arguments),
                                 Seq(
-                                    TypeRestGrammar(PushBack::Refused),
+                                    Refusing(TypeRestGrammar, Message::IllegalStartOfType),
                                     Alt(
                                         Map(Peek(COLON_COLON), |()| Decision::Expression),
                                         Map(Here, |_| Decision::Type),
@@ -942,7 +935,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_block_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 43] = [
+        let cases: [Case; 45] = [
             (
                 "{ int x; }",
                 Ok("(Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))"),
@@ -1094,6 +1087,8 @@ mod tests {
             ("{ a.b: c(); }", Err((3, "not a statement"))),
             ("{ a b }", Err((5, "';' expected"))),
             ("{ int x = 1 }", Err((11, "';' expected"))),
+            ("{ int x @A; }", Err((8, "illegal start of type"))),
+            ("{ int x @A [1]; }", Err((12, "']' expected"))),
             (
                 "{ var[] x; }",
                 Err((2, "'var' is not allowed as an element type of an array")),
@@ -1130,7 +1125,7 @@ mod tests {
 
     #[test]
     fn when_block_with_a_for_loop_or_a_try_resource_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 30] = [
+        let cases: [Case; 33] = [
             (
                 "{ for (int i = 0; i < 1; i++) {} }",
                 Ok(
@@ -1194,6 +1189,15 @@ mod tests {
             ("{ for (; ; a + 1) {} }", Err((13, "not a statement"))),
             ("{ for (a, b; ;) {} }", Err((7, "not a statement"))),
             ("{ for (int x = 1 : a) {} }", Err((16, "';' expected"))),
+            (
+                "{ for (int x @A : a) {} }",
+                Err((13, "illegal start of type")),
+            ),
+            ("{ for (int x @A [1] : a) {} }", Err((17, "']' expected"))),
+            (
+                "{ for (int x @A; ;) {} }",
+                Err((13, "illegal start of type")),
+            ),
             (
                 "{ for (var[] x : a) {} }",
                 Err((7, "'var' is not allowed as an element type of an array")),

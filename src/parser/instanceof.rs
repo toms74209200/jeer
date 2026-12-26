@@ -1,21 +1,20 @@
 use super::continued::{Continued, ContinuedGrammar, Operated, OperatedGrammar};
 use super::grammar::{
     Accept, DOT, Failure, Grammar, Here, Input, LEFT_BRACKET, Lexeme, Many, Map, Message, Name,
-    Opt, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::literals::LoggingOverflow;
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
-use super::names::BracketsTail;
 use super::operators::POSTFIX;
 use super::patterns::{BINDING, Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
 use super::selectors::{REST, Rest};
 use super::types::{
-    ANNOTATIONS, Annotated, BaseKind, DIMENSIONS, Dimension, Ending, Restriction, TYPE_ARGUMENTS,
-    TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, Unrestricted,
+    ANNOTATIONS, Annotated, BaseKind, BracketsOpt, Dimension, Ending, Refusing, Restriction,
+    TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, Unbracketed, Unrestricted,
 };
 use super::{Diagnostic, ParseError};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -84,18 +83,22 @@ pub(crate) enum Target {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct TypeRestGrammar(pub(super) PushBack);
+pub(super) struct TypeRestGrammar;
 
 impl Grammar for TypeRestGrammar {
-    type Output = TypeRest;
+    type Output = (TypeRest, Option<Unbracketed>);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, TypeRest> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (TypeRest, Option<Unbracketed>)> {
         self.gather(Vec::new(), input)
     }
 }
 
 impl TypeRestGrammar {
-    fn gather<'a>(&self, mut selected: Vec<Selected>, input: Input<'a>) -> Ran<'a, TypeRest> {
+    fn gather<'a>(
+        &self,
+        mut selected: Vec<Selected>,
+        input: Input<'a>,
+    ) -> Ran<'a, (TypeRest, Option<Unbracketed>)> {
         let refused = |message: Message, rule: Rule, at: Input<'a>| Failure {
             reason: Reason::Failed(Proposition {
                 message,
@@ -116,27 +119,25 @@ impl TypeRestGrammar {
                 let (open, inside) = LEFT_BRACKET.run(after).map_err(commit)?;
                 match kind(inside) {
                     Some(TokenKind::Punct(Punct::RBracket)) => {
-                        let ((close, (dimensions, ())), rest) = Seq(
-                            RIGHT_BRACKET,
-                            Seq(
-                                DIMENSIONS,
-                                BracketsTail(Message::IllegalStartOfType, self.0),
-                            ),
-                        )
-                        .run(inside)
-                        .map_err(commit)?;
+                        let ((close, (dimensions, unbracketed)), rest) =
+                            Seq(RIGHT_BRACKET, BracketsOpt)
+                                .run(inside)
+                                .map_err(commit)?;
                         Ok((
-                            TypeRest {
-                                selected,
-                                bracketed: Some(Bracketed {
-                                    first: Dimension {
-                                        annotations,
-                                        open,
-                                        close,
-                                    },
-                                    dimensions,
-                                }),
-                            },
+                            (
+                                TypeRest {
+                                    selected,
+                                    bracketed: Some(Bracketed {
+                                        first: Dimension {
+                                            annotations,
+                                            open,
+                                            close,
+                                        },
+                                        dimensions,
+                                    }),
+                                },
+                                unbracketed,
+                            ),
                             rest,
                         ))
                     }
@@ -169,18 +170,16 @@ impl TypeRestGrammar {
                     }
                 }
             }
-            _ => match (annotations.is_empty(), self.0) {
-                (true, _) | (false, PushBack::Permitted) => Ok((
+            _ => Ok((
+                (
                     TypeRest {
                         selected,
                         bracketed: None,
                     },
-                    input,
-                )),
-                (false, PushBack::Refused) => {
-                    Err(refused(Message::IllegalStartOfType, Rule::Current, input))
-                }
-            },
+                    Unbracketed::read(annotations),
+                ),
+                after,
+            )),
         }
     }
 }
@@ -391,7 +390,7 @@ impl Grammar for TypeTestTarget {
                         bracketed,
                     },
                     rest,
-                ) = TypeRestGrammar(PushBack::Refused)
+                ) = Refusing(TypeRestGrammar, Message::IllegalStartOfType)
                     .run(rest)
                     .map_err(commit)?;
                 let ((bracketed, tailing), rest) = match bracketed {

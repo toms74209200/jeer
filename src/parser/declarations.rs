@@ -19,8 +19,8 @@ use super::type_declarations::{
 };
 use super::types::{
     ANNOTATIONS, ArgumentType, Base, BaseKind, ClassType, DIMENSIONS, DeclaratorShape, Dimension,
-    Dimensions, NameKind, THROWN_TYPE, Type, TypeName, TypeOrVoid,
-    UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID, UNRESTRICTED_TYPE, Unrestricted, shape,
+    Dimensions, NameKind, PushedSelection, THROWN_TYPE, Type, TypeName, TypeOrVoid,
+    UNRESTRICTED_SELECTION, UNRESTRICTED_TYPE, Unbracketed, Unrestricted, shape,
 };
 use super::{Diagnostic, ParseError, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -806,9 +806,9 @@ impl Grammar for ParameterTypeGrammar {
         &self,
         input: Input<'a>,
     ) -> Ran<'a, (ArgumentType, VarargsAnnotations, Option<Lexeme>)> {
-        let ((Unrestricted(ty), in_type), after) =
-            Pushing(UNRESTRICTED_SELECTED_UNCHECKED_TYPE_OR_VOID).run(input)?;
-        let (varargs, rest) = VarargsGrammar(&ty.ty, in_type).run(after)?;
+        let (((selection, unbracketed), in_type), after) = Pushing(PushedSelection).run(input)?;
+        let Unrestricted(ty) = UNRESTRICTED_SELECTION(selection)?;
+        let (varargs, rest) = varargs(&ty.ty, unbracketed, in_type, after)?;
         let (annotations, ellipsis) = varargs.map_or(
             (VarargsAnnotations::Written(Vec::new()), None),
             |(annotations, ellipsis)| (annotations, Some(ellipsis)),
@@ -817,72 +817,67 @@ impl Grammar for ParameterTypeGrammar {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct VarargsGrammar<'t>(pub(super) &'t TypeOrVoid, pub(super) Option<usize>);
-
-impl Grammar for VarargsGrammar<'_> {
-    type Output = Option<(VarargsAnnotations, Lexeme)>;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<(VarargsAnnotations, Lexeme)>> {
-        let VarargsGrammar(ty, in_type) = *self;
-        let ty = match ty {
-            TypeOrVoid::Void { .. } => {
-                return Map(Opt(ELLIPSIS), |ellipsis: Option<Lexeme>| {
-                    ellipsis.map(|ellipsis| (VarargsAnnotations::Written(Vec::new()), ellipsis))
-                })
-                .run(input);
-            }
-            TypeOrVoid::Type(ty) => ty,
-        };
-        let ((annotations, in_annotations), after) = Pushing(ANNOTATIONS).run(input)?;
-        let nested = in_annotations.or(in_type);
-        match (
-            kind_at(after, 0),
-            annotations.first().map(|annotation| annotation.at.at),
-            nested,
-        ) {
-            (TokenKind::Punct(Punct::Ellipsis), None, Some(at))
-                if !matches!(
-                    ty,
-                    Type {
-                        base: Base {
-                            kind: BaseKind::Class(ClassType {
-                                arguments: None,
-                                members,
-                                ..
-                            }),
-                            ..
-                        },
-                        dimensions,
-                    } if dimensions.is_empty()
-                        && members.iter().all(|member| member.arguments.is_none())
-                ) =>
-            {
-                let ((pushed, _), _) = Pushing(ANNOTATIONS).run(Input { pos: at, ..after })?;
-                let (ellipsis, rest) = Any.run(after)?;
-                Ok((
-                    Some((VarargsAnnotations::PushedBack(pushed), ellipsis)),
-                    rest,
-                ))
-            }
-            (TokenKind::Punct(Punct::Ellipsis), _, _) => {
-                let (ellipsis, rest) = Any.run(after)?;
-                Ok((
-                    Some((VarargsAnnotations::Written(annotations), ellipsis)),
-                    rest,
-                ))
-            }
-            (_, None, Some(at)) => {
-                Fail(Message::IllegalStartOfType, Rule::Earlier(at), PhantomData).run(after)
-            }
-            (_, Some(annotation), _) => Fail(
-                Message::IllegalStartOfType,
-                Rule::Earlier(annotation),
-                PhantomData,
-            )
-            .run(after),
-            (_, None, None) => Ok((None, after)),
+pub(super) fn varargs<'a>(
+    ty: &TypeOrVoid,
+    unbracketed: Option<Unbracketed>,
+    in_type: Option<usize>,
+    after: Input<'a>,
+) -> Ran<'a, Option<(VarargsAnnotations, Lexeme)>> {
+    let ty = match ty {
+        TypeOrVoid::Void { .. } => {
+            return Map(Opt(ELLIPSIS), |ellipsis: Option<Lexeme>| {
+                ellipsis.map(|ellipsis| (VarargsAnnotations::Written(Vec::new()), ellipsis))
+            })
+            .run(after);
         }
+        TypeOrVoid::Type(ty) => ty,
+    };
+    match (kind_at(after, 0), unbracketed, in_type) {
+        (TokenKind::Punct(Punct::Ellipsis), None, Some(at))
+            if !matches!(
+                ty,
+                Type {
+                    base: Base {
+                        kind: BaseKind::Class(ClassType {
+                            arguments: None,
+                            members,
+                            ..
+                        }),
+                        ..
+                    },
+                    dimensions,
+                } if dimensions.is_empty()
+                    && members.iter().all(|member| member.arguments.is_none())
+            ) =>
+        {
+            let ((pushed, _), _) = Pushing(ANNOTATIONS).run(Input { pos: at, ..after })?;
+            let (ellipsis, rest) = Any.run(after)?;
+            Ok((
+                Some((VarargsAnnotations::PushedBack(pushed), ellipsis)),
+                rest,
+            ))
+        }
+        (TokenKind::Punct(Punct::Ellipsis), unbracketed, _) => {
+            let (ellipsis, rest) = Any.run(after)?;
+            let annotations = unbracketed
+                .into_iter()
+                .flat_map(|Unbracketed { first, rest }| std::iter::once(first).chain(rest))
+                .collect();
+            Ok((
+                Some((VarargsAnnotations::Written(annotations), ellipsis)),
+                rest,
+            ))
+        }
+        (_, None, Some(at)) => {
+            Fail(Message::IllegalStartOfType, Rule::Earlier(at), PhantomData).run(after)
+        }
+        (_, Some(Unbracketed { first, .. }), _) => Fail(
+            Message::IllegalStartOfType,
+            Rule::Earlier(first.at.at),
+            PhantomData,
+        )
+        .run(after),
+        (_, None, None) => Ok((None, after)),
     }
 }
 
@@ -1230,9 +1225,10 @@ impl From<FormalParameters> for Piece {
                     .map(Piece::from),
                 )
                 .chain(ellipsis.map(Piece::Token))
-                .chain(Vec::from(VariableDeclaratorId {
-                    name: &name,
-                    dimensions: &dimensions,
+                .chain(Vec::from(Declarator {
+                    name,
+                    dimensions,
+                    initializer: None,
                 }))
                 .collect(),
             }),
@@ -1270,20 +1266,6 @@ impl From<FormalParameters> for Piece {
                 .chain([Piece::Token(formals.close)])
                 .collect(),
         })
-    }
-}
-
-impl From<VariableDeclaratorId<'_>> for Vec<Piece> {
-    fn from(declared: VariableDeclaratorId<'_>) -> Self {
-        std::iter::once(Piece::Token(*declared.name))
-            .chain(
-                declared
-                    .dimensions
-                    .iter()
-                    .cloned()
-                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
-            )
-            .collect()
     }
 }
 
@@ -1356,15 +1338,10 @@ impl From<LocalDeclarators> for Vec<Piece> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        FirstName, FormalParametersGrammar, ParameterGrammar, VarargsAnnotations,
-        VariableDeclaratorId,
-    };
-    use crate::parser::grammar::{Grammar, Input, Lexeme, Name, Seq};
+    use super::{FirstName, FormalParametersGrammar, ParameterGrammar, VarargsAnnotations};
+    use crate::parser::grammar::{Grammar, Input, Lexeme};
     use crate::parser::literals::Overflow;
     use crate::parser::projection::Piece;
-    use crate::parser::syntax::NodeKind;
-    use crate::parser::types::DIMENSIONS;
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
@@ -1372,7 +1349,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 97] = [
+        let cases: [Case; 106] = [
             (
                 "interface I { {} }",
                 Err((14, "initializers not allowed in interfaces")),
@@ -1504,6 +1481,33 @@ mod tests {
                 ),
             ),
             ("class A { <T> int x; }", Err((19, "'(' expected"))),
+            (
+                "class A { void m(int a @B) {} }",
+                Err((23, "illegal start of type")),
+            ),
+            (
+                "class A { void m(int a @B [1]) {} }",
+                Err((27, "']' expected")),
+            ),
+            (
+                "class A { void m(int @B [1] a) {} }",
+                Err((25, "']' expected")),
+            ),
+            ("class A { int a @B; }", Err((16, "illegal start of type"))),
+            ("class A { int a [1]; }", Err((17, "']' expected"))),
+            ("class A { int @B [1] a; }", Err((18, "']' expected"))),
+            (
+                "class A { int f() @B { return a; } }",
+                Err((18, "illegal start of type")),
+            ),
+            (
+                "class A { int f() [1] { return a; } }",
+                Err((19, "']' expected")),
+            ),
+            (
+                "class A { void f() throws B[] {} }",
+                Err((27, "'{' or ';' expected")),
+            ),
             (
                 "class A { if (a) {} }",
                 Err((
@@ -2185,46 +2189,6 @@ mod tests {
                 .map(|annotation| &source[annotation.at.token.start..annotation.at.token.start + 2])
                 .collect();
             assert_eq!((placed, names), expected, "{source}");
-        }
-    }
-
-    #[test]
-    fn when_project_with_a_variable_declarator_id_then_returns_its_name_then_its_dimensions() {
-        let cases = [
-            ("a", ("a", vec![])),
-            ("a[]", ("a", vec![(NodeKind::Dimension, 2)])),
-            ("a @B []", ("a", vec![(NodeKind::Dimension, 3)])),
-            (
-                "a[] @B @C(1) []",
-                (
-                    "a",
-                    vec![(NodeKind::Dimension, 2), (NodeKind::Dimension, 4)],
-                ),
-            ),
-        ];
-        for (source, expected) in cases {
-            let (scanned, _) = Scanned::new(source).expect("the source lexes");
-            let (name, dimensions) = Parser::from(&scanned)
-                .read(Seq(Name, DIMENSIONS))
-                .expect("the name and the dimensions read");
-
-            let pieces = Vec::from(VariableDeclaratorId {
-                name: &name,
-                dimensions: &dimensions,
-            });
-
-            let [Piece::Token(first), rest @ ..] = pieces.as_slice() else {
-                panic!("the name comes first: {source}");
-            };
-            let trees = rest
-                .iter()
-                .map(|piece| match piece {
-                    Piece::Tree(tree) => (tree.kind, tree.children.len()),
-                    Piece::Token(_) => panic!("only the name is a token: {source}"),
-                })
-                .collect();
-            let read = (&source[first.token.start..first.token.end], trees);
-            assert_eq!(read, expected, "{source}");
         }
     }
 

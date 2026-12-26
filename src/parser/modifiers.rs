@@ -19,8 +19,9 @@ use super::projection::{Piece, Tree};
 use super::selectors::{COLON_COLON, RestSelector};
 use super::syntax::NodeKind;
 use super::types::{
-    ARGUMENT, ArgumentType, DIMENSIONS, Dimension, PRIMITIVE, Selection, Selects, TYPE_OR_VOID,
-    TypeGrammar, TypeOrVoidGrammar, UNRESTRICTED_SELECTED_TYPE_OR_VOID, UnrestrictedGrammar,
+    ARGUMENT, ArgumentType, DIMENSIONS, Dimension, PRIMITIVE, PushedSelection, Refusing, Selection,
+    TYPE_OR_VOID, TypeGrammar, TypeOrVoidGrammar, UNRESTRICTED_SELECTED_TYPE_OR_VOID,
+    UnrestrictedGrammar,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -764,7 +765,7 @@ impl Grammar for RecoveredTerm3 {
 }
 
 type RecoveredCastType = Recovering<
-    UnrestrictedGrammar<Selects<TypeOrVoidGrammar<TypeGrammar>>, Selection, ArgumentType>,
+    UnrestrictedGrammar<Refusing<PushedSelection>, Selection, ArgumentType>,
     Seq<RecoveredQualident, RecoveredBrackets>,
 >;
 

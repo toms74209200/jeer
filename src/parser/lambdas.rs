@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar};
-use super::declarations::{VarargsAnnotations, VarargsGrammar, VariableName};
+use super::declarations::{VarargsAnnotations, VariableName, varargs};
 use super::grammar::{
     AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, Input, Is, Lexeme, Many,
     Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition, Pushing, Ran, Reason,
@@ -13,8 +13,8 @@ use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
 use super::types::{
-    ANNOTATIONS, ArgumentType, Arrayed, DIMENSIONS, Dimension, Dimensions, Restriction,
-    SELECTED_UNCHECKED_TYPE_OR_VOID, Selection, TypeOrVoid, shape,
+    ANNOTATIONS, ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions, PushedSelection,
+    Refusing, Restriction, Selection, TypeOrVoid, shape,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -271,8 +271,8 @@ impl Grammar for ExplicitParameter {
     type Output = (Explicit, Parameter);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
-        let ((modifiers, (selection, in_type)), rest) =
-            Seq(ModifiersGrammar, Pushing(SELECTED_UNCHECKED_TYPE_OR_VOID)).run(input)?;
+        let ((modifiers, ((selection, unbracketed), in_type)), rest) =
+            Seq(ModifiersGrammar, Pushing(PushedSelection)).run(input)?;
         let declared = match &selection {
             Selection::Plain(ty) => match ty.restriction() {
                 Restriction::Unrestricted => Declared::Explicit,
@@ -286,12 +286,10 @@ impl Grammar for ExplicitParameter {
             rest: type_rest,
         } = selection.into();
         let (varargs, rest) =
-            VarargsGrammar(&ty, in_type)
-                .run(rest)
-                .map_err(|failure| Failure {
-                    committed: true,
-                    ..failure
-                })?;
+            varargs(&ty, unbracketed, in_type, rest).map_err(|failure| Failure {
+                committed: true,
+                ..failure
+            })?;
         let requirement = match (modifiers.modified(), &varargs) {
             (Modified::Yes, _) | (_, Some(_)) => Requirement::Required,
             (Modified::No, None) => Requirement::Optional,
@@ -316,13 +314,15 @@ impl Grammar for ExplicitParameter {
             .run(rest),
             None => Ok(((), rest)),
         }?;
-        let ((dimensions, ((), next)), rest) =
-            Seq(DIMENSIONS, Seq(ILLEGAL_ANNOTATIONS, Opt(Peek(COMMA))))
-                .run(rest)
-                .map_err(|failure| Failure {
-                    committed: true,
-                    ..failure
-                })?;
+        let ((dimensions, next), rest) = Seq(
+            Refusing(BracketsOpt, Message::IllegalStartOfExpression),
+            Opt(Peek(COMMA)),
+        )
+        .run(rest)
+        .map_err(|failure| Failure {
+            committed: true,
+            ..failure
+        })?;
         if let (Some(_), Some(())) = (&varargs, next) {
             return Err(Failure {
                 reason: Reason::Failed(Proposition {
@@ -649,7 +649,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 67] = [
+        let cases: [Case; 69] = [
             (
                 "x -> switch (a) { default -> 1; }.g()",
                 Ok(
@@ -927,6 +927,8 @@ mod tests {
                 ),
             ),
             ("(void.x a) -> {}", Err((5, "',', ')', or '[' expected"))),
+            ("(int a @B) -> {}", Err((7, "illegal start of expression"))),
+            ("(int a @B [1]) -> {}", Err((11, "']' expected"))),
             (
                 "(List<@A(new int[] @B {}) String> y) -> 1",
                 Err((19, "illegal start of type")),
