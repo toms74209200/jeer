@@ -85,6 +85,7 @@ struct Unescaping {
     escapes: Vec<Escape>,
     copied: usize,
     resume: usize,
+    unpaired: Option<usize>,
 }
 
 pub fn translate(source: &str) -> Result<Translated, Malformed> {
@@ -93,6 +94,7 @@ pub fn translate(source: &str) -> Result<Translated, Malformed> {
         escapes: Vec::new(),
         copied: 0,
         resume: 0,
+        unpaired: None,
     };
     let unescaped = source
         .match_indices('\\')
@@ -100,7 +102,10 @@ pub fn translate(source: &str) -> Result<Translated, Malformed> {
             match (position >= unescaping.resume).then(|| backslash(source, position)) {
                 None => Ok(unescaping),
                 Some(Backslash::Raw) => Ok(Unescaping {
-                    resume: position + 2,
+                    resume: match unescaping.unpaired {
+                        Some(second) if second == position => position + 1,
+                        Some(_) | None => position + 2,
+                    },
                     ..unescaping
                 }),
                 Some(Backslash::Malformed(offset)) => Err(Malformed {
@@ -135,6 +140,8 @@ pub fn translate(source: &str) -> Result<Translated, Malformed> {
                         escapes,
                         copied: end,
                         resume: end,
+                        unpaired: (unit == 0x5c && unescaping.unpaired != Some(position))
+                            .then_some(end),
                     })
                 }
             }
@@ -151,7 +158,7 @@ mod tests {
 
     #[test]
     fn when_translate_with_unicode_escapes_then_returns_the_chars_with_their_source_offsets() {
-        let cases: [(&str, &str, &[usize]); 20] = [
+        let cases: [(&str, &str, &[usize]); 25] = [
             ("ab", "ab", &[0, 1, 2]),
             ("\\u0041b", "Ab", &[0, 6, 7]),
             ("\\uuu0041", "A", &[0, 8]),
@@ -170,6 +177,23 @@ mod tests {
             ("\\uD83D\\uE000", "\u{fffd}\u{e000}", &[0, 6, 12]),
             ("\\uD83D\\uDBFF", "\u{fffd}\u{fffd}", &[0, 6, 12]),
             ("a\\", "a\\", &[0, 1, 2]),
+            ("\\u005c\\\\u0041", "\\\\A", &[0, 6, 7, 13]),
+            ("\\u005c\\u005c\\u0041", "\\\\A", &[0, 6, 12, 18]),
+            (
+                "\\u005c\\u005c\\\\u0041",
+                "\\\\\\\\u0041",
+                &[0, 6, 12, 13, 14, 15, 16, 17, 18, 19],
+            ),
+            (
+                "\\u005c\\\\\\u0041",
+                "\\\\\\\\u0041",
+                &[0, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+            ),
+            (
+                "\\u005ca\\\\u0041",
+                "\\a\\\\u0041",
+                &[0, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+            ),
             (
                 "\\\\\\\\u0041",
                 "\\\\\\\\u0041",
