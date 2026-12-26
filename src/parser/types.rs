@@ -700,9 +700,6 @@ impl From<Ending<TypeOrVoid, Type, Base<TypeArguments>>> for TypeOrVoid {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Selects<T>(T);
-
 pub(super) enum Selection {
     Plain(TypeOrVoid),
     Selects(Type, TypeRest),
@@ -719,22 +716,6 @@ impl From<Selection> for ArgumentType {
                 ty: TypeOrVoid::Type(ty),
                 rest,
             },
-        }
-    }
-}
-
-impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Selects<T> {
-    type Output = Selection;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Selection> {
-        let (ty, rest) = self.0.run(input)?;
-        match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
-            (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let (selected, after) =
-                    Refusing(TypeRestGrammar, Message::IllegalStartOfType).run(rest)?;
-                Ok((Selection::Selects(ty, selected), after))
-            }
-            (ending, _) => Ok((Selection::Plain(ending.into()), rest)),
         }
     }
 }
@@ -1118,8 +1099,8 @@ impl From<Unrestricted<Type>> for Construct {
     }
 }
 
-pub(super) const SELECTED_TYPE_OR_VOID: Selects<TypeOrVoidGrammar<TypeGrammar>> =
-    Selects(TYPE_OR_VOID);
+pub(super) const SELECTED_TYPE_OR_VOID: Refusing<PushedSelection> =
+    Refusing(PushedSelection, Message::IllegalStartOfType);
 
 pub(super) const UNRESTRICTED_SELECTION: fn(
     Selection,
@@ -1131,7 +1112,7 @@ pub(super) const UNRESTRICTED_SELECTION: fn(
 };
 
 pub(super) const UNRESTRICTED_SELECTED_TYPE_OR_VOID: UnrestrictedGrammar<
-    Selects<TypeOrVoidGrammar<TypeGrammar>>,
+    Refusing<PushedSelection>,
     Selection,
     ArgumentType,
 > = Check(SELECTED_TYPE_OR_VOID, UNRESTRICTED_SELECTION);
