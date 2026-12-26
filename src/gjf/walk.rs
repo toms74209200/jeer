@@ -304,6 +304,16 @@ impl Walk for TypeDeclaration {
             Form::Enum { implements, body } => implements
                 .iter()
                 .flat_map(|clause| clause.walk(reader))
+                .chain(
+                    body.items
+                        .iter()
+                        .find_map(|item| match item {
+                            EnumItem::Constant(_) => Some(reader.read(Construct::Name(&self.name))),
+                            EnumItem::Separator(_) | EnumItem::Member(_) => None,
+                        })
+                        .into_iter()
+                        .flatten(),
+                )
                 .chain(body.items.iter().flat_map(|item| match item {
                     EnumItem::Constant(constant) => constant.walk(reader),
                     EnumItem::Separator(_) => Vec::new(),

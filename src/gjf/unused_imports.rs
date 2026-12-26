@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn when_walk_with_each_named_shape_then_returns_the_first_identifier_of_each_name() {
-        let cases: [(&str, &[&str]); 18] = [
+        let cases: [(&str, &[&str]); 23] = [
             (
                 "sealed class C extends D implements E permits F, G.H { I i; }",
                 &["D", "E", "F", "G", "I"],
@@ -262,6 +262,14 @@ mod tests {
             ("class C { C(@A D.E E.this) {} }", &["A", "D", "E"]),
             ("class C { C(D<E> F.G.H.this) {} }", &["D", "E", "F"]),
             ("class C { void f(D[].@A F E.this) {} }", &["A", "D", "E"]),
+            ("enum C { D }", &["C"]),
+            (
+                "enum C implements I { @A D(x) { E e; }, F; G g; }",
+                &["A", "C", "E", "G", "I", "x"],
+            ),
+            ("enum C { D { enum E { F } } }", &["C", "E"]),
+            ("enum C {}", &[]),
+            ("enum C { ; D d; enum E { ; } }", &["D"]),
             ("class C {\n  /// {@link \\u0042}\n  void f() {}\n}", &["B"]),
             (
                 "class C {\n  /** {@link \\u0042} */\n  void f() {}\n}",
