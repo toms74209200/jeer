@@ -85,14 +85,14 @@ enum Precision {
 
 enum Fit<T> {
     Fits(T),
-    Too(Message),
+    Refused(Message, Rule),
 }
 
 impl<T> Fit<T> {
     fn overflow(self) -> Option<Message> {
         match self {
             Fit::Fits(_) => None,
-            Fit::Too(message) => Some(message),
+            Fit::Refused(message, _) => Some(message),
         }
     }
 }
@@ -186,12 +186,12 @@ fn floating<T>(spelling: &str, constant: impl Fn(Floating) -> T) -> Fit<T> {
             binary(precision, whole, fraction, clamped(exponent), constant)
         }
         (None, Precision::Float) => match body.parse().unwrap_or(f32::NAN) {
-            f32::INFINITY => Fit::Too(Message::FloatTooLarge),
+            f32::INFINITY => Fit::Refused(Message::FloatTooLarge, Rule::Current),
             0.0 => underflow(body, constant(Floating::Float(0.0))),
             value => Fit::Fits(constant(Floating::Float(value))),
         },
         (None, Precision::Double) => match body.parse().unwrap_or(f64::NAN) {
-            f64::INFINITY => Fit::Too(Message::FloatTooLarge),
+            f64::INFINITY => Fit::Refused(Message::FloatTooLarge, Rule::Current),
             0.0 => underflow(body, constant(Floating::Double(0.0))),
             value => Fit::Fits(constant(Floating::Double(value))),
         },
@@ -214,7 +214,7 @@ fn decimal<T>(
     });
     match value {
         Some(value) if value <= bound => Fit::Fits(integral(width.integral(sign * value as i128))),
-        Some(_) | None => Fit::Too(Message::IntegerTooLarge),
+        Some(_) | None => Fit::Refused(Message::IntegerTooLarge, Rule::Current),
     }
 }
 
@@ -238,7 +238,20 @@ fn unsigned<T>(
     });
     match converted {
         Some(value) => Fit::Fits(integral(width.integral(value))),
-        None => Fit::Too(Message::IntegerTooLarge),
+        None => match (
+            radix,
+            digits.chars().position(|c| !c.is_digit(radix.base())),
+        ) {
+            (Base::Binary, Some(index)) => {
+                Fit::Refused(Message::IllegalBinaryDigit, Rule::Within(index))
+            }
+            (Base::Octal, Some(index)) => {
+                Fit::Refused(Message::IllegalOctalDigit, Rule::Within(index))
+            }
+            (Base::Hexadecimal, Some(_)) | (_, None) => {
+                Fit::Refused(Message::IntegerTooLarge, Rule::Current)
+            }
+        },
     }
 }
 
@@ -248,7 +261,7 @@ fn underflow<T>(text: &str, zero: T) -> Fit<T> {
         .find(|&c| c != '0' && c != '.')
         .map(|c| c.is_ascii_digit())
     {
-        Some(true) => Fit::Too(Message::FloatTooSmall),
+        Some(true) => Fit::Refused(Message::FloatTooSmall, Rule::Current),
         Some(false) | None => Fit::Fits(zero),
     }
 }
@@ -307,30 +320,30 @@ fn binary<T>(
     match bits.is_empty() {
         true => Fit::Fits(floating(typed(0.0))),
         false if highest >= top || (highest == top - 1 && rounded_up) => {
-            Fit::Too(Message::FloatTooLarge)
+            Fit::Refused(Message::FloatTooLarge, Rule::Current)
         }
         false if highest < tie || (highest == tie && power_of_two) => {
-            Fit::Too(Message::FloatTooSmall)
+            Fit::Refused(Message::FloatTooSmall, Rule::Current)
         }
         false => Fit::Fits(floating(typed(value))),
     }
 }
 
 fn checked<'a, T>(rest: Input<'a>, literal: Lexeme, fit: Fit<T>, logged: T) -> Ran<'a, T, Miss> {
-    let proposition = |message| Proposition {
+    let proposition = |message, rule| Proposition {
         message,
-        rule: Rule::Current,
+        rule,
         at: literal.at,
         severed: None,
     };
     match (fit, rest.overflow) {
         (Fit::Fits(output), _) => Ok((output, rest)),
-        (Fit::Too(message), Overflow::Logging(log)) => {
-            log.set(log.get().or(Some(proposition(message))));
+        (Fit::Refused(message, rule), Overflow::Logging(log)) => {
+            log.set(log.get().or(Some(proposition(message, rule))));
             Ok((logged, rest))
         }
-        (Fit::Too(message), Overflow::Failing) => Err(Miss::Failed(Failure {
-            reason: Reason::Failed(proposition(message)),
+        (Fit::Refused(message, rule), Overflow::Failing) => Err(Miss::Failed(Failure {
+            reason: Reason::Failed(proposition(message, rule)),
             committed: true,
         })),
     }
@@ -477,6 +490,8 @@ mod tests {
     #[test]
     fn when_expression_with_each_literal_then_returns_its_tree_or_javac_s_range_error() {
         let too_large = "integer number too large";
+        let binary_digit = "illegal digit in a binary literal";
+        let octal_digit = "illegal digit in an octal literal";
         let float_too_large = "floating-point number too large";
         let float_too_small = "floating-point number too small";
         let cases = [
@@ -512,6 +527,32 @@ mod tests {
             ("040000000000", Err((0, too_large))),
             ("0b11111111111111111111111111111111", Ok("(Literal)")),
             ("0b111111111111111111111111111111111", Err((0, too_large))),
+            ("08", Err((1, octal_digit))),
+            ("09L", Err((1, octal_digit))),
+            ("0_8", Err((1, octal_digit))),
+            ("0__18", Err((2, octal_digit))),
+            ("\\u00308", Err((1, octal_digit))),
+            ("-08", Err((2, octal_digit))),
+            ("- 08", Err((3, octal_digit))),
+            ("-(08)", Err((3, octal_digit))),
+            ("077777777777778", Err((14, octal_digit))),
+            ("0400000000008", Err((12, octal_digit))),
+            ("0400000000000", Err((0, too_large))),
+            ("020000000008", Ok("(Literal)")),
+            ("0200000000080", Err((11, octal_digit))),
+            ("0b2", Err((0, binary_digit))),
+            ("0b12", Err((1, binary_digit))),
+            ("0B1_2l", Err((1, binary_digit))),
+            ("-0b12", Err((2, binary_digit))),
+            (
+                "0b1111111111111111111111111111111112",
+                Err((33, binary_digit)),
+            ),
+            ("0b10000000000000000000000000000002", Ok("(Literal)")),
+            (
+                "0b10000000000000000000000000000002L",
+                Err((31, binary_digit)),
+            ),
             ("9223372036854775807L", Ok("(Literal)")),
             ("9223372036854775808L", Err((0, too_large))),
             ("-9223372036854775808L", Ok("(Unary (Literal))")),

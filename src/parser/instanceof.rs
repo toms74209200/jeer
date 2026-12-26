@@ -618,7 +618,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_type_test_target_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 116] = [
+        let cases: [Case; 118] = [
             (
                 "a instanceof @A B<T>[]::m c",
                 Ok(
@@ -726,6 +726,14 @@ mod tests {
             (
                 "a instanceof @A B<T>[]::m + m(2147483648 c)",
                 Err((30, "integer number too large")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + m(018 c)",
+                Err((32, "illegal digit in an octal literal")),
+            ),
+            (
+                "a instanceof @A B<T>[]::m + m(-0b12 c)",
+                Err((32, "illegal digit in a binary literal")),
             ),
             (
                 "a instanceof @A B<T>[]::m + m(1e999) + m(2147483648 c)",

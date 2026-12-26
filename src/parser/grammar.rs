@@ -142,6 +142,8 @@ pub(super) enum Message {
     ExpectedOpenBraceOrSemicolon,
     InvalidCompactConstructor(Lexeme),
     IntegerTooLarge,
+    IllegalBinaryDigit,
+    IllegalOctalDigit,
     FloatTooLarge,
     FloatTooSmall,
     AnnotationMissingElementValue,
@@ -227,6 +229,7 @@ impl Accept {
 pub(super) enum Rule {
     PreviousEnd,
     Current,
+    Within(usize),
     Earlier(usize),
 }
 
@@ -325,6 +328,7 @@ impl Scan<'_> {
             (Rule::Current, _, _) => {
                 found.map_or(self.scanned.source.len(), |lexeme| lexeme.token.start)
             }
+            (Rule::Within(index), _, _) => self.scanned.lexemes[proposition.at].token.start + index,
             (Rule::PreviousEnd, Some(rest), _) => rest.start,
             (Rule::PreviousEnd, None, Some(previous)) => self.scanned.lexemes[previous].token.end,
             (Rule::PreviousEnd, None, None) => 0,
@@ -377,6 +381,12 @@ impl Scan<'_> {
                 &self.scanned.source[record.token.start..record.token.end]
             ),
             (Some(_), Message::IntegerTooLarge) => "integer number too large".to_owned(),
+            (Some(_), Message::IllegalBinaryDigit) => {
+                "illegal digit in a binary literal".to_owned()
+            }
+            (Some(_), Message::IllegalOctalDigit) => {
+                "illegal digit in an octal literal".to_owned()
+            }
             (Some(_), Message::FloatTooLarge) => "floating-point number too large".to_owned(),
             (Some(_), Message::FloatTooSmall) => "floating-point number too small".to_owned(),
             (Some(_), Message::AnnotationMissingElementValue) => {
