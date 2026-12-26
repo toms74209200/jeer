@@ -556,6 +556,10 @@ mod tests {
                 vec!["f", "(", "\"ab\"", ")", "==", "c"],
             ),
             (
+                "f(\"a\" + \"b\") instanceof C",
+                vec!["f", "(", "\"ab\"", ")", "instanceof", "C"],
+            ),
+            (
                 "a instanceof @A(\"b\" + \"c\") B",
                 vec!["a", "instanceof", "@", "A", "(", "\"bc\"", ")", "B"],
             ),
