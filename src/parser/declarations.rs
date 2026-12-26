@@ -1355,7 +1355,15 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 125] = [
+        let cases: [Case; 127] = [
+            (
+                "class A { non-x class B { } }",
+                Err((13, "<identifier> expected")),
+            ),
+            (
+                "class A { int (int a) { } }",
+                Err((13, "<identifier> expected")),
+            ),
             ("class A { default : }", Err((18, "illegal start of type"))),
             ("class A { default -> }", Err((18, "illegal start of type"))),
             (
