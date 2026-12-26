@@ -26,14 +26,14 @@ pub(crate) mod types;
 pub(crate) mod units;
 
 use crate::lexer;
-use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
+use crate::lexer::token::{LexError, Punct, Token, TokenClass, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::parser::syntax::{Element, Node};
 use crate::pipeline;
-use grammar::{Failure, Grammar, Input, Lexeme, Severed};
+use grammar::{Failure, Grammar, Input, Lexeme, Reading, Severed};
 use literals::Overflow;
 use projection::{Piece, Tree};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Diagnostic {
@@ -64,6 +64,13 @@ impl From<ParseError> for pipeline::Rejection {
 
 const PREMATURE_EOF: &str = "reached end of file while parsing";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Within,
+    End,
+}
+
+#[derive(Debug)]
 struct Scanned {
     source: String,
     text: Translated,
@@ -72,6 +79,13 @@ struct Scanned {
     lexemes: Vec<Lexeme>,
     closing: Vec<Option<usize>>,
     severed: RefCell<Vec<Severed>>,
+    asked: Cell<Asked>,
+}
+
+#[derive(Debug)]
+struct Stopped {
+    before: Box<Scanned>,
+    error: LexError,
 }
 
 #[derive(Clone, Copy)]
@@ -153,16 +167,35 @@ impl From<&Unit> for Node {
 }
 
 pub fn parse(source: &str) -> Result<Unit, ParseError> {
-    let (scanned, text) = Scanned::new(source)?;
-    let mut parser = Parser::from(&scanned);
-    let unit = parser.read(compilation_unit::CompilationUnitGrammar)?;
-    let severed = parser.severed;
-    Ok(Unit {
-        unit,
-        scanned,
-        severed,
-        text,
-    })
+    match Scanned::new(source) {
+        Ok((scanned, text)) => {
+            let mut parser = Parser::from(&scanned);
+            let unit = parser.read(compilation_unit::CompilationUnitGrammar)?;
+            let severed = parser.severed;
+            Ok(Unit {
+                unit,
+                scanned,
+                severed,
+                text,
+            })
+        }
+        Err(Stopped { before, error }) => {
+            let scan = Parser::from(&*before).scan;
+            let parsed = compilation_unit::CompilationUnitGrammar.run(Input {
+                scan,
+                pos: 0,
+                severed: None,
+                overflow: Overflow::Failing,
+            });
+            match parsed.map_err(|failure| scan.reading(failure)) {
+                Err(Reading::Short(first)) => Err(first),
+                Ok(_) | Err(Reading::NotKnown) => Err(ParseError::Diagnostic(Diagnostic {
+                    offset: error.offset,
+                    message: error.kind.to_string(),
+                })),
+            }
+        }
+    }
 }
 
 impl<'a> From<&'a Scanned> for Parser<'a> {
@@ -181,13 +214,21 @@ impl<'a> From<&'a Scanned> for Parser<'a> {
 }
 
 impl Scanned {
-    fn new(source: &str) -> Result<(Self, Translated), ParseError> {
-        let lexer::Lexed { tokens, text } = lexer::scan(source).map_err(|e| {
-            ParseError::Diagnostic(Diagnostic {
-                offset: e.offset,
-                message: e.kind.to_string(),
-            })
-        })?;
+    fn lexeme(&self, at: usize) -> Option<Lexeme> {
+        match self.lexemes.get(at) {
+            Some(lexeme) => Some(*lexeme),
+            None => {
+                self.asked.set(Asked::End);
+                None
+            }
+        }
+    }
+
+    fn new(source: &str) -> Result<(Self, Translated), Stopped> {
+        let lexer::Read {
+            lexed: lexer::Lexed { tokens, text },
+            end,
+        } = lexer::read(source);
         let significant = tokens
             .iter()
             .enumerate()
@@ -223,8 +264,15 @@ impl Scanned {
             lexemes,
             closing,
             severed: RefCell::new(Vec::new()),
+            asked: Cell::new(Asked::Within),
         };
-        Ok((scanned, text))
+        match end {
+            lexer::End::Source => Ok((scanned, text)),
+            lexer::End::BadToken(error) => Err(Stopped {
+                before: Box::new(scanned),
+                error,
+            }),
+        }
     }
 }
 
@@ -235,9 +283,8 @@ impl Parser<'_> {
             _ => self
                 .scan
                 .scanned
-                .significant
-                .get(self.pos + n)
-                .map(|&i| self.scan.scanned.tokens[i]),
+                .lexeme(self.pos + n)
+                .map(|lexeme| lexeme.token),
         }
     }
 
@@ -2840,8 +2887,397 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_a_syntax_error_in_front_of_a_bad_token_javac_had_not_read_then_returns_the_syntax_error()
+     {
+        let cases = [
+            (
+                "class A { int 1; int x = 1_; }",
+                13,
+                "<identifier> expected",
+            ),
+            (
+                "class A { int 1; int x = \"a; }",
+                13,
+                "<identifier> expected",
+            ),
+            ("class A { int 1; # }", 13, "<identifier> expected"),
+            ("class A { int 1 # }", 13, "<identifier> expected"),
+            ("class A { int 1; /* open", 13, "<identifier> expected"),
+            ("class A { int 1;\\u12 }", 13, "<identifier> expected"),
+            ("class A { a b c; char d = ''; }", 13, "';' expected"),
+            (
+                "class A { int x = 1 + ; # }",
+                22,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f() { a + b; int x = #; } }",
+                23,
+                "not a statement",
+            ),
+            (
+                "class A { void f() { g(a b, #); } }",
+                24,
+                "')' or ',' expected",
+            ),
+            (
+                "class A { Object x = (A<B, C>) ) d; int y = #; }",
+                31,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case A(B b, , C c) -> 1; default -> #; } } }",
+                54,
+                "illegal start of type",
+            ),
+            (
+                "class A { void f() { if (x instanceof A(B b, , C c) && #) { } } }",
+                45,
+                "illegal start of type",
+            ),
+            (
+                "class A { void f() { a < b , > :: c; x = #; } }",
+                29,
+                "illegal start of type",
+            ),
+            (
+                "class A { void f() { yield (a b); x = #; } }",
+                32,
+                "-> expected",
+            ),
+            (
+                "class A { void f() { x = enum; y = #; } }",
+                25,
+                ENUM_KEYWORD,
+            ),
+            ("class A { record 1 # }", 10, "'record' is not allowed here"),
+            ("enum E { A, B c # }", 13, "',', '}', or ';' expected"),
+            (
+                "class A { void f() { var x = 1, y = 2; } int z = #; }",
+                21,
+                "'var' is not allowed in a compound declaration",
+            ),
+            ("class A { sealed 1 # }", 10, "'sealed' is not allowed here"),
+            ("class A { non 1 # }", 13, "<identifier> expected"),
+            ("class A { default : # }", 18, "illegal start of type"),
+            (
+                "class A { default -> 1; int x = #; }",
+                18,
+                "illegal start of type",
+            ),
+            ("class A { non - sealed # }", 13, "<identifier> expected"),
+            ("class A { non-sealed 1 # }", 13, "<identifier> expected"),
+            ("class A { default @B { } } #", 21, "illegal start of type"),
+            (
+                "class A { default final { } } #",
+                24,
+                "illegal start of type",
+            ),
+            ("class A { default 1 } #", 18, "illegal start of type"),
+            ("class A { static 1 # }", 17, "illegal start of type"),
+            ("class A { @B 1 # }", 13, "illegal start of type"),
+            ("class A { B { # }", 11, "<identifier> expected"),
+            ("enum E ; # }", 6, "'{' expected"),
+            ("enum E <> { } #", 7, "enums cannot be generic"),
+            ("enum E <T> { } #", 8, "enums cannot be generic"),
+            ("class A { non-x 1 # }", 13, "<identifier> expected"),
+            (
+                "@A(x = (int a, b) -> 1) void f() { } class A { } #",
+                7,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "<T> @A(x = (int a, b) -> 1) void f() { } class A { } #",
+                11,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "class A { Object x = (int a, b) -> 1; int y = #; }",
+                21,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "int [ ( ; class A { } #",
+                0,
+                "class, interface, annotation type, enum, record, method or field expected",
+            ),
+            (
+                "x 1 class A { } #",
+                0,
+                "class, interface, annotation type, enum, record, method or field expected",
+            ),
+            (
+                "class A { void f() { break a; . # } }",
+                30,
+                "illegal start of expression",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_bad_token_javac_reads_before_its_parser_reports_then_returns_the_bad_token()
+     {
+        let cases = [
+            ("class A { int x = 1_ }", 19, "illegal underscore"),
+            ("class A { int x\\u12 }", 19, "illegal unicode escape"),
+            (
+                "class A { void f() { a + b # } }",
+                27,
+                "illegal character: '#'",
+            ),
+            ("a # b; class A { }", 2, "illegal character: '#'"),
+            (
+                "class A { Object x = (A<B, , C> #) d; }",
+                32,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case A(B b, , C c, #) -> 1; } } }",
+                61,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { a < b , # > :: c; } }",
+                29,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = enum # } }",
+                30,
+                "illegal character: '#'",
+            ),
+            ("class A { record # }", 17, "illegal character: '#'"),
+            (
+                "class A { void f() { yield (a b #",
+                32,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { Object x = (@B(c 1 2 #) D) e; }",
+                31,
+                "illegal character: '#'",
+            ),
+            ("class A { } #", 12, "illegal character: '#'"),
+            ("enum E < #", 9, "illegal character: '#'"),
+            ("enum E <T #", 10, "illegal character: '#'"),
+            ("class A { } x #", 14, "illegal character: '#'"),
+            (
+                "class A { void f() { switch (x) { x #",
+                36,
+                "illegal character: '#'",
+            ),
+            ("class A { List<? x #", 19, "illegal character: '#'"),
+            ("class var #", 10, "illegal character: '#'"),
+            (
+                "class A { void f() { x = _ # } }",
+                27,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = assert # } }",
+                32,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = y # } }",
+                27,
+                "illegal character: '#'",
+            ),
+            ("class A { non # }", 14, "illegal character: '#'"),
+            ("class A { non - # }", 16, "illegal character: '#'"),
+            ("class A { sealed # }", 17, "illegal character: '#'"),
+            ("class A { @ # }", 12, "illegal character: '#'"),
+            ("class A { default # }", 18, "illegal character: '#'"),
+            ("class A { default { } } #", 24, "illegal character: '#'"),
+            (
+                "class A { static default { } } #",
+                31,
+                "illegal character: '#'",
+            ),
+            ("class A { static record # }", 24, "illegal character: '#'"),
+            ("class A { B # }", 12, "illegal character: '#'"),
+            (
+                "class A { void f() { record # } }",
+                28,
+                "illegal character: '#'",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_top_level_member_javac_reads_on_speculatively_then_returns_the_bad_token()
+    {
+        let cases = [
+            ("int x = 1 + ; #", 14, "illegal character: '#'"),
+            ("var x = 1, y = 2; #", 18, "illegal character: '#'"),
+            ("record [ (int a) { } #", 21, "illegal character: '#'"),
+            (
+                "package a.b; record [ (int a) { } #",
+                34,
+                "illegal character: '#'",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_line_and_message() {
         let cases = [
+            (
+                include_str!("../tests/fixtures/gjf/reject-class-named-var-at-end/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-class-named-var-at-end/expected.error"),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-before-colon-in-class/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-default-before-colon-in-class/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-behind-default-initializer/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-behind-default-initializer/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-behind-top-level-member-error/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-behind-top-level-member-error/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-read-behind-expression/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-read-behind-expression/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-read-by-cast-look-ahead/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-read-by-cast-look-ahead/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-read-by-pattern-look-ahead/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-illegal-character-read-by-pattern-look-ahead/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-non-before-illegal-character/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-non-before-illegal-character/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-not-a-statement-before-illegal-character/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-not-a-statement-before-illegal-character/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-before-illegal-character/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-record-before-illegal-character/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-before-illegal-character/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-static-before-illegal-character/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-body-wrong-token-at-end/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-switch-body-wrong-token-at-end/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-syntax-error-before-empty-character-literal/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-syntax-error-before-empty-character-literal/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-syntax-error-before-illegal-character/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-syntax-error-before-illegal-character/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-syntax-error-before-unclosed-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-syntax-error-before-unclosed-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!("../tests/fixtures/gjf/reject-wildcard-name-at-end/input.java"),
+                include_str!("../tests/fixtures/gjf/reject-wildcard-name-at-end/expected.error"),
+            ),
             (
                 include_str!("../tests/fixtures/gjf/reject-illegal-character-ascii/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-illegal-character-ascii/expected.error"),

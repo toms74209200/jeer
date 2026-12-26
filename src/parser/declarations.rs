@@ -219,9 +219,15 @@ pub(crate) struct VariableDeclaratorId<'a> {
 enum Start {
     Empty,
     Type,
-    Initializer(Option<Lexeme>),
+    Initializer(Leading),
     Statement,
     Declared,
+}
+
+enum Leading {
+    Unmodified,
+    Static(Lexeme),
+    Defaulted,
 }
 
 enum Head {
@@ -272,35 +278,42 @@ impl Grammar for MemberGrammar {
             raw: 0,
             severed: after.severed,
         };
-        let initializer_static = match modifiers.modifiers.as_slice() {
-            [] => Some(None),
+        let leading = match modifiers.modifiers.as_slice() {
+            [] => Some(Leading::Unmodified),
             [Modifier::Keyword(keyword)]
                 if keyword.token.kind == TokenKind::Keyword(Keyword::Static) =>
             {
-                Some(Some(*keyword))
+                Some(Leading::Static(*keyword))
+            }
+            unannotated
+                if unannotated.iter().all(|modifier| {
+                    matches!(
+                        modifier,
+                        Modifier::Keyword(keyword) if matches!(
+                            keyword.token.kind,
+                            TokenKind::Keyword(Keyword::Static | Keyword::Default)
+                        )
+                    )
+                }) =>
+            {
+                Some(Leading::Defaulted)
             }
             _ => None,
         };
-        let start = match (
-            kind_at(input, 0),
-            view.kind(0),
-            view.text(0),
-            view.kind(1),
-            initializer_static,
-        ) {
-            (TokenKind::Punct(Punct::Semicolon), _, _, _, _) => Start::Empty,
+        let start = match (kind_at(input, 0), view.kind(0), view.text(0), leading) {
+            (TokenKind::Punct(Punct::Semicolon), _, _, _) => Start::Empty,
             (
                 _,
                 TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
                 | TokenKind::Punct(Punct::At),
                 _,
                 _,
-                _,
-            )
-            | (_, TokenKind::Identifier, "record", TokenKind::Identifier, _) => Start::Type,
-            (_, TokenKind::Punct(Punct::LBrace), _, _, Some(static_)) => {
-                Start::Initializer(static_)
-            }
+            ) => Start::Type,
+            (_, TokenKind::Identifier, "record", _) => match view.kind(1) {
+                TokenKind::Identifier => Start::Type,
+                _ => Start::Declared,
+            },
+            (_, TokenKind::Punct(Punct::LBrace), _, Some(leading)) => Start::Initializer(leading),
             (
                 _,
                 TokenKind::Keyword(
@@ -318,9 +331,8 @@ impl Grammar for MemberGrammar {
                 ),
                 _,
                 _,
-                _,
             ) => Start::Statement,
-            (_, _, _, _, _) => Start::Declared,
+            (_, _, _, _) => Start::Declared,
         };
         match start {
             Start::Empty => Map(SEMICOLON, Member::Empty).run(input),
@@ -328,7 +340,7 @@ impl Grammar for MemberGrammar {
                 Member::Type(Box::new(declaration))
             })
             .run(input),
-            Start::Initializer(static_) => initializer(self.0, static_, after),
+            Start::Initializer(leading) => initializer(self.0, leading, after),
             Start::Statement => {
                 BlockStatementGrammar.run(after)?;
                 Fail(
@@ -343,20 +355,37 @@ impl Grammar for MemberGrammar {
     }
 }
 
-fn initializer(context: TypeContext, static_: Option<Lexeme>, input: Input<'_>) -> Ran<'_, Member> {
-    match (context, static_) {
-        (TypeContext::Interface, _) => {
+fn initializer(context: TypeContext, leading: Leading, input: Input<'_>) -> Ran<'_, Member> {
+    match (context, leading) {
+        (_, Leading::Defaulted) => Fail(Message::IllegalStartOfType, Rule::Current, PhantomData)
+            .run(input)
+            .map_err(|failure| Failure {
+                committed: failure.committed,
+                reason: Reason::ReadPast(input.scan.error(failure)),
+            }),
+        (TypeContext::Interface, Leading::Unmodified | Leading::Static(_)) => {
             Fail(Message::InitializerInInterface, Rule::Current, PhantomData).run(input)
         }
-        (TypeContext::Record(_), None) => Fail(
+        (TypeContext::Record(_), Leading::Unmodified) => Fail(
             Message::InstanceInitializerInRecord,
             Rule::Current,
             PhantomData,
         )
         .run(input),
-        (TypeContext::Record(_), Some(_)) | (TypeContext::Class(_) | TypeContext::TopLevel, _) => {
-            let (block, rest) = BlockGrammar.run(input)?;
-            Ok((Member::Initializer { static_, block }, rest))
+        (
+            TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
+            Leading::Static(keyword),
+        ) => Map(BlockGrammar, |block| Member::Initializer {
+            static_: Some(keyword),
+            block,
+        })
+        .run(input),
+        (TypeContext::Class(_) | TypeContext::TopLevel, Leading::Unmodified) => {
+            Map(BlockGrammar, |block| Member::Initializer {
+                static_: None,
+                block,
+            })
+            .run(input)
         }
     }
 }
@@ -373,36 +402,28 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
             ANNOTATIONS.run(after)?
         }
     };
-    let head = match (
-        kind_at(typed, 0),
-        kind_at(typed, 1),
-        context,
-        annotations.first(),
-    ) {
-        (TokenKind::Keyword(Keyword::Void), _, _, _) => Head::Void,
-        (
-            TokenKind::Identifier,
-            TokenKind::Punct(Punct::LParen),
-            TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
-            _,
-        ) => Head::Constructor(Shape::Formals),
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), _) => {
-            Head::Constructor(Shape::Compact)
-        }
-        (
-            TokenKind::Identifier,
-            TokenKind::Keyword(Keyword::Throws),
-            TypeContext::Record(record),
-            None,
-        ) => {
-            return Fail(
-                Message::InvalidCompactConstructor(record),
-                Rule::Earlier(typed.pos + 1),
-                PhantomData,
-            )
-            .run(typed);
-        }
-        (_, _, _, _) => Head::Typed,
+    let head = match kind_at(typed, 0) {
+        TokenKind::Keyword(Keyword::Void) => Head::Void,
+        TokenKind::Identifier => match (kind_at(typed, 1), context, annotations.first()) {
+            (
+                TokenKind::Punct(Punct::LParen),
+                TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
+                _,
+            ) => Head::Constructor(Shape::Formals),
+            (TokenKind::Punct(Punct::LBrace), TypeContext::Record(_), _) => {
+                Head::Constructor(Shape::Compact)
+            }
+            (TokenKind::Keyword(Keyword::Throws), TypeContext::Record(record), None) => {
+                return Fail(
+                    Message::InvalidCompactConstructor(record),
+                    Rule::Earlier(typed.pos + 1),
+                    PhantomData,
+                )
+                .run(typed);
+            }
+            (_, _, _) => Head::Typed,
+        },
+        _ => Head::Typed,
     };
     match head {
         Head::Constructor(shape) => {
@@ -1343,7 +1364,21 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 123] = [
+        let cases: [Case; 128] = [
+            (
+                "class A { default { } }",
+                Err((18, "illegal start of type")),
+            ),
+            (
+                "class A { non-x class B { } }",
+                Err((13, "<identifier> expected")),
+            ),
+            (
+                "class A { int (int a) { } }",
+                Err((13, "<identifier> expected")),
+            ),
+            ("class A { default : }", Err((18, "illegal start of type"))),
+            ("class A { default -> }", Err((18, "illegal start of type"))),
             (
                 "class A { var @X [] c, d; }",
                 Err((10, "'var' is not allowed in a compound declaration")),

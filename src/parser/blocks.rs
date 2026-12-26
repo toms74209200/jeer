@@ -563,17 +563,11 @@ impl Grammar for LocalStatement {
             }),
             committed: true,
         };
-        match (
-            sealing(input),
-            parser.kind(0),
-            parser.text(0),
-            parser.kind(1),
-        ) {
-            (Sealing::Local, _, _, _) => Err(refused(Message::SealedLocalClass, here)),
+        match (sealing(input), parser.kind(0), parser.text(0)) {
+            (Sealing::Local, _, _) => Err(refused(Message::SealedLocalClass, here)),
             (
                 Sealing::Other,
                 TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At),
-                _,
                 _,
             ) => {
                 let (modifiers, after) = ModifiersGrammar.run(input)?;
@@ -602,12 +596,13 @@ impl Grammar for LocalStatement {
                     | Keyword::Enum,
                 ),
                 _,
-                _,
-            )
-            | (Sealing::Other, TokenKind::Identifier, "record", TokenKind::Identifier) => {
+            ) => class(input),
+            (Sealing::Other, TokenKind::Identifier, "record")
+                if matches!(parser.kind(1), TokenKind::Identifier) =>
+            {
                 class(input)
             }
-            (Sealing::Other, _, _, _) => match Classify.run(input)?.0 {
+            (Sealing::Other, _, _) => match Classify.run(input)?.0 {
                 Decision::Type => {
                     let (ty, rest) = TYPE.run(input)?;
                     let tree = type_position(&ty);

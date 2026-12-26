@@ -68,6 +68,8 @@ enum Start {
     Member,
     Statement,
     Empty,
+    Refused,
+    Recovered,
 }
 
 #[derive(Clone, Copy)]
@@ -100,8 +102,7 @@ fn package(input: Input<'_>) -> Result<(Option<Package>, Carried, Input<'_>), Fa
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let (modifiers, after) = match kind(input, 0) {
@@ -138,8 +139,7 @@ fn items(
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let (semicolons, after) = match (turn, carried) {
@@ -195,8 +195,7 @@ fn semicolons(mut read: Vec<Lexeme>, input: Input<'_>) -> Ran<'_, Vec<Lexeme>> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     match kind(input, 0) {
@@ -240,18 +239,28 @@ fn definition<'a>(
     input: Input<'a>,
     declared: Input<'a>,
 ) -> Ran<'a, Vec<Item>> {
+    let expected = match packaged {
+        Packaged::Declared => Message::TypeDeclarationExpected,
+        Packaged::Absent => Message::DefinitionExpected,
+    };
     let rest = match start(carried, input, declared)? {
-        Some(Start::Declaration) => {
+        Start::Declaration => {
             let (declaration, rest) = TypeDeclarationGrammar.run(input)?;
             read.push(Item::Declaration(Box::new(declaration)));
             rest
         }
-        Some(Start::Member) => {
-            let (member, rest) = MemberGrammar(TypeContext::TopLevel).run(input)?;
+        Start::Member => {
+            let (member, rest) =
+                MemberGrammar(TypeContext::TopLevel)
+                    .run(input)
+                    .map_err(|failure| Failure {
+                        committed: failure.committed,
+                        reason: Reason::ReadPast(input.scan.error(failure)),
+                    })?;
             read.push(Item::Member(Box::new(member)));
             rest
         }
-        Some(Start::Statement) => {
+        Start::Statement => {
             BlockStatementGrammar.run(declared)?;
             return Fail(
                 Message::StatementNotExpected,
@@ -260,36 +269,29 @@ fn definition<'a>(
             )
             .run(declared);
         }
-        Some(Start::Empty) => {
+        Start::Empty => {
             let (semicolon, rest) = Any.run(declared)?;
             read.push(Item::Empty(semicolon));
             rest
         }
-        None => {
-            return Fail(
-                match packaged {
-                    Packaged::Declared => Message::TypeDeclarationExpected,
-                    Packaged::Absent => Message::DefinitionExpected,
-                },
-                Rule::Current,
-                PhantomData,
-            )
-            .run(declared);
+        Start::Refused => return Fail(expected, Rule::Current, PhantomData).run(declared),
+        Start::Recovered => {
+            return Fail(expected, Rule::Current, PhantomData)
+                .run(declared)
+                .map_err(|failure| Failure {
+                    committed: failure.committed,
+                    reason: Reason::ReadPast(declared.scan.error(failure)),
+                });
         }
     };
     items(read, packaged, Turn::Later, Carried::Nothing, rest)
 }
 
-fn start(
-    carried: Carried,
-    input: Input<'_>,
-    declared: Input<'_>,
-) -> Result<Option<Start>, Failure> {
+fn start(carried: Carried, input: Input<'_>, declared: Input<'_>) -> Result<Start, Failure> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(declared);
@@ -297,28 +299,31 @@ fn start(
         match (kind(declared, 0), record, kind(declared, 1), carried) {
             (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _, _)
             | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface), _)
-            | (_, Ok(_), _, _) => Some(Start::Declaration),
+            | (_, Ok(_), _, _) => Start::Declaration,
             (TokenKind::Punct(Punct::Semicolon), _, _, Carried::Nothing)
                 if input.pos == declared.pos =>
             {
-                Some(Start::Empty)
+                Start::Empty
             }
-            (_, _, _, _) => speculated(declared)?.or(match kind(declared, 0) {
-                TokenKind::Keyword(
-                    Keyword::If
-                    | Keyword::While
-                    | Keyword::Do
-                    | Keyword::Switch
-                    | Keyword::Return
-                    | Keyword::Try
-                    | Keyword::For
-                    | Keyword::Assert
-                    | Keyword::Break
-                    | Keyword::Continue
-                    | Keyword::Throw,
-                ) => Some(Start::Statement),
-                _ => None,
-            }),
+            (first, _, _, _) => match (speculated(declared)?, first) {
+                (
+                    Start::Refused,
+                    TokenKind::Keyword(
+                        Keyword::If
+                        | Keyword::While
+                        | Keyword::Do
+                        | Keyword::Switch
+                        | Keyword::Return
+                        | Keyword::Try
+                        | Keyword::For
+                        | Keyword::Assert
+                        | Keyword::Break
+                        | Keyword::Continue
+                        | Keyword::Throw,
+                    ),
+                ) => Start::Statement,
+                (found, _) => found,
+            },
         },
     )
 }
@@ -329,12 +334,11 @@ enum Parameters {
     Untyped,
 }
 
-fn speculated(input: Input<'_>) -> Result<Option<Start>, Failure> {
+fn speculated(input: Input<'_>) -> Result<Start, Failure> {
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
-            .lexemes
-            .get(at.pos + ahead)
+            .lexeme(at.pos + ahead)
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let (parameters, after) = match kind(input, 0) {
@@ -353,25 +357,27 @@ fn speculated(input: Input<'_>) -> Result<Option<Start>, Failure> {
                 ..
             },
         ) => return Err(logged),
-        Err(_) => return Ok(None),
+        Err(_) => return Ok(Start::Refused),
     };
     Ok(match (kind(after, 0), kind(after, 1)) {
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
+        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Start::Member,
         (TokenKind::Keyword(Keyword::Void), _) => match (kind(after, 1), kind(after, 2)) {
-            (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Some(Start::Member),
-            (_, _) => None,
+            (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Start::Member,
+            (_, _) => Start::Refused,
         },
-        (_, _) => TYPE.run(after).ok().and_then(|(_, named)| {
-            match (kind(named, 0), kind(named, 1), parameters) {
+        (first, _) => match (TYPE.run(after), first) {
+            (Ok((_, named)), _) => match (kind(named, 0), kind(named, 1), parameters) {
                 (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), _)
                 | (
                     TokenKind::Identifier,
                     TokenKind::Punct(Punct::Assign | Punct::Semicolon),
                     Parameters::Untyped,
-                ) => Some(Start::Member),
-                (_, _, _) => None,
-            }
-        }),
+                ) => Start::Member,
+                (_, _, _) => Start::Refused,
+            },
+            (Err(_), TokenKind::Identifier) => Start::Recovered,
+            (Err(_), _) => Start::Refused,
+        },
     })
 }
 
