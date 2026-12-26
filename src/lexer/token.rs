@@ -289,12 +289,16 @@ pub enum LexErrorKind {
     UnterminatedChar,
     UnterminatedTextBlock,
     EmptyChar,
+    LineEndInChar,
+    SurrogatePairInChar,
     IllegalEscape,
     IllegalUnicodeEscape,
     IllegalTextBlockOpen,
     IllegalCharacter(char),
     IllegalUnderscore,
-    MalformedNumber,
+    MalformedFloat,
+    HexWithoutDigits,
+    BinaryWithoutDigits,
 }
 
 impl std::fmt::Display for LexErrorKind {
@@ -316,13 +320,23 @@ impl std::fmt::Display for LexErrorKind {
             LexErrorKind::UnterminatedChar => "unclosed character literal".into(),
             LexErrorKind::UnterminatedTextBlock => "unclosed text block".into(),
             LexErrorKind::EmptyChar => "empty character literal".into(),
+            LexErrorKind::LineEndInChar => "illegal line end in character literal".into(),
+            LexErrorKind::SurrogatePairInChar => {
+                "character literal contains more than one UTF-16 code unit".into()
+            }
             LexErrorKind::IllegalEscape => "illegal escape character".into(),
             LexErrorKind::IllegalUnicodeEscape => "illegal unicode escape".into(),
             LexErrorKind::IllegalTextBlockOpen => {
                 "illegal text block open delimiter sequence, missing line terminator".into()
             }
             LexErrorKind::IllegalUnderscore => "illegal underscore".into(),
-            LexErrorKind::MalformedNumber => "malformed number".into(),
+            LexErrorKind::MalformedFloat => "malformed floating-point literal".into(),
+            LexErrorKind::HexWithoutDigits => {
+                "hexadecimal numbers must contain at least one hexadecimal digit".into()
+            }
+            LexErrorKind::BinaryWithoutDigits => {
+                "binary numbers must contain at least one binary digit".into()
+            }
         };
         f.write_str(&message)
     }

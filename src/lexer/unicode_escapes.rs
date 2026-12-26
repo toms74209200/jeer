@@ -1,5 +1,3 @@
-use super::token::{LexError, LexErrorKind};
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Translated {
     pub(super) text: String,
@@ -44,9 +42,15 @@ impl Translated {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Malformed {
+    pub(super) before: Translated,
+    pub(super) offset: usize,
+}
+
 enum Backslash {
     Raw,
-    Malformed,
+    Malformed(usize),
     Unit(u32, usize),
 }
 
@@ -63,7 +67,15 @@ fn backslash(source: &str, position: usize) -> Backslash {
         .and_then(|d| u32::from_str_radix(d, 16).ok());
     match (us, unit) {
         (0, _) => Backslash::Raw,
-        (_, None) => Backslash::Malformed,
+        (_, None) => Backslash::Malformed(
+            digits
+                + source
+                    .bytes()
+                    .skip(digits)
+                    .take(4)
+                    .take_while(u8::is_ascii_hexdigit)
+                    .count(),
+        ),
         (_, Some(unit)) => Backslash::Unit(unit, digits + 4),
     }
 }
@@ -75,7 +87,7 @@ struct Unescaping {
     resume: usize,
 }
 
-pub fn translate(source: &str) -> Result<Translated, LexError> {
+pub fn translate(source: &str) -> Result<Translated, Malformed> {
     let start = Unescaping {
         text: String::with_capacity(source.len()),
         escapes: Vec::new(),
@@ -91,9 +103,12 @@ pub fn translate(source: &str) -> Result<Translated, LexError> {
                     resume: position + 2,
                     ..unescaping
                 }),
-                Some(Backslash::Malformed) => Err(LexError {
-                    kind: LexErrorKind::IllegalUnicodeEscape,
-                    offset: position,
+                Some(Backslash::Malformed(offset)) => Err(Malformed {
+                    before: Translated {
+                        text: unescaping.text + &source[unescaping.copied..position],
+                        escapes: unescaping.escapes,
+                    },
+                    offset,
                 }),
                 Some(Backslash::Unit(unit, end)) => {
                     let low = source[end..]
@@ -243,27 +258,26 @@ mod tests {
     }
 
     #[test]
-    fn when_translate_with_a_malformed_escape_then_returns_illegal_unicode_escape() {
+    fn when_translate_with_a_malformed_escape_then_returns_the_text_before_it_with_the_offset_after_its_digits()
+     {
         let cases = [
-            ("a\\u12", 1),
-            ("\\uXYZW", 0),
-            ("\\uu12g4", 0),
-            ("\\u+123", 0),
-            ("\\u00é", 0),
-            ("\\uD83D\\uDE0", 6),
-            ("\\\\\\u", 2),
+            ("a\\u12", "a", 5),
+            ("\\uXYZW", "", 2),
+            ("\\uu12g4", "", 5),
+            ("\\u+123", "", 2),
+            ("\\u00é", "", 4),
+            ("\\u123g", "", 5),
+            ("\\u", "", 2),
+            ("\\uD83D\\uDE0", "\u{fffd}", 11),
+            ("\\\\\\u", "\\\\", 4),
+            ("é\\u0041b\\u1", "éAb", 12),
         ];
-        for (source, offset) in cases {
-            let translated = translate(source).err();
+        for (source, before, offset) in cases {
+            let malformed = translate(source)
+                .err()
+                .map(|malformed| (malformed.before.text, malformed.offset));
 
-            assert_eq!(
-                translated,
-                Some(LexError {
-                    kind: LexErrorKind::IllegalUnicodeEscape,
-                    offset
-                }),
-                "{source:?}"
-            );
+            assert_eq!(malformed, Some((before.to_owned(), offset)), "{source:?}");
         }
     }
 }

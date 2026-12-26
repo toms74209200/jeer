@@ -5,8 +5,8 @@ pub mod scan;
 pub mod token;
 pub mod unicode_escapes;
 
-use token::{LexError, Token};
-use unicode_escapes::Translated;
+use token::{LexError, LexErrorKind, Token};
+use unicode_escapes::{Malformed, Translated};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lexed {
@@ -15,14 +15,31 @@ pub struct Lexed {
 }
 
 pub fn scan(source: &str) -> Result<Lexed, LexError> {
-    let text = unicode_escapes::translate(source)?;
+    match unicode_escapes::translate(source) {
+        Ok(text) => match tokens(&text) {
+            Ok(tokens) => Ok(Lexed { tokens, text }),
+            Err((error, _)) => Err(error),
+        },
+        Err(Malformed { before, offset }) => Err(match tokens(&before) {
+            Err((error, read)) if read < before.text.len() => error,
+            Ok(_) | Err(_) => LexError {
+                kind: LexErrorKind::IllegalUnicodeEscape,
+                offset,
+            },
+        }),
+    }
+}
+
+fn tokens(text: &Translated) -> Result<Vec<Token>, (LexError, usize)> {
     let mut tokens = Vec::with_capacity(text.text.len() / 4);
     let mut index = 0;
     while let Some(first) = text.text[index..].chars().next() {
-        let (kind, end) = scan::next_token(&text.text, index, first).map_err(|kind| LexError {
-            kind,
-            offset: text.offset(index),
-        })?;
+        let (kind, end) = scan::next_token(&text.text, index, first).map_err(
+            |scan::Fault { kind, at, read }| {
+                let offset = text.offset(at);
+                (LexError { kind, offset }, read)
+            },
+        )?;
         tokens.push(Token {
             kind,
             start: text.offset(index),
@@ -30,7 +47,7 @@ pub fn scan(source: &str) -> Result<Lexed, LexError> {
         });
         index = end;
     }
-    Ok(Lexed { tokens, text })
+    Ok(tokens)
 }
 
 #[cfg(test)]
@@ -367,42 +384,182 @@ mod tests {
             ("/*/", LexErrorKind::UnterminatedComment, 0),
             ("/* a *", LexErrorKind::UnterminatedComment, 0),
             ("é /* a * /", LexErrorKind::UnterminatedComment, 3),
-            ("é\\u0041 \\u0023", LexErrorKind::IllegalCharacter('#'), 9),
-            ("é 'éé'", LexErrorKind::UnterminatedChar, 3),
             ("x\\u000a\"", LexErrorKind::UnterminatedString, 7),
-            ("\\u0041 \\u00", LexErrorKind::IllegalUnicodeEscape, 7),
             ("x = \"open", LexErrorKind::UnterminatedString, 4),
             ("\"line\nbreak\"", LexErrorKind::UnterminatedString, 0),
+            ("\"line\rbreak\"", LexErrorKind::UnterminatedString, 0),
+            ("é 'éé'", LexErrorKind::UnterminatedChar, 3),
             ("'a", LexErrorKind::UnterminatedChar, 0),
             ("'ab'", LexErrorKind::UnterminatedChar, 0),
             ("'", LexErrorKind::UnterminatedChar, 0),
-            ("'\n'", LexErrorKind::UnterminatedChar, 0),
-            ("'😀'", LexErrorKind::UnterminatedChar, 0),
-            ("'\\uD83D\\uDE00'", LexErrorKind::UnterminatedChar, 0),
             ("''", LexErrorKind::EmptyChar, 0),
-            ("\"\\q\"", LexErrorKind::IllegalEscape, 0),
-            ("'\\\n'", LexErrorKind::IllegalEscape, 0),
+            ("x '\n'", LexErrorKind::LineEndInChar, 2),
+            ("'\r'", LexErrorKind::LineEndInChar, 0),
+            ("x '😀'", LexErrorKind::SurrogatePairInChar, 2),
+            ("'\\uD83D\\uDE00'", LexErrorKind::SurrogatePairInChar, 0),
+            ("x = \"é\\q\"", LexErrorKind::IllegalEscape, 8),
+            ("\"\\", LexErrorKind::IllegalEscape, 2),
+            ("\"\\8\"", LexErrorKind::IllegalEscape, 2),
+            ("'\\q'", LexErrorKind::IllegalEscape, 2),
+            ("'\\\n'", LexErrorKind::IllegalEscape, 2),
+            ("\"\\\n\"", LexErrorKind::IllegalEscape, 2),
+            ("\"\\u005cq\"", LexErrorKind::IllegalEscape, 7),
+            ("\"\"\"\n \\x\"\"\"", LexErrorKind::IllegalEscape, 6),
             ("\"\"\"\nopen", LexErrorKind::UnterminatedTextBlock, 0),
-            ("\"\"\" x\"\"\"", LexErrorKind::IllegalTextBlockOpen, 0),
-            ("\"\"\"\n\\x\"\"\"", LexErrorKind::IllegalEscape, 0),
+            ("x \"\"\"", LexErrorKind::IllegalTextBlockOpen, 5),
+            ("\"\"\" x\"\"\"", LexErrorKind::IllegalTextBlockOpen, 4),
+            (
+                "\"\"\" \t\u{c}\u{a0}\n\"\"\"",
+                LexErrorKind::IllegalTextBlockOpen,
+                6,
+            ),
+            ("1_", LexErrorKind::IllegalUnderscore, 1),
+            ("1_000_ + 2", LexErrorKind::IllegalUnderscore, 5),
+            ("1__0__", LexErrorKind::IllegalUnderscore, 5),
+            ("0_", LexErrorKind::IllegalUnderscore, 1),
+            ("0__;", LexErrorKind::IllegalUnderscore, 1),
+            ("0_x1", LexErrorKind::IllegalUnderscore, 1),
+            ("0_.5", LexErrorKind::IllegalUnderscore, 1),
+            ("0__1__", LexErrorKind::IllegalUnderscore, 5),
+            ("00_", LexErrorKind::IllegalUnderscore, 2),
+            ("1\\u005f;", LexErrorKind::IllegalUnderscore, 1),
+            ("0x_1", LexErrorKind::IllegalUnderscore, 2),
+            ("0x__", LexErrorKind::IllegalUnderscore, 2),
+            ("0b_1", LexErrorKind::IllegalUnderscore, 2),
+            ("0b1_", LexErrorKind::IllegalUnderscore, 3),
+            ("0x1_", LexErrorKind::IllegalUnderscore, 3),
+            ("1_.0", LexErrorKind::IllegalUnderscore, 1),
+            ("1._0", LexErrorKind::IllegalUnderscore, 2),
+            ("1.0_f", LexErrorKind::IllegalUnderscore, 3),
+            ("1_L", LexErrorKind::IllegalUnderscore, 1),
+            ("1e_5", LexErrorKind::IllegalUnderscore, 2),
+            ("1e+_5", LexErrorKind::IllegalUnderscore, 3),
+            ("1e5_", LexErrorKind::IllegalUnderscore, 3),
+            (".5_", LexErrorKind::IllegalUnderscore, 2),
+            ("0x_1p1", LexErrorKind::IllegalUnderscore, 2),
+            ("0x1_.8p1", LexErrorKind::IllegalUnderscore, 3),
+            ("0x1._8p1", LexErrorKind::IllegalUnderscore, 4),
+            ("0x1.8_p1", LexErrorKind::IllegalUnderscore, 5),
+            ("0x1p_1", LexErrorKind::IllegalUnderscore, 4),
+            ("0x1p1_", LexErrorKind::IllegalUnderscore, 5),
+            ("x 1e", LexErrorKind::MalformedFloat, 2),
+            ("1e+", LexErrorKind::MalformedFloat, 0),
+            ("1e-x", LexErrorKind::MalformedFloat, 0),
+            ("1.e", LexErrorKind::MalformedFloat, 0),
+            (".5E", LexErrorKind::MalformedFloat, 0),
+            ("0_1e", LexErrorKind::MalformedFloat, 0),
+            ("x 0x1.8", LexErrorKind::MalformedFloat, 2),
+            ("0x1.", LexErrorKind::MalformedFloat, 0),
+            ("0x.8", LexErrorKind::MalformedFloat, 0),
+            ("0x1p", LexErrorKind::MalformedFloat, 0),
+            ("0x1P+", LexErrorKind::MalformedFloat, 0),
+            ("0x1.8f", LexErrorKind::MalformedFloat, 0),
+            ("x 0x", LexErrorKind::HexWithoutDigits, 2),
+            ("0X;", LexErrorKind::HexWithoutDigits, 0),
+            ("0xL", LexErrorKind::HexWithoutDigits, 0),
+            ("0xp1", LexErrorKind::HexWithoutDigits, 0),
+            ("0x.", LexErrorKind::HexWithoutDigits, 0),
+            ("0x.p1", LexErrorKind::HexWithoutDigits, 0),
+            ("x 0b", LexErrorKind::BinaryWithoutDigits, 2),
+            ("0B;", LexErrorKind::BinaryWithoutDigits, 0),
+            ("0bL", LexErrorKind::BinaryWithoutDigits, 0),
             ("a # b", LexErrorKind::IllegalCharacter('#'), 2),
             ("•", LexErrorKind::IllegalCharacter('•'), 0),
             ("a → b", LexErrorKind::IllegalCharacter('→'), 2),
             ("\u{301}a", LexErrorKind::IllegalCharacter('\u{301}'), 0),
             ("\u{3000}", LexErrorKind::IllegalCharacter('\u{3000}'), 0),
-            ("\\u12", LexErrorKind::IllegalUnicodeEscape, 0),
-            ("1_", LexErrorKind::IllegalUnderscore, 0),
-            ("0x_1", LexErrorKind::IllegalUnderscore, 0),
-            ("1._5", LexErrorKind::IllegalUnderscore, 0),
-            ("0x", LexErrorKind::MalformedNumber, 0),
-            ("0x1.8", LexErrorKind::MalformedNumber, 0),
-            ("1e", LexErrorKind::MalformedNumber, 0),
-            ("1e+", LexErrorKind::MalformedNumber, 0),
+            ("é\\u0041 \\u0023", LexErrorKind::IllegalCharacter('#'), 9),
+            ("\\u12", LexErrorKind::IllegalUnicodeEscape, 4),
+            ("\\u0041 \\u00", LexErrorKind::IllegalUnicodeEscape, 11),
+            ("'a\\u12'", LexErrorKind::IllegalUnicodeEscape, 6),
         ];
         for (source, kind, offset) in cases {
             let error = scan(source).map(|lexed| lexed.tokens).err();
 
             assert_eq!(error, Some(LexError { kind, offset }), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_scan_with_two_lexical_errors_then_returns_the_one_the_reader_comes_to_first() {
+        let cases = [
+            ("#\\u12", LexErrorKind::IllegalCharacter('#'), 0),
+            ("1_ \\u12", LexErrorKind::IllegalUnderscore, 1),
+            ("1_\\u12", LexErrorKind::IllegalUnicodeEscape, 6),
+            ("0_\\u12", LexErrorKind::IllegalUnicodeEscape, 6),
+            ("0_x\\u12", LexErrorKind::IllegalUnderscore, 1),
+            ("1e\\u12", LexErrorKind::IllegalUnicodeEscape, 6),
+            ("0x\\u12", LexErrorKind::IllegalUnicodeEscape, 6),
+            ("0x.\\u12", LexErrorKind::IllegalUnicodeEscape, 7),
+            ("0x1.\\u12", LexErrorKind::IllegalUnicodeEscape, 8),
+            ("0xg\\u12", LexErrorKind::HexWithoutDigits, 0),
+            ("0x.g\\u12", LexErrorKind::HexWithoutDigits, 0),
+            ("0x1.g\\u12", LexErrorKind::MalformedFloat, 0),
+            ("0b\\u12", LexErrorKind::IllegalUnicodeEscape, 6),
+            ("0bx\\u12", LexErrorKind::BinaryWithoutDigits, 0),
+            ("1ex\\u12", LexErrorKind::MalformedFloat, 0),
+            ("0x_\\u12", LexErrorKind::IllegalUnderscore, 2),
+            ("''\\u12", LexErrorKind::IllegalUnicodeEscape, 6),
+            ("'' \\u12", LexErrorKind::EmptyChar, 0),
+            ("'\n\\u12", LexErrorKind::LineEndInChar, 0),
+            ("'😀\\u12", LexErrorKind::SurrogatePairInChar, 0),
+            ("'ab\\u12'", LexErrorKind::UnterminatedChar, 0),
+            ("\"a\n\\u12", LexErrorKind::UnterminatedString, 0),
+            ("\"a\\u12\n", LexErrorKind::IllegalUnicodeEscape, 6),
+            ("\"\\q\\u12\"", LexErrorKind::IllegalEscape, 2),
+            ("\"a\\u12\\q\"", LexErrorKind::IllegalUnicodeEscape, 6),
+            ("\"\"\" x\\u12", LexErrorKind::IllegalTextBlockOpen, 4),
+            ("\"\"\" \\u12", LexErrorKind::IllegalUnicodeEscape, 8),
+            ("\"\"\"\n\\u12", LexErrorKind::IllegalUnicodeEscape, 8),
+            ("/* \\u12", LexErrorKind::IllegalUnicodeEscape, 7),
+            ("1_ + 0x", LexErrorKind::IllegalUnderscore, 1),
+            ("0x + 1_", LexErrorKind::HexWithoutDigits, 0),
+        ];
+        for (source, kind, offset) in cases {
+            let error = scan(source).map(|lexed| lexed.tokens).err();
+
+            assert_eq!(error, Some(LexError { kind, offset }), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_scan_with_a_number_then_returns_its_kind_up_to_its_suffix() {
+        let cases = [
+            ("0_7;", TokenKind::IntegerLiteral, 3),
+            ("0__1_2L;", TokenKind::IntegerLiteral, 7),
+            ("0b1_0l;", TokenKind::IntegerLiteral, 6),
+            ("0b12;", TokenKind::IntegerLiteral, 4),
+            ("0b9L;", TokenKind::IntegerLiteral, 4),
+            ("0b1f;", TokenKind::IntegerLiteral, 3),
+            ("0b1.0;", TokenKind::IntegerLiteral, 3),
+            ("0b1e1;", TokenKind::IntegerLiteral, 3),
+            ("0xAfL;", TokenKind::IntegerLiteral, 5),
+            ("0x1_f;", TokenKind::IntegerLiteral, 5),
+            ("08;", TokenKind::IntegerLiteral, 2),
+            ("1lL;", TokenKind::IntegerLiteral, 2),
+            ("0_1.5;", TokenKind::FloatingLiteral, 5),
+            ("08.5;", TokenKind::FloatingLiteral, 4),
+            ("1f_;", TokenKind::FloatingLiteral, 2),
+            ("1.D;", TokenKind::FloatingLiteral, 3),
+            ("1.0L;", TokenKind::FloatingLiteral, 3),
+            (".5e-1_0F;", TokenKind::FloatingLiteral, 8),
+            ("1E5d;", TokenKind::FloatingLiteral, 4),
+            ("0x1p1L;", TokenKind::FloatingLiteral, 5),
+            ("0x.8p+1f;", TokenKind::FloatingLiteral, 8),
+            ("0x1.P0D;", TokenKind::FloatingLiteral, 7),
+        ];
+        for (source, kind, end) in cases {
+            let first = scan(source).map(|lexed| lexed.tokens.first().copied());
+
+            assert_eq!(
+                first,
+                Ok(Some(Token {
+                    kind,
+                    start: 0,
+                    end
+                })),
+                "{source:?}"
+            );
         }
     }
 
@@ -449,7 +606,26 @@ mod tests {
                 "illegal character: '\\ud83d\\ude00'",
             ),
             (LexErrorKind::IllegalUnderscore, "illegal underscore"),
-            (LexErrorKind::MalformedNumber, "malformed number"),
+            (
+                LexErrorKind::LineEndInChar,
+                "illegal line end in character literal",
+            ),
+            (
+                LexErrorKind::SurrogatePairInChar,
+                "character literal contains more than one UTF-16 code unit",
+            ),
+            (
+                LexErrorKind::MalformedFloat,
+                "malformed floating-point literal",
+            ),
+            (
+                LexErrorKind::HexWithoutDigits,
+                "hexadecimal numbers must contain at least one hexadecimal digit",
+            ),
+            (
+                LexErrorKind::BinaryWithoutDigits,
+                "binary numbers must contain at least one binary digit",
+            ),
         ];
         for (kind, message) in cases {
             let shown = kind.to_string();
