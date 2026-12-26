@@ -336,8 +336,8 @@ impl Grammar for SwitchEntry {
             Some(_) => Err(Miss::Failed(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::CaseDefaultOrBrace,
-                    rule: Rule::Current,
-                    at: input.pos,
+                    rule: Rule::Earlier(input.pos),
+                    at: input.pos + 1,
                     severed: input.severed,
                 }),
                 committed: true,
@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn when_block_with_a_switch_or_a_yield_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 36] = [
+        let cases: [Case; 37] = [
             (
                 "{ switch (x) { case 1: a(); b(); case 2: default: c(); } }",
                 Ok(
@@ -530,6 +530,10 @@ mod tests {
             (
                 "{ switch (x) { x(); } }",
                 Err((15, "case, default, or '}' expected")),
+            ),
+            (
+                "{ switch (x) { x",
+                Err((15, "reached end of file while parsing")),
             ),
             (
                 "{ switch (x) { default when b -> {} } }",
