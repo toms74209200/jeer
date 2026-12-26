@@ -89,7 +89,7 @@ enum Fit<T> {
 }
 
 impl<T> Fit<T> {
-    fn overflow(self) -> Option<Message> {
+    fn refusal(self) -> Option<Message> {
         match self {
             Fit::Fits(_) => None,
             Fit::Refused(message, _) => Some(message),
@@ -465,11 +465,11 @@ impl Grammar for Logged {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
         Hyphened
             .run(input)
-            .map(|((_, fit), rest)| (fit.overflow(), rest))
+            .map(|((_, fit), rest)| (fit.refusal(), rest))
             .or_else(|_| {
                 Fitted
                     .run(input)
-                    .map(|((_, fit), rest)| (fit.overflow(), rest))
+                    .map(|((_, fit), rest)| (fit.refusal(), rest))
             })
             .and_then(|(overflow, rest)| match overflow {
                 Some(_) => Ok(((), rest)),
@@ -488,7 +488,7 @@ mod tests {
     use crate::parser::{Parser, Scanned};
 
     #[test]
-    fn when_expression_with_each_literal_then_returns_its_tree_or_javac_s_range_error() {
+    fn when_expression_with_each_literal_then_returns_its_tree_or_javac_s_error() {
         let too_large = "integer number too large";
         let binary_digit = "illegal digit in a binary literal";
         let octal_digit = "illegal digit in an octal literal";
