@@ -1146,7 +1146,7 @@ mod tests {
 
     #[test]
     fn when_block_with_a_for_loop_or_a_try_resource_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 39] = [
+        let cases: [Case; 43] = [
             (
                 "{ for (int i = 0; i < 1; i++) {} }",
                 Ok(
@@ -1328,6 +1328,10 @@ mod tests {
                     "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
                 )),
             ),
+            ("{ try (B a) {} }", Err((10, "= expected"))),
+            ("{ try (B a c = b) {} }", Err((11, "= expected"))),
+            ("{ try ( var _ ) {} }", Err((14, "= expected"))),
+            ("{ try (B a[] : b) {} }", Err((13, "= expected"))),
             ("{ try (a : b) {} }", Err((8, "')' expected"))),
             (
                 "{ try (var[] a = b) {} }",
