@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use super::ParseError;
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
-    AT, Accept, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
+    AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
     IDENT_OR_UNDERSCORE, IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss,
     Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Underscore,
 };
@@ -559,11 +559,31 @@ type Bound = Alt<
     >,
 >;
 
+#[derive(Clone, Copy)]
+pub(super) struct NamedWildcard;
+
+impl Grammar for NamedWildcard {
+    type Output = Argument;
+    type Failure = Miss;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Argument, Miss> {
+        let (question, name) = Ahead(QUESTION, IDENTIFIER).run(input)?;
+        Err(Miss::Failed(Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::ExpectedWildcardBound,
+                rule: Rule::Earlier(question.at),
+                at: name.pos + 1,
+                severed: name.severed,
+            }),
+            committed: true,
+        }))
+    }
+}
+
 pub(super) type ArgumentGrammar = Map<
     Seq<
         AnnotationsGrammar,
         Alt<
-            Map<Seq<Peek<Seq<OneOf, Is>>, Cut<Fail<Argument>>>, fn(((), Argument)) -> Argument>,
+            NamedWildcard,
             Alt<
                 Map<
                     Seq<OneOf, Opt<Bound>>,
@@ -580,17 +600,7 @@ pub(super) const ARGUMENT: ArgumentGrammar = Map(
     Seq(
         ANNOTATIONS,
         Alt(
-            Map(
-                Seq(
-                    Peek(Seq(QUESTION, IDENTIFIER)),
-                    Cut(Fail(
-                        Message::ExpectedWildcardBound,
-                        Rule::Current,
-                        PhantomData,
-                    )),
-                ),
-                |((), argument)| argument,
-            ),
+            NamedWildcard,
             Alt(
                 Map(
                     Seq(
@@ -2100,6 +2110,7 @@ mod tests {
             ),
             ("<void>", Ok(Some("(TypeArguments (VoidType))"))),
             ("<? x>", Err((1, ">, extends, or super expected"))),
+            ("<? x", Err((1, "reached end of file while parsing"))),
             ("<? _>", Err((3, "underscore not allowed here"))),
             ("<? assert>", Err((3, crate::parser::ASSERT_KEYWORD))),
             ("<? enum>", Err((3, crate::parser::ENUM_KEYWORD))),
