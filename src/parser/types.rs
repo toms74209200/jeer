@@ -1009,25 +1009,19 @@ pub(super) type TypeOrVoidGrammar<G> = Map<
     fn((Vec<Annotation>, TypeOrVoid)) -> TypeOrVoid,
 >;
 
-macro_rules! type_or_void {
-    ($ty:expr) => {
-        Map(
-            Seq(
-                ANNOTATIONS,
-                Alt(
-                    Map(VOID, |keyword| TypeOrVoid::Void {
-                        annotations: Vec::new(),
-                        keyword,
-                    }),
-                    Map($ty, TypeOrVoid::Type),
-                ),
-            ),
-            ANNOTATED,
-        )
-    };
-}
-
-pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = type_or_void!(TYPE);
+pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = Map(
+    Seq(
+        ANNOTATIONS,
+        Alt(
+            Map(VOID, |keyword| TypeOrVoid::Void {
+                annotations: Vec::new(),
+                keyword,
+            }),
+            Map(TYPE, TypeOrVoid::Type),
+        ),
+    ),
+    ANNOTATED,
+);
 
 type Pushed = (TypeOrVoid, Option<Unbracketed>);
 
