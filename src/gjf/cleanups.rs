@@ -88,17 +88,17 @@ pub fn ast_cleanups(source: &str, unit: &Unit, tokens: &[Token]) -> String {
         semicolons: &semicolons,
         comments: &comments,
     };
-    let deletions = unit
-        .unit
-        .walk(&context)
-        .into_iter()
-        .fold(Vec::new(), |deletions, request| {
-            let range = match request {
-                Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
-                Request::Range(start, end) => (start, end),
-            };
-            merge(deletions, range)
-        });
+    let deletions =
+        unit.unit
+            .walk(&context, Vec::new())
+            .into_iter()
+            .fold(Vec::new(), |deletions, request| {
+                let range = match request {
+                    Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
+                    Request::Range(start, end) => (start, end),
+                };
+                merge(deletions, range)
+            });
     let identifier_part = |c: Option<char>| {
         c.filter(|c| c.len_utf16() == 1)
             .is_some_and(|c| identifier::class(c) != CharClass::Other)

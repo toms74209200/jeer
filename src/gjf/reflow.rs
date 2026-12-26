@@ -68,7 +68,11 @@ fn line_end(input: &str, position: usize) -> usize {
         .map_or(input.len(), |offset| position + offset)
 }
 
-fn replacements(input: &str, chain: &[Option<&Lexeme>]) -> Vec<Replacement> {
+fn replacements(
+    input: &str,
+    chain: &[Option<&Lexeme>],
+    found: Vec<Replacement>,
+) -> Vec<Replacement> {
     let joinable = |left: Option<&Lexeme>, right: Option<&Lexeme>| match (left, right) {
         (Some(left), Some(right)) => input[left.token.end..right.token.start]
             .chars()
@@ -81,103 +85,105 @@ fn replacements(input: &str, chain: &[Option<&Lexeme>]) -> Vec<Replacement> {
                 && column(input, line_end(input, literal.token.end)) > COLUMN_LIMIT
         })
     };
-    chain
-        .iter()
-        .enumerate()
-        .filter(|(_, link)| long(link))
-        .map(|(index, _)| {
-            let start_index = (0..index)
-                .rev()
-                .take_while(|&before| joinable(chain[before], chain[before + 1]))
-                .last()
-                .unwrap_or(index);
-            let end_index = (index + 1..chain.len())
-                .take_while(|&after| joinable(chain[after - 1], chain[after]))
-                .last()
-                .map_or(index + 1, |after| after + 1);
-            let chosen: Vec<&Lexeme> = chain[start_index..end_index]
-                .iter()
-                .flatten()
-                .copied()
-                .collect();
-            let first_start = chosen[0].token.start;
-            let last_end = chosen[chosen.len() - 1].token.end;
-            let trailing = input[last_end..line_end(input, last_end)]
-                .encode_utf16()
-                .count();
-            let texts = chosen
-                .iter()
-                .map(|literal| &input[literal.token.start + 1..literal.token.end - 1]);
-            let text = reflow(
-                column(input, first_start),
-                trailing,
-                &string_components(texts),
-                start_index == 0,
-            );
-            ((first_start, last_end), text)
-        })
-        .collect()
+    let mut found = found;
+    found.extend(
+        chain
+            .iter()
+            .enumerate()
+            .filter(|(_, link)| long(link))
+            .map(|(index, _)| {
+                let start_index = (0..index)
+                    .rev()
+                    .take_while(|&before| joinable(chain[before], chain[before + 1]))
+                    .last()
+                    .unwrap_or(index);
+                let end_index = (index + 1..chain.len())
+                    .take_while(|&after| joinable(chain[after - 1], chain[after]))
+                    .last()
+                    .map_or(index + 1, |after| after + 1);
+                let chosen: Vec<&Lexeme> = chain[start_index..end_index]
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect();
+                let first_start = chosen[0].token.start;
+                let last_end = chosen[chosen.len() - 1].token.end;
+                let trailing = input[last_end..line_end(input, last_end)]
+                    .encode_utf16()
+                    .count();
+                let texts = chosen
+                    .iter()
+                    .map(|literal| &input[literal.token.start + 1..literal.token.end - 1]);
+                let text = reflow(
+                    column(input, first_start),
+                    trailing,
+                    &string_components(texts),
+                    start_index == 0,
+                );
+                ((first_start, last_end), text)
+            }),
+    );
+    found
 }
 
 struct Long<'a> {
     input: &'a str,
 }
 
-impl Long<'_> {
-    fn linked<'a>(&self, leaves: &[&'a Operation]) -> (Vec<Option<&'a Lexeme>>, Vec<Replacement>) {
-        let chain: Vec<Option<&Lexeme>> = leaves.iter().map(|leaf| link(leaf)).collect();
-        let walked = leaves
-            .iter()
-            .zip(&chain)
-            .filter(|(_, link)| link.is_none())
-            .flat_map(|(leaf, _)| leaf.walk(self))
-            .collect();
-        (chain, walked)
-    }
-}
-
 impl Reader for Long<'_> {
     type Found = Replacement;
 
-    fn read(&self, _: Construct) -> Vec<Replacement> {
-        Vec::new()
+    fn read(&self, _: Construct, found: Vec<Replacement>) -> Vec<Replacement> {
+        found
     }
 
-    fn take(&self, taken: Taken) -> Vec<Replacement> {
+    fn take(&self, taken: Taken, found: Vec<Replacement>) -> Vec<Replacement> {
         match taken {
             Taken::Operation(operation @ Operation::Binary(_, operator, _, _))
                 if operator.token.kind == PLUS =>
             {
-                let (chain, walked) = self.linked(&operands(operation, Vec::new()));
-                [replacements(self.input, &chain), walked].concat()
+                let leaves = operands(operation, Vec::new());
+                let chain: Vec<Option<&Lexeme>> = leaves.iter().map(|leaf| link(leaf)).collect();
+                leaves
+                    .iter()
+                    .zip(&chain)
+                    .filter(|(_, link)| link.is_none())
+                    .fold(
+                        replacements(self.input, &chain, found),
+                        |found, (leaf, _)| leaf.walk(self, found),
+                    )
             }
-            Taken::Operation(_) => taken.walk(self),
+            Taken::Operation(_) => taken.walk(self, found),
             Taken::Operand(operand) => match literal(operand) {
                 Some((literal, rest)) => {
-                    [replacements(self.input, &[Some(literal)]), rest.walk(self)].concat()
+                    rest.walk(self, replacements(self.input, &[Some(literal)], found))
                 }
-                None => taken.walk(self),
+                None => taken.walk(self, found),
             },
             Taken::Continued(first, rest) => {
                 let (found, chain) = std::iter::once(first).chain(rest).fold(
-                    (Vec::new(), vec![None]),
+                    (found, vec![None]),
                     |(found, chain), enclosing| match enclosing {
                         Enclosing::Binary(operator, right) if operator.token.kind == PLUS => {
-                            let (links, walked) = self.linked(&operands(right, Vec::new()));
-                            ([found, walked].concat(), [chain, links].concat())
+                            let leaves = operands(right, Vec::new());
+                            let links: Vec<Option<&Lexeme>> =
+                                leaves.iter().map(|leaf| link(leaf)).collect();
+                            let found = leaves
+                                .iter()
+                                .zip(&links)
+                                .filter(|(_, link)| link.is_none())
+                                .fold(found, |found, (leaf, _)| leaf.walk(self, found));
+                            let mut chain = chain;
+                            chain.extend(links);
+                            (found, chain)
                         }
                         Enclosing::Binary(..) | Enclosing::TypeTest(..) => (
-                            [
-                                found,
-                                replacements(self.input, &chain),
-                                enclosing.walk(self),
-                            ]
-                            .concat(),
+                            enclosing.walk(self, replacements(self.input, &chain, found)),
                             vec![None],
                         ),
                     },
                 );
-                [found, replacements(self.input, &chain)].concat()
+                replacements(self.input, &chain, found)
             }
         }
     }
@@ -188,15 +194,11 @@ struct Folds<'a> {
 }
 
 impl Folds<'_> {
-    fn inside(&self, operation: &Operation) -> Vec<Replacement> {
+    fn inside(&self, operation: &Operation, found: Vec<Replacement>) -> Vec<Replacement> {
         match operation {
-            Operation::Operand(operand) => operand.walk(self),
-            Operation::Binary(left, _, _, right) => {
-                [self.inside(left), self.inside(right)].concat()
-            }
-            Operation::TypeTest(tested, _, target) => {
-                [self.inside(tested), target.walk(self)].concat()
-            }
+            Operation::Operand(operand) => operand.walk(self, found),
+            Operation::Binary(left, _, _, right) => self.inside(right, self.inside(left, found)),
+            Operation::TypeTest(tested, _, target) => target.walk(self, self.inside(tested, found)),
         }
     }
 }
@@ -204,21 +206,17 @@ impl Folds<'_> {
 impl Reader for Folds<'_> {
     type Found = Replacement;
 
-    fn read(&self, _: Construct) -> Vec<Replacement> {
-        Vec::new()
+    fn read(&self, _: Construct, found: Vec<Replacement>) -> Vec<Replacement> {
+        found
     }
 
-    fn take(&self, taken: Taken) -> Vec<Replacement> {
-        let (chain, inside): (Vec<Option<&Lexeme>>, Vec<Replacement>) = match taken {
-            Taken::Operation(root) => (
-                operands(root, Vec::new()).into_iter().map(link).collect(),
-                self.inside(root),
-            ),
-            Taken::Operand(_) => (Vec::new(), taken.walk(self)),
+    fn take(&self, taken: Taken, found: Vec<Replacement>) -> Vec<Replacement> {
+        let chain: Vec<Option<&Lexeme>> = match taken {
+            Taken::Operation(root) => operands(root, Vec::new()).into_iter().map(link).collect(),
+            Taken::Operand(_) => Vec::new(),
             Taken::Continued(first, rest) => {
-                let enclosings: Vec<&Enclosing> = std::iter::once(first).chain(rest).collect();
-                let summed: Vec<&Operation> = enclosings
-                    .iter()
+                let summed: Vec<&Operation> = std::iter::once(first)
+                    .chain(rest)
                     .rev()
                     .map_while(|enclosing| match enclosing {
                         Enclosing::Binary(operator, right) if operator.token.kind == PLUS => {
@@ -227,29 +225,20 @@ impl Reader for Folds<'_> {
                         Enclosing::Binary(..) | Enclosing::TypeTest(..) => None,
                     })
                     .collect();
-                (
-                    std::iter::once(None)
-                        .chain(
-                            summed
-                                .into_iter()
-                                .rev()
-                                .flat_map(|right| operands(right, Vec::new()))
-                                .map(link),
-                        )
-                        .collect(),
-                    enclosings
-                        .into_iter()
-                        .flat_map(|enclosing| match enclosing {
-                            Enclosing::Binary(_, right) => self.inside(right),
-                            Enclosing::TypeTest(_, target) => target.walk(self),
-                        })
-                        .collect(),
-                )
+                std::iter::once(None)
+                    .chain(
+                        summed
+                            .into_iter()
+                            .rev()
+                            .flat_map(|right| operands(right, Vec::new()))
+                            .map(link),
+                    )
+                    .collect()
             }
         };
-        chain
-            .split(Option::is_none)
-            .filter_map(|run| match run {
+        let folded = {
+            let mut folded = found;
+            folded.extend(chain.split(Option::is_none).filter_map(|run| match run {
                 [Some(first), .., Some(last)] => Some((
                     (first.token.start, last.token.end),
                     format!(
@@ -262,14 +251,25 @@ impl Reader for Folds<'_> {
                     ),
                 )),
                 _ => None,
-            })
-            .chain(inside)
-            .collect()
+            }));
+            folded
+        };
+        match taken {
+            Taken::Operation(root) => self.inside(root, folded),
+            Taken::Operand(_) => taken.walk(self, folded),
+            Taken::Continued(first, rest) => std::iter::once(first).chain(rest).fold(
+                folded,
+                |found, enclosing| match enclosing {
+                    Enclosing::Binary(_, right) => self.inside(right, found),
+                    Enclosing::TypeTest(_, target) => target.walk(self, found),
+                },
+            ),
+        }
     }
 }
 
 pub fn folded(input: &str, unit: &Unit) -> Vec<String> {
-    let runs = unit.unit.walk(&Folds { input });
+    let runs = unit.unit.walk(&Folds { input }, Vec::new());
     unit.tokens()
         .iter()
         .filter(|token| matches!(token.kind.class(), TokenClass::Significant))
@@ -287,7 +287,7 @@ pub fn folded(input: &str, unit: &Unit) -> Vec<String> {
 }
 
 pub fn wrap(input: &str, unit: &CompilationUnit) -> Vec<Replacement> {
-    let computed = unit.walk(&Long { input });
+    let computed = unit.walk(&Long { input }, Vec::new());
     let mut replacements: Vec<Replacement> = Vec::new();
     for (range, text) in computed {
         replacements.retain(|(existing, _)| *existing != range);

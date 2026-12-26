@@ -39,7 +39,11 @@ struct Used<'a> {
 }
 
 impl<'a> Used<'a> {
-    fn documented(&self, start: &Token) -> Vec<Result<Cow<'a, str>, Thrown>> {
+    fn documented(
+        &self,
+        start: &Token,
+        found: Vec<Result<Cow<'a, str>, Thrown>>,
+    ) -> Vec<Result<Cow<'a, str>, Thrown>> {
         let before = self
             .tokens
             .partition_point(|token| token.start < start.start);
@@ -87,47 +91,61 @@ impl<'a> Used<'a> {
                     })
             }
         };
+        let mut found = found;
         match names {
-            Ok(names) => names.into_iter().map(Cow::Owned).map(Ok).collect(),
-            Err(thrown) => vec![Err(thrown)],
+            Ok(names) => found.extend(names.into_iter().map(Cow::Owned).map(Ok)),
+            Err(thrown) => found.push(Err(thrown)),
         }
+        found
     }
 }
 
 impl<'a> Reader for Used<'a> {
     type Found = Result<Cow<'a, str>, Thrown>;
 
-    fn read(&self, construct: Construct) -> Vec<Result<Cow<'a, str>, Thrown>> {
+    fn read(
+        &self,
+        construct: Construct,
+        found: Vec<Result<Cow<'a, str>, Thrown>>,
+    ) -> Vec<Result<Cow<'a, str>, Thrown>> {
         match construct {
             Construct::Name(name) => {
-                vec![Ok(Cow::Borrowed(
+                let mut found = found;
+                found.push(Ok(Cow::Borrowed(
                     &self.text[name.token.start..name.token.end],
-                ))]
+                )));
+                found
             }
-            Construct::CompilationUnit(unit) => {
-                unit_start(unit).map_or_else(Vec::new, |start| self.documented(start))
-            }
-            Construct::Module(module) => self.documented(module_start(module)),
+            Construct::CompilationUnit(unit) => match unit_start(unit) {
+                Some(start) => self.documented(start, found),
+                None => found,
+            },
+            Construct::Module(module) => self.documented(module_start(module), found),
             Construct::TypeDeclaration(declaration) => {
-                self.documented(type_declaration_start(declaration))
+                self.documented(type_declaration_start(declaration), found)
             }
-            Construct::EnumConstant(constant) => {
-                self.documented(annotated_start(&constant.annotations, &constant.name))
-            }
+            Construct::EnumConstant(constant) => self.documented(
+                annotated_start(&constant.annotations, &constant.name),
+                found,
+            ),
             Construct::Member(
                 member @ (Member::Field(_) | Member::Method(_) | Member::Compact { .. }),
-            ) => self.documented(member_start(member)),
+            ) => self.documented(member_start(member), found),
             Construct::Member(Member::Empty(_) | Member::Type(_) | Member::Initializer { .. })
             | Construct::EmptyItem(_)
             | Construct::Annotation(_)
             | Construct::Anonymous(_)
             | Construct::Statements(_)
-            | Construct::Lambda(_) => Vec::new(),
+            | Construct::Lambda(_) => found,
         }
     }
 
-    fn take(&self, taken: Taken) -> Vec<Result<Cow<'a, str>, Thrown>> {
-        taken.walk(self)
+    fn take(
+        &self,
+        taken: Taken,
+        found: Vec<Result<Cow<'a, str>, Thrown>>,
+    ) -> Vec<Result<Cow<'a, str>, Thrown>> {
+        taken.walk(self, found)
     }
 }
 
@@ -139,11 +157,14 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
 pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejection> {
     let used: HashSet<Cow<str>> = unit
         .unit
-        .walk(&Used {
-            text,
-            decoded: &unit.text,
-            tokens,
-        })
+        .walk(
+            &Used {
+                text,
+                decoded: &unit.text,
+                tokens,
+            },
+            Vec::new(),
+        )
         .into_iter()
         .collect::<Result<HashSet<Cow<str>>, Thrown>>()
         .map_err(|thrown| Rejection {
@@ -286,11 +307,14 @@ mod tests {
 
             let names = unit
                 .unit
-                .walk(&Used {
-                    text: source,
-                    decoded: &unit.text,
-                    tokens: &tokens,
-                })
+                .walk(
+                    &Used {
+                        text: source,
+                        decoded: &unit.text,
+                        tokens: &tokens,
+                    },
+                    Vec::new(),
+                )
                 .into_iter()
                 .collect::<Result<Vec<Cow<str>>, _>>()
                 .map(|mut names| {

@@ -23,12 +23,12 @@ const EMPTY: fn(&Member) -> Option<usize> = |member| match member {
 impl Reader for Context<'_> {
     type Found = Request;
 
-    fn take(&self, taken: Taken) -> Vec<Request> {
-        taken.walk(self)
+    fn take(&self, taken: Taken, found: Vec<Request>) -> Vec<Request> {
+        taken.walk(self, found)
     }
 
-    fn read(&self, construct: Construct) -> Vec<Request> {
-        match construct {
+    fn read(&self, construct: Construct, found: Vec<Request>) -> Vec<Request> {
+        let requested: Vec<Request> = match construct {
             Construct::CompilationUnit(_)
             | Construct::Module(_)
             | Construct::Name(_)
@@ -189,7 +189,10 @@ impl Reader for Context<'_> {
                 | LambdaParameters::Implicit(_)
                 | LambdaParameters::Explicit(_) => Vec::new(),
             },
-        }
+        };
+        let mut found = found;
+        found.extend(requested);
+        found
     }
 }
 

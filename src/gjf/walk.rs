@@ -67,448 +67,403 @@ pub enum Taken<'a> {
 }
 
 pub trait Reader {
-    type Found: Clone;
-    fn read(&self, construct: Construct) -> Vec<Self::Found>;
-    fn take(&self, taken: Taken) -> Vec<Self::Found>;
+    type Found;
+    fn read(&self, construct: Construct, found: Vec<Self::Found>) -> Vec<Self::Found>;
+    fn take(&self, taken: Taken, found: Vec<Self::Found>) -> Vec<Self::Found>;
 }
 
 pub trait Walk {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found>;
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found>;
 }
 
 impl<T: Walk> Walk for [T] {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.iter().flat_map(|item| item.walk(reader)).collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.iter()
+            .fold(found, |found, item| item.walk(reader, found))
     }
 }
 
 impl Walk for CompilationUnit {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        reader
-            .read(Construct::CompilationUnit(self))
-            .into_iter()
-            .chain(self.package.iter().flat_map(|package| {
-                [
-                    package.modifiers.walk(reader),
-                    package.body.name.walk(reader),
-                ]
-                .concat()
-            }))
-            .chain(self.items.iter().flat_map(|item| item.walk(reader)))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::CompilationUnit(self), found);
+        let found = self.package.iter().fold(found, |found, package| {
+            package
+                .body
+                .name
+                .walk(reader, package.modifiers.walk(reader, found))
+        });
+        self.items
+            .iter()
+            .fold(found, |found, item| item.walk(reader, found))
     }
 }
 
 impl Walk for Item {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Item::Import { .. } => Vec::new(),
-            Item::Empty(semicolon) => reader.read(Construct::EmptyItem(semicolon)),
-            Item::Module(module) => module.walk(reader),
-            Item::Declaration(declaration) => declaration.walk(reader),
-            Item::Member(member) => member.walk(reader),
+            Item::Import { .. } => found,
+            Item::Empty(semicolon) => reader.read(Construct::EmptyItem(semicolon), found),
+            Item::Module(module) => module.walk(reader, found),
+            Item::Declaration(declaration) => declaration.walk(reader, found),
+            Item::Member(member) => member.walk(reader, found),
         }
     }
 }
 
 impl Walk for Module {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let directives = self
-            .body
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::Module(self), found);
+        let found = self.modifiers.walk(reader, found);
+        let found = self.body.name.walk(reader, found);
+        self.body
             .directives
             .iter()
-            .flat_map(|directive| match directive {
+            .fold(found, |found, directive| match directive {
                 Directive::Requires { name, .. } | Directive::Uses { name, .. } => {
-                    name.walk(reader)
+                    name.walk(reader, found)
                 }
-                Directive::Exports { name, targets, .. } => name
-                    .walk(reader)
-                    .into_iter()
-                    .chain(targets.iter().flat_map(|Targets { first, rest, .. }| {
+                Directive::Exports { name, targets, .. } => targets.iter().fold(
+                    name.walk(reader, found),
+                    |found, Targets { first, rest, .. }| {
                         std::iter::once(first)
                             .chain(rest.iter().map(|(_, target)| target))
-                            .flat_map(|target| target.walk(reader))
-                    }))
-                    .collect(),
+                            .fold(found, |found, target| target.walk(reader, found))
+                    },
+                ),
                 Directive::Provides {
                     name, first, rest, ..
                 } => std::iter::once(name)
                     .chain([first])
                     .chain(rest.iter().map(|(_, provider)| provider))
-                    .flat_map(|provided| provided.walk(reader))
-                    .collect(),
-            });
-        [
-            reader.read(Construct::Module(self)),
-            self.modifiers.walk(reader),
-            self.body.name.walk(reader),
-        ]
-        .into_iter()
-        .flatten()
-        .chain(directives)
-        .collect()
+                    .fold(found, |found, provided| provided.walk(reader, found)),
+            })
     }
 }
 
 impl Walk for QualifiedName {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        reader.read(Construct::Name(&self.first))
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        reader.read(Construct::Name(&self.first), found)
     }
 }
 
 impl Walk for Modifiers {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         self.modifiers
             .iter()
-            .flat_map(|modifier| match modifier {
-                Modifier::Keyword(_) => Vec::new(),
-                Modifier::Annotation(annotation) => annotation.walk(reader),
+            .fold(found, |found, modifier| match modifier {
+                Modifier::Keyword(_) => found,
+                Modifier::Annotation(annotation) => annotation.walk(reader, found),
             })
-            .collect()
     }
 }
 
 impl Walk for LocalModifiers {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            LocalModifiers::Absent => Vec::new(),
-            LocalModifiers::Read(modifiers) => modifiers.walk(reader),
+            LocalModifiers::Absent => found,
+            LocalModifiers::Read(modifiers) => modifiers.walk(reader, found),
         }
     }
 }
 
 impl Walk for Annotation {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let arguments = match &self.arguments {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::Annotation(self), found);
+        let found = reader.read(Construct::Name(&self.name.first), found);
+        match &self.arguments {
             AnnotationArguments::Bare
-            | AnnotationArguments::Closed(AnnotationList { listed: None, .. }) => Vec::new(),
+            | AnnotationArguments::Closed(AnnotationList { listed: None, .. }) => found,
             AnnotationArguments::Closed(AnnotationList {
                 listed: Some((first, rest)),
                 ..
             }) => std::iter::once(first)
                 .chain(rest.iter().map(|(_, argument)| argument))
-                .flat_map(|argument| argument.walk(reader))
-                .collect(),
+                .fold(found, |found, argument| argument.walk(reader, found)),
             AnnotationArguments::Unclosed(arguments) => arguments
                 .dimensions
                 .iter()
-                .flat_map(|dimension| dimension.walk(reader))
-                .collect(),
-        };
-        [
-            reader.read(Construct::Annotation(self)),
-            reader.read(Construct::Name(&self.name.first)),
-            arguments,
-        ]
-        .concat()
+                .fold(found, |found, dimension| dimension.walk(reader, found)),
+        }
     }
 }
 
 impl Walk for AnnotationArgument {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
             AnnotationArgument::Pair { name, value, .. } => {
-                [reader.read(Construct::Name(name)), value.walk(reader)].concat()
+                value.walk(reader, reader.read(Construct::Name(name), found))
             }
-            AnnotationArgument::Value(value) => value.walk(reader),
+            AnnotationArgument::Value(value) => value.walk(reader, found),
         }
     }
 }
 
 impl Walk for ElementValue {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            ElementValue::Annotation(annotation) => annotation.walk(reader),
+            ElementValue::Annotation(annotation) => annotation.walk(reader, found),
             ElementValue::Array { elements, .. } => match elements {
-                ElementValues::Empty | ElementValues::Comma(_) => Vec::new(),
-                ElementValues::Values { first, rest, .. } => first
-                    .walk(reader)
-                    .into_iter()
-                    .chain(rest.iter().flat_map(|(_, value)| value.walk(reader)))
-                    .collect(),
+                ElementValues::Empty | ElementValues::Comma(_) => found,
+                ElementValues::Values { first, rest, .. } => rest
+                    .iter()
+                    .fold(first.walk(reader, found), |found, (_, value)| {
+                        value.walk(reader, found)
+                    }),
             },
-            ElementValue::Expression(expression) => expression.walk(reader),
+            ElementValue::Expression(expression) => expression.walk(reader, found),
         }
     }
 }
 
 impl Walk for TypeDeclaration {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let parts = match &self.form {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::TypeDeclaration(self), found);
+        let found = self.modifiers.walk(reader, found);
+        match &self.form {
             Form::Class {
                 parameters,
                 extends,
                 implements,
                 permits,
                 body,
-            } => [
-                parameters
+            } => {
+                let found = parameters
                     .iter()
-                    .flat_map(|parameters| parameters.walk(reader))
-                    .collect(),
-                extends
+                    .fold(found, |found, parameters| parameters.walk(reader, found));
+                let found = extends
                     .iter()
-                    .flat_map(|extends| extends.ty.walk(reader))
-                    .collect(),
-                implements
+                    .fold(found, |found, extends| extends.ty.walk(reader, found));
+                let found = implements
                     .iter()
-                    .flat_map(|clause| clause.walk(reader))
-                    .collect(),
-                permits
+                    .fold(found, |found, clause| clause.walk(reader, found));
+                let found = permits
                     .iter()
-                    .flat_map(|clause| clause.walk(reader))
-                    .collect(),
-                body.walk(reader),
-            ]
-            .concat(),
+                    .fold(found, |found, clause| clause.walk(reader, found));
+                body.walk(reader, found)
+            }
             Form::Interface {
                 parameters,
                 extends,
                 permits,
                 body,
                 ..
-            } => [
-                parameters
+            } => {
+                let found = parameters
                     .iter()
-                    .flat_map(|parameters| parameters.walk(reader))
-                    .collect(),
-                extends
+                    .fold(found, |found, parameters| parameters.walk(reader, found));
+                let found = extends
                     .iter()
-                    .flat_map(|clause| clause.walk(reader))
-                    .collect(),
-                permits
+                    .fold(found, |found, clause| clause.walk(reader, found));
+                let found = permits
                     .iter()
-                    .flat_map(|clause| clause.walk(reader))
-                    .collect(),
-                body.walk(reader),
-            ]
-            .concat(),
+                    .fold(found, |found, clause| clause.walk(reader, found));
+                body.walk(reader, found)
+            }
             Form::Record {
                 parameters,
                 header,
                 implements,
                 body,
-            } => [
-                parameters
+            } => {
+                let found = parameters
                     .iter()
-                    .flat_map(|parameters| parameters.walk(reader))
-                    .collect(),
-                header.walk(reader),
-                implements
+                    .fold(found, |found, parameters| parameters.walk(reader, found));
+                let found = header.walk(reader, found);
+                let found = implements
                     .iter()
-                    .flat_map(|clause| clause.walk(reader))
-                    .collect(),
-                body.walk(reader),
-            ]
-            .concat(),
-            Form::Enum { implements, body } => implements
-                .iter()
-                .flat_map(|clause| clause.walk(reader))
-                .chain(
-                    body.items
-                        .iter()
-                        .find_map(|item| match item {
-                            EnumItem::Constant(_) => Some(reader.read(Construct::Name(&self.name))),
-                            EnumItem::Separator(_) | EnumItem::Member(_) => None,
-                        })
-                        .into_iter()
-                        .flatten(),
-                )
-                .chain(body.items.iter().flat_map(|item| match item {
-                    EnumItem::Constant(constant) => constant.walk(reader),
-                    EnumItem::Separator(_) => Vec::new(),
-                    EnumItem::Member(member) => member.walk(reader),
-                }))
-                .collect(),
-        };
-        [
-            reader.read(Construct::TypeDeclaration(self)),
-            self.modifiers.walk(reader),
-            parts,
-        ]
-        .concat()
+                    .fold(found, |found, clause| clause.walk(reader, found));
+                body.walk(reader, found)
+            }
+            Form::Enum { implements, body } => {
+                let found = implements
+                    .iter()
+                    .fold(found, |found, clause| clause.walk(reader, found));
+                let found = match body
+                    .items
+                    .iter()
+                    .any(|item| matches!(item, EnumItem::Constant(_)))
+                {
+                    true => reader.read(Construct::Name(&self.name), found),
+                    false => found,
+                };
+                body.items.iter().fold(found, |found, item| match item {
+                    EnumItem::Constant(constant) => constant.walk(reader, found),
+                    EnumItem::Separator(_) => found,
+                    EnumItem::Member(member) => member.walk(reader, found),
+                })
+            }
+        }
     }
 }
 
 impl<T: Walk> Walk for Clause<T> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.first
-            .walk(reader)
-            .into_iter()
-            .chain(self.rest.iter().flat_map(|(_, item)| item.walk(reader)))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.rest
+            .iter()
+            .fold(self.first.walk(reader, found), |found, (_, item)| {
+                item.walk(reader, found)
+            })
     }
 }
 
 impl Walk for TypeParameters {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         std::iter::once(&self.first)
             .chain(self.rest.iter().map(|(_, parameter)| parameter))
-            .flat_map(|parameter| parameter.walk(reader))
-            .collect()
+            .fold(found, |found, parameter| parameter.walk(reader, found))
     }
 }
 
 impl Walk for TypeParameter {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.annotations
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self
+            .annotations
             .iter()
-            .flat_map(|annotation| annotation.walk(reader))
-            .chain(self.bound.iter().flat_map(|bound| bound.walk(reader)))
-            .collect()
+            .fold(found, |found, annotation| annotation.walk(reader, found));
+        self.bound
+            .iter()
+            .fold(found, |found, bound| bound.walk(reader, found))
     }
 }
 
 impl Walk for Bound {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.first
-            .walk(reader)
-            .into_iter()
-            .chain(self.rest.iter().flat_map(|(_, ty)| ty.walk(reader)))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.rest
+            .iter()
+            .fold(self.first.walk(reader, found), |found, (_, ty)| {
+                ty.walk(reader, found)
+            })
     }
 }
 
 impl Walk for ClassBody {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         self.members
             .iter()
-            .flat_map(|member| member.walk(reader))
-            .collect()
+            .fold(found, |found, member| member.walk(reader, found))
     }
 }
 
 impl Walk for EnumConstant {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        reader
-            .read(Construct::EnumConstant(self))
-            .into_iter()
-            .chain(
-                self.annotations
-                    .iter()
-                    .flat_map(|annotation| annotation.walk(reader)),
-            )
-            .chain(self.arguments.iter().flat_map(|call| call.walk(reader)))
-            .chain(self.body.iter().flat_map(|body| body.walk(reader)))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::EnumConstant(self), found);
+        let found = self
+            .annotations
+            .iter()
+            .fold(found, |found, annotation| annotation.walk(reader, found));
+        let found = self
+            .arguments
+            .iter()
+            .fold(found, |found, call| call.walk(reader, found));
+        self.body
+            .iter()
+            .fold(found, |found, body| body.walk(reader, found))
     }
 }
 
 impl Walk for RecordHeader {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         self.components
             .iter()
             .flat_map(|(first, rest)| {
                 std::iter::once(first).chain(rest.iter().map(|(_, component)| component))
             })
-            .flat_map(|component| component.walk(reader))
-            .collect()
+            .fold(found, |found, component| component.walk(reader, found))
     }
 }
 
 impl Walk for Component {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        [
-            self.modifiers.walk(reader),
-            self.ty.walk(reader),
-            self.rest.walk(reader),
-            self.annotations.walk(reader),
-            VariableDeclaratorId::from(self).dimensions.walk(reader),
-        ]
-        .concat()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self.modifiers.walk(reader, found);
+        let found = self.ty.walk(reader, found);
+        let found = self.rest.walk(reader, found);
+        let found = self.annotations.walk(reader, found);
+        VariableDeclaratorId::from(self)
+            .dimensions
+            .walk(reader, found)
     }
 }
 
 impl Walk for VarargsAnnotations {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         self.as_slice()
             .iter()
-            .flat_map(|annotation| annotation.walk(reader))
-            .collect()
+            .fold(found, |found, annotation| annotation.walk(reader, found))
     }
 }
 
 impl Walk for Member {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let parts = match self {
-            Member::Empty(_) => Vec::new(),
-            Member::Type(declaration) => declaration.walk(reader),
-            Member::Initializer { block, .. } => block.walk(reader),
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::Member(self), found);
+        match self {
+            Member::Empty(_) => found,
+            Member::Type(declaration) => declaration.walk(reader, found),
+            Member::Initializer { block, .. } => block.walk(reader, found),
             Member::Compact {
                 modifiers,
                 parameters,
                 block,
                 ..
-            } => [
-                modifiers.walk(reader),
-                parameters
+            } => {
+                let found = modifiers.walk(reader, found);
+                let found = parameters
                     .iter()
-                    .flat_map(|parameters| parameters.walk(reader))
-                    .collect(),
-                block.walk(reader),
-            ]
-            .concat(),
-            Member::Method(method) => method.walk(reader),
-            Member::Field(field) => [
-                field.modifiers.walk(reader),
-                field.ty.walk(reader),
-                field.declarators.walk(reader),
-            ]
-            .concat(),
-        };
-        [reader.read(Construct::Member(self)), parts].concat()
+                    .fold(found, |found, parameters| parameters.walk(reader, found));
+                block.walk(reader, found)
+            }
+            Member::Method(method) => method.walk(reader, found),
+            Member::Field(field) => {
+                let found = field.modifiers.walk(reader, found);
+                let found = field.ty.walk(reader, found);
+                field.declarators.walk(reader, found)
+            }
+        }
     }
 }
 
 impl Walk for Method {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let returns = match &self.returns {
-            Returns::Constructor => Vec::new(),
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self.modifiers.walk(reader, found);
+        let found = self
+            .parameters
+            .iter()
+            .fold(found, |found, parameters| parameters.walk(reader, found));
+        let found = match &self.returns {
+            Returns::Constructor => found,
             Returns::Void { annotations, .. } => annotations
                 .iter()
-                .flat_map(|annotation| annotation.walk(reader))
-                .collect(),
-            Returns::Value(ty) => ty.walk(reader),
+                .fold(found, |found, annotation| annotation.walk(reader, found)),
+            Returns::Value(ty) => ty.walk(reader, found),
         };
-        let body = match &self.body {
-            Body::Block(block) => block.walk(reader),
-            Body::Default { value, .. } => value.walk(reader),
-            Body::Abstract(_) => Vec::new(),
-        };
-        [
-            self.modifiers.walk(reader),
-            self.parameters
-                .iter()
-                .flat_map(|parameters| parameters.walk(reader))
-                .collect(),
-            returns,
-            self.formals
-                .parameters
-                .iter()
-                .flat_map(|(first, rest)| {
-                    std::iter::once(first).chain(rest.iter().map(|(_, parameter)| parameter))
-                })
-                .flat_map(|parameter| parameter.walk(reader))
-                .collect(),
-            self.dimensions
-                .iter()
-                .flat_map(|dimension| dimension.walk(reader))
-                .collect(),
-            self.throws
-                .iter()
-                .flat_map(|(_, first, rest)| {
-                    std::iter::once(first).chain(rest.iter().map(|(_, ty)| ty))
-                })
-                .flat_map(|ty| ty.walk(reader))
-                .collect(),
-            body,
-        ]
-        .concat()
+        let found = self
+            .formals
+            .parameters
+            .iter()
+            .flat_map(|(first, rest)| {
+                std::iter::once(first).chain(rest.iter().map(|(_, parameter)| parameter))
+            })
+            .fold(found, |found, parameter| parameter.walk(reader, found));
+        let found = self
+            .dimensions
+            .iter()
+            .fold(found, |found, dimension| dimension.walk(reader, found));
+        let found = self
+            .throws
+            .iter()
+            .flat_map(|(_, first, rest)| {
+                std::iter::once(first).chain(rest.iter().map(|(_, ty)| ty))
+            })
+            .fold(found, |found, ty| ty.walk(reader, found));
+        match &self.body {
+            Body::Block(block) => block.walk(reader, found),
+            Body::Default { value, .. } => value.walk(reader, found),
+            Body::Abstract(_) => found,
+        }
     }
 }
 
 impl Walk for Parameter {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
             Parameter::Formal {
                 modifiers,
@@ -517,253 +472,227 @@ impl Walk for Parameter {
                 annotations,
                 dimensions,
                 ..
-            } => [
-                modifiers.walk(reader),
-                ty.walk(reader),
-                rest.walk(reader),
-                annotations.walk(reader),
+            } => {
+                let found = modifiers.walk(reader, found);
+                let found = ty.walk(reader, found);
+                let found = rest.walk(reader, found);
+                let found = annotations.walk(reader, found);
                 dimensions
                     .iter()
-                    .flat_map(|dimension| dimension.walk(reader))
-                    .collect(),
-            ]
-            .concat(),
+                    .fold(found, |found, dimension| dimension.walk(reader, found))
+            }
             Parameter::Receiver {
                 modifiers,
                 ty,
                 rest,
                 qualifier,
                 ..
-            } => [
-                modifiers.walk(reader),
-                ty.walk(reader),
-                rest.walk(reader),
+            } => {
+                let found = modifiers.walk(reader, found);
+                let found = ty.walk(reader, found);
+                let found = rest.walk(reader, found);
                 qualifier
                     .first()
                     .into_iter()
-                    .flat_map(|(name, _)| reader.read(Construct::Name(name)))
-                    .collect(),
-            ]
-            .concat(),
+                    .fold(found, |found, (name, _)| {
+                        reader.read(Construct::Name(name), found)
+                    })
+            }
         }
     }
 }
 
 impl Walk for Declarators {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         std::iter::once(&self.first)
             .chain(self.rest.iter().map(|(_, declarator)| declarator))
-            .flat_map(|declarator| declarator.walk(reader))
-            .collect()
+            .fold(found, |found, declarator| declarator.walk(reader, found))
     }
 }
 
 impl Walk for Declarator {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.dimensions
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self
+            .dimensions
             .iter()
-            .flat_map(|dimension| dimension.walk(reader))
-            .chain(
-                self.initializer
-                    .iter()
-                    .flat_map(|(_, initializer)| initializer.walk(reader)),
-            )
-            .collect()
+            .fold(found, |found, dimension| dimension.walk(reader, found));
+        self.initializer
+            .iter()
+            .fold(found, |found, (_, initializer)| {
+                initializer.walk(reader, found)
+            })
     }
 }
 
 impl Walk for Initializer {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Initializer::Array(initializer) => initializer.walk(reader),
-            Initializer::Expression(expression) => expression.walk(reader),
+            Initializer::Array(initializer) => initializer.walk(reader, found),
+            Initializer::Expression(expression) => expression.walk(reader, found),
         }
     }
 }
 
 impl Walk for ArrayInitializer {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match &self.elements {
-            Elements::Empty | Elements::Comma(_) => Vec::new(),
-            Elements::Listed { first, rest, .. } => first
-                .walk(reader)
-                .into_iter()
-                .chain(
-                    rest.iter()
-                        .flat_map(|(_, initializer)| initializer.walk(reader)),
-                )
-                .collect(),
+            Elements::Empty | Elements::Comma(_) => found,
+            Elements::Listed { first, rest, .. } => rest
+                .iter()
+                .fold(first.walk(reader, found), |found, (_, initializer)| {
+                    initializer.walk(reader, found)
+                }),
         }
     }
 }
 
 impl Walk for Block {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        [
-            reader.read(Construct::Statements(&self.statements)),
-            self.statements.walk(reader),
-        ]
-        .concat()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.statements.walk(
+            reader,
+            reader.read(Construct::Statements(&self.statements), found),
+        )
     }
 }
 
 impl Walk for BlockStatement {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            BlockStatement::Simple(simple) => simple.walk(reader),
-            BlockStatement::Read(statement) => statement.walk(reader),
+            BlockStatement::Simple(simple) => simple.walk(reader, found),
+            BlockStatement::Read(statement) => statement.walk(reader, found),
         }
     }
 }
 
 impl Walk for Statement {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Statement::Class { declaration, .. } => declaration.walk(reader),
-            Statement::Variable { variable, .. } => variable.walk(reader),
-            Statement::Executable(executable) => executable.walk(reader),
+            Statement::Class { declaration, .. } => declaration.walk(reader, found),
+            Statement::Variable { variable, .. } => variable.walk(reader, found),
+            Statement::Executable(executable) => executable.walk(reader, found),
         }
     }
 }
 
 impl Walk for Executable {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Executable::Labeled(labeled) => labeled.statement.walk(reader),
-            Executable::Expression { expression, .. } => expression.walk(reader),
+            Executable::Labeled(labeled) => labeled.statement.walk(reader, found),
+            Executable::Expression { expression, .. } => expression.walk(reader, found),
         }
     }
 }
 
 impl Walk for StatementExpression {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.0.walk(reader)
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.0.walk(reader, found)
     }
 }
 
 impl Walk for StatementExpressions {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.first
-            .walk(reader)
-            .into_iter()
-            .chain(
-                self.rest
-                    .iter()
-                    .flat_map(|(_, expression)| expression.walk(reader)),
-            )
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.rest
+            .iter()
+            .fold(self.first.walk(reader, found), |found, (_, expression)| {
+                expression.walk(reader, found)
+            })
     }
 }
 
 impl Walk for EmbeddedStatement {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            EmbeddedStatement::Simple(simple) => simple.walk(reader),
-            EmbeddedStatement::Executable(executable) => executable.walk(reader),
+            EmbeddedStatement::Simple(simple) => simple.walk(reader, found),
+            EmbeddedStatement::Executable(executable) => executable.walk(reader, found),
         }
     }
 }
 
 impl Walk for LocalVariable {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let declarators = match &self.declarators {
-            LocalDeclarators::Listed(declarators) => declarators.walk(reader),
-            LocalDeclarators::Bare(declarator) => declarator.walk(reader),
-        };
-        [
-            self.modifiers.walk(reader),
-            self.ty.walk(reader),
-            declarators,
-        ]
-        .concat()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self.modifiers.walk(reader, found);
+        let found = self.ty.walk(reader, found);
+        match &self.declarators {
+            LocalDeclarators::Listed(declarators) => declarators.walk(reader, found),
+            LocalDeclarators::Bare(declarator) => declarator.walk(reader, found),
+        }
     }
 }
 
 impl Walk for Simple {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Simple::Block(block) => block.walk(reader),
-            Simple::If(branch) => [
-                branch.condition.walk(reader),
-                branch.then.walk(reader),
+            Simple::Block(block) => block.walk(reader, found),
+            Simple::If(branch) => {
+                let found = branch.condition.walk(reader, found);
+                let found = branch.then.walk(reader, found);
                 branch
                     .otherwise
                     .iter()
-                    .flat_map(|(_, otherwise)| otherwise.walk(reader))
-                    .collect(),
-            ]
-            .concat(),
+                    .fold(found, |found, (_, otherwise)| otherwise.walk(reader, found))
+            }
             Simple::While {
                 condition, body, ..
-            } => [condition.walk(reader), body.walk(reader)].concat(),
-            Simple::Do(looped) => {
-                [looped.body.walk(reader), looped.condition.walk(reader)].concat()
-            }
+            } => body.walk(reader, condition.walk(reader, found)),
+            Simple::Do(looped) => looped
+                .condition
+                .walk(reader, looped.body.walk(reader, found)),
             Simple::For(looped) => {
-                let init = match &looped.init {
-                    ForInit::Empty => Vec::new(),
-                    ForInit::Variable(variable) => variable.walk(reader),
-                    ForInit::Expressions(expressions) => expressions.walk(reader),
+                let found = match &looped.init {
+                    ForInit::Empty => found,
+                    ForInit::Variable(variable) => variable.walk(reader, found),
+                    ForInit::Expressions(expressions) => expressions.walk(reader, found),
                 };
-                let update = match &looped.update {
-                    ForUpdate::Empty => Vec::new(),
-                    ForUpdate::Expressions(expressions) => expressions.walk(reader),
+                let found = looped
+                    .condition
+                    .iter()
+                    .fold(found, |found, condition| condition.walk(reader, found));
+                let found = match &looped.update {
+                    ForUpdate::Empty => found,
+                    ForUpdate::Expressions(expressions) => expressions.walk(reader, found),
                 };
-                [
-                    init,
-                    looped
-                        .condition
-                        .iter()
-                        .flat_map(|condition| condition.walk(reader))
-                        .collect(),
-                    update,
-                    looped.body.walk(reader),
-                ]
-                .concat()
+                looped.body.walk(reader, found)
             }
-            Simple::ForEach(looped) => [
-                looped.variable.walk(reader),
-                looped.expression.walk(reader),
-                looped.body.walk(reader),
-            ]
-            .concat(),
-            Simple::Try(tried) => [tried.body.walk(reader), tried.handled.walk(reader)].concat(),
-            Simple::Synchronized { lock, body, .. } => {
-                [lock.walk(reader), body.walk(reader)].concat()
+            Simple::ForEach(looped) => {
+                let found = looped.variable.walk(reader, found);
+                let found = looped.expression.walk(reader, found);
+                looped.body.walk(reader, found)
             }
-            Simple::Return { value, .. } => {
-                value.iter().flat_map(|value| value.walk(reader)).collect()
-            }
-            Simple::Throw(thrown) => thrown.value.walk(reader),
-            Simple::Switch(switch) => switch.walk(reader),
-            Simple::Yield(yielded) => yielded.value.walk(reader),
-            Simple::Break { .. } | Simple::Continue { .. } | Simple::Empty(_) => Vec::new(),
+            Simple::Try(tried) => tried.handled.walk(reader, tried.body.walk(reader, found)),
+            Simple::Synchronized { lock, body, .. } => body.walk(reader, lock.walk(reader, found)),
+            Simple::Return { value, .. } => value
+                .iter()
+                .fold(found, |found, value| value.walk(reader, found)),
+            Simple::Throw(thrown) => thrown.value.walk(reader, found),
+            Simple::Switch(switch) => switch.walk(reader, found),
+            Simple::Yield(yielded) => yielded.value.walk(reader, found),
+            Simple::Break { .. } | Simple::Continue { .. } | Simple::Empty(_) => found,
             Simple::Assert {
                 condition, message, ..
-            } => condition
-                .walk(reader)
-                .into_iter()
-                .chain(message.iter().flat_map(|(_, message)| message.walk(reader)))
-                .collect(),
+            } => message
+                .iter()
+                .fold(condition.walk(reader, found), |found, (_, message)| {
+                    message.walk(reader, found)
+                }),
         }
     }
 }
 
 impl Walk for Condition {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.expression.walk(reader)
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.expression.walk(reader, found)
     }
 }
 
 impl Walk for Handled {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let (resources, catches, finally): (Vec<R::Found>, Vec<&Catch>, _) = match self {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let (found, catches, finally): (Vec<R::Found>, Vec<&Catch>, _) = match self {
             Handled::Resources {
                 resources,
                 catches,
                 finally,
             } => (
-                resources.walk(reader),
+                resources.walk(reader, found),
                 catches.iter().collect(),
                 finally.as_ref(),
             ),
@@ -772,814 +701,757 @@ impl Walk for Handled {
                 rest,
                 finally,
             } => (
-                Vec::new(),
+                found,
                 std::iter::once(first.as_ref()).chain(rest).collect(),
                 finally.as_ref(),
             ),
-            Handled::Finally(finally) => (Vec::new(), Vec::new(), Some(finally)),
+            Handled::Finally(finally) => (found, Vec::new(), Some(finally)),
         };
-        resources
-            .into_iter()
-            .chain(catches.iter().flat_map(|catch| catch.walk(reader)))
-            .chain(finally.iter().flat_map(|(_, block)| block.walk(reader)))
-            .collect()
+        let found = catches
+            .iter()
+            .fold(found, |found, catch| catch.walk(reader, found));
+        finally
+            .iter()
+            .fold(found, |found, (_, block)| block.walk(reader, found))
     }
 }
 
 impl Walk for Resources {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         std::iter::once(&self.first)
             .chain(self.rest.iter().map(|(_, resource)| resource))
-            .flat_map(|resource| match resource {
-                Resource::Variable(variable) => variable.walk(reader),
-                Resource::Expression(expression) => expression.walk(reader),
-                Resource::Type(ty) => ty.walk(reader),
+            .fold(found, |found, resource| match resource {
+                Resource::Variable(variable) => variable.walk(reader, found),
+                Resource::Expression(expression) => expression.walk(reader, found),
+                Resource::Type(ty) => ty.walk(reader, found),
             })
-            .collect()
     }
 }
 
 impl Walk for Catch {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        [
-            self.modifiers.walk(reader),
-            std::iter::once(&self.first)
-                .chain(self.rest.iter().map(|(_, ty)| ty))
-                .flat_map(|ty| ty.as_ref().walk(reader))
-                .collect(),
-            self.dimensions
-                .iter()
-                .flat_map(|dimension| dimension.walk(reader))
-                .collect(),
-            self.body.walk(reader),
-        ]
-        .concat()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self.modifiers.walk(reader, found);
+        let found = std::iter::once(&self.first)
+            .chain(self.rest.iter().map(|(_, ty)| ty))
+            .fold(found, |found, ty| ty.as_ref().walk(reader, found));
+        let found = self
+            .dimensions
+            .iter()
+            .fold(found, |found, dimension| dimension.walk(reader, found));
+        self.body.walk(reader, found)
     }
 }
 
 impl Walk for Switch {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.selector
-            .walk(reader)
-            .into_iter()
-            .chain(self.block.entries.iter().flat_map(|entry| {
-                match entry {
-                    Entry::Rule { label, body, .. } => [
-                        label.walk(reader),
-                        match body {
-                            RuleBody::Block(block) => block.walk(reader),
-                            RuleBody::Throw(thrown) => thrown.value.walk(reader),
-                            RuleBody::Expression { expression, .. } => expression.walk(reader),
-                            RuleBody::Value { value, .. } => value.walk(reader),
-                        },
-                    ]
-                    .concat(),
-                    Entry::Group {
-                        label, statements, ..
-                    } => [
-                        label.walk(reader),
-                        reader.read(Construct::Statements(statements)),
-                        statements.walk(reader),
-                    ]
-                    .concat(),
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.block.entries.iter().fold(
+            self.selector.walk(reader, found),
+            |found, entry| match entry {
+                Entry::Rule { label, body, .. } => {
+                    let found = label.walk(reader, found);
+                    match body {
+                        RuleBody::Block(block) => block.walk(reader, found),
+                        RuleBody::Throw(thrown) => thrown.value.walk(reader, found),
+                        RuleBody::Expression { expression, .. } => expression.walk(reader, found),
+                        RuleBody::Value { value, .. } => value.walk(reader, found),
+                    }
                 }
-            }))
-            .collect()
+                Entry::Group {
+                    label, statements, ..
+                } => {
+                    let found = label.walk(reader, found);
+                    let found = reader.read(Construct::Statements(statements), found);
+                    statements.walk(reader, found)
+                }
+            },
+        )
     }
 }
 
 impl Walk for Label {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Label::Default(_) => Vec::new(),
-            Label::Case { labels, guard, .. } => labels
-                .walk(reader)
-                .into_iter()
-                .chain(guard.iter().flat_map(|guard| guard.condition.walk(reader)))
-                .collect(),
+            Label::Default(_) => found,
+            Label::Case { labels, guard, .. } => guard
+                .iter()
+                .fold(labels.walk(reader, found), |found, guard| {
+                    guard.condition.walk(reader, found)
+                }),
         }
     }
 }
 
 impl Walk for CaseLabels {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         std::iter::once(&self.first)
             .chain(self.rest.iter().map(|(_, label)| label))
-            .flat_map(|label| match label {
-                CaseLabel::Default(_) => Vec::new(),
+            .fold(found, |found, label| match label {
+                CaseLabel::Default(_) => found,
                 CaseLabel::Null(expression) | CaseLabel::Constant(expression) => {
-                    expression.walk(reader)
+                    expression.walk(reader, found)
                 }
-                CaseLabel::Pattern(pattern) => pattern.walk(reader),
+                CaseLabel::Pattern(pattern) => pattern.walk(reader, found),
             })
-            .collect()
     }
 }
 
 impl Walk for Pattern {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Pattern::Any { .. } => Vec::new(),
+            Pattern::Any { .. } => found,
             Pattern::Binding {
                 modifiers,
                 ty,
                 rest,
                 ..
-            } => [modifiers.walk(reader), ty.walk(reader), rest.walk(reader)].concat(),
+            } => {
+                let found = modifiers.walk(reader, found);
+                let found = ty.walk(reader, found);
+                rest.walk(reader, found)
+            }
             Pattern::Record {
                 modifiers,
                 ty,
                 rest,
                 components,
-            } => [
-                modifiers.walk(reader),
-                ty.walk(reader),
-                rest.walk(reader),
-                components.walk(reader),
-            ]
-            .concat(),
+            } => {
+                let found = modifiers.walk(reader, found);
+                let found = ty.walk(reader, found);
+                let found = rest.walk(reader, found);
+                components.walk(reader, found)
+            }
         }
     }
 }
 
 impl Walk for Components {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         self.listed
             .iter()
             .flat_map(|(first, rest)| {
                 std::iter::once(first).chain(rest.iter().map(|(_, pattern)| pattern))
             })
-            .flat_map(|pattern| pattern.walk(reader))
-            .collect()
+            .fold(found, |found, pattern| pattern.walk(reader, found))
     }
 }
 
 impl Walk for Assigned {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.target
-            .walk(reader)
-            .into_iter()
-            .chain(self.value.iter().flat_map(|(_, value)| value.walk(reader)))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.value
+            .iter()
+            .fold(self.target.walk(reader, found), |found, (_, value)| {
+                value.walk(reader, found)
+            })
     }
 }
 
 impl Walk for Conditioned {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.condition
-            .walk(reader)
-            .into_iter()
-            .chain(self.branches.iter().flat_map(|branches| {
-                [branches.then.walk(reader), branches.otherwise.walk(reader)].concat()
-            }))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.branches
+            .iter()
+            .fold(self.condition.walk(reader, found), |found, branches| {
+                branches
+                    .otherwise
+                    .walk(reader, branches.then.walk(reader, found))
+            })
     }
 }
 
 impl Walk for Operation {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        reader.take(Taken::Operation(self))
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        reader.take(Taken::Operation(self), found)
     }
 }
 
 impl Walk for Target {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Target::Type(tested) | Target::Binding(tested, _) => tested.walk(reader),
+            Target::Type(tested) | Target::Binding(tested, _) => tested.walk(reader, found),
             Target::Record(tested, components) => {
-                [tested.walk(reader), components.walk(reader)].concat()
+                components.walk(reader, tested.walk(reader, found))
             }
         }
     }
 }
 
 impl Walk for Tested {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let ty = match &self.ty {
-            TestedType::Void(ty) => ty.as_ref().walk(reader),
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self.modifiers.walk(reader, found);
+        match &self.ty {
+            TestedType::Void(ty) => ty.as_ref().walk(reader, found),
             TestedType::Type {
                 ty,
                 arguments,
                 rest,
                 referenced,
-            } => [
-                ty.as_ref().walk(reader),
-                arguments
+            } => {
+                let found = ty.as_ref().walk(reader, found);
+                let found = arguments
                     .iter()
-                    .flat_map(|arguments| arguments.walk(reader))
-                    .collect(),
-                rest.walk(reader),
+                    .fold(found, |found, arguments| arguments.walk(reader, found));
+                let found = rest.walk(reader, found);
                 referenced
                     .iter()
-                    .flat_map(|referenced| referenced.walk(reader))
-                    .collect(),
-            ]
-            .concat(),
-        };
-        [self.modifiers.walk(reader), ty].concat()
+                    .fold(found, |found, referenced| referenced.walk(reader, found))
+            }
+        }
     }
 }
 
 impl Walk for Referenced {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.rest
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self
+            .rest
             .iter()
-            .flat_map(|rest| rest.walk(reader))
-            .chain(
-                self.continued
-                    .iter()
-                    .flat_map(|continued| continued.walk(reader)),
-            )
-            .collect()
+            .fold(found, |found, rest| rest.walk(reader, found));
+        self.continued
+            .iter()
+            .fold(found, |found, continued| continued.walk(reader, found))
     }
 }
 
 impl Walk for Operated {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
             Operated::Conditioned(conditioning, value) => {
-                let conditioned = match conditioning {
-                    Conditioning::Stepped(first, rest, branches) => reader
-                        .take(Taken::Continued(first, rest))
-                        .into_iter()
-                        .chain(branches.iter().flat_map(|branches| {
-                            [branches.then.walk(reader), branches.otherwise.walk(reader)].concat()
-                        }))
-                        .collect(),
-                    Conditioning::Branched(branches) => {
-                        [branches.then.walk(reader), branches.otherwise.walk(reader)].concat()
-                    }
+                let (found, branches) = match conditioning {
+                    Conditioning::Stepped(first, rest, branches) => (
+                        reader.take(Taken::Continued(first, rest), found),
+                        branches.as_ref(),
+                    ),
+                    Conditioning::Branched(branches) => (found, Some(branches)),
                 };
-                conditioned
-                    .into_iter()
-                    .chain(value.iter().flat_map(|(_, value)| value.walk(reader)))
-                    .collect()
+                let found = branches.iter().fold(found, |found, branches| {
+                    branches
+                        .otherwise
+                        .walk(reader, branches.then.walk(reader, found))
+                });
+                value
+                    .iter()
+                    .fold(found, |found, (_, value)| value.walk(reader, found))
             }
-            Operated::Assigned((_, value)) => value.walk(reader),
+            Operated::Assigned((_, value)) => value.walk(reader, found),
         }
     }
 }
 
 impl Walk for Operand {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        reader.take(Taken::Operand(self))
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        reader.take(Taken::Operand(self), found)
     }
 }
 
 impl Walk for Enclosing {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Enclosing::Binary(_, operation) => operation.walk(reader),
-            Enclosing::TypeTest(_, target) => target.walk(reader),
+            Enclosing::Binary(_, operation) => operation.walk(reader, found),
+            Enclosing::TypeTest(_, target) => target.walk(reader, found),
         }
     }
 }
 
 impl Walk for Taken<'_> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
             Taken::Operation(operation) => match operation {
-                Operation::Operand(operand) => operand.walk(reader),
+                Operation::Operand(operand) => operand.walk(reader, found),
                 Operation::Binary(left, _, _, right) => {
-                    [left.walk(reader), right.walk(reader)].concat()
+                    right.walk(reader, left.walk(reader, found))
                 }
                 Operation::TypeTest(tested, _, target) => {
-                    [tested.walk(reader), target.walk(reader)].concat()
+                    target.walk(reader, tested.walk(reader, found))
                 }
             },
             Taken::Operand(operand) => match operand {
-                Operand::Lambda(lambda, rest) => [lambda.walk(reader), rest.walk(reader)].concat(),
-                Operand::Cast(cast) => [
-                    cast.ty.as_ref().walk(reader),
-                    cast.bounds
-                        .iter()
-                        .flat_map(|(_, bound)| bound.as_ref().walk(reader))
-                        .collect(),
-                    cast.operand.walk(reader),
-                ]
-                .concat(),
-                Operand::Named(named) => named.walk(reader),
-                Operand::Basic(basic) => basic.walk(reader),
-                Operand::Parenthesized(parenthesized, rest) => {
-                    [parenthesized.expression.walk(reader), rest.walk(reader)].concat()
+                Operand::Lambda(lambda, rest) => rest.walk(reader, lambda.walk(reader, found)),
+                Operand::Cast(cast) => {
+                    let found = cast.ty.as_ref().walk(reader, found);
+                    let found = cast.bounds.iter().fold(found, |found, (_, bound)| {
+                        bound.as_ref().walk(reader, found)
+                    });
+                    cast.operand.walk(reader, found)
                 }
-                Operand::Headed(head, rest) => [head.walk(reader), rest.walk(reader)].concat(),
-                Operand::Annotated(.., split) => split.walk(reader),
-                Operand::AnnotatedName(name) => name.walk(reader),
-                Operand::Prefix(_, operand) | Operand::Postfix(operand, _) => operand.walk(reader),
+                Operand::Named(named) => named.walk(reader, found),
+                Operand::Basic(basic) => basic.walk(reader, found),
+                Operand::Parenthesized(parenthesized, rest) => {
+                    rest.walk(reader, parenthesized.expression.walk(reader, found))
+                }
+                Operand::Headed(head, rest) => rest.walk(reader, head.walk(reader, found)),
+                Operand::Annotated(.., split) => split.walk(reader, found),
+                Operand::AnnotatedName(name) => name.walk(reader, found),
+                Operand::Prefix(_, operand) | Operand::Postfix(operand, _) => {
+                    operand.walk(reader, found)
+                }
             },
             Taken::Continued(first, rest) => std::iter::once(*first)
                 .chain(*rest)
-                .flat_map(|enclosing| enclosing.walk(reader))
-                .collect(),
+                .fold(found, |found, enclosing| enclosing.walk(reader, found)),
         }
     }
 }
 
 impl Walk for Lambda {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let parameters = match &self.parameters {
-            LambdaParameters::Single(_) | LambdaParameters::Implicit(_) => Vec::new(),
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = match &self.parameters {
+            LambdaParameters::Single(_) | LambdaParameters::Implicit(_) => found,
             LambdaParameters::Explicit(declarations) => declarations
                 .listed
                 .iter()
                 .flat_map(|(_, (first, rest))| {
                     std::iter::once(first).chain(rest.iter().map(|(_, parameter)| parameter))
                 })
-                .flat_map(|parameter| parameter.walk(reader))
-                .collect(),
+                .fold(found, |found, parameter| parameter.walk(reader, found)),
         };
-        let body = match &self.body {
-            LambdaBody::Block(block) => block.walk(reader),
-            LambdaBody::Expression(expression) => expression.walk(reader),
+        let found = match &self.body {
+            LambdaBody::Block(block) => block.walk(reader, found),
+            LambdaBody::Expression(expression) => expression.walk(reader, found),
         };
-        [parameters, body, reader.read(Construct::Lambda(self))].concat()
+        reader.read(Construct::Lambda(self), found)
     }
 }
 
 impl Walk for ExplicitParameter {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        [
-            self.modifiers.walk(reader),
-            self.declared.walk(reader),
-            self.rest.walk(reader),
-            self.varargs
-                .iter()
-                .flat_map(|(annotations, _)| annotations.walk(reader))
-                .collect(),
-            self.dimensions
-                .iter()
-                .flat_map(|dimension| dimension.walk(reader))
-                .collect(),
-        ]
-        .concat()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self.modifiers.walk(reader, found);
+        let found = self.declared.walk(reader, found);
+        let found = self.rest.walk(reader, found);
+        let found = self.varargs.iter().fold(found, |found, (annotations, _)| {
+            annotations.walk(reader, found)
+        });
+        self.dimensions
+            .iter()
+            .fold(found, |found, dimension| dimension.walk(reader, found))
     }
 }
 
 impl Walk for Named {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let read = match &self.read {
-            Read::Typed { typed, .. } => typed.walk(reader),
-            Read::ClassLiteral { .. } | Read::Referenced { .. } => Vec::new(),
-            Read::Qualified(qualident) => qualident.walk(reader),
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::Name(&self.name), found);
+        let found = match &self.read {
+            Read::Typed { typed, .. } => typed.walk(reader, found),
+            Read::ClassLiteral { .. } | Read::Referenced { .. } => found,
+            Read::Qualified(qualident) => qualident.walk(reader, found),
         };
-        [
-            reader.read(Construct::Name(&self.name)),
-            read,
-            self.rest.walk(reader),
-        ]
-        .concat()
+        self.rest.walk(reader, found)
     }
 }
 
 impl Walk for Typed {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
             Typed::Array(arrayed) => std::iter::once(&arrayed.first)
                 .chain(&arrayed.dimensions)
-                .flat_map(|dimension| dimension.walk(reader))
-                .collect(),
-            Typed::Generic(generic) => generic
-                .arguments
-                .walk(reader)
-                .into_iter()
-                .chain(
-                    generic
-                        .members
-                        .iter()
-                        .flat_map(|(_, (_, arguments))| arguments)
-                        .flat_map(|arguments| arguments.walk(reader)),
-                )
-                .chain(
-                    generic
-                        .dimensions
-                        .iter()
-                        .flat_map(|dimension| dimension.walk(reader)),
-                )
-                .collect(),
+                .fold(found, |found, dimension| dimension.walk(reader, found)),
+            Typed::Generic(generic) => {
+                let found = generic.arguments.walk(reader, found);
+                let found = generic
+                    .members
+                    .iter()
+                    .flat_map(|(_, (_, arguments))| arguments)
+                    .fold(found, |found, arguments| arguments.walk(reader, found));
+                generic
+                    .dimensions
+                    .iter()
+                    .fold(found, |found, dimension| dimension.walk(reader, found))
+            }
         }
     }
 }
 
 impl Walk for BasicTerm {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
             BasicTerm::Primitive {
                 dimensions, rest, ..
-            } => dimensions
-                .iter()
-                .flat_map(|dimension| dimension.walk(reader))
-                .chain(rest.walk(reader))
-                .collect(),
-            BasicTerm::Void { rest, .. } => rest.walk(reader),
+            } => rest.walk(
+                reader,
+                dimensions
+                    .iter()
+                    .fold(found, |found, dimension| dimension.walk(reader, found)),
+            ),
+            BasicTerm::Void { rest, .. } => rest.walk(reader, found),
         }
     }
 }
 
 impl Walk for Head {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Head::Literal(_) | Head::Negative(..) => Vec::new(),
-            Head::This(_, call) => call.iter().flat_map(|call| call.walk(reader)).collect(),
-            Head::Super(_, suffix) => suffix.walk(reader),
-            Head::Created(creator) => creator.walk(reader),
+            Head::Literal(_) | Head::Negative(..) => found,
+            Head::This(_, call) => call
+                .iter()
+                .fold(found, |found, call| call.walk(reader, found)),
+            Head::Super(_, suffix) => suffix.walk(reader, found),
+            Head::Created(creator) => creator.walk(reader, found),
             Head::Invocation {
                 arguments, call, ..
-            } => [arguments.walk(reader), call.walk(reader)].concat(),
-            Head::Switch(switch) => switch.walk(reader),
+            } => call.walk(reader, arguments.walk(reader, found)),
+            Head::Switch(switch) => switch.walk(reader, found),
         }
     }
 }
 
 impl Walk for Rest {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Rest::Index(index) => index.index.walk(reader),
-            Rest::Reference(reference) => reference.walk(reader),
-            Rest::Dotted(_, Dotted::Super(_, call)) => call.walk(reader),
-            Rest::Dotted(_, Dotted::Created(inner)) => inner.walk(reader),
-            Rest::Dotted(_, Dotted::Select(select)) => select.walk(reader),
+            Rest::Index(index) => index.index.walk(reader, found),
+            Rest::Reference(reference) => reference.walk(reader, found),
+            Rest::Dotted(_, Dotted::Super(_, call)) => call.walk(reader, found),
+            Rest::Dotted(_, Dotted::Created(inner)) => inner.walk(reader, found),
+            Rest::Dotted(_, Dotted::Select(select)) => select.walk(reader, found),
         }
     }
 }
 
 impl Walk for Reference {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         self.arguments
             .iter()
-            .flat_map(|arguments| arguments.walk(reader))
-            .collect()
+            .fold(found, |found, arguments| arguments.walk(reader, found))
     }
 }
 
 impl Walk for Select {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Select::Field(_) => Vec::new(),
-            Select::Invoked(invoked) => invoked.walk(reader),
+            Select::Field(_) => found,
+            Select::Invoked(invoked) => invoked.walk(reader, found),
         }
     }
 }
 
 impl Walk for Invoked {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.arguments
-            .iter()
-            .flat_map(|arguments| arguments.walk(reader))
-            .chain(self.call.walk(reader))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.call.walk(
+            reader,
+            self.arguments
+                .iter()
+                .fold(found, |found, arguments| arguments.walk(reader, found)),
+        )
     }
 }
 
 impl Walk for SuperSuffix {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            SuperSuffix::Call(call) => call.walk(reader),
-            SuperSuffix::Reference(reference) => reference.walk(reader),
-            SuperSuffix::Select(_, select) => select.walk(reader),
+            SuperSuffix::Call(call) => call.walk(reader, found),
+            SuperSuffix::Reference(reference) => reference.walk(reader, found),
+            SuperSuffix::Select(_, select) => select.walk(reader, found),
         }
     }
 }
 
 impl<A: Walk> Walk for Call<A> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         self.listed
             .iter()
             .flat_map(|(first, rest)| {
                 std::iter::once(first.as_ref()).chain(rest.iter().map(|(_, argument)| argument))
             })
-            .flat_map(|argument| argument.walk(reader))
-            .collect()
+            .fold(found, |found, argument| argument.walk(reader, found))
     }
 }
 
 impl Walk for Qualident {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let end = match &self.end {
-            None => Vec::new(),
-            Some(End::Call(call)) => call.walk(reader),
-            Some(End::Index(index)) => index.index.walk(reader),
-            Some(End::Dotted(_, qualified)) => match qualified.as_ref() {
-                Qualified::Class(_) | Qualified::This(_) => Vec::new(),
-                Qualified::Super(_, suffix) => suffix.walk(reader),
-                Qualified::Created(inner) => inner.walk(reader),
-                Qualified::Invoked(invoked) => invoked.walk(reader),
-            },
-        };
-        self.segments
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self
+            .segments
             .iter()
-            .flat_map(|(_, segment)| match segment {
-                Segment::Field(_) => Vec::new(),
-                Segment::Typed(arguments, _) => arguments.walk(reader),
-            })
-            .chain(end)
-            .collect()
+            .fold(found, |found, (_, segment)| match segment {
+                Segment::Field(_) => found,
+                Segment::Typed(arguments, _) => arguments.walk(reader, found),
+            });
+        match &self.end {
+            None => found,
+            Some(End::Call(call)) => call.walk(reader, found),
+            Some(End::Index(index)) => index.index.walk(reader, found),
+            Some(End::Dotted(_, qualified)) => match qualified.as_ref() {
+                Qualified::Class(_) | Qualified::This(_) => found,
+                Qualified::Super(_, suffix) => suffix.walk(reader, found),
+                Qualified::Created(inner) => inner.walk(reader, found),
+                Qualified::Invoked(invoked) => invoked.walk(reader, found),
+            },
+        }
     }
 }
 
 impl Walk for Creator {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let created = match &self.created {
-            Created::Class(instance) => instance.walk(reader),
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self
+            .arguments
+            .iter()
+            .fold(found, |found, arguments| arguments.walk(reader, found));
+        match &self.created {
+            Created::Class(instance) => instance.walk(reader, found),
             Created::Initialized {
                 base,
                 first,
                 more,
                 initializer,
-            } => [
-                base.walk(reader),
-                std::iter::once(first)
+            } => {
+                let found = std::iter::once(first)
                     .chain(more)
-                    .flat_map(|dimension| dimension.walk(reader))
-                    .collect(),
-                initializer.walk(reader),
-            ]
-            .concat(),
+                    .fold(base.walk(reader, found), |found, dimension| {
+                        dimension.walk(reader, found)
+                    });
+                initializer.walk(reader, found)
+            }
             Created::Sized {
                 base,
                 first,
                 more,
                 empty,
-            } => [
-                base.walk(reader),
-                std::iter::once(first)
+            } => {
+                let found = std::iter::once(first)
                     .chain(more)
-                    .flat_map(|sized| sized.walk(reader))
-                    .collect(),
+                    .fold(base.walk(reader, found), |found, sized| {
+                        sized.walk(reader, found)
+                    });
                 empty
                     .iter()
-                    .flat_map(|dimension| dimension.walk(reader))
-                    .collect(),
-            ]
-            .concat(),
-        };
-        self.arguments
-            .iter()
-            .flat_map(|arguments| arguments.walk(reader))
-            .chain(created)
-            .collect()
+                    .fold(found, |found, dimension| dimension.walk(reader, found))
+            }
+        }
     }
 }
 
 impl<A: Walk> Walk for Instance<A> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self.body.iter().fold(found, |found, body| {
+            reader.read(Construct::Anonymous(body), found)
+        });
+        let found = self
+            .annotations
+            .iter()
+            .fold(found, |found, annotation| annotation.walk(reader, found));
+        let found = self.class.walk(reader, found);
+        let found = self.call.walk(reader, found);
         self.body
             .iter()
-            .flat_map(|body| reader.read(Construct::Anonymous(body)))
-            .chain(
-                self.annotations
-                    .iter()
-                    .flat_map(|annotation| annotation.walk(reader)),
-            )
-            .chain(self.class.walk(reader))
-            .chain(self.call.walk(reader))
-            .chain(self.body.iter().flat_map(|body| body.walk(reader)))
-            .collect()
+            .fold(found, |found, body| body.walk(reader, found))
     }
 }
 
 impl Walk for Inner {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.arguments
-            .iter()
-            .flat_map(|arguments| arguments.walk(reader))
-            .chain(self.instance.walk(reader))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.instance.walk(
+            reader,
+            self.arguments
+                .iter()
+                .fold(found, |found, arguments| arguments.walk(reader, found)),
+        )
     }
 }
 
 impl Walk for Sized {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.annotations
-            .iter()
-            .flat_map(|annotation| annotation.walk(reader))
-            .chain(self.size.walk(reader))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.size.walk(
+            reader,
+            self.annotations
+                .iter()
+                .fold(found, |found, annotation| annotation.walk(reader, found)),
+        )
     }
 }
 
 impl Walk for AnnotatedReference {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         let (first, rest) = &self.annotations;
-        let qualifier = match &self.qualifier {
-            Qualifier::Names { name, .. } => reader.read(Construct::Name(name)),
-            Qualifier::Super(_) => Vec::new(),
-            Qualifier::QualifiedSuper { name, segments, .. } => reader
-                .read(Construct::Name(name))
-                .into_iter()
-                .chain(segments.iter().flat_map(|(_, segment)| match segment {
-                    Segment::Field(_) => Vec::new(),
-                    Segment::Typed(arguments, _) => arguments.walk(reader),
-                }))
-                .collect(),
-            Qualifier::Selected(selected) => selected.walk(reader),
-        };
-        std::iter::once(first)
+        let found = std::iter::once(first)
             .chain(rest)
-            .flat_map(|annotation| annotation.walk(reader))
-            .chain(qualifier)
-            .chain(self.reference.walk(reader))
-            .collect()
+            .fold(found, |found, annotation| annotation.walk(reader, found));
+        let found = match &self.qualifier {
+            Qualifier::Names { name, .. } => reader.read(Construct::Name(name), found),
+            Qualifier::Super(_) => found,
+            Qualifier::QualifiedSuper { name, segments, .. } => segments.iter().fold(
+                reader.read(Construct::Name(name), found),
+                |found, (_, segment)| match segment {
+                    Segment::Field(_) => found,
+                    Segment::Typed(arguments, _) => arguments.walk(reader, found),
+                },
+            ),
+            Qualifier::Selected(selected) => selected.walk(reader, found),
+        };
+        self.reference.walk(reader, found)
     }
 }
 
 impl Walk for Selected {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Selected::Lambda(lambda, rest) => [lambda.walk(reader), rest.walk(reader)].concat(),
+            Selected::Lambda(lambda, rest) => rest.walk(reader, lambda.walk(reader, found)),
             Selected::Named { name, read, rest } => {
-                let read = match read.as_ref() {
-                    Unreferenced::Typed { typed, .. } => typed.walk(reader),
-                    Unreferenced::ClassLiteral { .. } => Vec::new(),
-                    Unreferenced::Qualified(qualident) => qualident.walk(reader),
+                let found = reader.read(Construct::Name(name), found);
+                let found = match read.as_ref() {
+                    Unreferenced::Typed { typed, .. } => typed.walk(reader, found),
+                    Unreferenced::ClassLiteral { .. } => found,
+                    Unreferenced::Qualified(qualident) => qualident.walk(reader, found),
                 };
-                [reader.read(Construct::Name(name)), read, rest.walk(reader)].concat()
+                rest.walk(reader, found)
             }
             Selected::Referenced {
                 name,
                 reference,
                 rest,
                 ..
-            } => [
-                reader.read(Construct::Name(name)),
-                reference.walk(reader),
-                rest.walk(reader),
-            ]
-            .concat(),
-            Selected::Basic(basic) => basic.walk(reader),
-            Selected::Parenthesized(parenthesized, rest) => {
-                [parenthesized.expression.walk(reader), rest.walk(reader)].concat()
+            } => {
+                let found = reader.read(Construct::Name(name), found);
+                let found = reference.walk(reader, found);
+                rest.walk(reader, found)
             }
-            Selected::Headed(head, rest) => [head.walk(reader), rest.walk(reader)].concat(),
+            Selected::Basic(basic) => basic.walk(reader, found),
+            Selected::Parenthesized(parenthesized, rest) => {
+                rest.walk(reader, parenthesized.expression.walk(reader, found))
+            }
+            Selected::Headed(head, rest) => rest.walk(reader, head.walk(reader, found)),
         }
     }
 }
 
 impl Walk for AnnotatedName {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        reader
-            .read(Construct::Name(&self.name))
-            .into_iter()
-            .chain(
-                self.class
-                    .iter()
-                    .flat_map(|(_, (annotations, _))| annotations)
-                    .flat_map(|annotation| annotation.walk(reader)),
-            )
-            .chain(self.qualident.walk(reader))
-            .chain(self.rest.walk(reader))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::Name(&self.name), found);
+        let found = self
+            .class
+            .iter()
+            .flat_map(|(_, (annotations, _))| annotations)
+            .fold(found, |found, annotation| annotation.walk(reader, found));
+        let found = self.qualident.walk(reader, found);
+        self.rest.walk(reader, found)
     }
 }
 
 impl Walk for TypeOrVoid {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
             TypeOrVoid::Void { annotations, .. } => annotations
                 .iter()
-                .flat_map(|annotation| annotation.walk(reader))
-                .collect(),
-            TypeOrVoid::Type(ty) => ty.walk(reader),
+                .fold(found, |found, annotation| annotation.walk(reader, found)),
+            TypeOrVoid::Type(ty) => ty.walk(reader, found),
         }
     }
 }
 
 impl<A: Walk> Walk for Type<A> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.base
-            .walk(reader)
-            .into_iter()
-            .chain(
-                self.dimensions
-                    .iter()
-                    .flat_map(|dimension| dimension.walk(reader)),
-            )
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.dimensions
+            .iter()
+            .fold(self.base.walk(reader, found), |found, dimension| {
+                dimension.walk(reader, found)
+            })
     }
 }
 
 impl<A: Walk> Walk for Base<A> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        let kind = match &self.kind {
-            BaseKind::Primitive(_) => Vec::new(),
-            BaseKind::Class(class) => class.walk(reader),
-        };
-        self.annotations
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self
+            .annotations
             .iter()
-            .flat_map(|annotation| annotation.walk(reader))
-            .chain(kind)
-            .collect()
+            .fold(found, |found, annotation| annotation.walk(reader, found));
+        match &self.kind {
+            BaseKind::Primitive(_) => found,
+            BaseKind::Class(class) => class.walk(reader, found),
+        }
     }
 }
 
 impl<A: Walk> Walk for ClassType<A> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        reader
-            .read(Construct::Name(&self.name.lexeme))
-            .into_iter()
-            .chain(
-                self.arguments
-                    .iter()
-                    .flat_map(|arguments| arguments.walk(reader)),
-            )
-            .chain(self.members.iter().flat_map(|member| {
-                member
-                    .annotations
-                    .iter()
-                    .flat_map(|annotation| annotation.walk(reader))
-                    .chain(
-                        member
-                            .arguments
-                            .iter()
-                            .flat_map(|arguments| arguments.walk(reader)),
-                    )
-                    .collect::<Vec<R::Found>>()
-            }))
-            .collect()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = reader.read(Construct::Name(&self.name.lexeme), found);
+        let found = self
+            .arguments
+            .iter()
+            .fold(found, |found, arguments| arguments.walk(reader, found));
+        self.members.iter().fold(found, |found, member| {
+            let found = member
+                .annotations
+                .iter()
+                .fold(found, |found, annotation| annotation.walk(reader, found));
+            member
+                .arguments
+                .iter()
+                .fold(found, |found, arguments| arguments.walk(reader, found))
+        })
     }
 }
 
 impl<A: Walk> Walk for TypeArguments<A> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         std::iter::once(self.first.as_ref())
             .chain(self.rest.iter().map(|(_, argument)| argument))
-            .flat_map(|argument| argument.walk(reader))
-            .collect()
+            .fold(found, |found, argument| argument.walk(reader, found))
     }
 }
 
 impl<A: Walk> Walk for CreatorArguments<A> {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            CreatorArguments::Diamond { .. } => Vec::new(),
-            CreatorArguments::Arguments(arguments) => arguments.walk(reader),
+            CreatorArguments::Diamond { .. } => found,
+            CreatorArguments::Arguments(arguments) => arguments.walk(reader, found),
         }
     }
 }
 
 impl Walk for Argument {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Argument::Type(ty) => ty.walk(reader),
+            Argument::Type(ty) => ty.walk(reader, found),
             Argument::Wildcard {
                 annotations, bound, ..
-            } => annotations
-                .iter()
-                .flat_map(|annotation| annotation.walk(reader))
-                .chain(bound.iter().flat_map(|(_, ty)| ty.walk(reader)))
-                .collect(),
+            } => {
+                let found = annotations
+                    .iter()
+                    .fold(found, |found, annotation| annotation.walk(reader, found));
+                bound
+                    .iter()
+                    .fold(found, |found, (_, ty)| ty.walk(reader, found))
+            }
         }
     }
 }
 
 impl Walk for ArgumentType {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        [self.ty.walk(reader), self.rest.walk(reader)].concat()
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.rest.walk(reader, self.ty.walk(reader, found))
     }
 }
 
 impl Walk for TypeRest {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.selected
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self
+            .selected
             .iter()
-            .flat_map(|selected| selected.walk(reader))
-            .chain(
-                self.bracketed
-                    .iter()
-                    .flat_map(|bracketed| bracketed.walk(reader)),
-            )
-            .collect()
+            .fold(found, |found, selected| selected.walk(reader, found));
+        self.bracketed
+            .iter()
+            .fold(found, |found, bracketed| bracketed.walk(reader, found))
     }
 }
 
 impl Walk for TypeSelected {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
-        self.type_annotations
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        let found = self
+            .type_annotations
             .iter()
-            .flat_map(|annotation| annotation.walk(reader))
-            .chain(
-                self.arguments
-                    .iter()
-                    .flat_map(|arguments| arguments.walk(reader)),
-            )
-            .collect()
+            .fold(found, |found, annotation| annotation.walk(reader, found));
+        self.arguments
+            .iter()
+            .fold(found, |found, arguments| arguments.walk(reader, found))
     }
 }
 
 impl Walk for Bracketed {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         std::iter::once(&self.first)
             .chain(&self.dimensions)
-            .flat_map(|dimension| dimension.walk(reader))
-            .collect()
+            .fold(found, |found, dimension| dimension.walk(reader, found))
     }
 }
 
 impl Walk for Dimension {
-    fn walk<R: Reader>(&self, reader: &R) -> Vec<R::Found> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         self.annotations
             .iter()
-            .flat_map(|annotation| annotation.walk(reader))
-            .collect()
+            .fold(found, |found, annotation| annotation.walk(reader, found))
     }
 }
