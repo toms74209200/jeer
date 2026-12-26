@@ -38,6 +38,8 @@ pub struct Located {
     pub message: String,
 }
 
+const TAB_INC: usize = 8;
+
 impl Located {
     pub fn at(text: &str, rejection: Rejection) -> Located {
         match rejection.position {
@@ -47,13 +49,17 @@ impl Located {
             },
             Position::Offset(offset) => {
                 let before = &text[..offset.min(text.len())];
-                let line = before.matches('\n').count() + 1;
-                let column = before
-                    .rfind('\n')
-                    .map_or(before.chars().count(), |n| before[n + 1..].chars().count())
-                    + 1;
+                let breaks = before.matches(['\n', '\r']).count() - before.matches("\r\n").count();
+                let line_start = before.rfind(['\n', '\r']).map_or(0, |n| n + 1);
+                let column = before[line_start..].chars().fold(0, |column, c| match c {
+                    '\t' => column / TAB_INC * TAB_INC + TAB_INC,
+                    _ => column + c.len_utf16(),
+                });
                 Located {
-                    line_column: Some(LineColumn { line, column }),
+                    line_column: Some(LineColumn {
+                        line: breaks + 1,
+                        column: column + 1,
+                    }),
                     message: rejection.message,
                 }
             }
@@ -541,6 +547,30 @@ mod tests {
             ("ab\ncd", 4, (2, 2)),
             ("ab\ncd", 5, (2, 3)),
             ("ab\ncd", 9, (2, 3)),
+            ("\tab", 0, (1, 1)),
+            ("\tab", 1, (1, 9)),
+            ("\tab", 3, (1, 11)),
+            ("a\tb", 2, (1, 9)),
+            ("abcdefg\ti", 8, (1, 9)),
+            ("abcdefgh\tj", 9, (1, 17)),
+            ("\t\tb", 2, (1, 17)),
+            ("\ta\tb", 3, (1, 17)),
+            ("\t\na", 3, (2, 2)),
+            ("\u{3042}b", 3, (1, 2)),
+            ("\u{1f600}b", 4, (1, 3)),
+            ("\u{1f600}\tb", 5, (1, 9)),
+            ("abcdef\u{1f600}\tb", 11, (1, 17)),
+            ("a\rb", 1, (1, 2)),
+            ("a\rb", 2, (2, 1)),
+            ("a\rb", 3, (2, 2)),
+            ("a\r\nb", 2, (2, 1)),
+            ("a\r\nb", 3, (2, 1)),
+            ("a\r\nb", 4, (2, 2)),
+            ("a\r\rb", 3, (3, 1)),
+            ("a\n\rb", 3, (3, 1)),
+            ("a\n\nb", 3, (3, 1)),
+            ("a\u{c}b", 2, (1, 3)),
+            ("a\u{b}\u{85}\u{2028}b", 7, (1, 5)),
         ];
         for (text, offset, expected) in cases {
             let message = format!("{text:?} {offset}");
@@ -562,6 +592,95 @@ mod tests {
                     }),
                     message,
                 },
+            );
+        }
+    }
+
+    #[test]
+    fn when_format_with_a_rejection_after_a_tab_or_a_character_of_two_units_then_returns_its_column_as_javac_counts()
+     {
+        let cases = [
+            (
+                Profile::Gjf,
+                "class A {\n\tint 1;\n}",
+                (2, 12, "<identifier> expected"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n  \tint 1;\n}",
+                (2, 12, "<identifier> expected"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n       \tint 1;\n}",
+                (2, 12, "<identifier> expected"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n        \tint 1;\n}",
+                (2, 20, "<identifier> expected"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n\tvoid f() {\n\t\ta;\n\t}\n}",
+                (3, 17, "not a statement"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n\tvoid f() {\n\t\tint\tx y;\n\t}\n}",
+                (3, 26, "';' expected"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n\tvoid f() {\n\t\t(a) @A() .g();\n\t}\n}",
+                (3, 18, "expected token: '@'; generated . instead"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n\tString s = \"a;\n}",
+                (2, 20, "unclosed string literal"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n\t/* a",
+                (2, 9, "unclosed comment"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n  String s = \"\u{1f600}\" 1;\n}",
+                (2, 18, "';' expected"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n    /* \u{1f600} \t */ int 1;\n}",
+                (2, 24, "<identifier> expected"),
+            ),
+            (
+                Profile::Gjf,
+                "class A {\n  void f() {\n    /* \u{1f600} */ (a) @A() .g();\n  }\n}",
+                (3, 15, "expected token: '@'; generated . instead"),
+            ),
+            (
+                Profile::CstRoundtrip,
+                "class A {\r\tint 1;\r}",
+                (2, 12, "<identifier> expected"),
+            ),
+            (
+                Profile::CstRoundtrip,
+                "class A {\n  /* a\rb */ int 1;\n}",
+                (3, 9, "<identifier> expected"),
+            ),
+        ];
+        for (profile, source, (line, column, message)) in cases {
+            let formatted = profile.pipeline()(source);
+
+            assert_eq!(
+                formatted,
+                Err(Located {
+                    line_column: Some(LineColumn { line, column }),
+                    message: message.to_owned(),
+                }),
+                "{source:?}",
             );
         }
     }
