@@ -441,6 +441,7 @@ const CREATED_CLASS: CreatedClassGrammar = Map(
             Many(Map(
                 Seq(DOT, Seq(ANNOTATIONS, Seq(Name, Opt(SEGMENT_ARGUMENTS)))),
                 |(dot, (annotations, (name, arguments)))| Member {
+                    lost: Vec::new(),
                     dot,
                     annotations,
                     name,
@@ -675,7 +676,7 @@ fn tree_position(argument: &TypeOrVoid) -> usize {
             (BaseKind::Primitive(keyword), None) => annotated(&base.annotations, keyword.at),
             (BaseKind::Class(class), None) => match (class.members.last(), &class.arguments) {
                 (Some(member), _) => member.arguments.as_ref().map_or_else(
-                    || annotated(&member.annotations, member.dot.at),
+                    || annotated(&member.annotations, annotated(&member.lost, member.dot.at)),
                     |listed| listed.open.at,
                 ),
                 (None, Some(listed)) => listed.open.at,

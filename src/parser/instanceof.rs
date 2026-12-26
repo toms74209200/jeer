@@ -14,7 +14,8 @@ use super::recovered::{Recovering, Tail};
 use super::selectors::{REST, Rest};
 use super::types::{
     ANNOTATIONS, Annotated, BaseKind, BracketsOpt, Dimension, Ending, Refusing, Restriction,
-    TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, Unbracketed, Unrestricted,
+    TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed,
+    Unrestricted,
 };
 use super::{Diagnostic, ParseError};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -149,26 +150,20 @@ impl TypeRestGrammar {
                 }
             }
             Some(TokenKind::Punct(Punct::Dot)) => {
-                let (dot, named) = DOT.run(after).map_err(commit)?;
-                match kind(named) {
-                    Some(TokenKind::Punct(Punct::Lt)) => {
-                        Err(refused(Message::IllegalStartOfType, Rule::Current, named))
-                    }
-                    _ => {
-                        let ((type_annotations, (name, arguments)), rest) =
-                            Seq(ANNOTATIONS, Seq(Name, Opt(TYPE_ARGUMENTS)))
-                                .run(named)
-                                .map_err(commit)?;
-                        selected.push(Selected {
-                            annotations,
-                            dot,
-                            type_annotations,
-                            name,
-                            arguments,
-                        });
-                        self.gather(selected, rest)
-                    }
-                }
+                let ((dot, (_, (type_annotations, (name, arguments)))), rest) = Seq(
+                    DOT,
+                    Seq(UNTYPED, Seq(ANNOTATIONS, Seq(Name, Opt(TYPE_ARGUMENTS)))),
+                )
+                .run(after)
+                .map_err(commit)?;
+                selected.push(Selected {
+                    annotations,
+                    dot,
+                    type_annotations,
+                    name,
+                    arguments,
+                });
+                self.gather(selected, rest)
             }
             _ => Ok((
                 (

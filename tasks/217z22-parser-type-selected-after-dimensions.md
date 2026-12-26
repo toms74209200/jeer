@@ -1,0 +1,53 @@
+# Read a type selected after a primitive type or dimensions in a declaration
+
+Bounded contexts: `gjf` first, then `parser`. Slice the task before the first change.
+
+The oracle formats `class A { int.x y; }` and `class A { a[]<T> x; }`, while jeer rejects them.
+
+javac's rule (`JavacParser` of JDK 25): `parseType` reads every type with `term3` in the mode `TYPE`. After a primitive type or a name with dimensions, `bracketsSuffix` returns to it, and
+
+- `typeArgumentsOpt` takes type arguments after the dimensions of a name
+- `term3Rest` takes dots with names, type arguments and dimensions. It is `TypeRestGrammar` in `src/parser/instanceof.rs`
+
+A type with type arguments ends with its dimensions, so `class A { a<b>[].c x; }` stays rejected.
+
+jeer reads such a type (`ArgumentType`, a type with its `TypeRest`) in a parameter, a record component, a cast, a pattern and a type argument, but without type arguments after dimensions. A target of `instanceof` has both (`TestedType`). The other places hold a `Type` or a `TypeOrVoid`: `Field`, `Returns`, `LocalVariable`, `Superclass`, `Clause`, `Bound` and `Catch`. There `Unselected` in `src/parser/types.rs` reads the names after the dot only for their errors, then refuses the type at the dot.
+
+`gjf` reads those fields as a `Type` or a `TypeOrVoid` (`typed_type`, `typed_type_or_void` and `typed_clause` in `src/gjf/visitor/`, and `src/gjf/walk.rs`). It prints an `ArgumentType` already. A first slice can make its readers take either, so that the parser can widen the fields one by one.
+
+Measured at master eb1310bcb with the profile gjf. The oracle formats every source of the tables.
+
+A dot after a primitive type or after dimensions:
+
+| source | jeer |
+| --- | --- |
+| `class A { int.x y; }` | 1:14: <identifier> expected |
+| `class A { B[].c y; }` | 1:14: <identifier> expected |
+| `class A { B[].@X c y; }` | 1:14: <identifier> expected |
+| `class A { int.x<D>[] f() { } }` | 1:14: <identifier> expected |
+| `class A extends int.x { }` | 1:20: '{' expected |
+| `class A implements B[].c { }` | 1:23: '{' expected |
+| `class A<T extends B[].c> { }` | 1:22: > expected |
+| `class A { void f() { final int.x y; } }` | 1:31: <identifier> expected |
+| `class A { void f() { try (final int.x y = z) { } } }` | 1:36: <identifier> expected |
+| `class A { void f() { for (final int.x y : z) { } } }` | 1:36: <identifier> expected |
+| `class A { void f() { try { } catch (int.x y) { } } }` | 1:40: <identifier> expected |
+| `int.x f() { }` | 1:1: class, interface, annotation type, enum, record, method or field expected |
+
+Type arguments after dimensions:
+
+| source | jeer |
+| --- | --- |
+| `class A { a[]<T> x; }` | 1:14: <identifier> expected |
+| `class A { a[]<T>.b[] x; }` | 1:14: <identifier> expected |
+| `class A { void f() { B[]<D> y; } }` | 1:23: not a statement |
+| `class A { void f(B[]<D> y) { } }` | 1:21: <identifier> expected |
+| `class A { B f = (B[]<D>) x; }` | 1:21: ')' expected |
+| `class A { boolean f = x instanceof D(B[]<D> y); }` | 1:41: <identifier> expected |
+| `class A { B<C[]<D>> y; }` | 1:16: > or ',' expected |
+| `record A(B[]<D> y) { }` | 1:13: <identifier> expected |
+
+## Done when
+- Every row has an oracle fixture and passes
+- An error after such a type is reported at javac's line and column, such as 1:18 for `class A { int.x y z; }`
+- The dev corpus still matches every file, and every fixture passes

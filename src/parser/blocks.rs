@@ -319,9 +319,13 @@ fn type_position(ty: &Type) -> usize {
                 ..
             }) => arguments.open.at,
             Some(Member {
-                annotations, dot, ..
+                lost,
+                annotations,
+                dot,
+                ..
             }) => annotations
                 .first()
+                .or(lost.first())
                 .map_or(dot.at, |annotation| annotation.at.at),
             None => {
                 class
