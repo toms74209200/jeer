@@ -1768,15 +1768,15 @@ mod tests {
 
     #[test]
     fn when_unselected_with_a_dot_after_a_type_then_returns_the_type_before_it_or_javac_s_error() {
-        let named: fn(&mut Parser) -> Result<super::Type, ParseError> =
-            |parser| parser.read(super::Unselected(super::IDENT_OR_UNDERSCORE));
-        let unnamed: fn(&mut Parser) -> Result<super::Type, ParseError> =
-            |parser| parser.read(super::Unselected(super::Here));
-        let field: fn(&mut Parser) -> Result<super::Type, ParseError> = |parser| {
+        type Read = fn(&mut Parser) -> Result<(), ParseError>;
+        let named: Read = |parser| {
             parser
-                .read(super::UNRESTRICTED_TYPE)
-                .map(|super::Unrestricted(ty)| ty)
+                .read(super::Unselected(super::IDENT_OR_UNDERSCORE))
+                .map(|_| ())
         };
+        let unnamed: Read = |parser| parser.read(super::Unselected(super::Here)).map(|_| ());
+        let field: Read = |parser| parser.read(super::UNRESTRICTED_TYPE).map(|_| ());
+        let local: Read = |parser| parser.read(super::INFERRED_TYPE_OR_VOID).map(|_| ());
         let cases = [
             ("a.b x", named, Ok("x")),
             ("a.b 1", named, Ok("1")),
@@ -1784,6 +1784,8 @@ mod tests {
             ("int.b _", named, Ok(".")),
             ("int.b 1", named, Err((5, "<identifier> expected"))),
             ("int.b _", field, Err((6, "underscore not allowed here"))),
+            ("int.b _", local, Ok(".")),
+            ("int.b 1", local, Err((5, "<identifier> expected"))),
             ("a[].b @A x", named, Err((6, "illegal start of type"))),
             ("a[].b 1", unnamed, Ok(".")),
             ("a[]. 1", unnamed, Err((4, "<identifier> expected"))),
@@ -1905,7 +1907,7 @@ mod tests {
                 )))
             })
         };
-        let cases: [Case; 30] = [
+        let cases: [Case; 32] = [
             ("int", ty, Ok(("(PrimitiveType)", "int"))),
             (
                 "@A int",
@@ -1945,6 +1947,15 @@ mod tests {
                 thrown,
                 Ok(("(ClassType (Annotation (QualifiedName)))", "@A e")),
             ),
+            (
+                "@A e. @B f.g",
+                thrown,
+                Ok((
+                    "(ClassType (Annotation (QualifiedName)) (Annotation (QualifiedName)))",
+                    "@A e. @B f.g",
+                )),
+            ),
+            ("e<f>.g", thrown, Ok(("(ClassType)", "e"))),
             (
                 "@A int[]",
                 base,
