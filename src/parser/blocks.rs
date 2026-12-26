@@ -986,7 +986,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_block_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 56] = [
+        let cases: [Case; 58] = [
             (
                 "{ int x; }",
                 Ok("(Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))"),
@@ -1148,6 +1148,8 @@ mod tests {
             ),
             ("{ (a) @A [0]; }", Err((6, "not a statement"))),
             ("{ a[0] @A @B [1]; }", Err((7, "not a statement"))),
+            ("{ a.g() @A [0]; }", Err((8, "not a statement"))),
+            ("{ a.g() @A() .b; }", Err((8, "not a statement"))),
             ("{ (a) @A() .b; }", Err((6, "not a statement"))),
             ("{ (a) @A(1) @B() .b; }", Err((6, "not a statement"))),
             ("{ a.b() @A ::c; }", Err((2, "not a statement"))),
@@ -1205,7 +1207,7 @@ mod tests {
 
     #[test]
     fn when_block_with_a_for_loop_or_a_try_resource_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 57] = [
+        let cases: [Case; 58] = [
             (
                 "{ for (int i = 0; i < 1; i++) {} }",
                 Ok(
@@ -1285,6 +1287,10 @@ mod tests {
             (
                 "{ for (; ; <T>this()::m) {} }",
                 Err((11, "not a statement")),
+            ),
+            (
+                "{ for (; ; @A a.b().c().d()::e) {} }",
+                Err((14, "not a statement")),
             ),
             ("{ for (; ; (@A B::m)) {} }", Err((11, "not a statement"))),
             ("{ for (a, b; ;) {} }", Err((7, "not a statement"))),
