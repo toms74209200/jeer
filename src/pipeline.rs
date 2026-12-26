@@ -597,7 +597,7 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_a_rejection_after_a_tab_or_a_character_of_two_units_then_returns_its_column_as_javac_counts()
+    fn when_format_with_a_rejection_after_a_tab_a_surrogate_pair_or_a_lone_cr_then_returns_its_line_and_column()
      {
         let cases = [
             (
