@@ -337,9 +337,34 @@ fn type_position(ty: &Type) -> usize {
 fn term_position(tree: &Tree, start: usize) -> usize {
     match tree {
         Tree {
-            kind: NodeKind::MethodReference | NodeKind::Lambda,
+            kind: NodeKind::Lambda,
             ..
         } => start,
+        reference @ Tree {
+            kind: NodeKind::MethodReference,
+            ..
+        } => {
+            let unannotated: fn(&Tree) -> Option<&Piece> = |tree| {
+                tree.children.iter().find(|piece| {
+                    !matches!(
+                        piece,
+                        Piece::Tree(Tree {
+                            kind: NodeKind::Annotation,
+                            ..
+                        })
+                    )
+                })
+            };
+            std::iter::successors(unannotated(reference), |piece| match piece {
+                Piece::Tree(tree) => unannotated(tree),
+                Piece::Token(_) => None,
+            })
+            .find_map(|piece| match piece {
+                Piece::Token(lexeme) => Some(lexeme.at),
+                Piece::Tree(_) => None,
+            })
+            .unwrap_or(start)
+        }
         tree => tree_position(tree, start),
     }
 }
@@ -376,6 +401,30 @@ fn tree_position(tree: &Tree, start: usize) -> usize {
             })
             .last()
             .unwrap_or(start),
+        Tree {
+            kind: NodeKind::NewClass,
+            children,
+        } => children
+            .iter()
+            .find_map(|piece| match piece {
+                Piece::Token(new) if new.token.kind == TokenKind::Keyword(Keyword::New) => {
+                    Some(new.at)
+                }
+                Piece::Token(_) | Piece::Tree(_) => None,
+            })
+            .unwrap_or(start),
+        Tree {
+            kind: NodeKind::ArrayAccess | NodeKind::FieldAccess,
+            children,
+        } => std::iter::successors(children.first(), |piece| match piece {
+            Piece::Tree(tree) => tree.children.last(),
+            Piece::Token(_) => None,
+        })
+        .find_map(|piece| match piece {
+            Piece::Token(last) => Some(last.at + 1),
+            Piece::Tree(_) => None,
+        })
+        .unwrap_or(start),
         Tree { children, .. } => children
             .iter()
             .find_map(|piece| match piece {
@@ -937,7 +986,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_block_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 49] = [
+        let cases: [Case; 58] = [
             (
                 "{ int x; }",
                 Ok("(Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))"),
@@ -1097,6 +1146,18 @@ mod tests {
                     "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (Literal)) (ExpressionStmt (MethodCall (Name) (Arguments)))))))",
                 ),
             ),
+            ("{ (a) @A [0]; }", Err((6, "not a statement"))),
+            ("{ a[0] @A @B [1]; }", Err((7, "not a statement"))),
+            ("{ a.g() @A [0]; }", Err((8, "not a statement"))),
+            ("{ a.g() @A() .b; }", Err((8, "not a statement"))),
+            ("{ (a) @A() .b; }", Err((6, "not a statement"))),
+            ("{ (a) @A(1) @B() .b; }", Err((6, "not a statement"))),
+            ("{ a.b() @A ::c; }", Err((2, "not a statement"))),
+            ("{ (a) @A [0].b; }", Err((12, "not a statement"))),
+            (
+                "{ switch (x) { case 1 -> (a) @A [0]; } }",
+                Err((29, "not a statement")),
+            ),
             ("{ int.class; }", Err((5, "not a statement"))),
             ("{ a[].class; }", Err((5, "not a statement"))),
             ("{ a<b>[]::c; }", Err((2, "not a statement"))),
@@ -1146,7 +1207,7 @@ mod tests {
 
     #[test]
     fn when_block_with_a_for_loop_or_a_try_resource_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 39] = [
+        let cases: [Case; 58] = [
             (
                 "{ for (int i = 0; i < 1; i++) {} }",
                 Ok(
@@ -1208,6 +1269,30 @@ mod tests {
             ("{ for (a<b>; ;) {} }", Err((8, "not a statement"))),
             ("{ for (a + 1; ;) {} }", Err((9, "not a statement"))),
             ("{ for (; ; a + 1) {} }", Err((13, "not a statement"))),
+            ("{ for ((a) @A [0]; ;) {} }", Err((11, "not a statement"))),
+            ("{ for (; ; (a) @A() .b) {} }", Err((15, "not a statement"))),
+            ("{ for (; ; @A B::m) {} }", Err((14, "not a statement"))),
+            (
+                "{ for (; ; @A @B(1) p.B::m) {} }",
+                Err((20, "not a statement")),
+            ),
+            (
+                "{ for (; ; @A B<T>[]::new) {} }",
+                Err((14, "not a statement")),
+            ),
+            (
+                "{ for (; ; @A <T>this()::m) {} }",
+                Err((14, "not a statement")),
+            ),
+            (
+                "{ for (; ; <T>this()::m) {} }",
+                Err((11, "not a statement")),
+            ),
+            (
+                "{ for (; ; @A a.b().c().d()::e) {} }",
+                Err((14, "not a statement")),
+            ),
+            ("{ for (; ; (@A B::m)) {} }", Err((11, "not a statement"))),
             ("{ for (a, b; ;) {} }", Err((7, "not a statement"))),
             ("{ for (int x = 1 : a) {} }", Err((16, "';' expected"))),
             (
@@ -1328,6 +1413,52 @@ mod tests {
                     "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
                 )),
             ),
+            (
+                "{ try (new B()) {} }",
+                Err((
+                    7,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try (a.new B()) {} }",
+                Err((
+                    9,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try ((a) . new B()) {} }",
+                Err((
+                    13,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try ((a) @A() .new B()) {} }",
+                Err((
+                    17,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try ((a) @A [0]) {} }",
+                Err((
+                    11,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            (
+                "{ try ((a) @A() .b()) {} }",
+                Err((
+                    18,
+                    "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+                )),
+            ),
+            ("{ try (B a) {} }", Err((10, "= expected"))),
+            ("{ try (B a c = b) {} }", Err((11, "= expected"))),
+            ("{ try ( var _ ) {} }", Err((14, "= expected"))),
+            ("{ try (B a[] : b) {} }", Err((13, "= expected"))),
             ("{ try (a : b) {} }", Err((8, "')' expected"))),
             (
                 "{ try (var[] a = b) {} }",

@@ -10892,6 +10892,54 @@ import a.B;"#,
                     "../tests/fixtures/gjf/reject-varargs-receiver-parameter/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-update-annotated-reference-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-for-update-annotated-reference-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-access-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-array-access-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-inner-creation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-inner-creation-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-missing-assignment-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-resource-missing-assignment-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-access-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-array-access-annotation-after-newline/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-field-annotation-after-newline/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-statement-field-annotation-after-newline/expected.error"
+                ),
+            ),
         ];
         for (source, error) in cases {
             let reported = parse(source).map_err(|e| {

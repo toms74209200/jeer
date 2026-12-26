@@ -971,7 +971,18 @@ pub(super) fn enhanced(variable_type: VariableType, input: Input<'_>) -> Ran<'_,
 
 pub(super) fn resource(variable_type: VariableType, input: Input<'_>) -> Ran<'_, Declarator> {
     let (named, after) = Named.run(input)?;
-    let ((assign, value), rest) = Seq(Is(Accept::Assign), Expression).run(after)?;
+    let ((assign, value), rest) = Seq(
+        Alt(
+            Is(Accept::Assign),
+            Fail(
+                Message::Expected(Accept::Assign),
+                Rule::Current,
+                PhantomData,
+            ),
+        ),
+        Expression,
+    )
+    .run(after)?;
     let declarator = Declarator {
         initializer: Some((assign, Initializer::Expression(Box::new(value)))),
         ..named
