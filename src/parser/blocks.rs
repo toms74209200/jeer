@@ -14,8 +14,8 @@ use super::switch::{Yielding, yielding};
 use super::syntax::NodeKind;
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
 use super::types::{
-    ANNOTATIONS, Arguments, Base, BaseKind, BracketsOpt, ClassType, DIMENSIONS, Member, PRIMITIVE,
-    Refusing, TYPE, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid,
+    ANNOTATIONS, Arguments, Base, BaseKind, BracketsOpt, ClassType, DIMENSIONS,
+    INFERRED_TYPE_OR_VOID, Member, PRIMITIVE, Refusing, TYPE, Type, TypeArguments, TypeOrVoid,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
@@ -534,7 +534,7 @@ impl Grammar for LocalStatement {
                 match start.run(after) {
                     Ok(_) => class(input),
                     Err(_) => {
-                        let (ty, rest) = TYPE_OR_VOID.run(after)?;
+                        let (ty, rest) = INFERRED_TYPE_OR_VOID.run(after)?;
                         variable(Modifiers::Read(modifiers), ty, rest)
                     }
                 }
@@ -629,7 +629,8 @@ impl Grammar for ForInitGrammar {
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Punct(Punct::Semicolon)) => Ok((ForStart::Init(ForInit::Empty), input)),
             Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
-                let ((modifiers, ty), rest) = Seq(ModifiersGrammar, TYPE_OR_VOID).run(input)?;
+                let ((modifiers, ty), rest) =
+                    Seq(ModifiersGrammar, INFERRED_TYPE_OR_VOID).run(input)?;
                 each(Modifiers::Read(modifiers), ty, rest)
             }
             _ => match Classify.run(input)?.0 {
@@ -718,7 +719,8 @@ impl Grammar for ResourceGrammar {
         };
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
-                let ((modifiers, ty), rest) = Seq(ModifiersGrammar, TYPE_OR_VOID).run(input)?;
+                let ((modifiers, ty), rest) =
+                    Seq(ModifiersGrammar, INFERRED_TYPE_OR_VOID).run(input)?;
                 resource_variable(Modifiers::Read(modifiers), ty, rest)
             }
             _ => match Classify.run(input)?.0 {
@@ -935,7 +937,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_block_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 45] = [
+        let cases: [Case; 46] = [
             (
                 "{ int x; }",
                 Ok("(Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator)))"),
@@ -959,6 +961,10 @@ mod tests {
             (
                 "{ var x = 1, y; }",
                 Err((2, "'var' is not allowed in a compound declaration")),
+            ),
+            (
+                "{ final sealed[] a = b; }",
+                Err((14, "'sealed' is not allowed here")),
             ),
             (
                 "{ final int x = 1; }",
@@ -1125,7 +1131,7 @@ mod tests {
 
     #[test]
     fn when_block_with_a_for_loop_or_a_try_resource_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 33] = [
+        let cases: [Case; 36] = [
             (
                 "{ for (int i = 0; i < 1; i++) {} }",
                 Ok(
@@ -1201,6 +1207,18 @@ mod tests {
             (
                 "{ for (var[] x : a) {} }",
                 Err((7, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "{ for (final permits _; ; ) {} }",
+                Err((13, "'permits' is not allowed here")),
+            ),
+            (
+                "{ try (final record[] a = b) {} }",
+                Err((19, "'record' is not allowed here")),
+            ),
+            (
+                "{ try (final var[] a = b) {} }",
+                Err((13, "'var' is not allowed as an element type of an array")),
             ),
             (
                 "{ try (A a = b) {} }",

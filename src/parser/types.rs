@@ -320,14 +320,14 @@ impl Type {
     pub(super) fn named(&self) -> Option<TypeName> {
         match &self.base {
             Base {
-                annotations,
                 kind:
                     BaseKind::Class(ClassType {
                         name,
                         arguments: None,
                         members,
                     }),
-            } if annotations.is_empty() && members.is_empty() => Some(*name),
+                ..
+            } if members.is_empty() => Some(*name),
             Base { .. } => None,
         }
     }
@@ -1064,33 +1064,32 @@ pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
     TypeOrVoid,
 > = Check(TYPE_OR_VOID, UNRESTRICTED);
 
+pub(super) type InferredGrammar<G, T> = Check<G, fn(T) -> Result<T, Failure>>;
+
+pub(super) const INFERRED_TYPE_OR_VOID: InferredGrammar<
+    TypeOrVoidGrammar<TypeGrammar>,
+    TypeOrVoid,
+> = Check(TYPE_OR_VOID, |ty| match ty.restriction() {
+    Restriction::Unrestricted | Restriction::Var(..) => Ok(ty),
+    Restriction::Restricted(failure) => Err(failure),
+});
+
 pub(super) type ParsedTypeGrammar = Map<
-    Seq<AnnotationsGrammar, UnrestrictedGrammar<TypeOrVoidGrammar<TypeGrammar>, TypeOrVoid>>,
-    fn((Vec<Annotation>, Unrestricted<TypeOrVoid>)) -> TypeOrVoid,
+    UnrestrictedGrammar<TypeOrVoidGrammar<TypeGrammar>, TypeOrVoid>,
+    fn(Unrestricted<TypeOrVoid>) -> TypeOrVoid,
 >;
 
-pub(super) const PARSED_TYPE: ParsedTypeGrammar = Map(
-    Seq(ANNOTATIONS, UNRESTRICTED_TYPE_OR_VOID),
-    |(annotations, Unrestricted(ty))| ANNOTATED((annotations, ty)),
-);
+pub(super) const PARSED_TYPE: ParsedTypeGrammar =
+    Map(UNRESTRICTED_TYPE_OR_VOID, |Unrestricted(ty)| ty);
 
 pub(super) type ParsedArgumentGrammar = Map<
-    Seq<
-        AnnotationsGrammar,
-        UnrestrictedGrammar<Finished<TypeOrVoidGrammar<TypeGrammar>>, Selection, ArgumentType>,
-    >,
-    fn((Vec<Annotation>, Unrestricted<ArgumentType>)) -> ArgumentType,
+    UnrestrictedGrammar<Finished<TypeOrVoidGrammar<TypeGrammar>>, Selection, ArgumentType>,
+    fn(Unrestricted<ArgumentType>) -> ArgumentType,
 >;
 
 const PARSED_ARGUMENT: ParsedArgumentGrammar = Map(
-    Seq(
-        ANNOTATIONS,
-        Check(Finished(TYPE_OR_VOID), UNRESTRICTED_SELECTION),
-    ),
-    |(annotations, Unrestricted(ArgumentType { ty, rest }))| ArgumentType {
-        ty: ANNOTATED((annotations, ty)),
-        rest,
-    },
+    Check(Finished(TYPE_OR_VOID), UNRESTRICTED_SELECTION),
+    |Unrestricted(argument)| argument,
 );
 
 impl From<Unrestricted<Type>> for Construct {
@@ -1570,7 +1569,7 @@ mod tests {
             ("permits[]", "restricted"),
             ("a.var", "unrestricted"),
             ("var<a>", "unrestricted"),
-            ("@A var", "unrestricted"),
+            ("@A var", "var unarrayed"),
             ("int", "unrestricted"),
         ];
         for (source, expected) in cases {

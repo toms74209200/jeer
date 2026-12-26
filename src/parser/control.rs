@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn when_block_with_each_kind_of_control_statement_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 44] = [
+        let cases: [Case; 47] = [
             (
                 "{ if (a) b(); else c(); }",
                 Ok(
@@ -695,6 +695,18 @@ mod tests {
             ),
             ("{ try {} catch (E b.C[]) {} }", Err((21, "')' expected"))),
             ("{ try {} catch (E _.b) {} }", Err((19, "')' expected"))),
+            (
+                "{ try {} catch (@A var b) {} }",
+                Err((19, "'var' is not allowed here")),
+            ),
+            (
+                "{ try {} catch (A | @B var c) {} }",
+                Err((23, "'var' is not allowed here")),
+            ),
+            (
+                "{ try {} catch (A | @B yield[] c) {} }",
+                Err((28, "'yield' is not allowed here")),
+            ),
             (
                 "{ try {} catch (E assert) {} }",
                 Err((

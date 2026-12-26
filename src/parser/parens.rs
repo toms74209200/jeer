@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_a_cast_or_parentheses_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 38] = [
+        let cases: [Case; 40] = [
             ("(int) -a", Ok("(Cast (PrimitiveType) (Unary (Name)))")),
             ("(A & B) x", Ok("(Cast (ClassType) (ClassType) (Name))")),
             (
@@ -513,6 +513,8 @@ mod tests {
             ("(record) x", Err((1, "'record' is not allowed here"))),
             ("(yield) x", Err((1, "'yield' is not allowed here"))),
             ("(A & var) x", Err((5, "'var' is not allowed here"))),
+            ("(@A yield) x", Err((4, "'yield' is not allowed here"))),
+            ("(A & @B var[]) x", Err((11, "'var' is not allowed here"))),
             ("(A &) x", Err((4, "illegal start of type"))),
             ("(int) ", Err((6, "reached end of file while parsing"))),
             ("(a).+b", Err((4, "<identifier> expected"))),
