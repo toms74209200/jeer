@@ -448,7 +448,7 @@ pub(super) const ANNOTATIONS: AnnotationsGrammar =
     }));
 
 pub(crate) struct Unbracketed {
-    pub(super) first: Annotation,
+    pub(super) first: Box<Annotation>,
     pub(super) rest: Vec<Annotation>,
 }
 
@@ -456,7 +456,7 @@ impl Unbracketed {
     pub(super) fn read(annotations: Vec<Annotation>) -> Option<Unbracketed> {
         let mut annotations = annotations.into_iter();
         annotations.next().map(|first| Unbracketed {
-            first,
+            first: Box::new(first),
             rest: annotations.collect(),
         })
     }
@@ -951,25 +951,27 @@ impl Grammar for TypeTerm {
     type Output = (Type, Option<Unbracketed>);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Type, Option<Unbracketed>)> {
-        let (base, rest) = TYPE_BASE.run(input)?;
-        self.gather(base, rest)
+        let ((base, bracketed), rest) = Seq(TYPE_BASE, BracketsOpt).run(input)?;
+        match bracketed {
+            (dimensions, None) => Ok(((Type { base, dimensions }, None), rest)),
+            (dimensions, Some(unbracketed)) => {
+                self.select(Type { base, dimensions }, unbracketed, rest)
+            }
+        }
     }
 }
 
 impl TypeTerm {
-    fn gather<'a>(
+    fn select<'a>(
         &self,
-        base: Base<TypeArguments>,
+        ty: Type,
+        unbracketed: Unbracketed,
         input: Input<'a>,
     ) -> Ran<'a, (Type, Option<Unbracketed>)> {
-        let ((dimensions, unbracketed), after) = BracketsOpt.run(input)?;
-        let Some(Unbracketed { first, rest }) = unbracketed else {
-            return Ok(((Type { base, dimensions }, None), after));
-        };
         match (
-            base,
-            dimensions.is_empty(),
-            after.current().map(|lexeme| lexeme.token.kind),
+            ty.base,
+            ty.dimensions.is_empty(),
+            input.current().map(|lexeme| lexeme.token.kind),
         ) {
             (
                 Base {
@@ -979,23 +981,36 @@ impl TypeTerm {
                 true,
                 Some(TokenKind::Punct(Punct::Dot)),
             ) if let Some(_) = class.applied() => {
-                let ((member, more), after) = Seq(MEMBER, Many(MEMBER)).run(after)?;
+                let (((member, more), (dimensions, unbracketed_next)), after) =
+                    Seq(Seq(MEMBER, Many(MEMBER)), BracketsOpt).run(input)?;
                 class.members.push(Member {
-                    lost: std::iter::once(first).chain(rest).collect(),
+                    lost: std::iter::once(*unbracketed.first)
+                        .chain(unbracketed.rest)
+                        .collect(),
                     ..member
                 });
                 class.members.extend(more);
-                self.gather(
-                    Base {
+                let ty = Type {
+                    base: Base {
                         annotations,
                         kind: BaseKind::Class(class),
                     },
-                    after,
-                )
+                    dimensions,
+                };
+                match unbracketed_next {
+                    None => Ok(((ty, None), after)),
+                    Some(next) => self.select(ty, next, after),
+                }
             }
             (base, _, _) => Ok((
-                (Type { base, dimensions }, Some(Unbracketed { first, rest })),
-                after,
+                (
+                    Type {
+                        base,
+                        dimensions: ty.dimensions,
+                    },
+                    Some(unbracketed),
+                ),
+                input,
             )),
         }
     }
@@ -1005,31 +1020,39 @@ pub(super) type TypeGrammar = Refusing<TypeTerm>;
 
 pub(super) const TYPE: TypeGrammar = Refusing(TypeTerm, Message::IllegalStartOfType);
 
+fn selected<'a>(
+    kind: &BaseKind<TypeArguments>,
+    input: Input<'a>,
+) -> Result<Option<Input<'a>>, Failure> {
+    match (kind, input.current().map(|lexeme| lexeme.token.kind)) {
+        (BaseKind::Class(class), Some(TokenKind::Punct(Punct::Dot)))
+            if let Some(_) = class.applied() =>
+        {
+            Ok(None)
+        }
+        (_, Some(TokenKind::Punct(Punct::Dot))) => {
+            let (_, after) = Refusing(TypeRestGrammar, Message::IllegalStartOfType).run(input)?;
+            Ok(Some(after))
+        }
+        (_, _) => Ok(None),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Unselected<N>(pub(super) N);
 
-impl<N: Grammar<Failure = Failure> + Copy> Grammar for Unselected<N> {
+impl<N: Grammar<Failure = Failure>> Grammar for Unselected<N> {
     type Output = Type;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Type> {
-        let (ty, rest) = TYPE.run(input)?;
-        match (
-            &ty.base.kind,
-            rest.current().map(|lexeme| lexeme.token.kind),
-        ) {
-            (BaseKind::Class(class), Some(TokenKind::Punct(Punct::Dot)))
-                if let Some(_) = class.applied() =>
-            {
-                Ok((ty, rest))
-            }
-            (_, Some(TokenKind::Punct(Punct::Dot))) => Seq(
-                Refusing(TypeRestGrammar, Message::IllegalStartOfType),
-                self.0,
-            )
-            .run(rest)
-            .and(Ok((ty, rest))),
-            (_, _) => Ok((ty, rest)),
+        let read = TYPE.run(input);
+        if let Ok((ty, rest)) = &read
+            && let Some(after) = selected(&ty.base.kind, *rest)?
+        {
+            self.0.run(after)?;
         }
+        read
     }
 }
 
@@ -1345,7 +1368,7 @@ mod tests {
                         unbracketed
                             .into_iter()
                             .flat_map(|unbracketed| {
-                                std::iter::once(unbracketed.first).chain(unbracketed.rest)
+                                std::iter::once(*unbracketed.first).chain(unbracketed.rest)
                             })
                             .map(|annotation| annotation.at.token.start)
                             .collect::<Vec<_>>(),
@@ -1454,7 +1477,7 @@ mod tests {
 
             let pushed = unbracketed
                 .into_iter()
-                .flat_map(|unbracketed| std::iter::once(unbracketed.first).chain(unbracketed.rest))
+                .flat_map(|unbracketed| std::iter::once(*unbracketed.first).chain(unbracketed.rest))
                 .map(|annotation| annotation.at.token.start)
                 .collect::<Vec<_>>();
             let (kind, selected) = match &selection {
@@ -1731,7 +1754,7 @@ mod tests {
             };
             let pushed = unbracketed
                 .into_iter()
-                .flat_map(|unbracketed| std::iter::once(unbracketed.first).chain(unbracketed.rest))
+                .flat_map(|unbracketed| std::iter::once(*unbracketed.first).chain(unbracketed.rest))
                 .collect();
             let read = (
                 lost,

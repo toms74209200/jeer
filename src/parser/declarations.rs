@@ -867,7 +867,7 @@ pub(super) fn varargs<'a>(
             let (ellipsis, rest) = Any.run(after)?;
             let annotations = unbracketed
                 .into_iter()
-                .flat_map(|Unbracketed { first, rest }| std::iter::once(first).chain(rest))
+                .flat_map(|Unbracketed { first, rest }| std::iter::once(*first).chain(rest))
                 .collect();
             Ok((
                 Some((VarargsAnnotations::Written(annotations), ellipsis)),
