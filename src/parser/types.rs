@@ -664,21 +664,6 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
                     Refusing(TypeRestGrammar, Message::IllegalStartOfType).run(rest)?;
                 Ok((Selection::Selects(ty, selected), after))
             }
-            (
-                ending @ (Ending::Void(_) | Ending::Closed { .. }),
-                Some(TokenKind::Punct(Punct::Dot)),
-            ) => Cut(Seq(DOT, Seq(ANNOTATIONS, Name)))
-                .run(rest)
-                .and(Ok((Selection::Plain(ending.into()), rest))),
-            (_, Some(TokenKind::Punct(Punct::LBracket))) => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::Expected(Accept::RightBracket),
-                    rule: Rule::PreviousEnd,
-                    at: rest.pos + 1,
-                    severed: None,
-                }),
-                committed: true,
-            }),
             (ending, Some(_) | None) => Ok((Selection::Plain(ending.into()), rest)),
         }
     }
@@ -1606,6 +1591,18 @@ mod tests {
             (
                 "class A { void f() throws B.this { } }",
                 (28, crate::parser::RECEIVER_THIS),
+            ),
+            ("class A { B<void.> x; }", (16, "> or ',' expected")),
+            ("class A { B<void.this> x; }", (16, "> or ',' expected")),
+            ("class A { B<a<b>[].> x; }", (18, "> or ',' expected")),
+            (
+                "class A { B<? extends a<b>[].class> x; }",
+                (28, "> or ',' expected"),
+            ),
+            ("class A { B<void[]> x; }", (16, "> or ',' expected")),
+            (
+                "class A { void f() { x.<void.>g(); } }",
+                (28, "> or ',' expected"),
             ),
             (
                 "class A { void f() { try { } catch (B. | C x) { } } }",
