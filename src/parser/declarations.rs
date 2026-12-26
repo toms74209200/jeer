@@ -375,25 +375,17 @@ fn initializer(context: TypeContext, leading: Leading, input: Input<'_>) -> Ran<
         (
             TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
             Leading::Static(keyword),
-        ) => {
-            let (block, rest) = BlockGrammar.run(input)?;
-            Ok((
-                Member::Initializer {
-                    static_: Some(keyword),
-                    block,
-                },
-                rest,
-            ))
-        }
+        ) => Map(BlockGrammar, |block| Member::Initializer {
+            static_: Some(keyword),
+            block,
+        })
+        .run(input),
         (TypeContext::Class(_) | TypeContext::TopLevel, Leading::Unmodified) => {
-            let (block, rest) = BlockGrammar.run(input)?;
-            Ok((
-                Member::Initializer {
-                    static_: None,
-                    block,
-                },
-                rest,
-            ))
+            Map(BlockGrammar, |block| Member::Initializer {
+                static_: None,
+                block,
+            })
+            .run(input)
         }
     }
 }
