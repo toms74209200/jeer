@@ -187,4 +187,21 @@ mod tests {
             assert_eq!(rewritten, expected, "{text:?}");
         }
     }
+
+    #[test]
+    fn when_rewrite_with_each_place_to_break_a_line_then_returns_the_lines_broken_there() {
+        let (word, first, second) = ("b".repeat(100), "a".repeat(50), "b".repeat(60));
+        let cases = [
+            (format!("//  {word}"), format!("//\n  // {word}")),
+            (
+                format!("// {first}\t{second}"),
+                format!("// {first}\n  //\t{second}"),
+            ),
+        ];
+        for (text, expected) in cases {
+            let rewritten = rewrite(&text, 100, 2);
+
+            assert_eq!(rewritten, expected, "{text:?}");
+        }
+    }
 }

@@ -252,6 +252,7 @@ mod tests {
     use super::{Used, Walk, remove};
     use crate::pipeline::{Position, Rejection};
     use std::borrow::Cow;
+    use std::collections::BTreeSet;
 
     #[test]
     fn when_walk_with_each_named_shape_then_returns_the_first_identifier_of_each_name() {
@@ -321,6 +322,159 @@ mod tests {
                     names.sort();
                     names
                 });
+
+            assert_eq!(
+                names,
+                Ok(expected.iter().map(|&name| Cow::Borrowed(name)).collect()),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_walk_with_each_nested_shape_then_returns_the_names_the_oracle_keeps_an_import_of() {
+        let cases: [(&str, &[&str]); 49] = [
+            (
+                "class C { void f() { x = a instanceof int.s<D>(B b); } }",
+                &["B", "D", "a", "x"],
+            ),
+            ("class C<T extends D & E> {}", &["D", "E"]),
+            ("record C(int.x @A [] a) {}", &["A"]),
+            (
+                "class C { void f() { x = @A b.class[d]::m; } }",
+                &["A", "b", "d", "x"],
+            ),
+            (
+                "class C { Object o = a instanceof B<T>[]::m ? d : e = g; }",
+                &["B", "Object", "T", "a", "d", "e", "g"],
+            ),
+            ("class C { C(D d) { (d).super(g); } }", &["D", "d", "g"]),
+            ("class C { Object o = a.B.this; }", &["Object", "a"]),
+            ("class C { Object o = int @A []::new; }", &["A", "Object"]),
+            (
+                "class C { Object o = a().new B<>(c); }",
+                &["B", "Object", "a", "c"],
+            ),
+            (
+                "class C { Object o = new D @A [e] @B []; }",
+                &["A", "B", "D", "Object", "e"],
+            ),
+            ("class C { void f() { for (a(), b();;) {} } }", &["a", "b"]),
+            (
+                "class C { void f() { x = @A int.class[d]::m; } }",
+                &["A", "d", "x"],
+            ),
+            (
+                "class C { void f() { try {} catch (E e @A []) {} } }",
+                &["A", "E"],
+            ),
+            (
+                "class C { Object o = a instanceof B<T>[]::m instanceof D; }",
+                &["B", "D", "Object", "T", "a"],
+            ),
+            (
+                "class C { void f() { switch (a) { case R(_) -> {} default -> {} } } }",
+                &["R", "a"],
+            ),
+            ("record C(@A int a) {}", &["A"]),
+            ("@P({Q.R, S.T}) class C {}", &["P", "Q", "S"]),
+            ("record C(int @A ... a) {}", &["A"]),
+            ("record C<T extends D>() {}", &["D"]),
+            ("interface C<T extends D> {}", &["D"]),
+            ("class C { Object o = \"s\"[b]; }", &["Object", "b"]),
+            ("class C { Object o = B::<D>e; }", &["B", "D", "Object"]),
+            ("class C { C() { <D>this(b); } }", &["D", "b"]),
+            ("record R() { <T extends D> R {} }", &["D"]),
+            ("class C { void f(int a @A []) {} }", &["A"]),
+            ("class C { Object o = (D d) -> 1; }", &["D", "Object"]),
+            ("class C { Object o = new D[] {e}; }", &["D", "Object", "e"]),
+            ("class C { void f(int.@A x<D> a) {} }", &["A", "D"]),
+            (
+                "class C { Object o = B<D>.E<F>::new; }",
+                &["B", "D", "F", "Object"],
+            ),
+            (
+                "class C { Object o = @A \"s\".c(d)::m; }",
+                &["A", "Object", "d"],
+            ),
+            ("class C { void f() { while (a) b(); } }", &["a", "b"]),
+            ("class C { Object o = void.class.d(e); }", &["Object", "e"]),
+            (
+                "class C { Object o = new D() { E e; }; }",
+                &["D", "E", "Object"],
+            ),
+            ("class C { void f() { try (B<D>.g) {} } }", &["B", "D"]),
+            ("class C { void f() { x = b -> {}[e]; } }", &["e", "x"]),
+            (
+                "class C { Object o = b<D>.E @A [] []::e; }",
+                &["A", "D", "Object", "b"],
+            ),
+            (
+                "class C { void f() { x = @A b::m[c]::n; } }",
+                &["A", "b", "c", "x"],
+            ),
+            (
+                "class C { Object o = a instanceof B[]<T>; }",
+                &["B", "Object", "T", "a"],
+            ),
+            ("class C { <T extends @A void> void f() {} }", &["A"]),
+            (
+                "class C { Object o = (int.@A x<D> a) -> 1; }",
+                &["A", "D", "Object"],
+            ),
+            (
+                "class C { void f() { for (@A int a : b) {} } }",
+                &["A", "b"],
+            ),
+            (
+                "class C { void f() { x = @A b -> {}[c]::m; } }",
+                &["A", "c", "x"],
+            ),
+            (
+                "class C { Object o = a instanceof B<T>[]::m[p]; }",
+                &["B", "Object", "T", "a", "p"],
+            ),
+            (
+                "class C { Object o = a instanceof R(int.@A x<D> b); }",
+                &["A", "D", "Object", "R", "a"],
+            ),
+            (
+                "class C { void f() { x = @A b -> { return d; }::m; } }",
+                &["A", "d", "x"],
+            ),
+            (
+                "class C { void f() { x = a instanceof B<T>[]::m = d; } }",
+                &["B", "T", "a", "d", "x"],
+            ),
+            (
+                "class C { void f() { x = a instanceof R(int.s<D>(B b)); } }",
+                &["B", "D", "R", "a", "x"],
+            ),
+            (
+                "class C { void f() { switch (a) { case b: default: c(); } } }",
+                &["a", "b", "c"],
+            ),
+            (
+                "class C { void f() { switch (a) { case null, default -> {} } } }",
+                &["a"],
+            ),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let tokens = unit.tokens();
+
+            let names = unit
+                .unit
+                .walk(
+                    &Used {
+                        text: source,
+                        decoded: &unit.text,
+                        tokens: &tokens,
+                    },
+                    Vec::new(),
+                )
+                .into_iter()
+                .collect::<Result<BTreeSet<Cow<str>>, _>>();
 
             assert_eq!(
                 names,
