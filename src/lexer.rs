@@ -14,38 +14,102 @@ pub struct Lexed {
     pub text: Translated,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    Source,
+    BadToken(LexError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Read {
+    pub lexed: Lexed,
+    pub end: End,
+}
+
+struct Stopped {
+    before: Vec<Token>,
+    error: LexError,
+    read: usize,
+}
+
 pub fn scan(source: &str) -> Result<Lexed, LexError> {
-    match unicode_escapes::translate(source) {
-        Ok(text) => match tokens(&text) {
-            Ok(tokens) => Ok(Lexed { tokens, text }),
-            Err((error, _)) => Err(error),
-        },
-        Err(Malformed { before, offset }) => Err(match tokens(&before) {
-            Err((error, read)) if read < before.text.len() => error,
-            Ok(_) | Err(_) => LexError {
-                kind: LexErrorKind::IllegalUnicodeEscape,
-                offset,
-            },
-        }),
+    match read(source) {
+        Read {
+            lexed,
+            end: End::Source,
+        } => Ok(lexed),
+        Read {
+            end: End::BadToken(error),
+            ..
+        } => Err(error),
     }
 }
 
-fn tokens(text: &Translated) -> Result<Vec<Token>, (LexError, usize)> {
+pub fn read(source: &str) -> Read {
+    match unicode_escapes::translate(source) {
+        Ok(text) => match tokens(&text) {
+            Ok(tokens) => Read {
+                lexed: Lexed { tokens, text },
+                end: End::Source,
+            },
+            Err(Stopped { before, error, .. }) => Read {
+                lexed: Lexed {
+                    tokens: before,
+                    text,
+                },
+                end: End::BadToken(error),
+            },
+        },
+        Err(Malformed { before, offset }) => {
+            let escape = LexError {
+                kind: LexErrorKind::IllegalUnicodeEscape,
+                offset,
+            };
+            let (tokens, error) = match tokens(&before) {
+                Err(Stopped {
+                    before: tokens,
+                    error,
+                    read,
+                }) if read < before.text.len() => (tokens, error),
+                Err(Stopped { before: tokens, .. }) => (tokens, escape),
+                Ok(mut tokens) => {
+                    tokens.pop();
+                    (tokens, escape)
+                }
+            };
+            Read {
+                lexed: Lexed {
+                    tokens,
+                    text: before,
+                },
+                end: End::BadToken(error),
+            }
+        }
+    }
+}
+
+fn tokens(text: &Translated) -> Result<Vec<Token>, Stopped> {
     let mut tokens = Vec::with_capacity(text.text.len() / 4);
     let mut index = 0;
     while let Some(first) = text.text[index..].chars().next() {
-        let (kind, end) = scan::next_token(&text.text, index, first).map_err(
-            |scan::Fault { kind, at, read }| {
+        match scan::next_token(&text.text, index, first) {
+            Ok((kind, end)) => {
+                tokens.push(Token {
+                    kind,
+                    start: text.offset(index),
+                    end: text.offset(end),
+                });
+                index = end;
+            }
+            Err(scan::Fault { kind, at, read }) => {
                 let offset = text.offset(at);
-                (LexError { kind, offset }, read)
-            },
-        )?;
-        tokens.push(Token {
-            kind,
-            start: text.offset(index),
-            end: text.offset(end),
-        });
-        index = end;
+                return Err(Stopped {
+                    before: tokens,
+                    error: LexError { kind, offset },
+                    read,
+                });
+            }
+        }
     }
     Ok(tokens)
 }
@@ -54,6 +118,7 @@ fn tokens(text: &Translated) -> Result<Vec<Token>, (LexError, usize)> {
 mod tests {
     use super::token::{Keyword, LexErrorKind, Punct, TokenKind};
     use super::*;
+    use std::hash::{BuildHasher, RandomState};
 
     #[test]
     fn when_scan_with_one_token_then_returns_its_kind_over_the_whole_source() {
@@ -521,6 +586,211 @@ mod tests {
             let error = scan(source).map(|lexed| lexed.tokens).err();
 
             assert_eq!(error, Some(LexError { kind, offset }), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_read_with_a_bad_token_then_returns_the_tokens_before_it() {
+        let identifier = TokenKind::Identifier;
+        let space = TokenKind::Whitespace;
+        let assign = TokenKind::Punct(Punct::Assign);
+        let cases = [
+            ("1_", vec![], LexErrorKind::IllegalUnderscore, 1),
+            (
+                "a 1_ b",
+                vec![(identifier, 0, 1), (space, 1, 2)],
+                LexErrorKind::IllegalUnderscore,
+                3,
+            ),
+            (
+                "a # b",
+                vec![(identifier, 0, 1), (space, 1, 2)],
+                LexErrorKind::IllegalCharacter('#'),
+                2,
+            ),
+            (
+                "é /* b",
+                vec![(identifier, 0, 2), (space, 2, 3)],
+                LexErrorKind::UnterminatedComment,
+                3,
+            ),
+            (
+                "a \"b",
+                vec![(identifier, 0, 1), (space, 1, 2)],
+                LexErrorKind::UnterminatedString,
+                2,
+            ),
+            (
+                "\\u0061 = ''",
+                vec![
+                    (identifier, 0, 6),
+                    (space, 6, 7),
+                    (assign, 7, 8),
+                    (space, 8, 9),
+                ],
+                LexErrorKind::EmptyChar,
+                9,
+            ),
+        ];
+        for (source, before, kind, offset) in cases {
+            let expected = unicode_escapes::translate(source).map(|text| Read {
+                lexed: Lexed {
+                    tokens: before
+                        .into_iter()
+                        .map(|(kind, start, end)| Token { kind, start, end })
+                        .collect(),
+                    text,
+                },
+                end: End::BadToken(LexError { kind, offset }),
+            });
+
+            let read = read(source);
+
+            assert_eq!(Ok(read), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_read_with_a_malformed_unicode_escape_then_returns_the_tokens_read_whole_before_it() {
+        let identifier = TokenKind::Identifier;
+        let space = TokenKind::Whitespace;
+        let cases = [
+            ("\\u12", "", vec![], LexErrorKind::IllegalUnicodeEscape, 4),
+            (
+                "a b\\u12",
+                "a b",
+                vec![(identifier, 0, 1), (space, 1, 2)],
+                LexErrorKind::IllegalUnicodeEscape,
+                7,
+            ),
+            (
+                "a b \\u12",
+                "a b ",
+                vec![(identifier, 0, 1), (space, 1, 2), (identifier, 2, 3)],
+                LexErrorKind::IllegalUnicodeEscape,
+                8,
+            ),
+            (
+                "a b\\u0020\\u12",
+                "a b\\u0020",
+                vec![(identifier, 0, 1), (space, 1, 2), (identifier, 2, 3)],
+                LexErrorKind::IllegalUnicodeEscape,
+                13,
+            ),
+            (
+                "a;\\u12",
+                "a;",
+                vec![(identifier, 0, 1)],
+                LexErrorKind::IllegalUnicodeEscape,
+                6,
+            ),
+            (
+                "a /* c */\\u12",
+                "a /* c */",
+                vec![(identifier, 0, 1), (space, 1, 2)],
+                LexErrorKind::IllegalUnicodeEscape,
+                13,
+            ),
+            (
+                "a \"b\\u12\"",
+                "a \"b",
+                vec![(identifier, 0, 1), (space, 1, 2)],
+                LexErrorKind::IllegalUnicodeEscape,
+                8,
+            ),
+            (
+                "a 1_\\u12",
+                "a 1_",
+                vec![(identifier, 0, 1), (space, 1, 2)],
+                LexErrorKind::IllegalUnicodeEscape,
+                8,
+            ),
+            (
+                "a 1_ \\u12",
+                "a 1_ ",
+                vec![(identifier, 0, 1), (space, 1, 2)],
+                LexErrorKind::IllegalUnderscore,
+                3,
+            ),
+        ];
+        for (source, well_formed, before, kind, offset) in cases {
+            let expected = unicode_escapes::translate(well_formed).map(|text| Read {
+                lexed: Lexed {
+                    tokens: before
+                        .into_iter()
+                        .map(|(kind, start, end)| Token { kind, start, end })
+                        .collect(),
+                    text,
+                },
+                end: End::BadToken(LexError { kind, offset }),
+            });
+
+            let read = read(source);
+
+            assert_eq!(Ok(read), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_read_with_any_tokens_then_returns_them_up_to_the_end_of_the_source_or_a_bad_token() {
+        let words = [
+            ("a", TokenKind::Identifier),
+            ("é", TokenKind::Identifier),
+            ("\\u0062", TokenKind::Identifier),
+            ("1", TokenKind::IntegerLiteral),
+            ("\"s\"", TokenKind::StringLiteral),
+            ("'c'", TokenKind::CharLiteral),
+        ];
+        let separators = [
+            (" ", TokenKind::Whitespace),
+            ("\n", TokenKind::Newline),
+            (";", TokenKind::Punct(Punct::Semicolon)),
+            ("/* c */", TokenKind::BlockComment),
+        ];
+        let endings = [
+            ("", None),
+            ("#", Some(LexErrorKind::IllegalCharacter('#'))),
+            ("''", Some(LexErrorKind::EmptyChar)),
+            ("# a", Some(LexErrorKind::IllegalCharacter('#'))),
+            ("'';\\u12", Some(LexErrorKind::EmptyChar)),
+        ];
+        let random = RandomState::new();
+        for round in 0..300_u64 {
+            let pick = |at: u64, among: usize| {
+                usize::try_from(random.hash_one((round, at)) % among as u64).unwrap_or(0)
+            };
+            let pieces: Vec<(&str, TokenKind)> = (0..random.hash_one(round) % 12)
+                .map(|at| match at % 2 {
+                    0 => words[pick(at, words.len())],
+                    _ => separators[pick(at, separators.len())],
+                })
+                .collect();
+            let whole: String = pieces.iter().map(|(text, _)| *text).collect();
+            let (ending, bad) = endings[pick(12, endings.len())];
+            let source = format!("{whole}{ending}");
+
+            let (tokens, length) =
+                pieces
+                    .iter()
+                    .fold((Vec::new(), 0), |(mut tokens, start), (text, kind)| {
+                        tokens.push(Token {
+                            kind: *kind,
+                            start,
+                            end: start + text.len(),
+                        });
+                        (tokens, start + text.len())
+                    });
+            let ended = match bad {
+                None => End::Source,
+                Some(kind) => End::BadToken(LexError {
+                    kind,
+                    offset: length,
+                }),
+            };
+
+            let read = read(&source);
+
+            assert_eq!((read.lexed.tokens, read.end), (tokens, ended), "{source:?}");
         }
     }
 
