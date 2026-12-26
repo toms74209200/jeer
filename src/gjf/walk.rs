@@ -522,8 +522,19 @@ impl Walk for Parameter {
                 modifiers,
                 ty,
                 rest,
+                qualifier,
                 ..
-            } => [modifiers.walk(reader), ty.walk(reader), rest.walk(reader)].concat(),
+            } => [
+                modifiers.walk(reader),
+                ty.walk(reader),
+                rest.walk(reader),
+                qualifier
+                    .first()
+                    .into_iter()
+                    .flat_map(|(name, _)| reader.read(Construct::Name(name)))
+                    .collect(),
+            ]
+            .concat(),
         }
     }
 }
