@@ -1,6 +1,6 @@
 # Report a wrong member in an enum or an anonymous class as javac does
 
-Bounded context: `parser`. Prerequisite: none. Slice this task before the first change if the two bodies need different rules.
+Bounded context: `parser`. Prerequisite: 217z27. Slice this task before the first change if the two bodies need different rules.
 
 A member that is refused in a class body is reported at another place, or with another message, when the body is the one of an anonymous class or of an enum. Such a body is refused as a whole there, so jeer names the token that would have ended what stands in front of it. Both are common while a file is being typed.
 

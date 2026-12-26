@@ -28,7 +28,7 @@ The tokenizer reads the character behind the second dot before it refuses, so a 
 
 ## Measured with a prototype
 
-The rule is one arm for `'.'` in `src/lexer/scan.rs`, whose refusal has read up to the character behind the second dot. The rows of the two dots in `Punct::leading` are then never reached. In 30,000 generated sources rich in dots:
+The rule is one arm for `'.'` in `src/lexer/scan.rs`, whose refusal has read up to the character behind the second dot. The `Ellipsis` and the `Dot` row of `Punct::leading` are then never reached. In 30,000 generated sources rich in dots:
 
 | | corrected | differ anew |
 | --- | --- | --- |
@@ -41,5 +41,6 @@ The 2 are of the kind of the last two rows of the table above, which jeer cannot
 - Every row is reported as the oracle does, those of the lexer pinned by small tests
 - `lexer::read` returns no dot for two dots in front of a malformed unicode escape
 - No generated source that agrees with the oracle today differs
+- No row of `Punct::leading` is left that is never reached
 - An accepted dot costs no more than today
 - The dev corpus still matches every file, and every fixture passes

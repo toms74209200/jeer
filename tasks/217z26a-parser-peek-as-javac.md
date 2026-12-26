@@ -1,6 +1,6 @@
 # Ask for a token behind the current one only where javac peeks
 
-Bounded context: `parser`. Prerequisite: none.
+Bounded context: `parser`. Prerequisite: 217z27.
 
 `parse` takes the parser's error in front of a bad token when `Scanned::asked` shows that the parser had not asked for a token behind the last one (217z25b). Four places ask for more tokens than javac (JDK 25) has read by then, so the lexer's error is reported instead of an earlier one of the parser. Today that is wrong for a few bad tokens. Task 217z26b makes two dots in a row a bad token as well, and without this task 307 of 30,000 generated sources rich in dots that agree today would differ.
 

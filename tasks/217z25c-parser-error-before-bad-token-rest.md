@@ -33,7 +33,7 @@ Errors of the parser that differ from the oracle without a bad token, and so in 
 | `package a.b; record [ (int a) { char ch; }` | 1:22 ']' expected | 1:14 class, interface, enum, or record expected |
 | `_ x; class A { }` | 1:1 underscore not allowed here | 1:1 class, interface, annotation type, enum, record, method or field expected |
 
-By the message jeer gives, the largest such classes in the generated sources are a member in an enum body that jeer refuses with "',', '}', or ';' expected" where the oracle reports "illegal start of type", "'(' expected", "'{' or ';' expected" or "';' expected" (148 sources), `this` as a name where the oracle reports "as of release 8, 'this' is allowed as the parameter name for the receiver type only" (12), and the formatter's "did not generate token "@"" where jeer reports the end of the file (24).
+By the message jeer gives, the largest such classes in the generated sources are a wrong member in an enum body, which is task 217z28, `this` as a name where the oracle reports "as of release 8, 'this' is allowed as the parameter name for the receiver type only" (12), and the formatter's "did not generate token "@"" where jeer reports the end of the file (24).
 
 ## Done when
 - Every row of the first table is reported as the oracle does, pinned by small tests, or the reason it cannot be known is written down
