@@ -38,18 +38,24 @@ pub(super) enum VariableType {
 
 impl From<&TypeOrVoid> for VariableType {
     fn from(ty: &TypeOrVoid) -> Self {
-        let named = match ty {
-            TypeOrVoid::Type(ty) => ty.named().map(|name| {
-                let first = ty
-                    .dimensions
-                    .first()
-                    .map_or(Dimensions::Absent, |dimension| {
-                        shape(std::slice::from_ref(dimension))
-                    });
-                (name, first)
-            }),
-            TypeOrVoid::Void { .. } => None,
-        };
+        match ty {
+            TypeOrVoid::Type(ty) => VariableType::from(ty),
+            TypeOrVoid::Void { .. } => VariableType::Explicit,
+        }
+    }
+}
+
+impl From<&Type> for VariableType {
+    fn from(ty: &Type) -> Self {
+        let named = ty.named().map(|name| {
+            let first = ty
+                .dimensions
+                .first()
+                .map_or(Dimensions::Absent, |dimension| {
+                    shape(std::slice::from_ref(dimension))
+                });
+            (name, first)
+        });
         let error = |name: TypeName, message: String| Diagnostic {
             offset: name.lexeme.token.start,
             message,
@@ -524,7 +530,7 @@ fn field(
         TypeContext::Interface => Scope::Constant,
         TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel => Scope::Member,
     };
-    let (declarators, after) = declarators(VariableType::Explicit, scope, input)?;
+    let (declarators, after) = declarators(VariableType::from(&ty), scope, input)?;
     let (semicolon, rest) = SEMICOLON.run(after)?;
     let statics = modifiers.flags.contains(&Flag::Keyword(Keyword::Static));
     match (context, statics) {
@@ -1349,7 +1355,36 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 106] = [
+        let cases: [Case; 114] = [
+            (
+                "class A { var @X [] c, d; }",
+                Err((10, "'var' is not allowed in a compound declaration")),
+            ),
+            (
+                "class A { var[] @X [] c @X [], d; }",
+                Err((10, "'var' is not allowed in a compound declaration")),
+            ),
+            (
+                "class A { var @X [] c[], d; }",
+                Err((10, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { var[] @X [] c; }",
+                Err((10, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { final yield @X [] c; }",
+                Err((16, "'yield' is not allowed here")),
+            ),
+            (
+                "interface I { sealed[] @X [] c = d; }",
+                Err((14, "'sealed' is not allowed here")),
+            ),
+            ("interface I { record @X [] c; }", Err((28, "= expected"))),
+            (
+                "record R() { permits @X [] c; }",
+                Err((13, "'permits' is not allowed here")),
+            ),
             (
                 "interface I { {} }",
                 Err((14, "initializers not allowed in interfaces")),
