@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use super::{Context, Request};
 use crate::gjf::visitor::declarations::type_declaration_start;
 use crate::gjf::visitor::types::annotated_start;
@@ -20,7 +22,7 @@ const EMPTY: fn(&Member) -> Option<usize> = |member| match member {
     | Member::Field(_) => None,
 };
 
-impl Reader for Context<'_> {
+impl<'a> Reader for Context<'a> {
     type Found = Request;
 
     fn take(&self, taken: Taken, found: Vec<Request>) -> Vec<Request> {
@@ -28,6 +30,10 @@ impl Reader for Context<'_> {
     }
 
     fn read(&self, construct: Construct, found: Vec<Request>) -> Vec<Request> {
+        let within = |positions: &'a [usize], range: Range<usize>| -> &'a [usize] {
+            let from = &positions[positions.partition_point(|&at| at < range.start)..];
+            &from[..from.partition_point(|&at| at < range.end)]
+        };
         let requested: Vec<Request> = match construct {
             Construct::CompilationUnit(_)
             | Construct::Module(_)
@@ -47,13 +53,9 @@ impl Reader for Context<'_> {
                         .map_or(&annotation.name.first, |(_, name)| name)
                         .token
                         .end;
-                    match self
-                        .comments
-                        .iter()
-                        .any(|comment| (start..close.token.end).contains(comment))
-                    {
-                        true => Vec::new(),
-                        false => vec![Request::Range(start, close.token.end)],
+                    match within(self.comments, start..close.token.end) {
+                        [] => vec![Request::Range(start, close.token.end)],
+                        [_, ..] => Vec::new(),
                     }
                 }
                 AnnotationArguments::Bare
@@ -65,20 +67,16 @@ impl Reader for Context<'_> {
             Construct::TypeDeclaration(declaration) => {
                 let start = type_declaration_start(declaration).start;
                 let header = |open: &Lexeme| {
-                    self.semicolons
+                    within(self.semicolons, start..open.token.start)
                         .iter()
                         .copied()
-                        .filter(move |semicolon| (start..open.token.start).contains(semicolon))
-                        .collect::<Vec<usize>>()
                 };
-                let dropped = match &declaration.form {
+                let dropped: Vec<usize> = match &declaration.form {
                     Form::Class { body, .. }
                     | Form::Interface { body, .. }
-                    | Form::Record { body, .. } => [
-                        header(&body.open),
-                        body.members.iter().filter_map(EMPTY).collect(),
-                    ]
-                    .concat(),
+                    | Form::Record { body, .. } => header(&body.open)
+                        .chain(body.members.iter().filter_map(EMPTY))
+                        .collect(),
                     Form::Enum { body, .. } => {
                         let semicolon = |item: &EnumItem| match item {
                             EnumItem::Separator(separator)
@@ -105,7 +103,6 @@ impl Reader for Context<'_> {
                                 .filter_map(semicolon)
                                 .collect(),
                             None => header(&body.open)
-                                .into_iter()
                                 .chain(
                                     body.items
                                         .iter()
@@ -118,7 +115,6 @@ impl Reader for Context<'_> {
                             .first()
                             .filter(|_| body.items.iter().any(|item| real(&item)));
                         header(&body.open)
-                            .into_iter()
                             .chain(body.items.iter().filter_map(semicolon))
                             .filter(|semicolon| Some(semicolon) != kept)
                             .collect()
@@ -131,22 +127,17 @@ impl Reader for Context<'_> {
                 .iter()
                 .flat_map(|body| {
                     let start = annotated_start(&constant.annotations, &constant.name).start;
-                    let lead: Vec<usize> = self
-                        .semicolons
+                    let lead = within(self.semicolons, start..body.open.token.start)
                         .iter()
                         .copied()
-                        .filter(|semicolon| (start..body.open.token.start).contains(semicolon))
                         .chain(body.members.iter().map_while(EMPTY))
-                        .collect();
+                        .next();
                     let empty: Vec<usize> = body.members.iter().filter_map(EMPTY).collect();
                     let argued = constant
                         .arguments
                         .as_ref()
                         .is_some_and(|call| call.listed.is_some());
-                    let kept = lead
-                        .first()
-                        .copied()
-                        .filter(|_| argued || empty.len() < body.members.len());
+                    let kept = lead.filter(|_| argued || empty.len() < body.members.len());
                     empty
                         .into_iter()
                         .filter(move |&semicolon| Some(semicolon) != kept)
@@ -175,10 +166,7 @@ impl Reader for Context<'_> {
                     listed: (Implicit { name: Some(_) }, rest),
                     close,
                 }) if rest.is_empty()
-                    && !self
-                        .comments
-                        .iter()
-                        .any(|comment| (open.token.start..close.token.end).contains(comment)) =>
+                    && within(self.comments, open.token.start..close.token.end).is_empty() =>
                 {
                     vec![
                         Request::Range(open.token.start, open.token.end),
@@ -272,6 +260,14 @@ mod tests {
             ),
             ("enum E { ; void f() {} }\n", "enum E { ; void f() {} }\n"),
             ("enum E { ; ; void f() {} }\n", "enum E { ;void f() {} }\n"),
+            (
+                "class C { int x; enum E { ; void f() {} } int y; @B(g(() -> { h(); })) enum F { ; } }\n",
+                "class C { int x; enum E { ; void f() {} } int y; @B(g(() -> { h()})) enum F {} }\n",
+            ),
+            (
+                "class C { int x; enum E { X(1) { ; ; }, Y(g(() -> { h(); })) { ; } } }\n",
+                "class C { int x; enum E { X(1) { ;}, Y(g(() -> { h(); })) {} } }\n",
+            ),
             (
                 "class C { void f() { switch (a) { case 1: ; } } }\n",
                 "class C { void f() { switch (a) { case 1:} } }\n",
@@ -615,6 +611,15 @@ mod tests {
             ("@B() class A {}\n", "@B class A {}\n"),
             ("@a.B() class A {}\n", "@a.B class A {}\n"),
             ("@a.B(/* c */) class A {}\n", "@a.B(/* c */) class A {}\n"),
+            ("@B/* c */() class A {}\n", "@B/* c */() class A {}\n"),
+            (
+                "/* c */@B()/* c */ class A {}\n",
+                "/* c */@B/* c */ class A {}\n",
+            ),
+            (
+                "/* c */ @B(/* c */) class A { @B() int x; /* c */ @B( /* c */ ) int y; @B() int z; }\n",
+                "/* c */ @B(/* c */) class A { @B int x; /* c */ @B( /* c */ ) int y; @B int z; }\n",
+            ),
             ("@B(1) class A {}\n", "@B(1) class A {}\n"),
             ("@B(v = @C()) class A {}\n", "@B(v = @C) class A {}\n"),
             (
@@ -658,6 +663,10 @@ mod tests {
             (
                 "class A { Object o = f((x /* c */) -> x); }\n",
                 "class A { Object o = f((x /* c */) -> x); }\n",
+            ),
+            (
+                "class A { Object o = f(/* c */(x)/* c */ -> x, (y) -> y, (/* c */ z) -> z); }\n",
+                "class A { Object o = f(/* c */x/* c */ -> x, y -> y, (/* c */ z) -> z); }\n",
             ),
             (
                 "class A { Object o = f((int x) -> x); }\n",
