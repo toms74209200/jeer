@@ -11,9 +11,15 @@ Bounded context: `parser`. Prerequisite: 217z27. Slice this task per context bef
 | `@A(b = 1)` | 1:10 did not generate token "@" | 1:10 reached end of file while parsing |
 | `@A @B` | 1:6 did not generate token "@" | 1:6 reached end of file while parsing |
 | `@A public` | 1:10 did not generate token "@" | 1:10 reached end of file while parsing |
+| `@X(new B() { })` | 1:16 did not generate token "@" | 1:16 reached end of file while parsing |
+| `@X(new B() { void f() { } })` | 1:29 did not generate token "@" | 1:29 reached end of file while parsing |
+| `@X(new B() { int x; })` | 1:19 ';' expected | 1:23 reached end of file while parsing |
+| `@X(new B() { void f() { int x; } })` | 1:30 ';' expected | 1:36 reached end of file while parsing |
 | `public` | 1:7 reached end of file while parsing | the same |
 | `package a; @A` | 1:14 reached end of file while parsing | the same |
 | `import a.B; @A` | 1:15 reached end of file while parsing | the same |
+
+The rows with "';' expected" come from the formatter as well: it is refused at a field or a local variable in a class body inside the annotation, before it can miss the first token. Find out why in GJF before the first change.
 
 A `\n` stands for a line break; the oracle's place is the one of the formatter, which does not count it as a line.
 
