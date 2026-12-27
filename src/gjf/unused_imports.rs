@@ -68,7 +68,7 @@ impl<'a> Used<'a> {
                         Some([markdown.unwrap_or_default(), vec![line.to_owned()]].concat()),
                     ),
                     (TokenKind::Newline, _, _) => (doc, markdown),
-                    (TokenKind::JavadocComment, _, _) => (Some(Comment::Javadoc(decoded)), None),
+                    _ if decoded.starts_with("/**") => (Some(Comment::Javadoc(decoded)), None),
                     _ => (markdown.map(Comment::Markdown).or(doc), None),
                 }
             },
@@ -569,6 +569,42 @@ mod tests {
     }
 
     #[test]
+    fn when_remove_with_an_empty_comment_behind_the_doc_comment_of_a_construct_then_returns_its_imports_removed()
+     {
+        let cases = [
+            (
+                "import a.B;\nclass A {\n  /** {@link B} */ /**/ int x;\n}\n",
+                "class A {\n  /** {@link B} */ /**/ int x;\n}\n",
+            ),
+            (
+                "import a.B;\nclass A {\n  /** {@link B} */ /**/ void f() {}\n}\n",
+                "class A {\n  /** {@link B} */ /**/ void f() {}\n}\n",
+            ),
+            (
+                "import a.B;\nenum A {\n  /** {@link B} */ /**/ X\n}\n",
+                "enum A {\n  /** {@link B} */ /**/ X\n}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */ /**/ module m {}\n",
+                "/** {@link B} */ /**/ module m {}\n",
+            ),
+            (
+                "/** {@link B} */ /**/ package p;\nimport a.B;\n",
+                "/** {@link B} */ /**/ package p;\n\n",
+            ),
+            (
+                "/** {@link B} */ /**/ import a.B;\nclass A {}\n",
+                "/** {@link B} */ /**/ class A {}\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
     fn when_remove_with_a_doc_comment_on_a_construct_without_one_then_returns_its_imports_removed()
     {
         let cases = [
@@ -607,6 +643,46 @@ mod tests {
             (
                 "import a.B;\n/** {@link B} */\n/* c */\nclass A {}\n",
                 "import a.B;\n/** {@link B} */\n/* c */\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */ /**/ class A {}\n",
+                "/** {@link B} */ /**/ class A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */\n// c\n/**/\nclass A {}\n",
+                "/** {@link B} */\n// c\n/**/\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n/// {@link B}\n/**/\nclass A {}\n",
+                "/// {@link B}\n/**/\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */ /\\u002a*/ class A {}\n",
+                "/** {@link B} */ /\\u002a*/ class A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */ /***/ class A {}\n",
+                "/** {@link B} */ /***/ class A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */ /** */ class A {}\n",
+                "/** {@link B} */ /** */ class A {}\n",
+            ),
+            (
+                "import a.B;\n/**/ /** {@link B} */ class A {}\n",
+                "import a.B;\n/**/ /** {@link B} */ class A {}\n",
+            ),
+            (
+                "import a.B;\n/**/\n/// {@link B}\nclass A {}\n",
+                "import a.B;\n/**/\n/// {@link B}\nclass A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */ public /**/ class A {}\n",
+                "import a.B;\n/** {@link B} */ public /**/ class A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */ @X /**/ class A {}\n",
+                "import a.B;\n/** {@link B} */ @X /**/ class A {}\n",
             ),
             (
                 "import a.B;\nimport a.C;\n/** {@link B} */\n/// [C]\nclass A {}\n",
