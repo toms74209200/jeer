@@ -295,37 +295,37 @@ fn start(carried: Carried, input: Input<'_>, declared: Input<'_>) -> Result<Star
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(declared);
-    Ok(
-        match (kind(declared, 0), record, kind(declared, 1), carried) {
-            (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _, _)
-            | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface), _)
-            | (_, Ok(_), _, _) => Start::Declaration,
-            (TokenKind::Punct(Punct::Semicolon), _, _, Carried::Nothing)
-                if input.pos == declared.pos =>
-            {
-                Start::Empty
-            }
-            (first, _, _, _) => match (speculated(declared)?, first) {
-                (
-                    Start::Refused,
-                    TokenKind::Keyword(
-                        Keyword::If
-                        | Keyword::While
-                        | Keyword::Do
-                        | Keyword::Switch
-                        | Keyword::Return
-                        | Keyword::Try
-                        | Keyword::For
-                        | Keyword::Assert
-                        | Keyword::Break
-                        | Keyword::Continue
-                        | Keyword::Throw,
-                    ),
-                ) => Start::Statement,
-                (found, _) => found,
-            },
+    Ok(match (kind(declared, 0), record, carried) {
+        (
+            TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
+            | TokenKind::Punct(Punct::At),
+            _,
+            _,
+        )
+        | (_, Ok(_), _) => Start::Declaration,
+        (TokenKind::Punct(Punct::Semicolon), _, Carried::Nothing) if input.pos == declared.pos => {
+            Start::Empty
+        }
+        (first, _, _) => match (speculated(declared)?, first) {
+            (
+                Start::Refused,
+                TokenKind::Keyword(
+                    Keyword::If
+                    | Keyword::While
+                    | Keyword::Do
+                    | Keyword::Switch
+                    | Keyword::Return
+                    | Keyword::Try
+                    | Keyword::For
+                    | Keyword::Assert
+                    | Keyword::Break
+                    | Keyword::Continue
+                    | Keyword::Throw,
+                ),
+            ) => Start::Statement,
+            (found, _) => found,
         },
-    )
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -359,23 +359,35 @@ fn speculated(input: Input<'_>) -> Result<Start, Failure> {
         ) => return Err(logged),
         Err(_) => return Ok(Start::Refused),
     };
-    Ok(match (kind(after, 0), kind(after, 1)) {
-        (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Start::Member,
-        (TokenKind::Keyword(Keyword::Void), _) => match (kind(after, 1), kind(after, 2)) {
-            (TokenKind::Identifier, TokenKind::Punct(Punct::LParen)) => Start::Member,
-            (_, _) => Start::Refused,
+    Ok(match kind(after, 0) {
+        TokenKind::Identifier if kind(after, 1) == TokenKind::Punct(Punct::LParen) => Start::Member,
+        TokenKind::Keyword(Keyword::Void) => match kind(after, 1) {
+            TokenKind::Identifier if kind(after, 2) == TokenKind::Punct(Punct::LParen) => {
+                Start::Member
+            }
+            _ => Start::Refused,
         },
-        (first, _) => match (TYPE.run(after), first) {
-            (Ok((_, named)), _) => match (kind(named, 0), kind(named, 1), parameters) {
-                (TokenKind::Identifier, TokenKind::Punct(Punct::LParen), _)
-                | (
-                    TokenKind::Identifier,
-                    TokenKind::Punct(Punct::Assign | Punct::Semicolon),
-                    Parameters::Untyped,
-                ) => Start::Member,
-                (_, _, _) => Start::Refused,
+        first => match (TYPE.run(after), first) {
+            (Ok((ty, named)), _) => match (kind(named, 0), ty.dimensions.as_slice()) {
+                (TokenKind::Identifier, _) => match (kind(named, 1), parameters) {
+                    (TokenKind::Punct(Punct::LParen), _)
+                    | (TokenKind::Punct(Punct::Assign | Punct::Semicolon), Parameters::Untyped) => {
+                        Start::Member
+                    }
+                    (_, _) => Start::Refused,
+                },
+                (TokenKind::Punct(Punct::Dot), _)
+                | (TokenKind::Punct(Punct::Lt | Punct::ColonColon), [_, ..])
+                    if kind(named, 1) == TokenKind::Eof =>
+                {
+                    Start::Recovered
+                }
+                (_, _) => Start::Refused,
             },
             (Err(_), TokenKind::Identifier) => Start::Recovered,
+            (Err(_), TokenKind::Punct(Punct::Lt)) if kind(after, 1) == TokenKind::Eof => {
+                Start::Recovered
+            }
             (Err(_), _) => Start::Refused,
         },
     })

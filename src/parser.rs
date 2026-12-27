@@ -3134,6 +3134,455 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_an_error_javac_reports_before_it_peeks_at_a_bad_token_then_returns_the_error()
+     {
+        let cases = [
+            (
+                "class A { void f() { abstract record 1 #",
+                30,
+                DECLARATION_EXPECTED,
+            ),
+            ("class A { Object v = (A<B> c ) 1; }", 26, "')' expected"),
+            ("class A { Object v = (a < b, c); }", 27, "')' expected"),
+            (
+                "class A { Object v = (A<B> ; #",
+                27,
+                "illegal start of expression",
+            ),
+            (
+                "class A { Object v = (A & B c # }",
+                23,
+                "',', ')', or '[' expected",
+            ),
+            ("class A { Object v = (A 1 # }", 23, "')' expected"),
+            ("class A { Object v = (A<B 1 # }", 25, "')' expected"),
+            ("class A { Object v = (A<B> c 1 # }", 28, "')' expected"),
+            ("class A { Object v = (A , ( #", 23, "')' expected"),
+            ("class A { Object v = (A , ) #", 23, "')' expected"),
+            (
+                "class A { Object v = (A [ . #",
+                26,
+                "illegal start of expression",
+            ),
+            (
+                "class A { Object v = (> #",
+                22,
+                "illegal start of expression",
+            ),
+            (
+                "class A { Object v = (A<B> _ 1 #",
+                27,
+                "underscore not allowed here",
+            ),
+            ("class A { Object v = (A<B> assert 1 #", 27, ASSERT_KEYWORD),
+            ("class A { Object v = (A<B> enum 1 #", 27, ENUM_KEYWORD),
+            ("class A { Object v = (A assert #", 24, ASSERT_KEYWORD),
+            ("class A { Object v = (A enum #", 24, ENUM_KEYWORD),
+            ("class A { Object v = (@B ) #", 25, "illegal start of type"),
+            (
+                "class A { void f(Object o) { switch (o) { case R(static #",
+                49,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case R(static /*",
+                49,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case ( ) #",
+                47,
+                "illegal start of type",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case > #",
+                47,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case A [ . #",
+                51,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case R ( ( ) 1 #",
+                51,
+                "illegal start of type",
+            ),
+            ("class A { } 1 #", 12, DECLARATION_EXPECTED),
+            ("class A { } void 1 #", 12, DECLARATION_EXPECTED),
+            ("class A { } A<B> 1 #", 12, DECLARATION_EXPECTED),
+            ("@A 1 #", 3, DECLARATION_EXPECTED),
+            ("<T> 1 #", 0, DECLARATION_EXPECTED),
+            ("int[] . 1 #", 0, DECLARATION_EXPECTED),
+            ("<T> < 1 #", 0, DECLARATION_EXPECTED),
+            ("A[] < 1 #", 0, DECLARATION_EXPECTED),
+            ("a :: #", 0, DECLARATION_EXPECTED),
+            ("int < #", 0, DECLARATION_EXPECTED),
+            ("A<B>[] :: 1 #", 0, DECLARATION_EXPECTED),
+            ("class A { } int 1 #", 12, DECLARATION_EXPECTED),
+            ("class A { } A 1 #", 12, DECLARATION_EXPECTED),
+            ("record 1 #", 0, DECLARATION_EXPECTED),
+            ("class A { } <T> void 1 #", 12, DECLARATION_EXPECTED),
+            ("class A { } A[] 1 #", 12, DECLARATION_EXPECTED),
+            ("enum E { 1 # }", 9, "enum constant expected here"),
+            ("enum E { X; 1 # }", 12, "illegal start of type"),
+            ("enum E { < #", 9, "illegal start of type"),
+            ("enum E { ) #", 9, "enum constant expected here"),
+            ("enum E { X; ) #", 12, "illegal start of type"),
+            (
+                "class A { void f() { abstract 1 #",
+                30,
+                DECLARATION_EXPECTED,
+            ),
+            (
+                "class A { void f() { abstract a 1 #",
+                30,
+                DECLARATION_EXPECTED,
+            ),
+            (
+                "class A { void f() { abstract _ #",
+                30,
+                "underscore not allowed here",
+            ),
+            ("class A { void f() { abstract assert #", 30, ASSERT_KEYWORD),
+            (
+                "class A { void f() { abstract a",
+                30,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { strictfp 1 #",
+                30,
+                DECLARATION_EXPECTED,
+            ),
+            ("class A { void f() { sealed 1 #", 21, "not a statement"),
+            (
+                "class A { void f() { sealed class #",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f() { sealed enum #",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f() { sealed final #",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f() { sealed abstract #",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f() { sealed strictfp #",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f() { non-sealed @ #",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f() { non-sealed class #",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            ("class A { void f() { non-sealed 1 #", 24, "not a statement"),
+            ("class A { void f() { for (int assert #", 30, ASSERT_KEYWORD),
+            ("class A { void f() { for (int enum #", 30, ENUM_KEYWORD),
+            (
+                "class A { void f() { for (int _ [ #",
+                30,
+                "the underscore keyword '_' is not allowed to be followed by brackets",
+            ),
+            (
+                "class A { void f() { for (int _ [] #",
+                30,
+                "the underscore keyword '_' is not allowed to be followed by brackets",
+            ),
+            (
+                "class A { void f() { for (final int assert #",
+                36,
+                ASSERT_KEYWORD,
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_bad_token_javac_peeks_at_before_its_parser_reports_then_returns_the_bad_token()
+     {
+        let cases = [
+            (
+                "class A { Object v = (A[] ) #",
+                28,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { Object v = (A ) -> #",
+                29,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case A [ ] #",
+                53,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case R ( ( ) #",
+                55,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case A<B> #",
+                52,
+                "illegal character: '#'",
+            ),
+            ("int[] . #", 8, "illegal character: '#'"),
+            ("<T> < #", 6, "illegal character: '#'"),
+            ("A[] < #", 6, "illegal character: '#'"),
+            ("int . #", 6, "illegal character: '#'"),
+            ("A<B>[] :: #", 10, "illegal character: '#'"),
+            ("<T> switch #", 11, "illegal character: '#'"),
+            ("class A { } void #", 17, "illegal character: '#'"),
+            ("class A { } void x #", 19, "illegal character: '#'"),
+            ("class A { } A<B> #", 17, "illegal character: '#'"),
+            ("class A { } A<B> x #", 19, "illegal character: '#'"),
+            ("enum E { X #", 11, "illegal character: '#'"),
+            ("enum E { _ #", 11, "illegal character: '#'"),
+            (
+                "class A { void f() { abstract a #",
+                32,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { sealed @ #",
+                30,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { for (int _ #",
+                32,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { for (int a[] #",
+                34,
+                "illegal character: '#'",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_token_sealed_cannot_stand_before_then_returns_javac_s_error() {
+        let cases = [
+            (
+                "class A { sealed @interface B { } }",
+                18,
+                "<identifier> expected",
+            ),
+            ("sealed record B() { }", 0, DECLARATION_EXPECTED),
+            (
+                "class A { sealed record B() { } }",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { sealed record #",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            ("class A { sealed enum #", 22, "illegal character: '#'"),
+            ("class A { sealed non #", 21, "illegal character: '#'"),
+            (
+                "class A { sealed non-sealed 1 #",
+                20,
+                "<identifier> expected",
+            ),
+            (
+                "class A { non-sealed record B() { } }",
+                13,
+                "<identifier> expected",
+            ),
+            (
+                "class A { non-sealed @interface #",
+                32,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { sealed volatile class C { } }",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { sealed sealed class C { } }",
+                17,
+                "repeated modifier",
+            ),
+            (
+                "class A { sealed non; }",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            ("sealed non ; #", 13, "illegal character: '#'"),
+            ("sealed enum #", 12, "illegal character: '#'"),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_switch_as_a_type_then_returns_the_missing_parenthesis_or_the_bad_token() {
+        let cases = [
+            ("class A { void f(switch #", 24, "illegal character: '#'"),
+            ("class A { void f(switch x) { } }", 23, "'(' expected"),
+            (
+                "class A { void f(switch",
+                23,
+                "reached end of file while parsing",
+            ),
+            ("class A { List<switch> a; }", 21, "'(' expected"),
+            (
+                "class A { void f() { final switch #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { Object v = (A<B> < switch #",
+                36,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { Object o = a instanceof switch #",
+                41,
+                "illegal character: '#'",
+            ),
+            ("<T> switch (", 0, DECLARATION_EXPECTED),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_token_sealed_can_stand_before_then_returns_its_tree() {
+        let cases = [
+            (
+                "sealed enum B { }",
+                "(CompilationUnit (EnumDecl (Modifiers) (EnumBody)))",
+            ),
+            (
+                "class A { non-sealed enum B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (EnumDecl (Modifiers) (EnumBody)))))",
+            ),
+            (
+                "class A { non-sealed @interface B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (AnnotationTypeDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed interface C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (InterfaceDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed non-sealed class B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { non-sealed sealed class B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed @B class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers (Annotation (QualifiedName))) (ClassBody)))))",
+            ),
+            (
+                "class A { non-sealed @B class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers (Annotation (QualifiedName))) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed public class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed protected class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed private class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed static class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed abstract class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed final class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed strictfp class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+        ];
+        for (source, expected) in cases {
+            let tree = parse(source).map(|unit| Node::from(&unit).to_string());
+
+            assert_eq!(tree, Ok(expected.to_owned()), "{source}");
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_top_level_member_javac_reads_on_speculatively_then_returns_the_bad_token()
     {
         let cases = [

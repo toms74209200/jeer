@@ -2,9 +2,9 @@ use super::Parser;
 use super::control::{Simple, SimpleStatement};
 use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Failure, Grammar, Here, IDENTIFIER, Input, Is,
-    LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek,
-    Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+    AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Failure, Grammar, Here, IDENT_OR_UNDERSCORE,
+    IDENTIFIER, Input, Is, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf,
+    Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
@@ -182,12 +182,12 @@ fn sealing(input: Input) -> Sealing {
         raw: 0,
         severed: input.severed,
     };
-    let sealed = sealed_modifier(&parser)
-        .map(|(sealed, next)| (parser.kind(next), parser.kind(next + 1), sealed));
+    let sealed =
+        sealed_modifier(&parser).map(|(sealed, next)| (parser.kind(next), sealed, next + 1));
     match sealed {
-        Some((TokenKind::Punct(Punct::At), after, flag))
-            if matches!(flag, Sealed::NonSealed)
-                || after != TokenKind::Keyword(Keyword::Interface) =>
+        Some((TokenKind::Punct(Punct::At), Sealed::NonSealed, _)) => Sealing::Local,
+        Some((TokenKind::Punct(Punct::At), Sealed::Sealed, after))
+            if parser.kind(after) != TokenKind::Keyword(Keyword::Interface) =>
         {
             Sealing::Local
         }
@@ -638,7 +638,7 @@ impl Grammar for LocalStatement {
 }
 
 fn each(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, ForStart> {
-    match Peek(Ahead(LAX_IDENTIFIER, Ahead(DIMENSIONS, COLON))).run(input) {
+    match Peek(Ahead(IDENT_OR_UNDERSCORE, Ahead(DIMENSIONS, COLON))).run(input) {
         Ok(_) => {
             let variable_type = VariableType::from(&ty);
             let (declarator, rest) = enhanced(variable_type, input)?;

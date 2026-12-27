@@ -1,6 +1,6 @@
 # Report two dots in a row as javac's tokenizer does
 
-Bounded context: `lexer`. Prerequisites: 217z26a, and the rows of 217z25c at the top level. Without them the parser's error in front of two dots, which is reported today, would give way to the lexer's.
+Bounded context: `lexer`. Prerequisite: the rows of 217z25c at the top level. Without them the parser's error in front of two dots, which is reported today, would give way to the lexer's.
 
 `JavaTokenizer.readToken` (JDK 25) has one choice for a dot: with two more dots right behind it, it is an ellipsis; with just one more, "illegal '.'" at the second one; with a digit, a number; or else a dot. jeer reads two dots as two tokens, and the parser refuses one of them.
 
@@ -24,7 +24,7 @@ Measured at master 4dbeda8ea with the profile gjf:
 
 A dot written as a unicode escape counts as a dot, and the column is the one of the second dot's escape.
 
-The tokenizer reads the character behind the second dot before it refuses, so a malformed unicode escape there is reported first, and neither dot is a token by then. `lexer::read` drops only the last token in front of such an escape and still returns the first dot. With 217z26a the parser reports that dot, as in `..\u12` (oracle 1:7 illegal unicode escape).
+The tokenizer reads the character behind the second dot before it refuses, so a malformed unicode escape there is reported first, and neither dot is a token by then. `lexer::read` drops only the last token in front of such an escape and still returns the first dot. Since 217z26a the parser reports that dot, as in `..\u12` (oracle 1:7 illegal unicode escape): 35 of 30,000 sources rich in dots, each with just two dots in front of the escape.
 
 ## Measured with a prototype
 

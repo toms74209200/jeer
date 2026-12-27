@@ -5,8 +5,9 @@ use super::declarations::{
 use std::marker::PhantomData;
 
 use super::grammar::{
-    AT, Accept, Alt, Any, COMMA, Fail, Failure, Grammar, Input, Is, LEFT_BRACE, Lexeme, Many, Map,
-    Message, Miss, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Refuse, Rule, Seq,
+    AT, Accept, Ahead, Alt, Any, COMMA, Fail, Failure, Grammar, IDENTIFIER, Input, Is, LEFT_BRACE,
+    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Refuse, Rule, Seq,
+    Word,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Flag, Modifiers, ModifiersGrammar};
@@ -194,8 +195,8 @@ impl Grammar for TypeDeclarationGrammar {
             raw: 0,
             severed: after.severed,
         };
-        match (view.kind(0), view.text(0), view.kind(1)) {
-            (TokenKind::Keyword(Keyword::Class), _, _) => {
+        match (view.kind(0), view.text(0)) {
+            (TokenKind::Keyword(Keyword::Class), _) => {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
@@ -222,8 +223,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (TokenKind::Keyword(Keyword::Interface), _, _)
-            | (TokenKind::Punct(Punct::At), _, TokenKind::Keyword(Keyword::Interface)) => {
+            (TokenKind::Keyword(Keyword::Interface) | TokenKind::Punct(Punct::At), _) => {
                 let (at, after) = Opt(AT).run(after)?;
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
@@ -247,7 +247,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (TokenKind::Keyword(Keyword::Enum), _, _) => {
+            (TokenKind::Keyword(Keyword::Enum), _) => {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let after = without_type_parameters(after)?;
@@ -263,7 +263,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (TokenKind::Identifier, "record", TokenKind::Identifier) => {
+            (TokenKind::Identifier, "record") if view.kind(1) == TokenKind::Identifier => {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
@@ -285,7 +285,19 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (_, _, _) => Fail(Message::DefinitionExpected, Rule::Current, PhantomData).run(after),
+            (
+                TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert),
+                _,
+            ) => {
+                let (name, read) = Name.run(after)?;
+                Fail(
+                    Message::DefinitionExpected,
+                    Rule::Earlier(name.at),
+                    PhantomData,
+                )
+                .run(read)
+            }
+            (_, _) => Fail(Message::DefinitionExpected, Rule::Current, PhantomData).run(after),
         }
     }
 }
@@ -663,25 +675,27 @@ fn placement(name: Lexeme, input: Input<'_>) -> Placement {
         severed: input.severed,
     };
     let spelled = |lexeme: Lexeme| &input.scan.scanned.source[lexeme.token.start..lexeme.token.end];
-    let record = matches!(
-        (view.kind(0), view.text(0), view.kind(1)),
-        (TokenKind::Identifier, "record", TokenKind::Identifier)
-    );
-    match (view.kind(0), record, view.kind(1)) {
-        (
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore),
-            false,
-            TokenKind::Punct(Punct::LParen | Punct::LBrace | Punct::Comma | Punct::Semicolon),
-        ) if view.text(0) != spelled(name) => Placement::Enumerator,
-        (TokenKind::Identifier, true, _) => Placement::Member,
+    let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(input);
+    match (view.kind(0), record) {
+        (TokenKind::Identifier, Ok(_)) => Placement::Member,
+        (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _)
+            if view.text(0) != spelled(name)
+                && matches!(
+                    view.kind(1),
+                    TokenKind::Punct(
+                        Punct::LParen | Punct::LBrace | Punct::Comma | Punct::Semicolon
+                    )
+                ) =>
+        {
+            Placement::Enumerator
+        }
         (
             TokenKind::Identifier
             | TokenKind::Punct(Punct::At | Punct::Lt)
             | TokenKind::Keyword(Keyword::Underscore),
             _,
-            _,
         ) => Placement::Unknown,
-        (_, _, _) => Placement::Member,
+        (_, _) => Placement::Member,
     }
 }
 

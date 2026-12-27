@@ -22,6 +22,16 @@ Measured at the head of 217z27 with the profile gjf:
 | `class A { void f() { try (static R r = a) {} } }` | 1:27 illegal start of expression | the same |
 | `class A { void f(static int a) { } }` | 1:25 modifier static not allowed here | the same |
 
+`JavacParser.modifiersOpt` counts a declaration's keyword that ends the modifiers, `enum` or `interface`, among them, so `optFinal` refuses it as well. jeer does this for a pattern only. Measured at the head of 217z26a, where 154 of 160,000 generated sources differ this way:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `class A { void f(enum a) { } }` | 1:18 modifier enum not allowed here | 1:18 as of release 5, 'enum' is a keyword, and may not be used as an identifier |
+| `class A { void f(interface a) { } }` | 1:18 modifier interface not allowed here | 1:18 illegal start of type |
+| `class A { void f(@interface a) { } }` | 1:19 modifier interface not allowed here | 1:19 <identifier> expected |
+| `class A { Object o = (enum a) -> 1; }` | 1:23 modifier enum not allowed here | 1:23 as of release 5, 'enum' is a keyword, and may not be used as an identifier |
+| `class A { void f(enum` | 1:18 modifier enum not allowed here | 1:18 as of release 5, 'enum' is a keyword, and may not be used as an identifier |
+
 ## Done when
 - Every row is reported as the oracle does, pinned by small tests, with rows for other modifiers and for annotations between them
 - No generated source and no prefix of a fixture that agrees with the oracle today differs, compared by message, line and column

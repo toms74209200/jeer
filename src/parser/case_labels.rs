@@ -203,14 +203,16 @@ pub(super) fn analyze(
                 Punct::GtGt => 2,
                 _ => 1,
             };
-            match (types - closed, parser.kind(at + 1)) {
-                (0, TokenKind::Punct(Punct::Dot)) => analyze(parser, at + 1, 0, parens, pending),
-                (0, next) => match (lax(at + 1), next) {
+            match types - closed {
+                0 => match (lax(at + 1), parser.kind(at + 1)) {
+                    (false, TokenKind::Punct(Punct::Dot)) => {
+                        analyze(parser, at + 1, 0, parens, pending)
+                    }
                     (true, _) | (false, TokenKind::Punct(Punct::LParen)) => Analyzed::Pattern,
                     (false, _) => Analyzed::Expression,
                 },
-                (depth, _) if depth < 0 => Analyzed::Expression,
-                (depth, _) => analyze(parser, at + 1, depth, parens, pending),
+                ..0 => Analyzed::Expression,
+                depth => analyze(parser, at + 1, depth, parens, pending),
             }
         }
         TokenKind::Punct(Punct::At) => analyze(
@@ -220,20 +222,20 @@ pub(super) fn analyze(
             parens,
             pending,
         ),
-        TokenKind::Punct(Punct::LBracket) => match (parser.kind(at + 1), lax(at + 2)) {
-            (TokenKind::Punct(Punct::RBracket), true) => Analyzed::Pattern,
-            (TokenKind::Punct(Punct::RBracket), false) => {
-                analyze(parser, at + 2, types, parens, pending)
-            }
+        TokenKind::Punct(Punct::LBracket) => match parser.kind(at + 1) {
+            TokenKind::Punct(Punct::RBracket) => match lax(at + 2) {
+                true => Analyzed::Pattern,
+                false => analyze(parser, at + 2, types, parens, pending),
+            },
             _ => pending,
         },
-        TokenKind::Punct(Punct::LParen) => match (parser.kind(at + 1), parser.kind(at + 2), parens)
-        {
-            (TokenKind::Punct(Punct::RParen), TokenKind::Punct(Punct::Arrow), ..=-1 | 1..) => {
-                Analyzed::Expression
-            }
-            (TokenKind::Punct(Punct::RParen), _, _) => Analyzed::Pattern,
-            _ => analyze(parser, at + 1, types, parens + 1, pending),
+        TokenKind::Punct(Punct::LParen) => match (parser.kind(at + 1), parens) {
+            (TokenKind::Punct(Punct::RParen), 0) => Analyzed::Pattern,
+            (TokenKind::Punct(Punct::RParen), _) => match parser.kind(at + 2) {
+                TokenKind::Punct(Punct::Arrow) => Analyzed::Expression,
+                _ => Analyzed::Pattern,
+            },
+            (_, _) => analyze(parser, at + 1, types, parens + 1, pending),
         },
         TokenKind::Punct(Punct::RParen) => {
             match (parens - 1, types, parser.kind(at + 1), parser.text(at + 1)) {

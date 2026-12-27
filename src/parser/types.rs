@@ -8,7 +8,7 @@ use super::grammar::{
     Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Underscore,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
-use super::modifiers::{Annotation, AnnotationGrammar};
+use super::modifiers::{Annotation, AnnotationGrammar, SWITCH};
 use super::projection::Construct;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -922,7 +922,7 @@ type BaseGrammar<A, O> = Map<
                     Seq<Peek<OneOf>, Cut<ClassTypeGrammar<A, O>>>,
                     fn(((), ClassType<O>)) -> BaseKind<O>,
                 >,
-                Fail<BaseKind<O>>,
+                Untyped<BaseKind<O>>,
             >,
         >,
     >,
@@ -949,10 +949,26 @@ macro_rules! base {
     };
 }
 
-pub(super) const TYPE_BASE: BaseGrammar<Arguments, TypeArguments> = base!(
-    CLASS_TYPE,
-    Fail(Message::IllegalStartOfType, Rule::Current, PhantomData)
-);
+#[derive(Clone, Copy)]
+pub(super) struct Untyped<T>(PhantomData<fn() -> T>);
+
+impl<T> Grammar for Untyped<T> {
+    type Output = T;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
+        let refused = Fail(Message::IllegalStartOfType, Rule::Current, PhantomData);
+        match SWITCH.run(input) {
+            Ok((_, selector)) => match Is(Accept::LeftParen).run(selector) {
+                Ok(_) => refused.run(input),
+                Err(failure) => Err(failure),
+            },
+            Err(_) => refused.run(input),
+        }
+    }
+}
+
+pub(super) const TYPE_BASE: BaseGrammar<Arguments, TypeArguments> =
+    base!(CLASS_TYPE, Untyped(PhantomData));
 
 #[derive(Clone, Copy)]
 pub(super) struct TypeTerm;
