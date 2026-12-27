@@ -424,7 +424,11 @@ impl<'a> Visitor<'a> {
                     if after_first {
                         self.builder.add(Op::BlankLine(BlankLine::Yes))?;
                     }
-                    self.markdown_javadoc(module_start(module))?;
+                    self.markdown_javadoc(headed_start(
+                        &module.modifiers.modifiers,
+                        None,
+                        &module.keyword.token,
+                    ))?;
                     for annotation in module.modifiers.modifiers.iter().filter_map(ANNOTATION) {
                         self.typed_annotation(annotation, AnnotationKind::Declaration)?;
                         self.builder.add(FORCED)?;
