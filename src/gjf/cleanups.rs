@@ -1,8 +1,10 @@
 use std::borrow::Cow;
+use std::cell::LazyCell;
+use std::collections::BTreeMap;
 
 use super::builder::Unformatted;
 use super::walk::Walk;
-use super::{escapes, input};
+use super::{escapes, input, reflow};
 use crate::lexer::identifier::{self, CharClass};
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
@@ -23,27 +25,31 @@ struct Context<'a> {
     comments: &'a [usize],
 }
 
-fn merge(deletions: Vec<(usize, usize)>, range: (usize, usize)) -> Vec<(usize, usize)> {
-    let sorted = {
-        let mut sorted = deletions;
-        sorted.push(range);
-        sorted.sort_unstable();
-        sorted
-    };
-    sorted.into_iter().fold(
-        Vec::new(),
-        |merged: Vec<(usize, usize)>, (low, high)| match merged.split_last() {
-            Some((&(last_low, last_high), rest)) if low <= last_high => rest
-                .iter()
-                .copied()
-                .chain([(last_low, last_high.max(high))])
-                .collect(),
-            Some(_) | None => merged.into_iter().chain([(low, high)]).collect(),
-        },
-    )
+fn merge(deletions: BTreeMap<usize, usize>, (low, high): (usize, usize)) -> BTreeMap<usize, usize> {
+    let touching = deletions
+        .range(..=high)
+        .next_back()
+        .map(|(&start, &end)| (start, end))
+        .filter(|&(_, end)| low <= end);
+    let mut deletions = deletions;
+    match touching {
+        Some((start, end)) => {
+            deletions.remove(&start);
+            merge(deletions, (low.min(start), high.max(end)))
+        }
+        None => {
+            deletions.insert(low, high);
+            deletions
+        }
+    }
 }
 
-fn semicolon_range(source: &str, deletions: &[(usize, usize)], semicolon: usize) -> (usize, usize) {
+fn semicolon_range(
+    source: &str,
+    line_ends: &[usize],
+    deletions: &BTreeMap<usize, usize>,
+    semicolon: usize,
+) -> (usize, usize) {
     let bytes = source.as_bytes();
     let horizontal = |byte: &&u8| matches!(byte, b' ' | b'\t');
     let start = semicolon
@@ -52,17 +58,15 @@ fn semicolon_range(source: &str, deletions: &[(usize, usize)], semicolon: usize)
             .rev()
             .take_while(horizontal)
             .count();
-    let line_begin = start
-        - bytes[..start]
-            .iter()
-            .rev()
-            .take_while(|byte| !matches!(byte, b'\n' | b'\r'))
-            .count();
+    let line_begin = line_ends[..line_ends.partition_point(|&line_end| line_end < start)]
+        .last()
+        .map_or(0, |line_end| line_end + 1);
     let end = semicolon + 1 + bytes[semicolon + 1..].iter().take_while(horizontal).count();
     let nothing_before = start == line_begin
         || deletions
-            .iter()
-            .any(|&(low, high)| low <= line_begin && start <= high);
+            .range(..=line_begin)
+            .next_back()
+            .is_some_and(|(_, &high)| start <= high);
     let end = match (nothing_before, bytes.get(end), bytes.get(end + 1)) {
         (true, Some(b'\r'), Some(b'\n')) => end + 2,
         (true, Some(b'\r' | b'\n'), _) => end + 1,
@@ -89,17 +93,26 @@ pub fn ast_cleanups(source: &str, unit: &Unit, tokens: &[Token]) -> String {
         semicolons: &semicolons,
         comments: &comments,
     };
-    let deletions =
-        unit.unit
-            .walk(&context, Vec::new())
-            .into_iter()
-            .fold(Vec::new(), |deletions, request| {
-                let range = match request {
-                    Request::Semicolon(semicolon) => semicolon_range(source, &deletions, semicolon),
-                    Request::Range(start, end) => (start, end),
-                };
-                merge(deletions, range)
-            });
+    let line_ends = LazyCell::new(|| -> Vec<usize> {
+        source
+            .bytes()
+            .enumerate()
+            .filter(|(_, byte)| matches!(byte, b'\n' | b'\r'))
+            .map(|(position, _)| position)
+            .collect()
+    });
+    let deletions = unit.unit.walk(&context, Vec::new()).into_iter().fold(
+        BTreeMap::new(),
+        |deletions, request| {
+            let range = match request {
+                Request::Semicolon(semicolon) => {
+                    semicolon_range(source, &line_ends, &deletions, semicolon)
+                }
+                Request::Range(start, end) => (start, end),
+            };
+            merge(deletions, range)
+        },
+    );
     let identifier_part = |c: Option<char>| {
         c.filter(|c| c.len_utf16() == 1)
             .is_some_and(|c| identifier::class(c) != CharClass::Other)
@@ -107,7 +120,7 @@ pub fn ast_cleanups(source: &str, unit: &Unit, tokens: &[Token]) -> String {
     let (cleaned, cursor) =
         deletions
             .iter()
-            .fold((String::new(), 0), |(cleaned, cursor), &(start, end)| {
+            .fold((String::new(), 0), |(cleaned, cursor), (&start, &end)| {
                 let separator = match (
                     identifier_part(source[..start].chars().next_back()),
                     identifier_part(source[end..].chars().next()),
@@ -192,7 +205,7 @@ pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) ->
         .map(|(modifier, _)| modifier)
         .collect();
     let trivia = |toks: &[input::Tok]| -> String { toks.iter().map(|tok| tok.text).collect() };
-    let replacements: Vec<(usize, usize, String)> = modifiers
+    let replacements: Vec<reflow::Replacement> = modifiers
         .split(Option::is_none)
         .map(|run| run.iter().flatten().copied().collect::<Vec<_>>())
         .filter(|run| run.windows(2).any(|pair| pair[0].0 > pair[1].0))
@@ -220,21 +233,49 @@ pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) ->
                 .collect();
             let begin = tokens[run[0].1].tok.position;
             let last = &tokens[run[run.len() - 1].2].tok;
-            (begin, last.position + last.text.len(), replacement)
+            ((begin, last.position + last.text.len()), replacement)
         })
         .collect();
-    replacements
-        .into_iter()
-        .rev()
-        .fold(source.to_owned(), |text, (start, end, replacement)| {
-            text[..start].to_owned() + &replacement + &text[end..]
-        })
+    reflow::apply(source, &replacements)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::parser;
+
+    #[test]
+    fn when_merge_with_a_range_then_returns_the_deletions_joined_with_those_it_touches() {
+        let cases = [
+            (vec![], (4, 6), vec![(4, 6)]),
+            (vec![(4, 6)], (8, 9), vec![(4, 6), (8, 9)]),
+            (vec![(4, 6)], (1, 3), vec![(1, 3), (4, 6)]),
+            (vec![(4, 6)], (6, 9), vec![(4, 9)]),
+            (vec![(4, 6)], (1, 4), vec![(1, 6)]),
+            (vec![(4, 6)], (5, 9), vec![(4, 9)]),
+            (vec![(4, 9)], (5, 6), vec![(4, 9)]),
+            (vec![(1, 4), (6, 9)], (4, 6), vec![(1, 9)]),
+            (
+                vec![(1, 2), (4, 5), (7, 8), (10, 11)],
+                (3, 9),
+                vec![(1, 2), (3, 9), (10, 11)],
+            ),
+            (
+                vec![(1, 2), (4, 5), (7, 8), (10, 11)],
+                (5, 7),
+                vec![(1, 2), (4, 8), (10, 11)],
+            ),
+        ];
+        for (deletions, range, expected) in cases {
+            let merged = merge(deletions.iter().copied().collect(), range);
+
+            assert_eq!(
+                merged.into_iter().collect::<Vec<_>>(),
+                expected,
+                "{deletions:?} {range:?}"
+            );
+        }
+    }
 
     #[test]
     fn when_ast_cleanups_with_redundant_tokens_then_returns_the_text_gjf_cleans_it_to() {
@@ -278,6 +319,25 @@ mod tests {
             (
                 "class A { void f() { for (;;) ; } }\n",
                 "class A { void f() { for (;;) ; } }\n",
+            ),
+            (";\nclass A {}\n", "class A {}\n"),
+            (" ; ;\nclass A {}\n", "class A {}\n"),
+            (
+                "class A {\n  ; ;;\n  int x;\n}\n",
+                "class A {\n  int x;\n}\n",
+            ),
+            ("class A {\n  int x;; ;\n}\n", "class A {\n  int x;\n}\n"),
+            (
+                "class A {\n;\n;;\n\n;\nint x;\n}\n",
+                "class A {\n\nint x;\n}\n",
+            ),
+            (
+                "class A {\r  ;;\r  int x;;\r}\r",
+                "class A {\r  int x;\r}\r",
+            ),
+            (
+                "class A {\n; class B {\n;; ; } ;; ;\n; }\n",
+                "class A {\nclass B {\n}\n}\n",
             ),
             ("@A() class A {}\n", "@A class A {}\n"),
             ("class A { @A()int x; }\n", "class A { @A int x; }\n"),
@@ -355,6 +415,10 @@ mod tests {
             (
                 "class A { void f() { switch (x) { default: } } }\n",
                 "class A { void f() { switch (x) { default: } } }\n",
+            ),
+            (
+                "class A { static public int x; int y; final /* c */ static int z; }\n",
+                "class A { public static int x; int y; static /* c */ final int z; }\n",
             ),
             ("non", "non"),
         ];

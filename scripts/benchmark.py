@@ -223,6 +223,10 @@ SHAPES = {
         lambda n: "".join("import static a.B.c%d;\n" % i for i in range(n))
         + "\nclass A { int x = " + " + ".join("c%d" % i for i in range(n)) + "; }\n",
     ),
+    "many cleanups": (
+        50,
+        lambda n: "class A {\n" + "  static public int a;; @B() int b; F c = (d) -> d; void e() { ; } // f\n" * n + "}\n",
+    ),
 }
 
 
