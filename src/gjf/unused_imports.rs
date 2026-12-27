@@ -665,6 +665,10 @@ mod tests {
                 "/** {@link B} */ /***/ class A {}\n",
             ),
             (
+                "import a.B;\n/** {@link B} */ /** */ class A {}\n",
+                "/** {@link B} */ /** */ class A {}\n",
+            ),
+            (
                 "import a.B;\n/**/ /** {@link B} */ class A {}\n",
                 "import a.B;\n/**/ /** {@link B} */ class A {}\n",
             ),
@@ -675,6 +679,10 @@ mod tests {
             (
                 "import a.B;\n/** {@link B} */ public /**/ class A {}\n",
                 "import a.B;\n/** {@link B} */ public /**/ class A {}\n",
+            ),
+            (
+                "import a.B;\n/** {@link B} */ @X /**/ class A {}\n",
+                "import a.B;\n/** {@link B} */ @X /**/ class A {}\n",
             ),
             (
                 "import a.B;\nimport a.C;\n/** {@link B} */\n/// [C]\nclass A {}\n",
