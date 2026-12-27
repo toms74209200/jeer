@@ -585,6 +585,7 @@ mod tests {
             "import a.B;\n/** {@link B} */\nclass A {}\n",
             "import a.B;\nclass A {\n  void f() {\n    /** {@link B} */\n    class C {}\n  }\n}\n",
             "import a.B;\nenum A {\n  /** {@link B} */\n  X\n}\n",
+            "import a.B;\nenum A {\n  X;\n  /** {@link B} */\n  int x;\n}\n",
             "import a.B;\nclass A {\n  /** {@link B} */\n  int x;\n}\n",
             "import a.B;\nclass A {\n  /** {@link B} */\n  void f() {}\n}\n",
             "import a.B;\nclass A {\n  /** {@link B} */\n  A() {}\n}\n",
