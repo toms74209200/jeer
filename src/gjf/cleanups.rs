@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::builder::Unformatted;
 use super::walk::Walk;
-use super::{escapes, input};
+use super::{escapes, input, reflow};
 use crate::lexer::identifier::{self, CharClass};
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
@@ -205,7 +205,7 @@ pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) ->
         .map(|(modifier, _)| modifier)
         .collect();
     let trivia = |toks: &[input::Tok]| -> String { toks.iter().map(|tok| tok.text).collect() };
-    let replacements: Vec<(usize, usize, String)> = modifiers
+    let replacements: Vec<reflow::Replacement> = modifiers
         .split(Option::is_none)
         .map(|run| run.iter().flatten().copied().collect::<Vec<_>>())
         .filter(|run| run.windows(2).any(|pair| pair[0].0 > pair[1].0))
@@ -233,15 +233,10 @@ pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) ->
                 .collect();
             let begin = tokens[run[0].1].tok.position;
             let last = &tokens[run[run.len() - 1].2].tok;
-            (begin, last.position + last.text.len(), replacement)
+            ((begin, last.position + last.text.len()), replacement)
         })
         .collect();
-    replacements
-        .into_iter()
-        .rev()
-        .fold(source.to_owned(), |text, (start, end, replacement)| {
-            text[..start].to_owned() + &replacement + &text[end..]
-        })
+    reflow::apply(source, &replacements)
 }
 
 #[cfg(test)]
@@ -418,6 +413,10 @@ mod tests {
             (
                 "class A { void f() { switch (x) { default: } } }\n",
                 "class A { void f() { switch (x) { default: } } }\n",
+            ),
+            (
+                "class A { static public int x; int y; final /* c */ static int z; }\n",
+                "class A { public static int x; int y; static /* c */ final int z; }\n",
             ),
             ("non", "non"),
         ];
