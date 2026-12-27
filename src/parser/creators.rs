@@ -139,10 +139,9 @@ const SIZE: SizeGrammar = Map(Expression, Box::new);
 
 const ELEMENT: VariableInitializerGrammar = VariableInitializerGrammar;
 
-pub(super) type BodyGrammar =
-    Map<Seq<Peek<OneOf>, Cut<ClassBodyGrammar>>, fn(((), ClassBody)) -> ClassBody>;
+type BodyGrammar = Map<Seq<Peek<OneOf>, Cut<ClassBodyGrammar>>, fn(((), ClassBody)) -> ClassBody>;
 
-pub(super) const BODY: BodyGrammar = Map(
+const BODY: BodyGrammar = Map(
     Seq(
         Peek(OPEN_BRACE),
         Cut(ClassBodyGrammar(TypeContext::Class(None))),

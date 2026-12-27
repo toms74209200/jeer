@@ -1,4 +1,3 @@
-use super::creators::BODY;
 use super::declarations::{
     Declarator, Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations,
     VariableDeclaratorId, VariableName,
@@ -731,7 +730,13 @@ impl Grammar for EnumConstantGrammar {
             }
         };
         let (arguments, after) = Opt(CallGrammar(Expression)).run(after)?;
-        let (body, rest) = Opt(BODY).run(after)?;
+        let (body, rest) = match after.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::LBrace)) => {
+                let (body, rest) = ClassBodyGrammar(TypeContext::Class(None)).run(after)?;
+                (Some(body), rest)
+            }
+            _ => (None, after),
+        };
         Ok((
             EnumConstant {
                 annotations,
