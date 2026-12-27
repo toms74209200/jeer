@@ -265,6 +265,10 @@ mod tests {
                 "class C { int x; enum E { ; void f() {} } int y; @B(g(() -> { h()})) enum F {} }\n",
             ),
             (
+                "@B(g(() -> { h(); })) enum E { ; void f() {} }\n",
+                "@B(g(() -> { h(); })) enum E {void f() {} }\n",
+            ),
+            (
                 "class C { int x; enum E { X(1) { ; ; }, Y(g(() -> { h(); })) { ; } } }\n",
                 "class C { int x; enum E { X(1) { ;}, Y(g(() -> { h(); })) {} } }\n",
             ),
