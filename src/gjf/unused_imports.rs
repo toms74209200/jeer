@@ -553,6 +553,7 @@ mod tests {
         let cases = [
             "/** {@link B} */\nimport a.B;\nclass A {}\n",
             "/** {@link B} */\nimport a.B;\n",
+            "/** {@link B} */\nimport a.B;\nvoid main() {}\n",
             "/** {@link B} */\npackage p;\nimport a.B;\n",
             "/** {@link B} */\npackage p;\nimport a.B;\nmodule m {}\n",
             "import a.B;\n/** {@link B} */\nmodule m {}\n",
