@@ -4257,6 +4257,57 @@ mod tests {
     }
 
     #[test]
+    fn when_format_with_a_markdown_comment_on_a_module_then_returns_the_one_at_its_start_reflowed()
+    {
+        let cases = [
+            (
+                "import a.*;\n\n/// a\n/// b\nopen module m {}\n",
+                "import a.*;\n\n/// a\n/// b\nopen module m {}\n",
+            ),
+            (
+                "open\n/// a\n/// b\nmodule m {}\n",
+                "open\n/// a b\nmodule m {}\n",
+            ),
+            (
+                "/// a\n/// b\nopen module m {}\n",
+                "/// a b\nopen module m {}\n",
+            ),
+            (
+                "@X\n/// a\n/// b\nopen module m {}\n",
+                "@X\n/// a\n/// b\nopen module m {}\n",
+            ),
+            (
+                "@X\nopen\n/// a\n/// b\nmodule m {}\n",
+                "@X\nopen\n/// a\n/// b\nmodule m {}\n",
+            ),
+            (
+                "import a.*;\n\n/// a\n/// b\nmodule m {}\n",
+                "import a.*;\n\n/// a b\nmodule m {}\n",
+            ),
+            (
+                "import a.*;\n\n/// a\n/// b\n@X\nopen module m {}\n",
+                "import a.*;\n\n/// a b\n@X\nopen module m {}\n",
+            ),
+            (
+                "/// a\n/// b\nopen\n/// c\n/// d\nmodule m {}\n",
+                "/// a b\nopen\n/// c d\nmodule m {}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
     fn when_step_with_reflow_on_reflow_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (

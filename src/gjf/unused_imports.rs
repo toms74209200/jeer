@@ -557,6 +557,8 @@ mod tests {
             "/** {@link B} */\npackage p;\nimport a.B;\n",
             "/** {@link B} */\npackage p;\nimport a.B;\nmodule m {}\n",
             "import a.B;\n/** {@link B} */\nmodule m {}\n",
+            "import a.B;\n/** {@link B} */\nopen module m {}\n",
+            "import a.B;\n/** {@link B} */\n@X open module m {}\n",
             "import a.B;\n/** {@link B} */\nclass A {}\n",
             "import a.B;\nclass A {\n  void f() {\n    /** {@link B} */\n    class C {}\n  }\n}\n",
             "import a.B;\nenum A {\n  /** {@link B} */\n  X\n}\n",
@@ -600,6 +602,30 @@ mod tests {
             (
                 "/** {@link B} */ /**/ import a.B;\nclass A {}\n",
                 "/** {@link B} */ /**/ class A {}\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_behind_the_first_token_of_a_module_then_returns_the_imports_it_references_removed()
+     {
+        let cases = [
+            (
+                "import a.B;\nopen /** {@link B} */ module m {}\n",
+                "open /** {@link B} */ module m {}\n",
+            ),
+            (
+                "import a.B;\n@X /** {@link B} */ open module m {}\n",
+                "@X /** {@link B} */ open module m {}\n",
+            ),
+            (
+                "import a.B;\n@X /** {@link B} */ module m {}\n",
+                "@X /** {@link B} */ module m {}\n",
             ),
         ];
         for (source, expected) in cases {
