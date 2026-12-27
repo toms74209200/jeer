@@ -194,7 +194,7 @@ impl Grammar for TypeTestTarget {
             Seq(Here, Seq(PatternModifiersGrammar, Seq(Here, TYPE_OR_VOID))).run(input)?;
         let ty = match (
             rest.current().map(|lexeme| lexeme.token.kind),
-            ty.restriction(),
+            ty.restriction((rest.pos, rest.severed)),
         ) {
             (Some(TokenKind::Punct(Punct::Dot)), _) | (_, Restriction::Unrestricted) => {
                 Unrestricted(ty)

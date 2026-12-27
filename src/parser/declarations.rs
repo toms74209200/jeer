@@ -3,8 +3,8 @@ use std::marker::PhantomData;
 use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
-    Accept, Alt, Any, COMMA, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input, Is, Lexeme,
-    Many, Map, Message, Name, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
+    Accept, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input, Is,
+    Lexeme, Many, Map, Message, Name, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{
@@ -19,10 +19,10 @@ use super::type_declarations::{
 };
 use super::types::{
     ANNOTATIONS, ArgumentType, Base, BaseKind, ClassType, DIMENSIONS, DeclaratorShape, Dimension,
-    Dimensions, NameKind, PushedSelection, THROWN_TYPE, Type, TypeName, TypeOrVoid,
-    UNRESTRICTED_SELECTION, UNRESTRICTED_TYPE, Unbracketed, Unrestricted, shape,
+    Dimensions, NameKind, PushedSelection, THROWN_TYPE, Type, TypeOrVoid, UNRESTRICTED_SELECTION,
+    UNRESTRICTED_TYPE, Unbracketed, Unrestricted, shape,
 };
-use super::{Diagnostic, ParseError, Parser, TypeContext};
+use super::{Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
@@ -31,9 +31,9 @@ const ELLIPSIS: OneOf = OneOf(&[TokenKind::Punct(Punct::Ellipsis)]);
 
 pub(super) enum VariableType {
     Explicit,
-    Var(Diagnostic),
-    VarArray(Diagnostic),
-    Restricted(Diagnostic),
+    Var(usize),
+    VarArray(usize),
+    Restricted(&'static str, usize),
 }
 
 impl From<&TypeOrVoid> for VariableType {
@@ -56,21 +56,12 @@ impl From<&Type> for VariableType {
                 });
             (name, first)
         });
-        let error = |name: TypeName, message: String| Diagnostic {
-            offset: name.lexeme.token.start,
-            message,
-        };
-        let array = "'var' is not allowed as an element type of an array".to_owned();
-        match named.map(|(name, first)| (name, name.kind, first)) {
-            Some((name, NameKind::Var, Dimensions::Plain)) => {
-                VariableType::VarArray(error(name, array))
+        match named.map(|(name, first)| (name.lexeme.at, name.kind, first)) {
+            Some((at, NameKind::Var, Dimensions::Plain)) => VariableType::VarArray(at),
+            Some((at, NameKind::Var, Dimensions::Absent | Dimensions::Annotated)) => {
+                VariableType::Var(at)
             }
-            Some((name, NameKind::Var, Dimensions::Absent | Dimensions::Annotated)) => {
-                VariableType::Var(error(name, array))
-            }
-            Some((name, NameKind::Restricted(word), _)) => {
-                VariableType::Restricted(error(name, format!("'{word}' is not allowed here")))
-            }
+            Some((at, NameKind::Restricted(word), _)) => VariableType::Restricted(word, at),
             Some((_, NameKind::Plain, _)) | None => VariableType::Explicit,
         }
     }
@@ -820,7 +811,7 @@ impl Grammar for ParameterTypeGrammar {
         input: Input<'a>,
     ) -> Ran<'a, (ArgumentType, VarargsAnnotations, Option<Lexeme>)> {
         let (((selection, unbracketed), in_type), after) = Pushing(PushedSelection).run(input)?;
-        let Unrestricted(ty) = UNRESTRICTED_SELECTION(selection)?;
+        let Unrestricted(ty) = UNRESTRICTED_SELECTION((selection, (after.pos, after.severed)))?;
         let (varargs, rest) = varargs(&ty.ty, unbracketed, in_type, after)?;
         let (annotations, ellipsis) = varargs.map_or(
             (VarargsAnnotations::Written(Vec::new()), None),
@@ -906,16 +897,12 @@ pub(super) fn declarators(
     input: Input<'_>,
 ) -> Ran<'_, Declarators> {
     let (first, after) = DeclaratorGrammar(scope).run(input)?;
-    let compound = typed(&first, variable_type)?;
+    let (compound, after) = typed(&first, variable_type, after)?;
     let (second, after) = Opt(Seq(COMMA, DeclaratorGrammar(scope))).run(after)?;
     match (second, compound) {
-        (Some(_), Compound::Var(offset)) => Err(Failure {
-            reason: Reason::Reported(ParseError::Diagnostic(Diagnostic {
-                offset,
-                message: "'var' is not allowed in a compound declaration".to_owned(),
-            })),
-            committed: true,
-        }),
+        (Some(_), Compound::Var(at)) => {
+            Cut(Fail(Message::VarCompound, Rule::Earlier(at), PhantomData)).run(after)
+        }
         (Some(second), Compound::Other) => {
             let (rest, after) = Many(Seq(COMMA, DeclaratorGrammar(scope))).run(after)?;
             Ok((
@@ -955,24 +942,23 @@ impl Grammar for Named {
     }
 }
 
-fn typed(declarator: &Declarator, variable_type: VariableType) -> Result<Compound, Failure> {
+fn typed<'a>(
+    declarator: &Declarator,
+    variable_type: VariableType,
+    after: Input<'a>,
+) -> Ran<'a, Compound> {
     let first = declarator
         .dimensions
         .first()
         .map_or(Dimensions::Absent, |dimension| {
             shape(std::slice::from_ref(dimension))
         });
-    DeclaratorShape(first)
-        .declare(variable_type)
-        .map_err(|error| Failure {
-            reason: Reason::Reported(error),
-            committed: true,
-        })
+    DeclaratorShape(first).declare(variable_type, after)
 }
 
 pub(super) fn enhanced(variable_type: VariableType, input: Input<'_>) -> Ran<'_, Declarator> {
     let (declarator, rest) = Named.run(input)?;
-    typed(&declarator, variable_type)?;
+    let (_, rest) = typed(&declarator, variable_type, rest)?;
     Ok((declarator, rest))
 }
 
@@ -994,7 +980,7 @@ pub(super) fn resource(variable_type: VariableType, input: Input<'_>) -> Ran<'_,
         initializer: Some((assign, Initializer::Expression(Box::new(value)))),
         ..named
     };
-    typed(&declarator, variable_type)?;
+    let (_, rest) = typed(&declarator, variable_type, rest)?;
     Ok((declarator, rest))
 }
 
@@ -2308,5 +2294,94 @@ mod tests {
             })
             .collect();
         assert_eq!(tokens, [vec!["a"], vec!["b"], vec!["...", "c"]]);
+    }
+
+    #[test]
+    fn when_parse_with_a_file_that_ends_behind_a_declarator_of_a_restricted_type_then_returns_javac_s_error()
+     {
+        let cases: [(&str, usize, &str); 14] = [
+            (
+                "class A { void f() { sealed x",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { permits x = 1",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { permits x = 1;",
+                21,
+                "'permits' is not allowed here",
+            ),
+            (
+                "class A { void f() { var x[]",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { var x[];",
+                21,
+                "'var' is not allowed as an element type of an array",
+            ),
+            (
+                "class A { void f() { var[] x = 1",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { var x, y",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { var x, y,",
+                21,
+                "'var' is not allowed in a compound declaration",
+            ),
+            (
+                "class A { void f() { var x = 1, y[]",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { var x, y #",
+                30,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { for (var x, y",
+                26,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { try (var x[] = a",
+                26,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { try (sealed x = a",
+                26,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { try (sealed x = a)",
+                26,
+                "'sealed' is not allowed here",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted"),
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
     }
 }

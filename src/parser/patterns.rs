@@ -104,7 +104,7 @@ pub(super) fn patterned<'a>(
         _ => {
             let (selection, after) = SELECTED_TYPE_OR_VOID.run(input)?;
             let restriction = match &selection {
-                Selection::Plain(ty) => ty.restriction(),
+                Selection::Plain(ty) => ty.restriction((after.pos, after.severed)),
                 Selection::Selects(..) => Restriction::Unrestricted,
             };
             let ArgumentType { ty, rest: selected } = selection.into();

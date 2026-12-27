@@ -1,6 +1,5 @@
 use std::marker::PhantomData;
 
-use super::ParseError;
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
@@ -22,21 +21,29 @@ pub(crate) enum Dimensions {
 pub(crate) struct DeclaratorShape(pub(super) Dimensions);
 
 impl DeclaratorShape {
-    pub(super) fn declare(self, ty: VariableType) -> Result<Compound, ParseError> {
+    pub(super) fn declare(self, ty: VariableType, after: Input<'_>) -> Ran<'_, Compound> {
         match (ty, self.0) {
-            (VariableType::Restricted(error), _)
-            | (VariableType::Var(error), Dimensions::Plain)
-            | (VariableType::VarArray(error), Dimensions::Absent | Dimensions::Plain) => {
-                Err(ParseError::Diagnostic(error))
-            }
-            (VariableType::Var(error), Dimensions::Absent | Dimensions::Annotated)
-            | (VariableType::VarArray(error), Dimensions::Annotated) => {
-                Ok(Compound::Var(error.offset))
-            }
-            (VariableType::Explicit, _) => Ok(Compound::Other),
+            (VariableType::Restricted(word, at), _) => Cut(Fail(
+                Message::NotAllowedHere(word),
+                Rule::Earlier(at),
+                PhantomData,
+            ))
+            .run(after),
+            (VariableType::Var(at), Dimensions::Plain)
+            | (VariableType::VarArray(at), Dimensions::Absent | Dimensions::Plain) => Cut(Fail(
+                Message::VarArrayElement,
+                Rule::Earlier(at),
+                PhantomData,
+            ))
+            .run(after),
+            (VariableType::Var(at), Dimensions::Absent | Dimensions::Annotated)
+            | (VariableType::VarArray(at), Dimensions::Annotated) => Ok((Compound::Var(at), after)),
+            (VariableType::Explicit, _) => Ok((Compound::Other, after)),
         }
     }
 }
+
+type Spot = (usize, Option<usize>);
 
 pub(crate) enum Restriction {
     Unrestricted,
@@ -336,7 +343,7 @@ impl Type {
         }
     }
 
-    pub(super) fn restriction(&self) -> Restriction {
+    pub(super) fn restriction(&self, (stood, severed): Spot) -> Restriction {
         let at = |name: Lexeme| {
             self.dimensions
                 .first()
@@ -345,9 +352,9 @@ impl Type {
         let failure = |word: &'static str, name: Lexeme| Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::NotAllowedHere(word),
-                rule: Rule::Current,
-                at: at(name),
-                severed: None,
+                rule: Rule::Earlier(at(name)),
+                at: stood,
+                severed,
             }),
             committed: true,
         };
@@ -393,10 +400,10 @@ impl Type {
 }
 
 impl TypeOrVoid {
-    pub(super) fn restriction(&self) -> Restriction {
+    pub(super) fn restriction(&self, stood: Spot) -> Restriction {
         match self {
             TypeOrVoid::Void { .. } => Restriction::Unrestricted,
-            TypeOrVoid::Type(ty) => ty.restriction(),
+            TypeOrVoid::Type(ty) => ty.restriction(stood),
         }
     }
 }
@@ -1192,16 +1199,18 @@ const PUSHED_TYPE_OR_VOID: PushedGrammar = Map(
 );
 
 pub(super) type UnrestrictedGrammar<G, T, U = T> =
-    Check<G, fn(T) -> Result<Unrestricted<U>, Failure>>;
+    Check<Seq<G, Here>, fn((T, Spot)) -> Result<Unrestricted<U>, Failure>>;
 
 pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<Unselected<Name>, Type> =
-    Check(Unselected(Name), |ty| match ty.restriction() {
-        Restriction::Unrestricted => Ok(Unrestricted(ty)),
-        Restriction::Var(_, failure) | Restriction::Restricted(failure) => Err(failure),
+    Check(Seq(Unselected(Name), Here), |(ty, stood)| {
+        match ty.restriction(stood) {
+            Restriction::Unrestricted => Ok(Unrestricted(ty)),
+            Restriction::Var(_, failure) | Restriction::Restricted(failure) => Err(failure),
+        }
     });
 
-const UNRESTRICTED: fn(TypeOrVoid) -> Result<Unrestricted<TypeOrVoid>, Failure> =
-    |ty| match ty.restriction() {
+const UNRESTRICTED: fn((TypeOrVoid, Spot)) -> Result<Unrestricted<TypeOrVoid>, Failure> =
+    |(ty, stood)| match ty.restriction(stood) {
         Restriction::Unrestricted => Ok(Unrestricted(ty)),
         Restriction::Var(_, failure) | Restriction::Restricted(failure) => Err(failure),
     };
@@ -1209,16 +1218,16 @@ const UNRESTRICTED: fn(TypeOrVoid) -> Result<Unrestricted<TypeOrVoid>, Failure> 
 pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
     TypeOrVoidGrammar<Unselected<Here>>,
     TypeOrVoid,
-> = Check(type_or_void!(Unselected(Here)), UNRESTRICTED);
+> = Check(Seq(type_or_void!(Unselected(Here)), Here), UNRESTRICTED);
 
-pub(super) type InferredGrammar<G, T> = Check<G, fn(T) -> Result<T, Failure>>;
+pub(super) type InferredGrammar<G, T> = Check<Seq<G, Here>, fn((T, Spot)) -> Result<T, Failure>>;
 
 pub(super) const INFERRED_TYPE_OR_VOID: InferredGrammar<
     TypeOrVoidGrammar<Unselected<Alt<Underscore, Name>>>,
     TypeOrVoid,
 > = Check(
-    type_or_void!(Unselected(IDENT_OR_UNDERSCORE)),
-    |ty| match ty.restriction() {
+    Seq(type_or_void!(Unselected(IDENT_OR_UNDERSCORE)), Here),
+    |(ty, stood)| match ty.restriction(stood) {
         Restriction::Unrestricted | Restriction::Var(..) => Ok(ty),
         Restriction::Restricted(failure) => Err(failure),
     },
@@ -1238,7 +1247,7 @@ pub(super) type ParsedArgumentGrammar = Map<
 >;
 
 const PARSED_ARGUMENT: ParsedArgumentGrammar = Map(
-    Check(Finished(TYPE_OR_VOID), UNRESTRICTED_SELECTION),
+    Check(Seq(Finished(TYPE_OR_VOID), Here), UNRESTRICTED_SELECTION),
     |Unrestricted(argument)| argument,
 );
 
@@ -1252,10 +1261,10 @@ pub(super) const SELECTED_TYPE_OR_VOID: Refusing<PushedSelection> =
     Refusing(PushedSelection, Message::IllegalStartOfType);
 
 pub(super) const UNRESTRICTED_SELECTION: fn(
-    Selection,
-) -> Result<Unrestricted<ArgumentType>, Failure> = |selection| match selection {
+    (Selection, Spot),
+) -> Result<Unrestricted<ArgumentType>, Failure> = |(selection, stood)| match selection {
     Selection::Plain(ty) => {
-        UNRESTRICTED(ty).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
+        UNRESTRICTED((ty, stood)).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
     }
     Selection::Selects(..) => Ok(Unrestricted(selection.into())),
 };
@@ -1264,7 +1273,7 @@ pub(super) const UNRESTRICTED_SELECTED_TYPE_OR_VOID: UnrestrictedGrammar<
     Refusing<PushedSelection>,
     Selection,
     ArgumentType,
-> = Check(SELECTED_TYPE_OR_VOID, UNRESTRICTED_SELECTION);
+> = Check(Seq(SELECTED_TYPE_OR_VOID, Here), UNRESTRICTED_SELECTION);
 
 impl From<Unrestricted<TypeOrVoid>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
@@ -2118,7 +2127,7 @@ mod tests {
                 )))
             })
         };
-        let cases: [Case; 32] = [
+        let cases: [Case; 33] = [
             ("int", ty, Ok(("(PrimitiveType)", "int"))),
             (
                 "@A int",
@@ -2184,9 +2193,14 @@ mod tests {
                 Ok(("(VoidType (Annotation (QualifiedName)))", "@A void")),
             ),
             ("int", type_or_void, Ok(("(PrimitiveType)", "int"))),
-            ("var", unrestricted, Err((0, "'var' is not allowed here"))),
             (
-                "yield[]",
+                "var",
+                unrestricted,
+                Err((0, "reached end of file while parsing")),
+            ),
+            ("var a", unrestricted, Err((0, "'var' is not allowed here"))),
+            (
+                "yield[] a",
                 unrestricted,
                 Err((5, "'yield' is not allowed here")),
             ),
@@ -2199,15 +2213,19 @@ mod tests {
                 )),
             ),
             ("a.var", unrestricted, Ok(("(ClassType)", "a.var"))),
-            ("@A var", parsed, Err((3, "'var' is not allowed here"))),
-            ("yield", parsed, Err((0, "'yield' is not allowed here"))),
+            ("@A var a", parsed, Err((3, "'var' is not allowed here"))),
+            ("yield a", parsed, Err((0, "'yield' is not allowed here"))),
             (
-                "@A record[]",
+                "@A record[] a",
                 parsed,
                 Err((9, "'record' is not allowed here")),
             ),
-            ("sealed", parsed, Err((0, "'sealed' is not allowed here"))),
-            ("permits", parsed, Err((0, "'permits' is not allowed here"))),
+            ("sealed a", parsed, Err((0, "'sealed' is not allowed here"))),
+            (
+                "permits a",
+                parsed,
+                Err((0, "'permits' is not allowed here")),
+            ),
             (
                 "@A a.var",
                 parsed,
@@ -2277,7 +2295,7 @@ mod tests {
             let mut parser = Parser::from(&scanned);
             let ty = parser.read(super::TYPE).expect("the type reads");
 
-            let restriction = match ty.restriction() {
+            let restriction = match ty.restriction((parser.pos, parser.severed)) {
                 super::Restriction::Unrestricted => "unrestricted",
                 super::Restriction::Var(super::Arrayed::No, _) => "var unarrayed",
                 super::Restriction::Var(super::Arrayed::Yes, _) => "var arrayed",
@@ -2397,6 +2415,137 @@ mod tests {
                         })
                     }
                 ),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_file_that_ends_behind_a_restricted_type_name_then_returns_javac_s_error() {
+        let cases: [(&str, usize, &str); 29] = [
+            ("class A { var", 10, "reached end of file while parsing"),
+            ("class A { var x", 10, "'var' is not allowed here"),
+            ("class A { var[]", 13, "reached end of file while parsing"),
+            (
+                "class A { yield @A []",
+                21,
+                "reached end of file while parsing",
+            ),
+            ("class A { record", 10, "reached end of file while parsing"),
+            ("class A { sealed", 10, "reached end of file while parsing"),
+            (
+                "class A { List<sealed",
+                15,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { List<sealed>>",
+                15,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { List<? extends record",
+                25,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A extends yield",
+                16,
+                "reached end of file while parsing",
+            ),
+            (
+                "enum E implements permits",
+                18,
+                "reached end of file while parsing",
+            ),
+            ("record R(var", 9, "reached end of file while parsing"),
+            ("class A { void f(var x", 17, "'var' is not allowed here"),
+            (
+                "class A { void f() throws sealed",
+                32,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A<T extends permits",
+                18,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = o instanceof sealed",
+                38,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = o instanceof var[]",
+                41,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(sealed",
+                40,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(var",
+                43,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { switch (o) { case final yield",
+                45,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = (sealed & B",
+                36,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = (final sealed",
+                32,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = (sealed a",
+                26,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { void f() { x = a.<sealed",
+                28,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { final yield",
+                27,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { final sealed x",
+                27,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { void f() { try { } catch (var",
+                36,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { try { } catch (A | yield",
+                40,
+                "reached end of file while parsing",
+            ),
+            ("class A { var #", 14, "illegal character: '#'"),
+        ];
+        for (source, offset, message) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted"),
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
                 "{source}"
             );
         }
