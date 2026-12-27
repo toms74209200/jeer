@@ -251,6 +251,7 @@ fn format(parse: Parse) -> Result<Stepped, Refused> {
     };
     match clean == parse.text {
         true => {
+            drop(clean);
             let input = input::build(&parse.text, &parse.tokens);
             let ordered = cleanups::in_jls_order(&parse.text, &input, &parse.unit.text);
             match ordered == parse.text {
