@@ -1,4 +1,3 @@
-use super::blocks::INTERFACE;
 use super::declarations::{
     Declarator, Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations,
     VariableDeclaratorId, VariableName,
@@ -196,10 +195,8 @@ impl Grammar for TypeDeclarationGrammar {
             raw: 0,
             severed: after.severed,
         };
-        let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(after);
-        let annotation = Peek(Ahead(AT, INTERFACE)).run(after);
-        match (view.kind(0), record, annotation) {
-            (TokenKind::Keyword(Keyword::Class), _, _) => {
+        match (view.kind(0), view.text(0)) {
+            (TokenKind::Keyword(Keyword::Class), _) => {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
@@ -226,7 +223,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (TokenKind::Keyword(Keyword::Interface), _, _) | (_, _, Ok(_)) => {
+            (TokenKind::Keyword(Keyword::Interface) | TokenKind::Punct(Punct::At), _) => {
                 let (at, after) = Opt(AT).run(after)?;
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
@@ -250,7 +247,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (TokenKind::Keyword(Keyword::Enum), _, _) => {
+            (TokenKind::Keyword(Keyword::Enum), _) => {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let after = without_type_parameters(after)?;
@@ -266,7 +263,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (_, Ok(_), _) => {
+            (TokenKind::Identifier, "record") if view.kind(1) == TokenKind::Identifier => {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
@@ -291,7 +288,6 @@ impl Grammar for TypeDeclarationGrammar {
             (
                 TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert),
                 _,
-                _,
             ) => {
                 let (name, read) = Name.run(after)?;
                 Fail(
@@ -301,7 +297,7 @@ impl Grammar for TypeDeclarationGrammar {
                 )
                 .run(read)
             }
-            (_, _, _) => Fail(Message::DefinitionExpected, Rule::Current, PhantomData).run(after),
+            (_, _) => Fail(Message::DefinitionExpected, Rule::Current, PhantomData).run(after),
         }
     }
 }

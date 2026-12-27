@@ -173,7 +173,7 @@ const CLASS_KEYWORD: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Enum),
 ]);
 
-pub(super) const INTERFACE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Interface)]);
+const INTERFACE: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Interface)]);
 
 fn sealing(input: Input) -> Sealing {
     let parser = Parser {

@@ -1,11 +1,11 @@
-use super::blocks::{BlockStatementGrammar, INTERFACE};
+use super::blocks::BlockStatementGrammar;
 use super::declarations::{Member, MemberGrammar};
 use std::marker::PhantomData;
 
 use super::TypeContext;
 use super::grammar::{
-    AT, Ahead, Any, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek, Ran,
-    Reason, Rule, Word,
+    Ahead, Any, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek, Ran, Reason,
+    Rule, Word,
 };
 use super::modifiers::{Modifiers, ModifiersGrammar, RecoveredAnnotations};
 use super::projection::{Construct, Piece, Tree, project};
@@ -295,17 +295,18 @@ fn start(carried: Carried, input: Input<'_>, declared: Input<'_>) -> Result<Star
             .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
     };
     let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(declared);
-    let annotation = Peek(Ahead(AT, INTERFACE)).run(declared);
-    Ok(match (kind(declared, 0), record, annotation, carried) {
-        (TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum), _, _, _)
-        | (_, Ok(_), _, _)
-        | (_, _, Ok(_), _) => Start::Declaration,
-        (TokenKind::Punct(Punct::Semicolon), _, _, Carried::Nothing)
-            if input.pos == declared.pos =>
-        {
+    Ok(match (kind(declared, 0), record, carried) {
+        (
+            TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
+            | TokenKind::Punct(Punct::At),
+            _,
+            _,
+        )
+        | (_, Ok(_), _) => Start::Declaration,
+        (TokenKind::Punct(Punct::Semicolon), _, Carried::Nothing) if input.pos == declared.pos => {
             Start::Empty
         }
-        (first, _, _, _) => match (speculated(declared)?, first) {
+        (first, _, _) => match (speculated(declared)?, first) {
             (
                 Start::Refused,
                 TokenKind::Keyword(
