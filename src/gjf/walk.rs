@@ -49,6 +49,10 @@ pub enum Construct<'a> {
     CompilationUnit(&'a CompilationUnit),
     Module(&'a Module),
     Name(&'a Lexeme),
+    TopLevelMember {
+        unit: &'a CompilationUnit,
+        member: &'a Member,
+    },
     Member(&'a Member),
     EmptyItem(&'a Lexeme),
     Annotation(&'a Annotation),
@@ -92,21 +96,16 @@ impl Walk for CompilationUnit {
                 .name
                 .walk(reader, package.modifiers.walk(reader, found))
         });
-        self.items
-            .iter()
-            .fold(found, |found, item| item.walk(reader, found))
-    }
-}
-
-impl Walk for Item {
-    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
-        match self {
+        self.items.iter().fold(found, |found, item| match item {
             Item::Import { .. } => found,
             Item::Empty(semicolon) => reader.read(Construct::EmptyItem(semicolon), found),
             Item::Module(module) => module.walk(reader, found),
             Item::Declaration(declaration) => declaration.walk(reader, found),
-            Item::Member(member) => member.walk(reader, found),
-        }
+            Item::Member(member) => {
+                let read = Construct::TopLevelMember { unit: self, member };
+                member.walk(reader, reader.read(read, found))
+            }
+        })
     }
 }
 
@@ -289,7 +288,9 @@ impl Walk for TypeDeclaration {
                 body.items.iter().fold(found, |found, item| match item {
                     EnumItem::Constant(constant) => constant.walk(reader, found),
                     EnumItem::Separator(_) => found,
-                    EnumItem::Member(member) => member.walk(reader, found),
+                    EnumItem::Member(member) => {
+                        member.walk(reader, reader.read(Construct::Member(member), found))
+                    }
                 })
             }
         }
@@ -338,9 +339,9 @@ impl Walk for Bound {
 
 impl Walk for ClassBody {
     fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
-        self.members
-            .iter()
-            .fold(found, |found, member| member.walk(reader, found))
+        self.members.iter().fold(found, |found, member| {
+            member.walk(reader, reader.read(Construct::Member(member), found))
+        })
     }
 }
 
@@ -394,7 +395,6 @@ impl Walk for VarargsAnnotations {
 
 impl Walk for Member {
     fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
-        let found = reader.read(Construct::Member(self), found);
         match self {
             Member::Empty(_) => found,
             Member::Type(declaration) => declaration.walk(reader, found),

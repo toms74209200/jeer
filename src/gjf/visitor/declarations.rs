@@ -236,7 +236,7 @@ pub(in crate::gjf) fn module_start(module: &Module) -> &Token {
     headed_start(&module.modifiers.modifiers, None, &keyword.token)
 }
 
-fn method_start(method: &Method) -> &Token {
+fn method_start<'t>(modifiers: &'t [Modifier], method: &'t Method) -> &'t Token {
     let returned = match &method.returns {
         Returns::Constructor => &method.name.token,
         Returns::Void {
@@ -245,11 +245,7 @@ fn method_start(method: &Method) -> &Token {
         } => annotated_start(annotations, keyword),
         Returns::Value(ty) => base_start(&ty.base),
     };
-    headed_start(
-        &method.modifiers.modifiers,
-        method.parameters.as_ref(),
-        returned,
-    )
+    headed_start(modifiers, method.parameters.as_ref(), returned)
 }
 
 pub(in crate::gjf) fn member_start(member: &Member) -> &Token {
@@ -263,10 +259,21 @@ pub(in crate::gjf) fn member_start(member: &Member) -> &Token {
             name,
             ..
         } => headed_start(&modifiers.modifiers, parameters.as_deref(), &name.token),
-        Member::Method(method) => method_start(method),
+        Member::Method(method) => method_start(&method.modifiers.modifiers, method),
         Member::Field(field) => {
             headed_start(&field.modifiers.modifiers, None, base_start(&field.ty.base))
         }
+    }
+}
+
+pub(in crate::gjf) fn unmodified_start(member: &Member) -> &Token {
+    match member {
+        Member::Method(method) => method_start(&[], method),
+        Member::Field(field) => base_start(&field.ty.base),
+        Member::Empty(_)
+        | Member::Type(_)
+        | Member::Initializer { .. }
+        | Member::Compact { .. } => member_start(member),
     }
 }
 
@@ -2728,7 +2735,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn typed_method(&mut self, method: &'a Method, appended: Appended) -> Result<(), Unformatted> {
-        self.markdown_javadoc(method_start(method))?;
+        self.markdown_javadoc(method_start(&method.modifiers.modifiers, method))?;
         let returned = match &method.returns {
             Returns::Constructor => None,
             Returns::Void { keyword, .. } => Some(ReturnType::Void(keyword)),
@@ -2949,7 +2956,7 @@ impl<'a> Visitor<'a> {
 mod tests {
     use super::{
         Formal, Named, declared_start, field_annotation_direction, headed_start, initializer_start,
-        leading_modifiers, member_start, unit_item, unit_start,
+        leading_modifiers, member_start, unit_item, unit_start, unmodified_start,
     };
     use crate::gjf::visitor::Direction;
     use crate::parser::compilation_unit::Item;
@@ -3024,6 +3031,58 @@ mod tests {
             };
 
             let start = member_start(member);
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_unmodified_start_with_each_top_level_member_shape_then_returns_the_token_behind_its_modifiers()
+     {
+        let cases = [
+            ("int x;", "int"),
+            ("@A int x;", "int"),
+            ("@A(1) public java.util.List<String> x;", "java"),
+            ("void m() {}", "void"),
+            ("public void m() {}", "void"),
+            ("static @A String[] m() {}", "String"),
+            ("@A <T> void m() {}", "<"),
+            ("<T> @A int m() {}", "<"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+
+            let start = unmodified_start(member);
+
+            assert_eq!(&source[start.start..start.end], expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_unmodified_start_with_each_other_member_shape_then_returns_its_first_token() {
+        let cases = [
+            ("class A { ; }", ";"),
+            ("class A { public class B {} }", "public"),
+            ("class A { static {} }", "static"),
+            ("record R() { public R {} }", "public"),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let members = match &declaration.form {
+                Form::Class { body, .. } | Form::Record { body, .. } => &body.members,
+                Form::Interface { .. } | Form::Enum { .. } => panic!("{source}"),
+            };
+            let [member] = members.as_slice() else {
+                panic!("{source}");
+            };
+
+            let start = unmodified_start(member);
 
             assert_eq!(&source[start.start..start.end], expected, "{source}");
         }
