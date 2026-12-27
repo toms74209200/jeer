@@ -340,21 +340,23 @@ impl Scan<'_> {
             overflow: Overflow::Failing,
         }
         .current();
+        let start = |token: Option<Lexeme>| {
+            token.map_or(self.scanned.source.len(), |lexeme| lexeme.token.start)
+        };
         let offset = match (
             proposition.rule,
             self.pending(proposition.at, proposition.severed),
             proposition.at.checked_sub(1),
         ) {
-            (Rule::Current, _, _) => {
-                found.map_or(self.scanned.source.len(), |lexeme| lexeme.token.start)
-            }
-            (Rule::Within(index), _, _) => self.scanned.lexemes[proposition.at].token.start + index,
+            (Rule::Current, _, _) => start(found),
+            (Rule::Within(index), _, _) => start(found) + index,
             (Rule::PreviousEnd, Some(rest), _) => rest.start,
             (Rule::PreviousEnd, None, Some(previous)) => self.scanned.lexemes[previous].token.end,
             (Rule::PreviousEnd, None, None) => 0,
-            (Rule::Earlier(index), _, _) => self.scanned.lexemes[index].token.start,
+            (Rule::Earlier(index), _, _) => start(self.scanned.lexeme(index)),
         };
         let message = match (found, proposition.message) {
+            (_, Message::ModifierNotAllowed(name)) => format!("modifier {name} not allowed here"),
             (None, _) => super::PREMATURE_EOF.to_owned(),
             (Some(_), Message::Expected(accept)) => format!("{} expected", accept.javac_name()),
             (Some(_), Message::EndOfInput) => "<end of input> expected".to_owned(),
@@ -445,9 +447,6 @@ impl Scan<'_> {
                     .to_owned()
             }
             (Some(_), Message::ArrayWithDiamond) => "cannot create array with '<>'".to_owned(),
-            (Some(_), Message::ModifierNotAllowed(name)) => {
-                format!("modifier {name} not allowed here")
-            }
             (Some(_), Message::VarargsNotLast) => super::declarations::VARARGS_NOT_LAST.to_owned(),
             (Some(_), Message::InvalidLambdaParameters) => {
                 "invalid lambda parameter declaration (...)".to_owned()
