@@ -1,11 +1,13 @@
+use std::marker::PhantomData;
+
 use super::blocks::{
     Block, BlockGrammar, Embedded, EmbeddedStatement, ForInit, ForInitGrammar, ForStart, ForUpdate,
     ForUpdateGrammar, LAX_IDENTIFIER, LocalVariable, Resource, ResourceGrammar,
 };
 use super::declarations::VariableName;
 use super::grammar::{
-    Accept, Ahead, Alt, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Name,
-    Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Underscore,
+    Accept, Ahead, Alt, Any, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message,
+    Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Underscore,
 };
 use super::modifiers::{Modifiers, OptFinalGrammar};
 use super::operators::{Assigned, Expression};
@@ -415,15 +417,6 @@ impl Grammar for SimpleStatement {
     type Output = Simple;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Simple> {
-        let refused = |message: Message, at: Lexeme| Failure {
-            reason: Reason::Failed(Proposition {
-                message,
-                rule: Rule::Earlier(at.at),
-                at: input.pos,
-                severed: input.severed,
-            }),
-            committed: true,
-        };
         let label = Opt(Map(Seq(Peek(LAX_IDENTIFIER), Cut(Name)), |((), name)| name));
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Punct(Punct::LBrace)) => Map(BlockGrammar, Simple::Block).run(input),
@@ -552,16 +545,31 @@ impl Grammar for SimpleStatement {
             )
             .run(input),
             Some(TokenKind::Keyword(Keyword::Else)) => {
-                let ((keyword, _), _) = Seq(Any, Embedded).run(input)?;
-                Err(refused(Message::ElseWithoutIf, keyword))
+                let ((keyword, _), rest) = Seq(Any, Embedded).run(input)?;
+                Cut(Fail(
+                    Message::ElseWithoutIf,
+                    Rule::Earlier(keyword.at),
+                    PhantomData,
+                ))
+                .run(rest)
             }
             Some(TokenKind::Keyword(Keyword::Finally)) => {
-                let ((keyword, _), _) = Seq(Any, Embedded).run(input)?;
-                Err(refused(Message::FinallyWithoutTry, keyword))
+                let ((keyword, _), rest) = Seq(Any, Embedded).run(input)?;
+                Cut(Fail(
+                    Message::FinallyWithoutTry,
+                    Rule::Earlier(keyword.at),
+                    PhantomData,
+                ))
+                .run(rest)
             }
             Some(TokenKind::Keyword(Keyword::Catch)) => {
-                let (catch, _) = CatchClause.run(input)?;
-                Err(refused(Message::CatchWithoutTry, catch.keyword))
+                let (catch, rest) = CatchClause.run(input)?;
+                Cut(Fail(
+                    Message::CatchWithoutTry,
+                    Rule::Earlier(catch.keyword.at),
+                    PhantomData,
+                ))
+                .run(rest)
             }
             _ => Map(YieldStatement, Simple::Yield).run(input),
         }
@@ -770,6 +778,56 @@ mod tests {
                             message: message.to_owned(),
                         })
                     }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_file_that_ends_behind_a_handler_without_its_try_or_if_then_returns_javac_s_error()
+     {
+        let cases: [(&str, usize, &str); 7] = [
+            (
+                "class A { void f() { catch (E e) { }",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { catch (E e) { } }",
+                21,
+                "'catch' without 'try'",
+            ),
+            (
+                "class A { void f() { finally { }",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { finally { } }",
+                21,
+                "'finally' without 'try'",
+            ),
+            (
+                "class A { void f() { else { }",
+                21,
+                "reached end of file while parsing",
+            ),
+            ("class A { void f() { else { } }", 21, "'else' without 'if'"),
+            (
+                "class A { void f() { else { } #",
+                30,
+                "illegal character: '#'",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted"),
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
                 "{source}"
             );
         }

@@ -264,7 +264,14 @@ impl Grammar for ExplicitParameter {
             Selection::Plain(ty) => match ty.restriction() {
                 Restriction::Unrestricted => Declared::Explicit,
                 Restriction::Var(arrayed, _) => Declared::Var(arrayed),
-                Restriction::Restricted(failure) => return Err(failure),
+                Restriction::Restricted(name) => {
+                    return Cut(Fail(
+                        Message::NotAllowedHere(name.word),
+                        Rule::Earlier(name.at),
+                        PhantomData,
+                    ))
+                    .run(rest);
+                }
             },
             Selection::Selects(..) => Declared::Explicit,
         };

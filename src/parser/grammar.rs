@@ -95,6 +95,7 @@ pub(super) enum Message {
     VarargsNotLast,
     InvalidLambdaParameters,
     VarArrayElement,
+    VarCompound,
     ExpectedCommaParenOrBracket,
     VarargsLegacyArray,
     ComponentLegacyArray,
@@ -453,6 +454,9 @@ impl Scan<'_> {
             }
             (Some(_), Message::VarArrayElement) => {
                 "'var' is not allowed as an element type of an array".to_owned()
+            }
+            (Some(_), Message::VarCompound) => {
+                "'var' is not allowed in a compound declaration".to_owned()
             }
             (Some(_), Message::ExpectedCommaParenOrBracket) => {
                 "',', ')', or '[' expected".to_owned()
