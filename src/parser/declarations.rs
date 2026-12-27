@@ -9,7 +9,7 @@ use super::grammar::{
 use super::instanceof::TypeRest;
 use super::modifiers::{
     Annotation, ElementValue, ElementValueGrammar, Flag, Modifier, Modifiers, ModifiersGrammar,
-    TopLevelAnnotations,
+    OptFinalGrammar, TopLevelAnnotations,
 };
 use super::operators::{Assigned, Expression};
 use super::projection::{Construct, Piece, Selecting, Tree, project};
@@ -746,21 +746,7 @@ impl<N: Grammar<Output = Identified, Failure = Failure>> Grammar for ParameterGr
     type Output = (Parameter, Option<Lexeme>);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Parameter, Option<Lexeme>)> {
-        let (modifiers, after) = ModifiersGrammar.run(input)?;
-        let refused = super::modifiers::JAVAC_FLAG_ORDER.iter().find(|(flag, _)| {
-            *flag != Flag::Keyword(Keyword::Final) && modifiers.flags.contains(flag)
-        });
-        let after = match refused {
-            Some((_, name)) => {
-                return Fail(
-                    Message::ModifierNotAllowed(name),
-                    Rule::Current,
-                    PhantomData,
-                )
-                .run(after);
-            }
-            None => after,
-        };
+        let (modifiers, after) = OptFinalGrammar.run(input)?;
         let (
             (
                 ArgumentType {

@@ -8,7 +8,7 @@ use super::grammar::{
     Pushing, Ran, Reason, Refuse, Rule, Seq, Underscore,
 };
 use super::instanceof::TypeRest;
-use super::modifiers::{Modified, Modifiers, ModifiersGrammar};
+use super::modifiers::{Modified, Modifiers, OptFinalGrammar};
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
@@ -266,7 +266,7 @@ impl Grammar for ExplicitParameter {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
         let ((modifiers, ((selection, unbracketed), in_type)), rest) =
-            Seq(ModifiersGrammar, Pushing(PushedSelection)).run(input)?;
+            Seq(OptFinalGrammar, Pushing(PushedSelection)).run(input)?;
         let declared = match &selection {
             Selection::Plain(ty) => match ty.restriction() {
                 Restriction::Unrestricted => Declared::Explicit,

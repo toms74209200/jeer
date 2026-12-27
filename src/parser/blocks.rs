@@ -7,7 +7,7 @@ use super::grammar::{
     Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
-use super::modifiers::{Annotation, ModifiersGrammar, Sealed, sealed_modifier};
+use super::modifiers::{Annotation, ModifiersGrammar, OptFinalGrammar, Sealed, sealed_modifier};
 use super::operators::{Assigned, Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Piece, Root, Rooted, Tree};
 use super::switch::{Yielding, yielding};
@@ -678,7 +678,7 @@ impl Grammar for ForInitGrammar {
             Some(TokenKind::Punct(Punct::Semicolon)) => Ok((ForStart::Init(ForInit::Empty), input)),
             Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
                 let ((modifiers, ty), rest) =
-                    Seq(ModifiersGrammar, INFERRED_TYPE_OR_VOID).run(input)?;
+                    Seq(OptFinalGrammar, INFERRED_TYPE_OR_VOID).run(input)?;
                 each(Modifiers::Read(modifiers), ty, rest)
             }
             _ => match Classify.run(input)?.0 {
@@ -768,7 +768,7 @@ impl Grammar for ResourceGrammar {
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
                 let ((modifiers, ty), rest) =
-                    Seq(ModifiersGrammar, INFERRED_TYPE_OR_VOID).run(input)?;
+                    Seq(OptFinalGrammar, INFERRED_TYPE_OR_VOID).run(input)?;
                 resource_variable(Modifiers::Read(modifiers), ty, rest)
             }
             _ => match Classify.run(input)?.0 {
