@@ -1355,6 +1355,7 @@ fn listed(
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum Sealed {
     Sealed,
     NonSealed,
@@ -1399,26 +1400,35 @@ pub(super) fn sealed_modifier(parser: &Parser) -> Option<(Sealed, usize)> {
 }
 
 fn sealing(parser: &Parser) -> Option<Sealed> {
-    let continues = |at: usize| {
-        matches!(
-            parser.kind(at),
-            TokenKind::Keyword(
-                Keyword::Class
-                    | Keyword::Interface
-                    | Keyword::Abstract
-                    | Keyword::Final
-                    | Keyword::Static
-                    | Keyword::Strictfp
-                    | Keyword::Public
-                    | Keyword::Protected
-                    | Keyword::Private
-            ) | TokenKind::Punct(Punct::At)
-        ) || (parser.kind(at) == TokenKind::Identifier
-            && matches!(parser.text(at), "sealed" | "non" | "record"))
+    let (sealed, next) = sealed_modifier(parser)?;
+    let following = Parser {
+        scan: parser.scan,
+        pos: parser.pos + next,
+        raw: 0,
+        severed: parser.severed,
     };
-    match sealed_modifier(parser) {
-        Some((sealed, next)) if continues(next) => Some(sealed),
-        Some(_) | None => None,
+    match (following.kind(0), sealed) {
+        (
+            TokenKind::Keyword(
+                Keyword::Public
+                | Keyword::Protected
+                | Keyword::Private
+                | Keyword::Abstract
+                | Keyword::Static
+                | Keyword::Final
+                | Keyword::Strictfp
+                | Keyword::Class
+                | Keyword::Interface
+                | Keyword::Enum,
+            ),
+            _,
+        )
+        | (TokenKind::Punct(Punct::At), Sealed::NonSealed) => Some(sealed),
+        (TokenKind::Punct(Punct::At), Sealed::Sealed) => match following.kind(1) {
+            TokenKind::Keyword(Keyword::Interface) => None,
+            _ => Some(sealed),
+        },
+        (_, _) => sealed_modifier(&following).map(|_| sealed),
     }
 }
 

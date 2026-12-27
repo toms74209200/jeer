@@ -3134,6 +3134,145 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_a_token_sealed_cannot_stand_before_then_returns_javac_s_error() {
+        let cases = [
+            (
+                "class A { sealed @interface B { } }",
+                18,
+                "<identifier> expected",
+            ),
+            ("sealed record B() { }", 0, DECLARATION_EXPECTED),
+            (
+                "class A { sealed record B() { } }",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { sealed record #",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            ("class A { sealed enum #", 22, "illegal character: '#'"),
+            ("class A { sealed non #", 21, "illegal character: '#'"),
+            (
+                "class A { sealed non-sealed 1 #",
+                20,
+                "<identifier> expected",
+            ),
+            (
+                "class A { non-sealed record B() { } }",
+                13,
+                "<identifier> expected",
+            ),
+            (
+                "class A { non-sealed @interface #",
+                32,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { sealed volatile class C { } }",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { sealed sealed class C { } }",
+                17,
+                "repeated modifier",
+            ),
+            (
+                "class A { sealed non; }",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            ("sealed non ; #", 13, "illegal character: '#'"),
+            ("sealed enum #", 12, "illegal character: '#'"),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_token_sealed_can_stand_before_then_returns_its_tree() {
+        let cases = [
+            (
+                "sealed enum B { }",
+                "(CompilationUnit (EnumDecl (Modifiers) (EnumBody)))",
+            ),
+            (
+                "class A { non-sealed enum B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (EnumDecl (Modifiers) (EnumBody)))))",
+            ),
+            (
+                "class A { non-sealed @interface B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (AnnotationTypeDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed interface C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (InterfaceDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed non-sealed class B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { non-sealed sealed class B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed @B class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers (Annotation (QualifiedName))) (ClassBody)))))",
+            ),
+            (
+                "class A { non-sealed @B class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers (Annotation (QualifiedName))) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed public class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed protected class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed private class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed static class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed abstract class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed final class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "class A { sealed strictfp class C { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+        ];
+        for (source, expected) in cases {
+            let tree = parse(source).map(|unit| Node::from(&unit).to_string());
+
+            assert_eq!(tree, Ok(expected.to_owned()), "{source}");
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_top_level_member_javac_reads_on_speculatively_then_returns_the_bad_token()
     {
         let cases = [
