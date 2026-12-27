@@ -2174,6 +2174,10 @@ mod tests {
                     "../tests/fixtures/gjf/comment-line-wrap-wide-characters/expected.java"
                 ),
             ),
+            (
+                include_str!("../tests/fixtures/gjf/cleanup-kept-comments/input.java"),
+                include_str!("../tests/fixtures/gjf/cleanup-kept-comments/expected.java"),
+            ),
         ];
         for (input, expected) in cases {
             let parsed = Parsed::try_from(input.to_owned()).ok();
@@ -3978,6 +3982,102 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-form-feed-line-after-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-at-class-end/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-at-class-end/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-before-first-class/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-before-first-class/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-behind-field/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-behind-field/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-behind-import/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-behind-import/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-between-classes/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-between-classes/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-between-methods/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-between-methods/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-four-slashes/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-four-slashes/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-in-enum/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-in-enum/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-in-method/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-in-method/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-same-line/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments-same-line/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-malformed-literal-with-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-malformed-literal-with-comment/expected.error"
                 ),
             ),
         ];
@@ -7064,6 +7164,15 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-form-feed-line-after-comment/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments/expected.error"
                 ),
             ),
         ];
