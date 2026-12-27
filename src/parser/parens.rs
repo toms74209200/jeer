@@ -77,15 +77,16 @@ fn analyze(
             }
             _ => analyze(parser, at + 1, depth, typed, default, mode),
         },
-        TokenKind::Punct(Punct::LParen) => match (at, parser.kind(at + 1)) {
-            (0, TokenKind::Punct(Punct::RParen)) => Parens::ExplicitLambda(Explicitly(())),
-            (0, _) => analyze(parser, at + 1, depth, typed, default, mode),
+        TokenKind::Punct(Punct::LParen) => match at {
+            0 => match parser.kind(at + 1) {
+                TokenKind::Punct(Punct::RParen) => Parens::ExplicitLambda(Explicitly(())),
+                _ => analyze(parser, at + 1, depth, typed, default, mode),
+            },
             _ => Parens::Parenthesized,
         },
-        TokenKind::Punct(Punct::RParen) => match (typed, parser.kind(at + 1)) {
-            (true, _)
-            | (
-                false,
+        TokenKind::Punct(Punct::RParen) => match typed {
+            true => Parens::Cast,
+            false => match parser.kind(at + 1) {
                 TokenKind::Punct(Punct::Bang | Punct::Tilde | Punct::LParen)
                 | TokenKind::IntegerLiteral
                 | TokenKind::FloatingLiteral
@@ -113,33 +114,26 @@ fn analyze(
                     | Keyword::Double
                     | Keyword::Boolean
                     | Keyword::Void,
-                ),
-            ) => Parens::Cast,
-            _ => default,
+                ) => Parens::Cast,
+                _ => default,
+            },
         },
         TokenKind::Identifier
         | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
-            match (parser.kind(at + 1), parser.kind(at + 2), depth, mode) {
+            match (parser.kind(at + 1), depth) {
                 (
                     TokenKind::Identifier
                     | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
                     _,
-                    _,
-                    _,
                 ) => Parens::ExplicitLambda(Explicitly(())),
-                (
-                    TokenKind::Punct(Punct::RParen),
-                    TokenKind::Punct(Punct::Arrow),
-                    _,
-                    Mode::Lambdas,
-                ) => Parens::ImplicitLambda(Implicitly(())),
-                (
-                    TokenKind::Punct(Punct::RParen),
-                    TokenKind::Punct(Punct::Arrow),
-                    _,
-                    Mode::NoLambda,
-                ) => Parens::Parenthesized,
-                (TokenKind::Punct(Punct::Comma), _, 0, _) => analyze(
+                (TokenKind::Punct(Punct::RParen), _) => match (parser.kind(at + 2), mode) {
+                    (TokenKind::Punct(Punct::Arrow), Mode::Lambdas) => {
+                        Parens::ImplicitLambda(Implicitly(()))
+                    }
+                    (TokenKind::Punct(Punct::Arrow), Mode::NoLambda) => Parens::Parenthesized,
+                    (_, _) => analyze(parser, at + 1, depth, false, default, mode),
+                },
+                (TokenKind::Punct(Punct::Comma), 0) => analyze(
                     parser,
                     at + 1,
                     depth,
@@ -147,7 +141,7 @@ fn analyze(
                     Parens::ImplicitLambda(Implicitly(())),
                     mode,
                 ),
-                _ => analyze(parser, at + 1, depth, false, default, mode),
+                (_, _) => analyze(parser, at + 1, depth, false, default, mode),
             }
         }
         TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::Ellipsis) => {
@@ -161,18 +155,15 @@ fn analyze(
             default,
             mode,
         ),
-        TokenKind::Punct(Punct::LBracket) => match (parser.kind(at + 1), parser.kind(at + 2)) {
-            (
-                TokenKind::Punct(Punct::RBracket),
+        TokenKind::Punct(Punct::LBracket) => match parser.kind(at + 1) {
+            TokenKind::Punct(Punct::RBracket) => match parser.kind(at + 2) {
                 TokenKind::Identifier
-                | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
-            ) => Parens::ExplicitLambda(Explicitly(())),
-            (TokenKind::Punct(Punct::RBracket), TokenKind::Punct(Punct::RParen | Punct::Amp)) => {
-                Parens::Cast
-            }
-            (TokenKind::Punct(Punct::RBracket), _) => {
-                analyze(parser, at + 2, depth, true, default, mode)
-            }
+                | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
+                    Parens::ExplicitLambda(Explicitly(()))
+                }
+                TokenKind::Punct(Punct::RParen | Punct::Amp) => Parens::Cast,
+                _ => analyze(parser, at + 2, depth, true, default, mode),
+            },
             _ => Parens::Parenthesized,
         },
         TokenKind::Punct(Punct::Lt) => analyze(parser, at + 1, depth + 1, typed, default, mode),
@@ -183,32 +174,27 @@ fn analyze(
                     Punct::GtGt => 2,
                     _ => 1,
                 };
-            match (
-                closed,
-                parser.kind(at + 1),
-                parser.kind(at + 2),
-                parser.kind(at + 3),
-            ) {
-                (0, TokenKind::Punct(Punct::RParen | Punct::Amp), _, _) => Parens::Cast,
-                (
-                    0,
+            match closed {
+                0 => match parser.kind(at + 1) {
+                    TokenKind::Punct(Punct::RParen | Punct::Amp) => Parens::Cast,
+                    TokenKind::Punct(Punct::Ellipsis) => Parens::ExplicitLambda(Explicitly(())),
                     TokenKind::Identifier
-                    | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
-                    TokenKind::Punct(Punct::Comma),
-                    _,
-                )
-                | (
-                    0,
-                    TokenKind::Identifier
-                    | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
-                    TokenKind::Punct(Punct::RParen),
-                    TokenKind::Punct(Punct::Arrow),
-                )
-                | (0, TokenKind::Punct(Punct::Ellipsis), _, _) => {
-                    Parens::ExplicitLambda(Explicitly(()))
-                }
-                (0, _, _, _) => analyze(parser, at + 1, closed, true, default, mode),
-                (..0, _, _, _) => Parens::Parenthesized,
+                    | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
+                        match parser.kind(at + 2) {
+                            TokenKind::Punct(Punct::Comma) => {
+                                Parens::ExplicitLambda(Explicitly(()))
+                            }
+                            TokenKind::Punct(Punct::RParen)
+                                if parser.kind(at + 3) == TokenKind::Punct(Punct::Arrow) =>
+                            {
+                                Parens::ExplicitLambda(Explicitly(()))
+                            }
+                            _ => analyze(parser, at + 1, closed, true, default, mode),
+                        }
+                    }
+                    _ => analyze(parser, at + 1, closed, true, default, mode),
+                },
+                ..0 => Parens::Parenthesized,
                 _ => analyze(parser, at + 1, closed, typed, default, mode),
             }
         }
