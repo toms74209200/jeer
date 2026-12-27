@@ -1,6 +1,8 @@
+use std::marker::PhantomData;
+
 use super::grammar::{
-    AT, Ahead, Alt, DOT, Failure, Grammar, Here, IDENTIFIER, Input, Lexeme, Many, Map, Message,
-    Miss, Name, Opt, Peek, Proposition, Ran, Reason, Rule, Seq,
+    AT, Ahead, Alt, Cut, DOT, Fail, Failure, Grammar, Here, IDENTIFIER, Input, Lexeme, Many, Map,
+    Message, Miss, Name, Opt, Peek, Ran, Rule, Seq,
 };
 use super::lambdas::Lambda;
 use super::modifiers::{Annotation, AnnotationGrammar};
@@ -260,17 +262,6 @@ impl Grammar for Monkeys {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
         let ((), input) = Peek(AT).run(input)?;
-        let failed = |message: Message, at: Input<'a>| {
-            Miss::Failed(Failure {
-                reason: Reason::Failed(Proposition {
-                    message,
-                    rule: Rule::Current,
-                    at: at.pos,
-                    severed: at.severed,
-                }),
-                committed: true,
-            })
-        };
         let (((first, more), operand), rest) =
             Seq(Seq(AnnotationGrammar, ANNOTATIONS), Unary(self.0))
                 .run(input)
@@ -280,22 +271,25 @@ impl Grammar for Monkeys {
                         ..failure
                     })
                 })?;
-        match tag(operand) {
-            Tag::Reference(split) => Ok((
-                Operand::Annotated(Box::new({
-                    let (qualifier, reference) = *split;
-                    AnnotatedReference {
+        let (message, rule) = match tag(operand) {
+            Tag::Reference(split) => {
+                let (qualifier, reference) = *split;
+                return Ok((
+                    Operand::Annotated(Box::new(AnnotatedReference {
                         annotations: (first, more),
                         qualifier,
                         reference,
-                    }
-                })),
-                rest,
-            )),
-            Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
-            Tag::Select => Err(failed(Message::IllegalStartOfExpression, rest)),
-            Tag::Other => Err(failed(Message::IllegalStartOfExpression, input)),
-        }
+                    })),
+                    rest,
+                ));
+            }
+            Tag::ClassSelect => (Message::NoAnnotationsOnDotClass, Rule::Current),
+            Tag::Select => (Message::IllegalStartOfExpression, Rule::Current),
+            Tag::Other => (Message::IllegalStartOfExpression, Rule::Earlier(input.pos)),
+        };
+        Cut(Fail(message, rule, PhantomData))
+            .run(rest)
+            .map_err(Miss::from)
     }
 }
 
@@ -307,17 +301,6 @@ impl Grammar for AnnotatedAfterArguments {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
         let ((), input) = Peek(AT).run(input)?;
-        let failed = |message: Message, at: Input<'a>| {
-            Miss::Failed(Failure {
-                reason: Reason::Failed(Proposition {
-                    message,
-                    rule: Rule::Current,
-                    at: at.pos,
-                    severed: at.severed,
-                }),
-                committed: true,
-            })
-        };
         let ((_, operand), rest) =
             Seq(ANNOTATIONS, Unary(Mode::Lambdas))
                 .run(input)
@@ -327,13 +310,14 @@ impl Grammar for AnnotatedAfterArguments {
                         ..failure
                     })
                 })?;
-        match tag(operand) {
-            Tag::ClassSelect => Err(failed(Message::NoAnnotationsOnDotClass, rest)),
-            Tag::Select | Tag::Reference(..) => {
-                Err(failed(Message::IllegalStartOfExpression, rest))
-            }
-            Tag::Other => Err(failed(Message::IllegalStartOfExpression, input)),
-        }
+        let (message, rule) = match tag(operand) {
+            Tag::ClassSelect => (Message::NoAnnotationsOnDotClass, Rule::Current),
+            Tag::Select | Tag::Reference(..) => (Message::IllegalStartOfExpression, Rule::Current),
+            Tag::Other => (Message::IllegalStartOfExpression, Rule::Earlier(input.pos)),
+        };
+        Cut(Fail(message, rule, PhantomData))
+            .run(rest)
+            .map_err(Miss::from)
     }
 }
 
@@ -462,7 +446,7 @@ mod tests {
             ("@A a.b;", Err((6, "illegal start of expression"))),
             ("@A a.this;", Err((9, "illegal start of expression"))),
             ("@A super.f;", Err((10, "illegal start of expression"))),
-            ("@A f()", Err((0, "illegal start of expression"))),
+            ("@A f()", Err((0, "reached end of file while parsing"))),
             (
                 "<T>@A String.class;",
                 Err((
@@ -505,10 +489,10 @@ mod tests {
             ),
             ("@A this;", Err((0, "illegal start of expression"))),
             ("<T>@A this;", Err((3, "illegal start of expression"))),
-            ("@A f()[0]", Err((0, "illegal start of expression"))),
+            ("@A f()[0]", Err((0, "reached end of file while parsing"))),
             (
                 "@A void.class.getName()",
-                Err((0, "illegal start of expression")),
+                Err((0, "reached end of file while parsing")),
             ),
             ("<T>@A f(;", Err((8, "illegal start of expression"))),
             (
@@ -522,7 +506,7 @@ mod tests {
                 "@A a.super::m",
                 Ok("(MethodReference (Annotation (QualifiedName)) (Super (Name)))"),
             ),
-            ("@A x -> y", Err((0, "illegal start of expression"))),
+            ("@A x -> y", Err((0, "reached end of file while parsing"))),
             (
                 "@A x -> {}::m",
                 Ok(

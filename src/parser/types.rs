@@ -505,15 +505,9 @@ impl<T, G: Grammar<Output = (T, Option<Unbracketed>), Failure = Failure>> Gramma
         let ((read, unbracketed), rest) = self.0.run(input)?;
         match unbracketed {
             None => Ok((read, rest)),
-            Some(Unbracketed { first, .. }) => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: self.1,
-                    rule: Rule::Current,
-                    at: first.at.at,
-                    severed: None,
-                }),
-                committed: true,
-            }),
+            Some(Unbracketed { first, .. }) => {
+                Cut(Fail(self.1, Rule::Earlier(first.at.at), PhantomData)).run(rest)
+            }
         }
     }
 }
@@ -724,36 +718,32 @@ impl Grammar for PushedSelection {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Selection, Option<Unbracketed>)> {
         let ((ty, unbracketed), rest) = PUSHED_TYPE_OR_VOID.run(input)?;
-        match (
-            unbracketed,
-            ty.ending(),
-            rest.current().map(|lexeme| lexeme.token.kind),
-        ) {
+        let next = rest.current().map(|lexeme| lexeme.token.kind);
+        if let (
+            Some(Unbracketed { first, .. }),
+            TypeOrVoid::Type(Type {
+                base:
+                    Base {
+                        kind: BaseKind::Class(_),
+                        ..
+                    },
+                dimensions,
+            }),
+        ) = (&unbracketed, &ty)
+            && dimensions.is_empty()
+            && next != Some(TokenKind::Punct(Punct::Ellipsis))
+        {
+            return Cut(Fail(
+                Message::IllegalStartOfType,
+                Rule::Earlier(first.at.at),
+                PhantomData,
+            ))
+            .run(rest);
+        }
+        match (unbracketed, ty.ending(), next) {
             (None, Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
                 let ((selected, unbracketed), after) = TypeRestGrammar.run(rest)?;
                 Ok(((Selection::Selects(ty, selected), unbracketed), after))
-            }
-            (
-                Some(Unbracketed { first, .. }),
-                Ending::Open(Type {
-                    base:
-                        Base {
-                            kind: BaseKind::Class(_),
-                            ..
-                        },
-                    dimensions,
-                }),
-                next,
-            ) if dimensions.is_empty() && next != Some(TokenKind::Punct(Punct::Ellipsis)) => {
-                Err(Failure {
-                    reason: Reason::Failed(Proposition {
-                        message: Message::IllegalStartOfType,
-                        rule: Rule::Current,
-                        at: first.at.at,
-                        severed: None,
-                    }),
-                    committed: true,
-                })
             }
             (unbracketed, ending, _) => Ok(((Selection::Plain(ending.into()), unbracketed), rest)),
         }
@@ -1474,6 +1464,201 @@ mod tests {
                         message: message.to_owned(),
                     })
                 }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_file_that_ends_behind_annotations_of_a_type_then_returns_javac_s_error() {
+        let cases: [(&str, usize, &str); 41] = [
+            (
+                "class A { Object o = (@X i",
+                22,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { int @X",
+                25,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = @A b",
+                25,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = (void",
+                22,
+                "reached end of file while parsing",
+            ),
+            ("class A { int @B", 14, "reached end of file while parsing"),
+            (
+                "class A { List<B> @A",
+                18,
+                "reached end of file while parsing",
+            ),
+            (
+                "record R(String @A",
+                16,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f(final int @A",
+                27,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = @A",
+                27,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = @A b ;",
+                25,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f() { x = <T>@A f()",
+                28,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = <T>@A f() ;",
+                28,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f() { x = a @B(1)",
+                27,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = a @B ;",
+                27,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f() { a.@A B @C",
+                28,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = a @B [1",
+                27,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = a @B [1]",
+                27,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f() { x = a.<T>b @B",
+                32,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = a.<T>b @B ;",
+                32,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f() { x = a.<T>b @B [1",
+                32,
+                "reached end of file while parsing",
+            ),
+            ("class A { void f() { x = a.<T>b @B(1 ;", 36, "')' expected"),
+            ("class A { B @A", 12, "reached end of file while parsing"),
+            ("class A { B @A ;", 12, "illegal start of type"),
+            (
+                "class A { void f(B @A",
+                19,
+                "reached end of file while parsing",
+            ),
+            ("class A { void f(B @A ;", 19, "illegal start of type"),
+            (
+                "class A { List<B @A",
+                17,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { B @A",
+                23,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = void ;",
+                21,
+                "illegal start of expression",
+            ),
+            (
+                "class A { void f() { x = f() @A",
+                29,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = f() @A ;",
+                29,
+                "illegal start of expression",
+            ),
+            ("class A { List<B> @A ;", 18, "illegal start of type"),
+            (
+                "class A { void f() { x = a instanceof List<B> @A",
+                46,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = a[] @A",
+                29,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = A<B>.C[] @A",
+                34,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { int x @A",
+                16,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = (a, b @A @B",
+                27,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = (a, b @A ;",
+                27,
+                "illegal start of expression",
+            ),
+            (
+                "class A { Object o = (int a, b @B",
+                31,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = new int[] @A",
+                31,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = (int @A",
+                26,
+                "reached end of file while parsing",
+            ),
+            ("class A { <T> @B A(", 14, "illegal start of type"),
+        ];
+        for (source, offset, message) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted"),
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
                 "{source}"
             );
         }

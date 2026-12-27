@@ -8,7 +8,7 @@ use super::grammar::{
     Reason, Rule, Seq,
 };
 use super::literals::{Constant, Literal, Negated};
-use super::names::TypedStart;
+use super::names::{LoopAnnotations, TypedStart};
 use super::operators::{
     Assigned, Assignment, Expression, FIX, Mode, Operand, POSTFIX, SWITCH_EXPRESSION, Unary,
 };
@@ -403,9 +403,9 @@ impl Grammar for RestSelector {
                 (false, false) => Failure {
                     reason: Reason::Failed(Proposition {
                         message: Message::IllegalStartOfExpression,
-                        rule: Rule::Current,
-                        at: input.pos,
-                        severed: input.severed,
+                        rule: Rule::Earlier(input.pos),
+                        at: after.pos,
+                        severed: after.severed,
                     }),
                     committed: true,
                 },
@@ -426,7 +426,10 @@ type PendingGrammar = Alt<
                 Map<Seq<Is, Fail<Pending>>, fn((Lexeme, Pending)) -> Pending>,
                 Alt<
                     Map<Seq<IndexGrammar, Fail<Pending>>, fn((Index, Pending)) -> Pending>,
-                    Fail<Pending>,
+                    Alt<
+                        Map<Seq<LoopAnnotations, Fail<Pending>>, fn(((), Pending)) -> Pending>,
+                        Fail<Pending>,
+                    >,
                 >,
             >,
         >,
@@ -451,7 +454,13 @@ const PENDING: PendingGrammar = Alt(
                 Map(Seq(DOT, ILLEGAL_PENDING), |(_, illegal)| illegal),
                 Alt(
                     Map(Seq(INDEX, ILLEGAL_PENDING), |(_, illegal)| illegal),
-                    ILLEGAL_PENDING,
+                    Alt(
+                        Map(
+                            Seq(LoopAnnotations(Mode::Lambdas), ILLEGAL_PENDING),
+                            |((), illegal)| illegal,
+                        ),
+                        ILLEGAL_PENDING,
+                    ),
                 ),
             ),
         ),

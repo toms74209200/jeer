@@ -881,25 +881,6 @@ impl<P: Grammar> Grammar for Peek<P> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Probe<P, Q>(pub(super) P, pub(super) Q);
-
-impl<P: Grammar, Q: Grammar> Grammar for Probe<P, Q> {
-    type Output = ();
-    type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
-        match self.0.run(input).map_err(Fails::settle) {
-            Ok((_, rest)) => self
-                .1
-                .run(rest)
-                .map(|_| ((), input))
-                .map_err(|_| Miss::Declined),
-            Err(Some(failure)) => Err(Miss::Failed(failure)),
-            Err(None) => Err(Miss::Declined),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
 pub(super) struct OneOf(pub(super) &'static [TokenKind]);
 
 impl Grammar for OneOf {
@@ -1119,7 +1100,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("|")
         };
-        let cases: [Case; 73] = [
+        let cases: [Case; 69] = [
             (
                 "_",
                 &|i| Underscore.run(i).map(|(o, r)| (text("_", o), r.pos)),
@@ -1667,42 +1648,6 @@ mod tests {
                         .map_err(Into::into)
                 },
                 Err((1, "';' expected")),
-            ),
-            (
-                "a ;",
-                &|i| {
-                    Probe(Name, SEMICOLON)
-                        .run(i)
-                        .map(|(_, r)| ("probed".to_owned(), r.pos))
-                },
-                Ok(("probed", 0)),
-            ),
-            (
-                "a b",
-                &|i| {
-                    Probe(Name, SEMICOLON)
-                        .run(i)
-                        .map(|(_, r)| ("probed".to_owned(), r.pos))
-                },
-                Err((0, "declined")),
-            ),
-            (
-                ";",
-                &|i| {
-                    Probe(Name, SEMICOLON)
-                        .run(i)
-                        .map(|(_, r)| ("probed".to_owned(), r.pos))
-                },
-                Err((0, "declined")),
-            ),
-            (
-                "a . ;",
-                &|i| {
-                    Probe(Seq(Name, Seq(DOT, Name)), SEMICOLON)
-                        .run(i)
-                        .map(|(_, r)| ("probed".to_owned(), r.pos))
-                },
-                Err((3, "<identifier> expected")),
             ),
             (
                 "int",
