@@ -3202,6 +3202,48 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_switch_as_a_type_then_returns_the_missing_parenthesis_or_the_bad_token() {
+        let cases = [
+            ("class A { void f(switch #", 24, "illegal character: '#'"),
+            ("class A { void f(switch x) { } }", 23, "'(' expected"),
+            (
+                "class A { void f(switch",
+                23,
+                "reached end of file while parsing",
+            ),
+            ("class A { List<switch> a; }", 21, "'(' expected"),
+            (
+                "class A { void f() { final switch #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { Object v = (A<B> < switch #",
+                36,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { Object o = a instanceof switch #",
+                41,
+                "illegal character: '#'",
+            ),
+            ("<T> switch (", 0, DECLARATION_EXPECTED),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_token_sealed_can_stand_before_then_returns_its_tree() {
         let cases = [
             (

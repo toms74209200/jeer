@@ -406,7 +406,7 @@ const DIMENSION: OneOf = OneOf(&[
 
 const VOID: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Void)]);
 
-const SWITCH: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Switch)]);
+pub(super) const SWITCH: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Switch)]);
 
 const LESS: OneOf = OneOf(&[TokenKind::Punct(Punct::Lt)]);
 
