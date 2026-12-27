@@ -4,7 +4,7 @@ use super::Parser;
 use super::grammar::{
     AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
     Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
-    Reason, Rule, Seq,
+    Reason, Route, Rule, Seq,
 };
 use super::operators::Mode;
 use super::selectors::{
@@ -201,7 +201,7 @@ impl Grammar for AnnotatedSuffix {
         match Seq(SUFFIX, Here).run(input)? {
             ((Some(_), (at, split)), _) => Err(Failure {
                 reason: Reason::Failed(Proposition {
-                    message: Message::NoAnnotationsOnDotClass,
+                    message: Message::NoAnnotationsOnDotClass(Route::Reported),
                     rule: Rule::Current,
                     at,
                     severed: split,

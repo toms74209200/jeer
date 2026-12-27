@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use super::grammar::{
     AT, Ahead, Alt, Cut, DOT, Fail, Failure, Grammar, Here, IDENTIFIER, Input, Lexeme, Many, Map,
-    Message, Miss, Name, Opt, Peek, Ran, Rule, Seq,
+    Message, Miss, Name, Opt, Peek, Ran, Route, Rule, Seq,
 };
 use super::lambdas::Lambda;
 use super::modifiers::{Annotation, AnnotationGrammar};
@@ -283,7 +283,10 @@ impl Grammar for Monkeys {
                     rest,
                 ));
             }
-            Tag::ClassSelect => (Message::NoAnnotationsOnDotClass, Rule::Current),
+            Tag::ClassSelect => (
+                Message::NoAnnotationsOnDotClass(Route::Logged),
+                Rule::Current,
+            ),
             Tag::Select => (Message::IllegalStartOfExpression, Rule::Current),
             Tag::Other => (Message::IllegalStartOfExpression, Rule::Earlier(input.pos)),
         };
@@ -311,7 +314,10 @@ impl Grammar for AnnotatedAfterArguments {
                     })
                 })?;
         let (message, rule) = match tag(operand) {
-            Tag::ClassSelect => (Message::NoAnnotationsOnDotClass, Rule::Current),
+            Tag::ClassSelect => (
+                Message::NoAnnotationsOnDotClass(Route::Logged),
+                Rule::Current,
+            ),
             Tag::Select | Tag::Reference(..) => (Message::IllegalStartOfExpression, Rule::Current),
             Tag::Other => (Message::IllegalStartOfExpression, Rule::Earlier(input.pos)),
         };
