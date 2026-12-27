@@ -677,8 +677,8 @@ impl Grammar for ForInitGrammar {
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Punct(Punct::Semicolon)) => Ok((ForStart::Init(ForInit::Empty), input)),
             Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
-                let ((modifiers, ty), rest) =
-                    Seq(OptFinalGrammar, INFERRED_TYPE_OR_VOID).run(input)?;
+                let (modifiers, after) = OptFinalGrammar.run(input)?;
+                let (ty, rest) = INFERRED_TYPE_OR_VOID.run(after)?;
                 each(Modifiers::Read(modifiers), ty, rest)
             }
             _ => match Classify.run(input)?.0 {
@@ -767,8 +767,8 @@ impl Grammar for ResourceGrammar {
         };
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
-                let ((modifiers, ty), rest) =
-                    Seq(OptFinalGrammar, INFERRED_TYPE_OR_VOID).run(input)?;
+                let (modifiers, after) = OptFinalGrammar.run(input)?;
+                let (ty, rest) = INFERRED_TYPE_OR_VOID.run(after)?;
                 resource_variable(Modifiers::Read(modifiers), ty, rest)
             }
             _ => match Classify.run(input)?.0 {

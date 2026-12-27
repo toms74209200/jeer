@@ -1448,6 +1448,52 @@ impl Modifiers {
             None => Ok(self),
         }
     }
+
+    fn final_only(self, after: Input<'_>) -> Result<Modifiers, Failure> {
+        let (declared, refused_at) = match after.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Enum)) => (Some(Flag::Enum), after.pos),
+            Some(TokenKind::Keyword(Keyword::Interface)) => (Some(Flag::Interface), after.pos),
+            Some(TokenKind::Punct(Punct::At)) => (Some(Flag::Interface), after.pos + 1),
+            _ => (None, after.pos),
+        };
+        let refused = JAVAC_FLAG_ORDER.iter().find(|(flag, _)| {
+            *flag != Flag::Keyword(Keyword::Final)
+                && (self.flags.contains(flag) || declared == Some(*flag))
+        });
+        match refused {
+            Some((_, name)) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::ModifierNotAllowed(name),
+                    rule: Rule::Earlier(refused_at),
+                    at: after.pos,
+                    severed: after.severed,
+                }),
+                committed: true,
+            }),
+            None => Ok(self),
+        }
+    }
+
+    #[inline(never)]
+    fn classified(self, after: Input<'_>) -> Ran<'_, (PatternModifiers, Modifiers)> {
+        let modifiers = self.final_only(after)?;
+        let annotation = modifiers.flags.iter().find_map(|flag| match flag {
+            Flag::Annotation(offset) => Some(*offset),
+            Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed | Flag::Enum | Flag::Interface => {
+                None
+            }
+        });
+        let classified = match (
+            annotation,
+            modifiers.flags.contains(&Flag::Keyword(Keyword::Final)),
+        ) {
+            (Some(offset), true) => PatternModifiers::Annotated(offset, Finality::Final),
+            (Some(offset), false) => PatternModifiers::Annotated(offset, Finality::NotFinal),
+            (None, true) => PatternModifiers::Final,
+            (None, false) => PatternModifiers::None,
+        };
+        Ok(((classified, modifiers), after))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1546,30 +1592,10 @@ pub(super) struct OptFinalGrammar;
 impl Grammar for OptFinalGrammar {
     type Output = Modifiers;
     type Failure = Failure;
+    #[inline(always)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Modifiers> {
         let (modifiers, after) = ModifiersGrammar.run(input)?;
-        let (declared, refused_at) = match after.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Keyword(Keyword::Enum)) => (Some(Flag::Enum), after.pos),
-            Some(TokenKind::Keyword(Keyword::Interface)) => (Some(Flag::Interface), after.pos),
-            Some(TokenKind::Punct(Punct::At)) => (Some(Flag::Interface), after.pos + 1),
-            _ => (None, after.pos),
-        };
-        let refused = JAVAC_FLAG_ORDER.iter().find(|(flag, _)| {
-            *flag != Flag::Keyword(Keyword::Final)
-                && (modifiers.flags.contains(flag) || declared == Some(*flag))
-        });
-        match refused {
-            Some((_, name)) => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::ModifierNotAllowed(name),
-                    rule: Rule::Earlier(refused_at),
-                    at: after.pos,
-                    severed: after.severed,
-                }),
-                committed: true,
-            }),
-            None => Ok((modifiers, after)),
-        }
+        Ok((modifiers.final_only(after)?, after))
     }
 }
 
@@ -1580,23 +1606,8 @@ impl Grammar for PatternModifiersGrammar {
     type Output = (PatternModifiers, Modifiers);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (PatternModifiers, Modifiers)> {
-        let (modifiers, after) = OptFinalGrammar.run(input)?;
-        let annotation = modifiers.flags.iter().find_map(|flag| match flag {
-            Flag::Annotation(offset) => Some(*offset),
-            Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed | Flag::Enum | Flag::Interface => {
-                None
-            }
-        });
-        let classified = match (
-            annotation,
-            modifiers.flags.contains(&Flag::Keyword(Keyword::Final)),
-        ) {
-            (Some(offset), true) => PatternModifiers::Annotated(offset, Finality::Final),
-            (Some(offset), false) => PatternModifiers::Annotated(offset, Finality::NotFinal),
-            (None, true) => PatternModifiers::Final,
-            (None, false) => PatternModifiers::None,
-        };
-        Ok(((classified, modifiers), after))
+        let (modifiers, after) = ModifiersGrammar.run(input)?;
+        modifiers.classified(after)
     }
 }
 
