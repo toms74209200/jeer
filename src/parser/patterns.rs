@@ -1,6 +1,8 @@
+use std::marker::PhantomData;
+
 use super::grammar::{
-    Accept, Alt, Any, COMMA, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input, Is, Lexeme, Many,
-    Map, Message, Peek, Proposition, Ran, Reason, Rule, Seq,
+    Accept, Alt, Any, COMMA, Cut, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input, Is,
+    Lexeme, Many, Map, Message, Peek, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
@@ -104,15 +106,22 @@ pub(super) fn patterned<'a>(
         _ => {
             let (selection, after) = SELECTED_TYPE_OR_VOID.run(input)?;
             let restriction = match &selection {
-                Selection::Plain(ty) => ty.restriction((after.pos, after.severed)),
+                Selection::Plain(ty) => ty.restriction(),
                 Selection::Selects(..) => Restriction::Unrestricted,
             };
             let ArgumentType { ty, rest: selected } = selection.into();
             match (restriction, position) {
                 (Restriction::Unrestricted, _)
                 | (Restriction::Var(..), PatternPosition::Component) => {}
-                (Restriction::Var(_, failure), PatternPosition::Top)
-                | (Restriction::Restricted(failure), _) => return Err(failure),
+                (Restriction::Var(_, name), PatternPosition::Top)
+                | (Restriction::Restricted(name), _) => {
+                    return Cut(Fail(
+                        Message::NotAllowedHere(name.word),
+                        Rule::Earlier(name.at),
+                        PhantomData,
+                    ))
+                    .run(after);
+                }
             }
             match after.current().map(|lexeme| lexeme.token.kind) {
                 Some(TokenKind::Punct(Punct::LParen)) => {

@@ -1,7 +1,9 @@
+use std::marker::PhantomData;
+
 use super::continued::{Continued, ContinuedGrammar, Operated, OperatedGrammar};
 use super::grammar::{
-    Accept, DOT, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input, LEFT_BRACKET, Lexeme, Many,
-    Map, Message, Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    Accept, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input, LEFT_BRACKET,
+    Lexeme, Many, Map, Message, Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::literals::LoggingOverflow;
 use super::modifiers::{
@@ -194,13 +196,18 @@ impl Grammar for TypeTestTarget {
             Seq(Here, Seq(PatternModifiersGrammar, Seq(Here, TYPE_OR_VOID))).run(input)?;
         let ty = match (
             rest.current().map(|lexeme| lexeme.token.kind),
-            ty.restriction((rest.pos, rest.severed)),
+            ty.restriction(),
         ) {
             (Some(TokenKind::Punct(Punct::Dot)), _) | (_, Restriction::Unrestricted) => {
                 Unrestricted(ty)
             }
-            (_, Restriction::Var(_, failure) | Restriction::Restricted(failure)) => {
-                return Err(failure);
+            (_, Restriction::Var(_, name) | Restriction::Restricted(name)) => {
+                return Cut(Fail(
+                    Message::NotAllowedHere(name.word),
+                    Rule::Earlier(name.at),
+                    PhantomData,
+                ))
+                .run(rest);
             }
         };
         let (modified, modifiers) = modifiers;

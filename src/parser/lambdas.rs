@@ -261,10 +261,17 @@ impl Grammar for ExplicitParameter {
         let ((modifiers, ((selection, unbracketed), in_type)), rest) =
             Seq(OptFinalGrammar, Pushing(PushedSelection)).run(input)?;
         let declared = match &selection {
-            Selection::Plain(ty) => match ty.restriction((rest.pos, rest.severed)) {
+            Selection::Plain(ty) => match ty.restriction() {
                 Restriction::Unrestricted => Declared::Explicit,
                 Restriction::Var(arrayed, _) => Declared::Var(arrayed),
-                Restriction::Restricted(failure) => return Err(failure),
+                Restriction::Restricted(name) => {
+                    return Cut(Fail(
+                        Message::NotAllowedHere(name.word),
+                        Rule::Earlier(name.at),
+                        PhantomData,
+                    ))
+                    .run(rest);
+                }
             },
             Selection::Selects(..) => Declared::Explicit,
         };

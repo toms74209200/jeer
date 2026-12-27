@@ -4,7 +4,8 @@ use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
     Accept, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input, Is,
-    Lexeme, Many, Map, Message, Name, OneOf, Opt, Pushing, Ran, Reason, Rule, SEMICOLON, Seq,
+    Lexeme, Many, Map, Message, Name, OneOf, Opt, Proposition, Pushing, Ran, Reason, Rule,
+    SEMICOLON, Seq,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{
@@ -811,7 +812,17 @@ impl Grammar for ParameterTypeGrammar {
         input: Input<'a>,
     ) -> Ran<'a, (ArgumentType, VarargsAnnotations, Option<Lexeme>)> {
         let (((selection, unbracketed), in_type), after) = Pushing(PushedSelection).run(input)?;
-        let Unrestricted(ty) = UNRESTRICTED_SELECTION((selection, (after.pos, after.severed)))?;
+        let Unrestricted(ty) = match UNRESTRICTED_SELECTION(selection) {
+            Ok(ty) => ty,
+            Err(name) => {
+                return Cut(Fail(
+                    Message::NotAllowedHere(name.word),
+                    Rule::Earlier(name.at),
+                    PhantomData,
+                ))
+                .run(after);
+            }
+        };
         let (varargs, rest) = varargs(&ty.ty, unbracketed, in_type, after)?;
         let (annotations, ellipsis) = varargs.map_or(
             (VarargsAnnotations::Written(Vec::new()), None),
@@ -897,7 +908,7 @@ pub(super) fn declarators(
     input: Input<'_>,
 ) -> Ran<'_, Declarators> {
     let (first, after) = DeclaratorGrammar(scope).run(input)?;
-    let (compound, after) = typed(&first, variable_type, after)?;
+    let compound = typed(&first, variable_type, (after.pos, after.severed))?;
     let (second, after) = Opt(Seq(COMMA, DeclaratorGrammar(scope))).run(after)?;
     match (second, compound) {
         (Some(_), Compound::Var(at)) => {
@@ -942,23 +953,33 @@ impl Grammar for Named {
     }
 }
 
-fn typed<'a>(
+fn typed(
     declarator: &Declarator,
     variable_type: VariableType,
-    after: Input<'a>,
-) -> Ran<'a, Compound> {
+    (at, severed): (usize, Option<usize>),
+) -> Result<Compound, Failure> {
     let first = declarator
         .dimensions
         .first()
         .map_or(Dimensions::Absent, |dimension| {
             shape(std::slice::from_ref(dimension))
         });
-    DeclaratorShape(first).declare(variable_type, after)
+    DeclaratorShape(first)
+        .declare(variable_type)
+        .map_err(|(message, place)| Failure {
+            reason: Reason::Failed(Proposition {
+                message,
+                rule: Rule::Earlier(place),
+                at,
+                severed,
+            }),
+            committed: true,
+        })
 }
 
 pub(super) fn enhanced(variable_type: VariableType, input: Input<'_>) -> Ran<'_, Declarator> {
     let (declarator, rest) = Named.run(input)?;
-    let (_, rest) = typed(&declarator, variable_type, rest)?;
+    typed(&declarator, variable_type, (rest.pos, rest.severed))?;
     Ok((declarator, rest))
 }
 
@@ -980,7 +1001,7 @@ pub(super) fn resource(variable_type: VariableType, input: Input<'_>) -> Ran<'_,
         initializer: Some((assign, Initializer::Expression(Box::new(value)))),
         ..named
     };
-    let (_, rest) = typed(&declarator, variable_type, rest)?;
+    typed(&declarator, variable_type, (rest.pos, rest.severed))?;
     Ok((declarator, rest))
 }
 

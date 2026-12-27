@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, COMMA, Check, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
+    AT, Accept, Ahead, Alt, COMMA, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
     IDENT_OR_UNDERSCORE, IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss,
     Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Underscore,
 };
@@ -21,34 +21,29 @@ pub(crate) enum Dimensions {
 pub(crate) struct DeclaratorShape(pub(super) Dimensions);
 
 impl DeclaratorShape {
-    pub(super) fn declare(self, ty: VariableType, after: Input<'_>) -> Ran<'_, Compound> {
+    pub(super) fn declare(self, ty: VariableType) -> Result<Compound, (Message, usize)> {
         match (ty, self.0) {
-            (VariableType::Restricted(word, at), _) => Cut(Fail(
-                Message::NotAllowedHere(word),
-                Rule::Earlier(at),
-                PhantomData,
-            ))
-            .run(after),
+            (VariableType::Restricted(word, at), _) => Err((Message::NotAllowedHere(word), at)),
             (VariableType::Var(at), Dimensions::Plain)
-            | (VariableType::VarArray(at), Dimensions::Absent | Dimensions::Plain) => Cut(Fail(
-                Message::VarArrayElement,
-                Rule::Earlier(at),
-                PhantomData,
-            ))
-            .run(after),
+            | (VariableType::VarArray(at), Dimensions::Absent | Dimensions::Plain) => {
+                Err((Message::VarArrayElement, at))
+            }
             (VariableType::Var(at), Dimensions::Absent | Dimensions::Annotated)
-            | (VariableType::VarArray(at), Dimensions::Annotated) => Ok((Compound::Var(at), after)),
-            (VariableType::Explicit, _) => Ok((Compound::Other, after)),
+            | (VariableType::VarArray(at), Dimensions::Annotated) => Ok(Compound::Var(at)),
+            (VariableType::Explicit, _) => Ok(Compound::Other),
         }
     }
 }
 
-type Spot = (usize, Option<usize>);
-
 pub(crate) enum Restriction {
     Unrestricted,
-    Var(Arrayed, Failure),
-    Restricted(Failure),
+    Var(Arrayed, RestrictedName),
+    Restricted(RestrictedName),
+}
+
+pub(crate) struct RestrictedName {
+    pub(super) word: &'static str,
+    pub(super) at: usize,
 }
 
 pub(crate) enum Arrayed {
@@ -343,20 +338,13 @@ impl Type {
         }
     }
 
-    pub(super) fn restriction(&self, (stood, severed): Spot) -> Restriction {
-        let at = |name: Lexeme| {
-            self.dimensions
+    pub(super) fn restriction(&self) -> Restriction {
+        let refused = |word: &'static str, name: Lexeme| RestrictedName {
+            word,
+            at: self
+                .dimensions
                 .first()
-                .map_or(name.at, |dimension| dimension.open.at)
-        };
-        let failure = |word: &'static str, name: Lexeme| Failure {
-            reason: Reason::Failed(Proposition {
-                message: Message::NotAllowedHere(word),
-                rule: Rule::Earlier(at(name)),
-                at: stood,
-                severed,
-            }),
-            committed: true,
+                .map_or(name.at, |dimension| dimension.open.at),
         };
         match (self.named(), shape(&self.dimensions)) {
             (
@@ -380,30 +368,30 @@ impl Type {
                     kind: NameKind::Var,
                 }),
                 Dimensions::Absent,
-            ) => Restriction::Var(Arrayed::No, failure("var", lexeme)),
+            ) => Restriction::Var(Arrayed::No, refused("var", lexeme)),
             (
                 Some(TypeName {
                     lexeme,
                     kind: NameKind::Var,
                 }),
                 Dimensions::Plain,
-            ) => Restriction::Var(Arrayed::Yes, failure("var", lexeme)),
+            ) => Restriction::Var(Arrayed::Yes, refused("var", lexeme)),
             (
                 Some(TypeName {
                     lexeme,
                     kind: NameKind::Restricted(word),
                 }),
                 Dimensions::Absent | Dimensions::Plain,
-            ) => Restriction::Restricted(failure(word, lexeme)),
+            ) => Restriction::Restricted(refused(word, lexeme)),
         }
     }
 }
 
 impl TypeOrVoid {
-    pub(super) fn restriction(&self, stood: Spot) -> Restriction {
+    pub(super) fn restriction(&self) -> Restriction {
         match self {
             TypeOrVoid::Void { .. } => Restriction::Unrestricted,
-            TypeOrVoid::Type(ty) => ty.restriction(stood),
+            TypeOrVoid::Type(ty) => ty.restriction(),
         }
     }
 }
@@ -1198,38 +1186,59 @@ const PUSHED_TYPE_OR_VOID: PushedGrammar = Map(
     |(annotations, (read, unbracketed))| (ANNOTATED((annotations, read)), unbracketed),
 );
 
+#[derive(Clone, Copy)]
+pub(super) struct Refused<G, F>(G, F);
+
+impl<G: Grammar<Failure = Failure>, T, F: Fn(G::Output) -> Result<T, RestrictedName>> Grammar
+    for Refused<G, F>
+{
+    type Output = T;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
+        let (read, rest) = self.0.run(input)?;
+        let allowed = (self.1)(read).map_err(|RestrictedName { word, at }| Failure {
+            reason: Reason::Failed(Proposition {
+                message: Message::NotAllowedHere(word),
+                rule: Rule::Earlier(at),
+                at: rest.pos,
+                severed: rest.severed,
+            }),
+            committed: true,
+        })?;
+        Ok((allowed, rest))
+    }
+}
+
 pub(super) type UnrestrictedGrammar<G, T, U = T> =
-    Check<Seq<G, Here>, fn((T, Spot)) -> Result<Unrestricted<U>, Failure>>;
+    Refused<G, fn(T) -> Result<Unrestricted<U>, RestrictedName>>;
 
 pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<Unselected<Name>, Type> =
-    Check(Seq(Unselected(Name), Here), |(ty, stood)| {
-        match ty.restriction(stood) {
-            Restriction::Unrestricted => Ok(Unrestricted(ty)),
-            Restriction::Var(_, failure) | Restriction::Restricted(failure) => Err(failure),
-        }
+    Refused(Unselected(Name), |ty| match ty.restriction() {
+        Restriction::Unrestricted => Ok(Unrestricted(ty)),
+        Restriction::Var(_, name) | Restriction::Restricted(name) => Err(name),
     });
 
-const UNRESTRICTED: fn((TypeOrVoid, Spot)) -> Result<Unrestricted<TypeOrVoid>, Failure> =
-    |(ty, stood)| match ty.restriction(stood) {
+const UNRESTRICTED: fn(TypeOrVoid) -> Result<Unrestricted<TypeOrVoid>, RestrictedName> =
+    |ty| match ty.restriction() {
         Restriction::Unrestricted => Ok(Unrestricted(ty)),
-        Restriction::Var(_, failure) | Restriction::Restricted(failure) => Err(failure),
+        Restriction::Var(_, name) | Restriction::Restricted(name) => Err(name),
     };
 
 pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
     TypeOrVoidGrammar<Unselected<Here>>,
     TypeOrVoid,
-> = Check(Seq(type_or_void!(Unselected(Here)), Here), UNRESTRICTED);
+> = Refused(type_or_void!(Unselected(Here)), UNRESTRICTED);
 
-pub(super) type InferredGrammar<G, T> = Check<Seq<G, Here>, fn((T, Spot)) -> Result<T, Failure>>;
+pub(super) type InferredGrammar<G, T> = Refused<G, fn(T) -> Result<T, RestrictedName>>;
 
 pub(super) const INFERRED_TYPE_OR_VOID: InferredGrammar<
     TypeOrVoidGrammar<Unselected<Alt<Underscore, Name>>>,
     TypeOrVoid,
-> = Check(
-    Seq(type_or_void!(Unselected(IDENT_OR_UNDERSCORE)), Here),
-    |(ty, stood)| match ty.restriction(stood) {
+> = Refused(
+    type_or_void!(Unselected(IDENT_OR_UNDERSCORE)),
+    |ty| match ty.restriction() {
         Restriction::Unrestricted | Restriction::Var(..) => Ok(ty),
-        Restriction::Restricted(failure) => Err(failure),
+        Restriction::Restricted(name) => Err(name),
     },
 );
 
@@ -1247,7 +1256,7 @@ pub(super) type ParsedArgumentGrammar = Map<
 >;
 
 const PARSED_ARGUMENT: ParsedArgumentGrammar = Map(
-    Check(Seq(Finished(TYPE_OR_VOID), Here), UNRESTRICTED_SELECTION),
+    Refused(Finished(TYPE_OR_VOID), UNRESTRICTED_SELECTION),
     |Unrestricted(argument)| argument,
 );
 
@@ -1261,10 +1270,10 @@ pub(super) const SELECTED_TYPE_OR_VOID: Refusing<PushedSelection> =
     Refusing(PushedSelection, Message::IllegalStartOfType);
 
 pub(super) const UNRESTRICTED_SELECTION: fn(
-    (Selection, Spot),
-) -> Result<Unrestricted<ArgumentType>, Failure> = |(selection, stood)| match selection {
+    Selection,
+) -> Result<Unrestricted<ArgumentType>, RestrictedName> = |selection| match selection {
     Selection::Plain(ty) => {
-        UNRESTRICTED((ty, stood)).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
+        UNRESTRICTED(ty).map(|Unrestricted(ty)| Unrestricted(Selection::Plain(ty).into()))
     }
     Selection::Selects(..) => Ok(Unrestricted(selection.into())),
 };
@@ -1273,7 +1282,7 @@ pub(super) const UNRESTRICTED_SELECTED_TYPE_OR_VOID: UnrestrictedGrammar<
     Refusing<PushedSelection>,
     Selection,
     ArgumentType,
-> = Check(Seq(SELECTED_TYPE_OR_VOID, Here), UNRESTRICTED_SELECTION);
+> = Refused(SELECTED_TYPE_OR_VOID, UNRESTRICTED_SELECTION);
 
 impl From<Unrestricted<TypeOrVoid>> for Construct {
     fn from(Unrestricted(ty): Unrestricted<TypeOrVoid>) -> Self {
@@ -2295,7 +2304,7 @@ mod tests {
             let mut parser = Parser::from(&scanned);
             let ty = parser.read(super::TYPE).expect("the type reads");
 
-            let restriction = match ty.restriction((parser.pos, parser.severed)) {
+            let restriction = match ty.restriction() {
                 super::Restriction::Unrestricted => "unrestricted",
                 super::Restriction::Var(super::Arrayed::No, _) => "var unarrayed",
                 super::Restriction::Var(super::Arrayed::Yes, _) => "var arrayed",
