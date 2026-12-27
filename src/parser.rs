@@ -3113,6 +3113,11 @@ import a.B;"#,
                 28,
                 "illegal character: '#'",
             ),
+            (
+                "class A { void k(Object o) { switch (o) { case static #",
+                54,
+                "illegal character: '#'",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
@@ -11661,6 +11666,110 @@ import a.B;"#,
             assert_eq!(
                 message.err(),
                 Some(format!("modifier {reported} not allowed here")),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_modifier_a_pattern_refuses_at_the_end_then_returns_it_at_the_token_behind()
+    {
+        let cases = [
+            (
+                "class A { void k(Object o) { switch (o) { case static",
+                53,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case public static",
+                60,
+                "public",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case final static",
+                59,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { if (o instanceof static",
+                52,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { if (o instanceof abstract",
+                54,
+                "abstract",
+            ),
+            (
+                "class A { void k(Object o) { if (o instanceof R(static",
+                54,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case @A static",
+                56,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static  ",
+                55,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static\t",
+                54,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static\n",
+                54,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static\n\n\n",
+                56,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static\r\n",
+                55,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static // c",
+                58,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static /* c */",
+                61,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static /** c */\n",
+                63,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static enum",
+                54,
+                "static",
+            ),
+            (
+                "class A { void k(Object o) { switch (o) { case static @interface",
+                55,
+                "static",
+            ),
+        ];
+        for (source, offset, modifier) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: format!("modifier {modifier} not allowed here")
+                })),
                 "{source}"
             );
         }
