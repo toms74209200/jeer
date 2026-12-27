@@ -24,7 +24,7 @@ Bounded context: `parser`. Prerequisite: 217z30.
 | `class A { void f(A<B @C` | 1:22 reached end of file while parsing | the same |
 | `class A { List<int @B> x; }` | 1:20 illegal start of type | the same |
 
-Seen among 60,000 generated sources with type annotations at every place (`genannos.py`, seeds 1 and 2). No prefix of a fixture input differs this way.
+Seen among 60,000 generated sources with type annotations at every place. No prefix of a fixture input differs this way.
 
 ## Done when
 - Every row is reported as the oracle does, pinned by small tests, those that google-java-format refuses by an oracle fixture
