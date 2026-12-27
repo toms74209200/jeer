@@ -37,6 +37,7 @@ impl Reader for Names<'_> {
             }
             Construct::CompilationUnit(_)
             | Construct::Module(_)
+            | Construct::TopLevelMember { .. }
             | Construct::Member(_)
             | Construct::EmptyItem(_)
             | Construct::Annotation(_)

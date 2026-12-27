@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::visitor::declarations::{
-    member_start, module_start, type_declaration_start, unit_start,
+    member_start, module_start, type_declaration_start, unit_start, unmodified_start,
 };
 use super::visitor::types::annotated_start;
 use super::walk::{Construct, Reader, Taken, Walk};
@@ -39,11 +39,7 @@ struct Used<'a> {
 }
 
 impl<'a> Used<'a> {
-    fn documented(
-        &self,
-        start: &Token,
-        found: Vec<Result<Cow<'a, str>, Thrown>>,
-    ) -> Vec<Result<Cow<'a, str>, Thrown>> {
+    fn comment(&self, start: &Token) -> Option<Comment> {
         let before = self
             .tokens
             .partition_point(|token| token.start < start.start);
@@ -73,7 +69,15 @@ impl<'a> Used<'a> {
                 }
             },
         );
-        let names = match markdown.map(Comment::Markdown).or(doc) {
+        markdown.map(Comment::Markdown).or(doc)
+    }
+
+    fn documented(
+        &self,
+        comment: Option<Comment>,
+        found: Vec<Result<Cow<'a, str>, Thrown>>,
+    ) -> Vec<Result<Cow<'a, str>, Thrown>> {
+        let names = match comment {
             None => Ok(Vec::new()),
             Some(Comment::Javadoc(content)) => {
                 Ok(traditional::parse(&content).into_iter().flatten().collect())
@@ -119,20 +123,39 @@ impl<'a> Reader for Used<'a> {
             Construct::CompilationUnit(unit) => {
                 match (&unit.package, unit.items.last(), unit_start(unit)) {
                     (None, Some(Item::Module(_)), _) | (_, _, None) => found,
-                    (_, _, Some(start)) => self.documented(start, found),
+                    (_, _, Some(start)) => self.documented(self.comment(start), found),
                 }
             }
-            Construct::Module(module) => self.documented(module_start(module), found),
+            Construct::Module(module) => self.documented(self.comment(module_start(module)), found),
             Construct::TypeDeclaration(declaration) => {
-                self.documented(type_declaration_start(declaration), found)
+                self.documented(self.comment(type_declaration_start(declaration)), found)
             }
             Construct::EnumConstant(constant) => self.documented(
-                annotated_start(&constant.annotations, &constant.name),
+                self.comment(annotated_start(&constant.annotations, &constant.name)),
                 found,
             ),
+            Construct::TopLevelMember { unit, member } => {
+                let start = member_start(member);
+                let declared = unit
+                    .items
+                    .iter()
+                    .find(|item| !matches!(item, Item::Empty(_)));
+                let front = match (declared, unit_start(unit)) {
+                    (Some(Item::Member(first)), Some(unit_start))
+                        if member_start(first).start == start.start =>
+                    {
+                        unit_start
+                    }
+                    (_, _) => start,
+                };
+                let comment = self
+                    .comment(front)
+                    .or_else(|| self.comment(unmodified_start(member)));
+                self.documented(comment, found)
+            }
             Construct::Member(
                 member @ (Member::Field(_) | Member::Method(_) | Member::Compact { .. }),
-            ) => self.documented(member_start(member), found),
+            ) => self.documented(self.comment(member_start(member)), found),
             Construct::Member(Member::Empty(_) | Member::Type(_) | Member::Initializer { .. })
             | Construct::EmptyItem(_)
             | Construct::Annotation(_)
@@ -562,6 +585,7 @@ mod tests {
             "import a.B;\n/** {@link B} */\nclass A {}\n",
             "import a.B;\nclass A {\n  void f() {\n    /** {@link B} */\n    class C {}\n  }\n}\n",
             "import a.B;\nenum A {\n  /** {@link B} */\n  X\n}\n",
+            "import a.B;\nenum A {\n  X;\n  /** {@link B} */\n  int x;\n}\n",
             "import a.B;\nclass A {\n  /** {@link B} */\n  int x;\n}\n",
             "import a.B;\nclass A {\n  /** {@link B} */\n  void f() {}\n}\n",
             "import a.B;\nclass A {\n  /** {@link B} */\n  A() {}\n}\n",
@@ -632,6 +656,118 @@ mod tests {
             let removed = remove(source).ok();
 
             assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_behind_the_modifiers_of_a_top_level_member_then_returns_the_imports_it_references_kept()
+     {
+        let cases = [
+            "import a.B;\n@X /** {@link B} */ int x;\n",
+            "import a.B;\npublic /** {@link B} */ void f() {}\n",
+            "import a.B;\n@X @Y /** {@link B} */ int x;\n",
+            "import a.B;\n@X /** {@link B} */ <T> void f() {}\n",
+            "import a.B;\n/* a */ @X /** {@link B} */ int x;\n",
+            "import a.B;\nint y;\n@X /** {@link B} */ int x;\n",
+            "import a.B;\nclass A {}\n@X /** {@link B} */ int x;\n",
+            "import a.B;\n@X /** {@link B} */ int x = 1, y;\n",
+            "import a.B;\n@X\n/// {@link B}\nint x;\n",
+            "import a.B;\nstatic /** {@link B} */ String[] f() { return null; }\n",
+        ];
+        for source in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_elsewhere_behind_the_first_token_of_a_member_then_returns_the_imports_it_references_removed()
+     {
+        let cases = [
+            (
+                "import a.B;\n@X <T> /** {@link B} */ void f() {}\n",
+                "@X <T> /** {@link B} */ void f() {}\n",
+            ),
+            (
+                "import a.B;\n/** a */ @X /** {@link B} */ int x;\n",
+                "/** a */ @X /** {@link B} */ int x;\n",
+            ),
+            (
+                "import a.B;\n@X /** {@link B} */ @Y int x;\n",
+                "@X /** {@link B} */ @Y int x;\n",
+            ),
+            (
+                "import a.B;\n@X /** {@link B} */ /**/ int x;\n",
+                "@X /** {@link B} */ /**/ int x;\n",
+            ),
+            (
+                "import a.B;\n/**/ @X /** {@link B} */ int x;\n",
+                "/**/ @X /** {@link B} */ int x;\n",
+            ),
+            (
+                "import a.B;\nclass A { @X /** {@link B} */ int x; }\n",
+                "class A { @X /** {@link B} */ int x; }\n",
+            ),
+            (
+                "import a.B;\nenum A { E; @X /** {@link B} */ int x; }\n",
+                "enum A { E; @X /** {@link B} */ int x; }\n",
+            ),
+            (
+                "import a.B;\n@X /** {@link B} */ class A {}\nint x;\n",
+                "@X /** {@link B} */ class A {}\nint x;\n",
+            ),
+            (
+                "import a.B;\nint /** {@link B} */ x;\n",
+                "int /** {@link B} */ x;\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_javac_throws_on_that_no_top_level_member_has_then_returns_the_source()
+     {
+        let cases = [
+            "/** c */ ;\n@X\n/// -\ta\nint x;\n",
+            "/** c */ ;\n/// -\ta\nint x;\n",
+            ";\n/// -\ta\n@X int x;\n",
+            "int y;\n;\n/** c */ @X\n/// -\ta\nint x;\n",
+            "import a.*;\n/** c */ @X\n/// -\ta\nint x;\n",
+        ];
+        for source in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_javac_throws_on_that_a_top_level_member_has_then_returns_its_rejection()
+     {
+        let cases = [
+            "import a.*;\n@X\n/// -\ta\nint x;\n",
+            ";\n@X\n/// -\ta\nint x;\n",
+            ";\n/** c */ @X\n/// -\ta\nint x;\n",
+            ";\n/// -\ta\nint x;\n",
+            "int y;\n;\n@X\n/// -\ta\nint x;\n",
+            ";\nclass A {}\n@X\n/// -\ta\nint x;\n",
+        ];
+        for source in cases {
+            let removed = remove(source);
+
+            assert_eq!(
+                removed,
+                Err(Rejection {
+                    position: Position::Placed(None),
+                    message: "Range [4, 3) out of bounds for length 3 (...)".to_owned(),
+                }),
+                "{source:?}"
+            );
         }
     }
 

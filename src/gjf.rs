@@ -4308,6 +4308,33 @@ mod tests {
     }
 
     #[test]
+    fn when_format_with_a_markdown_comment_around_the_modifiers_of_a_method_then_returns_the_one_in_front_reflowed()
+     {
+        let cases = [
+            (
+                "class A {\n  /// a\n  /// b\n  @X\n  void f() {}\n}\n",
+                "class A {\n  /// a b\n  @X\n  void f() {}\n}\n",
+            ),
+            (
+                "class A {\n  @X\n  /// a\n  /// b\n  void f() {}\n}\n",
+                "class A {\n  @X\n  /// a\n  /// b\n  void f() {}\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let parsed = Parsed::try_from(input.to_owned()).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed))).map(|formatted| match formatted {
+                    Stepped::Parsed(parse) => parse.text.clone(),
+                    Stepped::Unparsed(text) => text,
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
     fn when_step_with_reflow_on_reflow_fixtures_then_returns_what_google_java_format_returns() {
         let cases = [
             (

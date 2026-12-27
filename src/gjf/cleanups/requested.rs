@@ -38,6 +38,7 @@ impl<'a> Reader for Context<'a> {
             Construct::CompilationUnit(_)
             | Construct::Module(_)
             | Construct::Name(_)
+            | Construct::TopLevelMember { .. }
             | Construct::Member(_) => Vec::new(),
             Construct::EmptyItem(semicolon) => vec![Request::Semicolon(semicolon.token.start)],
             Construct::Annotation(annotation) => match &annotation.arguments {
