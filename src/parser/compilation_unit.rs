@@ -243,6 +243,10 @@ fn definition<'a>(
         Packaged::Declared => Message::TypeDeclarationExpected,
         Packaged::Absent => Message::DefinitionExpected,
     };
+    let refused = || {
+        let (_, stood) = Opt(IDENTIFIER).run(declared)?;
+        Fail(expected, Rule::Earlier(declared.pos), PhantomData).run(stood)
+    };
     let rest = match start(carried, input, declared)? {
         Start::Declaration => {
             let (declaration, rest) = TypeDeclarationGrammar.run(input)?;
@@ -274,14 +278,12 @@ fn definition<'a>(
             read.push(Item::Empty(semicolon));
             rest
         }
-        Start::Refused => return Fail(expected, Rule::Current, PhantomData).run(declared),
+        Start::Refused => return refused(),
         Start::Recovered => {
-            return Fail(expected, Rule::Current, PhantomData)
-                .run(declared)
-                .map_err(|failure| Failure {
-                    committed: failure.committed,
-                    reason: Reason::ReadPast(declared.scan.error(failure)),
-                });
+            return refused().map_err(|failure| Failure {
+                committed: failure.committed,
+                reason: Reason::ReadPast(declared.scan.error(failure)),
+            });
         }
     };
     items(read, packaged, Turn::Later, Carried::Nothing, rest)
@@ -437,7 +439,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 180] = [
+        let cases: [Case; 193] = [
             ("", Ok("(CompilationUnit)")),
             (
                 "package a;",
@@ -1210,6 +1212,67 @@ mod tests {
                     7,
                     "class, interface, annotation type, enum, record, method or field expected",
                 )),
+            ),
+            ("c", Err((0, "reached end of file while parsing"))),
+            (
+                "import a.B;\npub",
+                Err((12, "reached end of file while parsing")),
+            ),
+            (
+                "class A { } i",
+                Err((12, "reached end of file while parsing")),
+            ),
+            (
+                "package a; i",
+                Err((11, "reached end of file while parsing")),
+            ),
+            ("@A i", Err((3, "reached end of file while parsing"))),
+            ("var", Err((0, "reached end of file while parsing"))),
+            (
+                "class A { } }",
+                Err((
+                    12,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "int x",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "x y",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "int",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "class A { } A<B> x",
+                Err((
+                    12,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "a.",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "package a; a.",
+                Err((11, "class, interface, enum, or record expected")),
             ),
         ];
         for (source, expected) in cases {
