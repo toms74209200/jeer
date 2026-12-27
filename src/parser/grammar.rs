@@ -69,6 +69,12 @@ pub(super) trait Fails: From<Failure> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Route {
+    Logged,
+    Reported,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Message {
     Expected(Accept),
     EndOfInput,
@@ -100,7 +106,7 @@ pub(super) enum Message {
     VarargsLegacyArray,
     ComponentLegacyArray,
     DotClassExpected,
-    NoAnnotationsOnDotClass,
+    NoAnnotationsOnDotClass(Route),
     RecordPatternAnnotations,
     NotAStatement,
     VariableNotAllowed,
@@ -358,20 +364,19 @@ impl Scan<'_> {
         };
         let message = match (found, proposition.message) {
             (_, Message::ModifierNotAllowed(name)) => format!("modifier {name} not allowed here"),
-            (None, _) => super::PREMATURE_EOF.to_owned(),
             (Some(_), Message::Expected(accept)) => format!("{} expected", accept.javac_name()),
             (Some(_), Message::EndOfInput) => "<end of input> expected".to_owned(),
-            (Some(_), Message::UnderscoreName) => "underscore not allowed here".to_owned(),
-            (Some(_), Message::UnderscoreBrackets) => {
+            (_, Message::UnderscoreName) => "underscore not allowed here".to_owned(),
+            (_, Message::UnderscoreBrackets) => {
                 "the underscore keyword '_' is not allowed to be followed by brackets".to_owned()
             }
-            (Some(_), Message::AssertName) => super::ASSERT_KEYWORD.to_owned(),
-            (Some(_), Message::EnumName) => super::ENUM_KEYWORD.to_owned(),
-            (Some(_), Message::ThisName) => super::RECEIVER_THIS.to_owned(),
+            (_, Message::AssertName) => super::ASSERT_KEYWORD.to_owned(),
+            (_, Message::EnumName) => super::ENUM_KEYWORD.to_owned(),
+            (_, Message::ThisName) => super::RECEIVER_THIS.to_owned(),
             (Some(_), Message::InvalidModuleDirective) => {
                 "module directive keyword or '}' expected".to_owned()
             }
-            (Some(_), Message::ExpectedWord(word)) => format!("'{word}' expected"),
+            (_, Message::ExpectedWord(word)) => format!("'{word}' expected"),
             (Some(_), Message::ExtraneousSemicolon) => "extraneous semicolon".to_owned(),
             (Some(_), Message::ExpectedModule) => "expected 'module'".to_owned(),
             (Some(_), Message::StatementNotExpected) => {
@@ -381,8 +386,8 @@ impl Scan<'_> {
                 "class, interface, enum, or record expected".to_owned()
             }
             (Some(_), Message::DefinitionExpected) => super::DECLARATION_EXPECTED.to_owned(),
-            (Some(_), Message::InvalidPermits) => "invalid permits clause (...)".to_owned(),
-            (Some(_), Message::GenericEnum) => "enums cannot be generic".to_owned(),
+            (_, Message::InvalidPermits) => "invalid permits clause (...)".to_owned(),
+            (_, Message::GenericEnum) => "enums cannot be generic".to_owned(),
             (Some(_), Message::RestrictedTypeName(word)) => format!("'{word}' not allowed here (...)"),
             (Some(_), Message::ExpectedBraceOrSemicolon) => "'}' or ';' expected".to_owned(),
             (Some(_), Message::ExpectedCommaBraceOrSemicolon) => {
@@ -392,47 +397,47 @@ impl Scan<'_> {
             (Some(_), Message::EnumConstantNotExpected) => {
                 "enum constant not expected here".to_owned()
             }
-            (Some(_), Message::VarargsReceiver) => {
+            (_, Message::VarargsReceiver) => {
                 "varargs notation not allowed on receiver parameter".to_owned()
             }
-            (Some(_), Message::ArrayReceiver) => {
+            (_, Message::ArrayReceiver) => {
                 "legacy array notation not allowed on receiver parameter".to_owned()
             }
-            (Some(_), Message::WrongReceiver) => "wrong receiver parameter name".to_owned(),
-            (Some(_), Message::InvalidCompactConstructor(record)) => format!(
+            (_, Message::WrongReceiver) => "wrong receiver parameter name".to_owned(),
+            (_, Message::InvalidCompactConstructor(record)) => format!(
                 "invalid compact constructor in record {} (...)",
                 &self.scanned.source[record.token.start..record.token.end]
             ),
-            (Some(_), Message::IntegerTooLarge) => "integer number too large".to_owned(),
-            (Some(_), Message::IllegalBinaryDigit) => {
+            (_, Message::IntegerTooLarge) => "integer number too large".to_owned(),
+            (_, Message::IllegalBinaryDigit) => {
                 "illegal digit in a binary literal".to_owned()
             }
-            (Some(_), Message::IllegalOctalDigit) => {
+            (_, Message::IllegalOctalDigit) => {
                 "illegal digit in an octal literal".to_owned()
             }
-            (Some(_), Message::FloatTooLarge) => "floating-point number too large".to_owned(),
-            (Some(_), Message::FloatTooSmall) => "floating-point number too small".to_owned(),
+            (_, Message::FloatTooLarge) => "floating-point number too large".to_owned(),
+            (_, Message::FloatTooSmall) => "floating-point number too small".to_owned(),
             (Some(_), Message::AnnotationMissingElementValue) => {
                 "annotation is missing element value".to_owned()
             }
-            (Some(_), Message::UnnamedMember) => "underscore not allowed here (...)".to_owned(),
-            (Some(_), Message::InitializerInInterface) => {
+            (_, Message::UnnamedMember) => "underscore not allowed here (...)".to_owned(),
+            (_, Message::InitializerInInterface) => {
                 "initializers not allowed in interfaces".to_owned()
             }
-            (Some(_), Message::InstanceInitializerInRecord) => {
+            (_, Message::InstanceInitializerInRecord) => {
                 "instance initializers not allowed in records".to_owned()
             }
             (Some(_), Message::RecordInstanceField) => {
                 "field declaration must be static (...)".to_owned()
             }
             (Some(_), Message::ExpectedOpenBraceOrSemicolon) => "'{' or ';' expected".to_owned(),
-            (Some(_), Message::RecordComponentModifiers) => {
+            (_, Message::RecordComponentModifiers) => {
                 "record components cannot have modifiers".to_owned()
             }
-            (Some(_), Message::CompactSourcePackage) => {
+            (_, Message::CompactSourcePackage) => {
                 "compact source file should not have package declaration".to_owned()
             }
-            (Some(_), Message::RepeatedModifier) => "repeated modifier".to_owned(),
+            (_, Message::RepeatedModifier) => "repeated modifier".to_owned(),
             (Some(_), Message::IllegalStartOfType) => "illegal start of type".to_owned(),
             (Some(_), Message::IllegalStartOfExpression) => {
                 "illegal start of expression".to_owned()
@@ -448,8 +453,8 @@ impl Scan<'_> {
                     .to_owned()
             }
             (Some(_), Message::ArrayWithDiamond) => "cannot create array with '<>'".to_owned(),
-            (Some(_), Message::VarargsNotLast) => super::declarations::VARARGS_NOT_LAST.to_owned(),
-            (Some(_), Message::InvalidLambdaParameters) => {
+            (_, Message::VarargsNotLast) => super::declarations::VARARGS_NOT_LAST.to_owned(),
+            (_, Message::InvalidLambdaParameters) => {
                 "invalid lambda parameter declaration (...)".to_owned()
             }
             (Some(_), Message::VarArrayElement) => {
@@ -461,53 +466,55 @@ impl Scan<'_> {
             (Some(_), Message::ExpectedCommaParenOrBracket) => {
                 "',', ')', or '[' expected".to_owned()
             }
-            (Some(_), Message::VarargsLegacyArray) => {
+            (_, Message::VarargsLegacyArray) => {
                 "legacy array notation not allowed on variable-arity parameter".to_owned()
             }
-            (Some(_), Message::ComponentLegacyArray) => {
+            (_, Message::ComponentLegacyArray) => {
                 "legacy array notation not allowed on record components".to_owned()
             }
             (Some(_), Message::DotClassExpected) => "'.class' expected".to_owned(),
-            (Some(_), Message::RecordPatternAnnotations) => {
+            (_, Message::RecordPatternAnnotations) => {
                 super::patterns::RECORD_ANNOTATIONS.to_owned()
             }
-            (Some(_), Message::NoAnnotationsOnDotClass) => {
+            (_, Message::NoAnnotationsOnDotClass(Route::Logged))
+            | (Some(_), Message::NoAnnotationsOnDotClass(Route::Reported)) => {
                 "no annotations are allowed in the type of a class literal".to_owned()
             }
             (Some(_), Message::ArrayWithTypeArguments) => {
                 "cannot create array with type arguments".to_owned()
             }
-            (Some(_), Message::NotAStatement) => "not a statement".to_owned(),
-            (Some(_), Message::VariableNotAllowed) => {
+            (_, Message::NotAStatement) => "not a statement".to_owned(),
+            (_, Message::VariableNotAllowed) => {
                 "variable declaration not allowed here".to_owned()
             }
-            (Some(_), Message::ClassNotAllowed) => {
+            (_, Message::ClassNotAllowed) => {
                 "class, interface or enum declaration not allowed here".to_owned()
             }
-            (Some(_), Message::SealedLocalClass) => {
+            (_, Message::SealedLocalClass) => {
                 "sealed or non-sealed local classes are not allowed".to_owned()
             }
-            (Some(_), Message::BadForInitializer) => "bad initializer for for-loop".to_owned(),
+            (_, Message::BadForInitializer) => "bad initializer for for-loop".to_owned(),
             (Some(_), Message::IllegalStartOfStatement) => "illegal start of statement".to_owned(),
             (Some(_), Message::ElseWithoutIf) => "'else' without 'if'".to_owned(),
             (Some(_), Message::FinallyWithoutTry) => "'finally' without 'try'".to_owned(),
             (Some(_), Message::CatchWithoutTry) => "'catch' without 'try'".to_owned(),
-            (Some(_), Message::TryWithoutCatch) => {
+            (_, Message::TryWithoutCatch) => {
                 "'try' without 'catch', 'finally' or resource declarations".to_owned()
             }
             (Some(_), Message::Orphaned(keyword)) => format!("orphaned {keyword}"),
             (Some(_), Message::GuardNotAllowed) => {
                 "guards are only allowed for case with a pattern".to_owned()
             }
-            (Some(_), Message::UnexpectedCaseStatement) => "unexpected statement in case, expected is an expression, a block or a throw statement".to_owned(),
+            (_, Message::UnexpectedCaseStatement) => "unexpected statement in case, expected is an expression, a block or a throw statement".to_owned(),
             (Some(_), Message::CaseDefaultOrBrace) => "case, default, or '}' expected".to_owned(),
             (Some(_), Message::DefaultLabelNotAllowed) => {
                 "default label not allowed here".to_owned()
             }
-            (Some(_), Message::InvalidYield) => {
+            (_, Message::InvalidYield) => {
                 "invalid use of a restricted identifier 'yield' (...)".to_owned()
             }
-            (Some(_), Message::ResourceNeedsVariable) => "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable".to_owned(),
+            (_, Message::ResourceNeedsVariable) => "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable".to_owned(),
+            (None, _) => super::PREMATURE_EOF.to_owned(),
         };
         ParseError::Diagnostic(Diagnostic { offset, message })
     }
@@ -1496,7 +1503,7 @@ mod tests {
                         .map(|(o, r)| (text("", o), r.pos))
                         .map_err(Into::into)
                 },
-                Err((0, premature)),
+                Err((0, "'with' expected")),
             ),
             (
                 "",
@@ -1799,6 +1806,385 @@ mod tests {
                             message: message.to_owned(),
                         })
                     }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_error_with_a_message_at_the_end_of_the_file_then_returns_it_only_if_javac_logs_it_itself()
+     {
+        let (scanned, _) = Scanned::new("R").expect("the source lexes");
+        let scan = Parser::from(&scanned).scan;
+        let record = scan.scanned.lexeme(0).expect("the source has a token");
+        let cases: [(Message, &str); 42] = [
+            (Message::ExpectedWord("with"), "'with' expected"),
+            (Message::UnderscoreName, "underscore not allowed here"),
+            (
+                Message::UnderscoreBrackets,
+                "the underscore keyword '_' is not allowed to be followed by brackets",
+            ),
+            (
+                Message::AssertName,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                Message::EnumName,
+                "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                Message::ThisName,
+                "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+            ),
+            (Message::InvalidPermits, "invalid permits clause (...)"),
+            (Message::GenericEnum, "enums cannot be generic"),
+            (
+                Message::VarargsReceiver,
+                "varargs notation not allowed on receiver parameter",
+            ),
+            (
+                Message::ArrayReceiver,
+                "legacy array notation not allowed on receiver parameter",
+            ),
+            (Message::WrongReceiver, "wrong receiver parameter name"),
+            (
+                Message::InvalidCompactConstructor(record),
+                "invalid compact constructor in record R (...)",
+            ),
+            (Message::IntegerTooLarge, "integer number too large"),
+            (
+                Message::IllegalBinaryDigit,
+                "illegal digit in a binary literal",
+            ),
+            (
+                Message::IllegalOctalDigit,
+                "illegal digit in an octal literal",
+            ),
+            (Message::FloatTooLarge, "floating-point number too large"),
+            (Message::FloatTooSmall, "floating-point number too small"),
+            (Message::UnnamedMember, "underscore not allowed here (...)"),
+            (
+                Message::InitializerInInterface,
+                "initializers not allowed in interfaces",
+            ),
+            (
+                Message::InstanceInitializerInRecord,
+                "instance initializers not allowed in records",
+            ),
+            (
+                Message::RecordComponentModifiers,
+                "record components cannot have modifiers",
+            ),
+            (
+                Message::CompactSourcePackage,
+                "compact source file should not have package declaration",
+            ),
+            (Message::RepeatedModifier, "repeated modifier"),
+            (
+                Message::ModifierNotAllowed("static"),
+                "modifier static not allowed here",
+            ),
+            (
+                Message::VarargsNotLast,
+                "varargs parameter must be the last parameter",
+            ),
+            (
+                Message::InvalidLambdaParameters,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                Message::VarargsLegacyArray,
+                "legacy array notation not allowed on variable-arity parameter",
+            ),
+            (
+                Message::ComponentLegacyArray,
+                "legacy array notation not allowed on record components",
+            ),
+            (
+                Message::RecordPatternAnnotations,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                Message::NoAnnotationsOnDotClass(Route::Logged),
+                "no annotations are allowed in the type of a class literal",
+            ),
+            (Message::NotAStatement, "not a statement"),
+            (
+                Message::VariableNotAllowed,
+                "variable declaration not allowed here",
+            ),
+            (
+                Message::ClassNotAllowed,
+                "class, interface or enum declaration not allowed here",
+            ),
+            (
+                Message::SealedLocalClass,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (Message::BadForInitializer, "bad initializer for for-loop"),
+            (
+                Message::TryWithoutCatch,
+                "'try' without 'catch', 'finally' or resource declarations",
+            ),
+            (
+                Message::UnexpectedCaseStatement,
+                "unexpected statement in case, expected is an expression, a block or a throw statement",
+            ),
+            (
+                Message::InvalidYield,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
+            (
+                Message::ResourceNeedsVariable,
+                "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+            ),
+            (
+                Message::NoAnnotationsOnDotClass(Route::Reported),
+                "reached end of file while parsing",
+            ),
+            (Message::VarCompound, "reached end of file while parsing"),
+            (
+                Message::IllegalStartOfType,
+                "reached end of file while parsing",
+            ),
+        ];
+        for (message, expected) in cases {
+            let error = scan.error(Failure {
+                reason: Reason::Failed(Proposition {
+                    message,
+                    rule: Rule::Current,
+                    at: 1,
+                    severed: None,
+                }),
+                committed: true,
+            });
+
+            assert_eq!(
+                error,
+                ParseError::Diagnostic(Diagnostic {
+                    offset: 1,
+                    message: expected.to_owned(),
+                }),
+                "{message:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_file_that_ends_behind_a_refusal_javac_logs_itself_then_returns_javac_s_error()
+     {
+        let cases: [(&str, usize, &str); 49] = [
+            (
+                "class A { void f(A this.t",
+                25,
+                "wrong receiver parameter name",
+            ),
+            (
+                "class A { void f(A a.b",
+                22,
+                "wrong receiver parameter name",
+            ),
+            ("class A { void f(A a.b #", 23, "illegal character: '#'"),
+            (
+                "class A { void f(A a.b\n/* c */",
+                30,
+                "wrong receiver parameter name",
+            ),
+            (
+                "class A { void f(A ... this",
+                27,
+                "varargs notation not allowed on receiver parameter",
+            ),
+            (
+                "class A { void f(A ... a.b",
+                26,
+                "varargs notation not allowed on receiver parameter",
+            ),
+            (
+                "class A { void f(A this[",
+                23,
+                "legacy array notation not allowed on receiver parameter",
+            ),
+            (
+                "class A { void f(A this",
+                23,
+                "reached end of file while parsing",
+            ),
+            (
+                "record R(sealed @A",
+                9,
+                "record components cannot have modifiers",
+            ),
+            (
+                "record R(final",
+                9,
+                "record components cannot have modifiers",
+            ),
+            (
+                "record R(final /* c */",
+                9,
+                "record components cannot have modifiers",
+            ),
+            ("record R(static #", 16, "illegal character: '#'"),
+            (
+                "record R(int a, final",
+                16,
+                "record components cannot have modifiers",
+            ),
+            ("record R(@A", 11, "reached end of file while parsing"),
+            ("module a { provides b.C", 23, "'with' expected"),
+            ("module a { provides b.C #", 24, "illegal character: '#'"),
+            (
+                "module a { provides b.C with",
+                28,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = @A b.class",
+                31,
+                "no annotations are allowed in the type of a class literal",
+            ),
+            (
+                "class A { Object o = <T>@A b.class",
+                34,
+                "no annotations are allowed in the type of a class literal",
+            ),
+            (
+                "class A { Object o = @A b.class #",
+                32,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { Object o = b @A [].class",
+                34,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = b @A [].class;",
+                34,
+                "no annotations are allowed in the type of a class literal",
+            ),
+            (
+                "class A { void f(static",
+                23,
+                "modifier static not allowed here",
+            ),
+            (
+                "class A { void f(A... a[",
+                23,
+                "legacy array notation not allowed on variable-arity parameter",
+            ),
+            (
+                "record R(A a[",
+                12,
+                "legacy array notation not allowed on record components",
+            ),
+            (
+                "class A { void f(A... a,",
+                22,
+                "varargs parameter must be the last parameter",
+            ),
+            ("interface I permits", 12, "invalid permits clause (...)"),
+            ("enum E<T>", 7, "enums cannot be generic"),
+            (
+                "interface I { {",
+                14,
+                "initializers not allowed in interfaces",
+            ),
+            (
+                "record R() { {",
+                13,
+                "instance initializers not allowed in records",
+            ),
+            (
+                "record R() { R throws",
+                15,
+                "invalid compact constructor in record R (...)",
+            ),
+            (
+                "class A { void f() { if (x) int y;",
+                32,
+                "variable declaration not allowed here",
+            ),
+            (
+                "class A { void f() { if (x) class B { }",
+                28,
+                "class, interface or enum declaration not allowed here",
+            ),
+            (
+                "class A { void f() { sealed class B",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f() { try { }",
+                21,
+                "'try' without 'catch', 'finally' or resource declarations",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> ;",
+                44,
+                "unexpected statement in case, expected is an expression, a block or a throw statement",
+            ),
+            ("class A { void f() { a", 21, "not a statement"),
+            (
+                "class A { void f() { for (a :",
+                26,
+                "bad initializer for for-loop",
+            ),
+            (
+                "class A { void f() { try (a()",
+                27,
+                "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable",
+            ),
+            (
+                "class A { void f() { x = yield(1)",
+                25,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R(int a)",
+                38,
+                "modifier final not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof a.@A R(int a)",
+                40,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { Object o = (int a, b) ->",
+                21,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "class A { Object o = (var[] a) ->",
+                28,
+                "'var' is not allowed as an element type of an array",
+            ),
+            (
+                "class A { int x = 99999999999",
+                18,
+                "integer number too large",
+            ),
+            ("class A { int _;", 14, "underscore not allowed here"),
+            (
+                "package a; int x;",
+                0,
+                "compact source file should not have package declaration",
+            ),
+            ("module a { requires static static", 27, "repeated modifier"),
+            ("public public", 7, "repeated modifier"),
+        ];
+        for (source, offset, message) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted"),
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
                 "{source}"
             );
         }
