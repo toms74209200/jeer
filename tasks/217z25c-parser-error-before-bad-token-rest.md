@@ -1,6 +1,6 @@
 # Report the rest of the parser's errors that come before a bad token
 
-Bounded context: `parser`. Prerequisites: 217z26a, which asks for a token only where javac peeks, and 217z25b, which parses the tokens in front of a bad token once and takes the parser's error when the parser had not asked for a token behind them. Slice this task again before the first change if it is too large for one branch; no slice may make a source differ from the oracle that agrees before it.
+Bounded context: `parser`. Prerequisites: none left. The parser parses the tokens in front of a bad token once and takes its own error when it had not asked for a token behind them, and it asks for a token only where javac peeks. Slice this task again before the first change if it is too large for one branch; no slice may make a source differ from the oracle that agrees before it.
 
 javac's parser (JDK 25) reads tokens as it goes, so an error it reports before its scanner reads a bad token is the first one, and google-java-format reports javac's first error.
 
@@ -24,6 +24,16 @@ The top level, where what javac's speculative parser read is not ported:
 | `A<B x; class A { } #` | 1:5 > or ',' expected | 1:20 illegal character: '#' |
 | `x [ 1 class A { } #` | 1:1 class, interface, annotation type, enum, record, method or field expected | 1:19 illegal character: '#' |
 
+Measured at the head of 217z26a, where 174 of 160,000 generated sources still take the lexer's error behind a definition refused at the top level:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `A<B> @interface #` | 1:1 class, interface, annotation type, enum, record, method or field expected | 1:17 illegal character: '#' |
+| `A[] :: #` | 1:1 class, interface, annotation type, enum, record, method or field expected | 1:8 illegal character: '#' |
+| `<T> switch 1 #` | 1:14 illegal character: '#' | 1:1 class, interface, annotation type, enum, record, method or field expected |
+
+`speculated` in `src/parser/compilation_unit.rs` reads the type without what `term3Rest` reads behind the brackets of an array, so it refuses `A[] . x y;`, which javac reads as a field.
+
 Errors of the parser that differ from the oracle without a bad token, and so in front of one:
 
 | source | oracle | jeer |
@@ -32,8 +42,9 @@ Errors of the parser that differ from the oracle without a bad token, and so in 
 | `class A { default { } int 1; }` | 1:26 <identifier> expected | 1:19 illegal start of type |
 | `package a.b; record [ (int a) { char ch; }` | 1:22 ']' expected | 1:14 class, interface, enum, or record expected |
 | `_ x; class A { }` | 1:1 underscore not allowed here | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `assert x;` | 1:1 as of release 1.4, 'assert' is a keyword, and may not be used as an identifier | 1:1 statements not expected outside of methods and initializers |
 
-By the message jeer gives, the largest such classes in the generated sources are a wrong member in an enum body, which is task 217z28, `this` as a name where the oracle reports "as of release 8, 'this' is allowed as the parameter name for the receiver type only" (12), and the formatter's "did not generate token "@"" where jeer reports the end of the file (24).
+By the message jeer gives, the largest such classes in the generated sources are a wrong member in an enum body, which is task 217z28, a keyword as the name of a member, which is task 217z36, and the formatter's "did not generate token "@"" where jeer reports the end of the file, which is task 217z33.
 
 ## Done when
 - Every row of the first table is reported as the oracle does, pinned by small tests, or the reason it cannot be known is written down
