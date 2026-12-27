@@ -320,6 +320,8 @@ mod tests {
                 "class A { void f() { for (;;) ; } }\n",
                 "class A { void f() { for (;;) ; } }\n",
             ),
+            (";\nclass A {}\n", "class A {}\n"),
+            (" ; ;\nclass A {}\n", "class A {}\n"),
             (
                 "class A {\n  ; ;;\n  int x;\n}\n",
                 "class A {\n  int x;\n}\n",
