@@ -1,0 +1,30 @@
+# Report the errors javac's trial parse of a top level member logs first
+
+Bounded context: `parser`. Prerequisite: 217z34.
+
+`JavacParser.parseCompilationUnit` (JDK 25) reads a member at the top level twice. The first time a `VirtualParser` tries whether it is a method or a field. That parser keeps its syntax errors to itself, but what the parser gives to `log.error` directly is reported at once. So such an error of the member is javac's first one, even when a syntax error stands in front of it. jeer reports the error that comes first in the source. In a class body, which is read once, the two agree.
+
+Measured at the head of 217z34 with the profile gjf:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `void f(b, static int a) { }` | 1:18 modifier static not allowed here | 1:9 <identifier> expected |
+| `void f(b, final final int a) { }` | 1:17 repeated modifier | 1:9 <identifier> expected |
+| `void f(b, int... c, int d) { }` | 1:18 varargs parameter must be the last parameter | 1:9 <identifier> expected |
+| `void f(var a, static int b) { }` | 1:22 modifier static not allowed here | 1:8 'var' is not allowed here |
+| `void f(b, int a) { int 1; }` | 1:20 not a statement | 1:9 <identifier> expected |
+| `void f() { g(1 2); x + 1; }` | 1:22 not a statement | 1:15 ')' or ',' expected |
+| `void f() { int y = ; x + 1; }` | 1:24 not a statement | 1:20 illegal start of expression |
+| `void f() { if (a { } x + 1; }` | 1:24 not a statement | 1:17 ')' expected |
+| `void f(static @` | 1:16 modifier static not allowed here | 1:16 reached end of file while parsing |
+| `class A { void f(b, static int a) { } }` | 1:19 <identifier> expected | the same |
+| `class A { void f() { int y = ; x + 1; } }` | 1:30 illegal start of expression | the same |
+| `void f(b, int a, 1) { }` | 1:9 <identifier> expected | the same |
+
+Of 60,000 sources generated for the modifiers of local declarations, 325 differ in a member at the top level with more than one error, most of them this way. The parser stops at its first error, so what javac reads behind it has to be recovered as javac does. Slice this task before the first change if that takes more than one branch. The same errors in front of a bad token are rows of 217z25c.
+
+## Done when
+- Every row is reported as the oracle does, pinned by small tests
+- No generated source and no prefix of a fixture that agrees with the oracle today differs, compared by message, line and column
+- Accepted sources are not parsed more slowly, and no nesting shape takes more stack
+- The dev corpus still matches every file, and every fixture passes
