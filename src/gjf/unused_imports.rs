@@ -116,10 +116,12 @@ impl<'a> Reader for Used<'a> {
                 )));
                 found
             }
-            Construct::CompilationUnit(unit) => match unit_start(unit) {
-                Some(start) => self.documented(start, found),
-                None => found,
-            },
+            Construct::CompilationUnit(unit) => {
+                match (&unit.package, unit.items.last(), unit_start(unit)) {
+                    (None, Some(Item::Module(_)), _) | (_, _, None) => found,
+                    (_, _, Some(start)) => self.documented(start, found),
+                }
+            }
             Construct::Module(module) => self.documented(module_start(module), found),
             Construct::TypeDeclaration(declaration) => {
                 self.documented(type_declaration_start(declaration), found)
@@ -550,7 +552,10 @@ mod tests {
      {
         let cases = [
             "/** {@link B} */\nimport a.B;\nclass A {}\n",
+            "/** {@link B} */\nimport a.B;\n",
+            "/** {@link B} */\nimport a.B;\nvoid main() {}\n",
             "/** {@link B} */\npackage p;\nimport a.B;\n",
+            "/** {@link B} */\npackage p;\nimport a.B;\nmodule m {}\n",
             "import a.B;\n/** {@link B} */\nmodule m {}\n",
             "import a.B;\n/** {@link B} */\nclass A {}\n",
             "import a.B;\nclass A {\n  void f() {\n    /** {@link B} */\n    class C {}\n  }\n}\n",
@@ -595,6 +600,42 @@ mod tests {
             (
                 "/** {@link B} */ /**/ import a.B;\nclass A {}\n",
                 "/** {@link B} */ /**/ class A {}\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_above_the_imports_of_a_module_then_returns_the_imports_it_references_removed()
+     {
+        let cases = [
+            (
+                "/** {@link B} */\nimport a.B;\nmodule m {}\n",
+                "/** {@link B} */\nmodule m {}\n",
+            ),
+            (
+                "/** {@link B} */\nimport a.B;\nopen module m {}\n",
+                "/** {@link B} */\nopen module m {}\n",
+            ),
+            (
+                "/** {@link B} */\nimport a.B;\n/** c */\nmodule m {}\n",
+                "/** {@link B} */\n/** c */\nmodule m {}\n",
+            ),
+            (
+                "/// {@link B}\nimport a.B;\n@X module m {}\n",
+                "/// {@link B}\n@X module m {}\n",
+            ),
+            (
+                "/** {@link B} */\nimport java.io.*;\nimport a.B;\nmodule m {}\n",
+                "/** {@link B} */\nimport java.io.*;\nmodule m {}\n",
+            ),
+            (
+                "/// -\ta\nimport java.io.*;\nmodule m {}\n",
+                "/// -\ta\nimport java.io.*;\nmodule m {}\n",
             ),
         ];
         for (source, expected) in cases {
