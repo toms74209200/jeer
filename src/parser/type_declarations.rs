@@ -1,3 +1,4 @@
+use super::creators::BODY;
 use super::declarations::{
     Declarator, Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations,
     VariableDeclaratorId, VariableName,
@@ -730,11 +731,7 @@ impl Grammar for EnumConstantGrammar {
             }
         };
         let (arguments, after) = Opt(CallGrammar(Expression)).run(after)?;
-        let (body, rest) = Opt(Map(
-            Seq(Peek(LEFT_BRACE), ClassBodyGrammar(TypeContext::Class(None))),
-            |((), body)| body,
-        ))
-        .run(after)?;
+        let (body, rest) = Opt(BODY).run(after)?;
         Ok((
             EnumConstant {
                 annotations,
