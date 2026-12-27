@@ -730,11 +730,13 @@ impl Grammar for EnumConstantGrammar {
             }
         };
         let (arguments, after) = Opt(CallGrammar(Expression)).run(after)?;
-        let (body, rest) = Opt(Map(
-            Seq(Peek(LEFT_BRACE), ClassBodyGrammar(TypeContext::Class(None))),
-            |((), body)| body,
-        ))
-        .run(after)?;
+        let (body, rest) = match after.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::LBrace)) => {
+                let (body, rest) = ClassBodyGrammar(TypeContext::Class(None)).run(after)?;
+                (Some(body), rest)
+            }
+            _ => (None, after),
+        };
         Ok((
             EnumConstant {
                 annotations,

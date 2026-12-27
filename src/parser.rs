@@ -12425,4 +12425,222 @@ import a.B;"#,
             );
         }
     }
+    #[test]
+    fn when_parse_with_a_wrong_member_in_an_anonymous_class_or_enum_constant_then_returns_javac_s_error()
+     {
+        let cases = [
+            (
+                "class A { void outer() { new Object() { Object * q = 1; }; } }",
+                46,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = new B() { int 1; }; }",
+                34,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = new B() { 1 }; }",
+                31,
+                "illegal start of type",
+            ),
+            (
+                "class A { Object o = new B() { int x } }",
+                36,
+                "';' expected",
+            ),
+            (
+                "class A { Object o = new B() { record R { } }; }",
+                39,
+                "'(' expected",
+            ),
+            (
+                "class A { Object o = new B() { void f() }; }",
+                39,
+                "'{' or ';' expected",
+            ),
+            (
+                "class A { Object o = new B() { if (a) { } }; }",
+                31,
+                "statements not expected outside of methods and initializers",
+            ),
+            (
+                "class A { Object o = new B() { private private int x; }; }",
+                39,
+                "repeated modifier",
+            ),
+            (
+                "class A { Object o = new B() { void f() { g( } }; }",
+                45,
+                "illegal start of expression",
+            ),
+            (
+                "class A { Object o = new B() { Object p = new C() { int 1; }; }; }",
+                55,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = a.new B() { int 1; }; }",
+                36,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = f(new B() { int 1; }); }",
+                36,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = (new B() { int 1; }); }",
+                35,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = (C) new B() { int 1; }; }",
+                38,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = a ? new B() { int 1; } : b; }",
+                38,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = new B[] { new B() { int 1; } }; }",
+                44,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = () -> new B() { int 1; }; }",
+                40,
+                "<identifier> expected",
+            ),
+            (
+                "class A { @X(new B() { int 1; }) int z; }",
+                26,
+                "<identifier> expected",
+            ),
+            (
+                "class A { @X({new B() { int 1; }}) int z; }",
+                27,
+                "<identifier> expected",
+            ),
+            (
+                "@X(new B() { int 1; }) class A { }",
+                16,
+                "<identifier> expected",
+            ),
+            (
+                "class A { void f() { switch (a) { case new B() { int 1; } -> { } } } }",
+                52,
+                "<identifier> expected",
+            ),
+            (
+                "class A { void f() { try (new B() { int 1; }) { } } }",
+                39,
+                "<identifier> expected",
+            ),
+            (
+                "Object o = new B() { int 1; };",
+                24,
+                "<identifier> expected",
+            ),
+            (
+                "class A { Object o = new B() { int 1; }; } #",
+                34,
+                "<identifier> expected",
+            ),
+            (
+                "class A { void f() { x = new B() {",
+                34,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = new B() { public void",
+                42,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = new B() { void f() { }",
+                43,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { Object o = f(new B() { public",
+                39,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { @X(new B() { int",
+                26,
+                "reached end of file while parsing",
+            ),
+            ("enum E { X { int = 1; } }", 16, "<identifier> expected"),
+            ("enum E { X { @A = 1; } }", 16, "illegal start of type"),
+            ("enum E { X { import a; } }", 13, "illegal start of type"),
+            ("enum E { X { void f() } }", 21, "'{' or ';' expected"),
+            ("enum E { X { record R { } } }", 21, "'(' expected"),
+            ("enum E { X { int x } }", 18, "';' expected"),
+            (
+                "enum E { X { if (a) { } } }",
+                13,
+                "statements not expected outside of methods and initializers",
+            ),
+            ("enum E { X(1) { int 1; } }", 19, "<identifier> expected"),
+            (
+                "enum E { X(new B() { int 1; }) }",
+                24,
+                "<identifier> expected",
+            ),
+            (
+                "enum E { X { int a; }, Y { int; } }",
+                30,
+                "<identifier> expected",
+            ),
+            (
+                "enum E { X { enum F { Y { int 1; } } } }",
+                29,
+                "<identifier> expected",
+            ),
+            (
+                "class A { enum E { X { int 1; } } }",
+                26,
+                "<identifier> expected",
+            ),
+            ("enum E { X { int 1; } } #", 16, "<identifier> expected"),
+            ("enum E { X {", 12, "reached end of file while parsing"),
+            (
+                "enum E { X { public void f() { }",
+                32,
+                "reached end of file while parsing",
+            ),
+            (
+                "enum E { X { }, Y { int",
+                23,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { if (new B()) { int 1; } } }",
+                36,
+                "not a statement",
+            ),
+            (
+                "class A { Object o = new B() { } { int 1; } }",
+                32,
+                "';' expected",
+            ),
+            ("enum E { X { } int a; }", 14, "',', '}', or ';' expected"),
+        ];
+        for (source, offset, message) in cases {
+            let parsed = parse(source).map(|_| ());
+
+            assert_eq!(
+                parsed,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
 }
