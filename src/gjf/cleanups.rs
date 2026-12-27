@@ -8,6 +8,7 @@ use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::lexer::unicode_escapes::Translated;
 use crate::lexer::{self};
 use crate::parser::Unit;
+use crate::pipeline::Located;
 
 mod requested;
 
@@ -119,13 +120,33 @@ pub fn ast_cleanups(source: &str, unit: &Unit, tokens: &[Token]) -> String {
     cleaned + &source[cursor..]
 }
 
-pub fn reorder_modifiers(source: &str) -> Result<String, Unformatted> {
-    let lexed = lexer::scan(source).map_err(|error| Unformatted::Rejected {
-        offset: error.offset,
-        message: error.kind.to_string(),
+pub fn reorder_modifiers(
+    source: &str,
+    tokens: &[Token],
+    cleaned: &str,
+) -> Result<String, Unformatted> {
+    let comment = |tok: &&input::Tok| matches!(tok.kind, input::TokKind::Comment(..));
+    let (toks, _, _) = input::toks(source, tokens);
+    let expected = || toks.iter().filter(comment).map(|tok| tok.text);
+    let modified = || {
+        Unformatted::RejectedAt(Located {
+            line_column: None,
+            message: "error: cleanups modified comments".to_owned(),
+        })
+    };
+    let lexed = lexer::scan(cleaned).map_err(|error| match expected().next() {
+        Some(_) => modified(),
+        None => Unformatted::Rejected {
+            offset: error.offset,
+            message: error.kind.to_string(),
+        },
     })?;
-    let input = input::build(source, &lexed.tokens);
-    Ok(in_jls_order(source, &input, &lexed.text))
+    let input = input::build(cleaned, &lexed.tokens);
+    let actual = input.toks.iter().filter(comment).map(|tok| tok.text);
+    match expected().eq(actual) {
+        true => Ok(in_jls_order(cleaned, &input, &lexed.text)),
+        false => Err(modified()),
+    }
 }
 
 pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) -> String {
@@ -338,9 +359,106 @@ mod tests {
             ("non", "non"),
         ];
         for (source, expected) in cases {
-            let reordered = reorder_modifiers(source);
+            let reordered = lexer::scan(source)
+                .ok()
+                .map(|lexed| reorder_modifiers(source, &lexed.tokens, source));
 
-            assert_eq!(reordered, Ok(expected.to_owned()), "{source:?}");
+            assert_eq!(reordered, Some(Ok(expected.to_owned())), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_reorder_modifiers_with_a_cleaned_source_then_returns_it_only_with_the_comments_it_had()
+    {
+        let rejected = || {
+            Err(Unformatted::RejectedAt(Located {
+                line_column: None,
+                message: "error: cleanups modified comments".to_owned(),
+            }))
+        };
+        let cases = [
+            ("class A {\n/// a\n;\n/// b\nint x;\n}\n", rejected()),
+            ("class A {\n/// a\n; /// b\nint x;\n}\n", rejected()),
+            ("class A {\n//// a\n;\n/// b\nint x;\n}\n", rejected()),
+            ("class A { int y; /// a\n;\n/// b\nint x;\n}\n", rejected()),
+            ("class A {\nint y;\n/// a\n;\n/// b\n}\n", rejected()),
+            (
+                "class A {\nvoid f() {}\n/// a\n;\n/// b\nvoid g() {}\n}\n",
+                rejected(),
+            ),
+            ("class A {\nvoid f() {\n/// a\n;\n/// b\n}\n}\n", rejected()),
+            ("class A {}\n/// a\n;\n/// b\nclass B {}\n", rejected()),
+            ("/// a\n;\n/// b\nclass A {}\n", rejected()),
+            (
+                "import a.B;\n/// a\n;\n/// b\nclass A { B b; }\n",
+                rejected(),
+            ),
+            ("enum E { X;\n/// a\n;\n/// b\nint x; }\n", rejected()),
+            (
+                "class A {\n/// a\n\n;\n\n/// b\nint x;\n}\n",
+                Ok("class A {\n/// a\n\n\n/// b\nint x;\n}\n"),
+            ),
+            (
+                "class A {\n// a\n;\n// b\nint x;\n}\n",
+                Ok("class A {\n// a\n// b\nint x;\n}\n"),
+            ),
+            (
+                "class A {\n/// a\n;\n// b\nint x;\n}\n",
+                Ok("class A {\n/// a\n// b\nint x;\n}\n"),
+            ),
+            (
+                "class A {\n/// a\nint y;\n; /// b\nint x;\n}\n",
+                Ok("class A {\n/// a\nint y;\n/// b\nint x;\n}\n"),
+            ),
+            (
+                "/// a\n@A()\n/// b\nclass A {}\n",
+                Ok("/// a\n@A\n/// b\nclass A {}\n"),
+            ),
+            (
+                "class A { Object o = f(\n/// a\n(x) ->\n/// b\nx); }\n",
+                Ok("class A { Object o = f(\n/// a\nx ->\n/// b\nx); }\n"),
+            ),
+            (
+                "/* c */ @B(f(() -> { x = 1.;e(); })) class A {}\n",
+                rejected(),
+            ),
+            (
+                "@B(f(() -> { x = 1.;e(); })) class A {}\n",
+                Err(Unformatted::Rejected {
+                    offset: 17,
+                    message: "malformed floating-point literal".to_owned(),
+                }),
+            ),
+        ];
+        for (source, expected) in cases {
+            let unit = parser::parse(source).ok();
+
+            let reordered = unit.map(|unit| {
+                let tokens = unit.tokens();
+                reorder_modifiers(source, &tokens, &ast_cleanups(source, &unit, &tokens))
+            });
+
+            assert_eq!(reordered, Some(expected.map(str::to_owned)), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_reorder_modifiers_with_the_comments_of_another_source_then_returns_it_only_if_they_are_equal()
+     {
+        let source = "/* a */ // b\nclass A {}\n";
+        let cases = [
+            ("/* a */ // b\nclass B {}\n", true),
+            ("/* a */ // c\nclass A {}\n", false),
+            ("// b\n/* a */ class A {}\n", false),
+            ("/* a */ class A {}\n", false),
+            ("/* a */ // b\nclass A {} // b\n", false),
+        ];
+        for (cleaned, equal) in cases {
+            let reordered = lexer::scan(source)
+                .ok()
+                .and_then(|lexed| reorder_modifiers(source, &lexed.tokens, cleaned).ok());
+
+            assert_eq!(reordered, equal.then(|| cleaned.to_owned()), "{cleaned:?}");
         }
     }
 }
