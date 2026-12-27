@@ -51,7 +51,7 @@ pub(crate) enum Flag {
     Annotation(usize),
 }
 
-pub(super) const JAVAC_FLAG_ORDER: [(Flag, &str); 16] = [
+const JAVAC_FLAG_ORDER: [(Flag, &str); 16] = [
     (Flag::Keyword(Keyword::Public), "public"),
     (Flag::Keyword(Keyword::Private), "private"),
     (Flag::Keyword(Keyword::Protected), "protected"),
@@ -1448,6 +1448,52 @@ impl Modifiers {
             None => Ok(self),
         }
     }
+
+    fn final_only(self, after: Input<'_>) -> Result<Modifiers, Failure> {
+        let (declared, refused_at) = match after.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Enum)) => (Some(Flag::Enum), after.pos),
+            Some(TokenKind::Keyword(Keyword::Interface)) => (Some(Flag::Interface), after.pos),
+            Some(TokenKind::Punct(Punct::At)) => (Some(Flag::Interface), after.pos + 1),
+            _ => (None, after.pos),
+        };
+        let refused = JAVAC_FLAG_ORDER.iter().find(|(flag, _)| {
+            *flag != Flag::Keyword(Keyword::Final)
+                && (self.flags.contains(flag) || declared == Some(*flag))
+        });
+        match refused {
+            Some((_, name)) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::ModifierNotAllowed(name),
+                    rule: Rule::Earlier(refused_at),
+                    at: after.pos,
+                    severed: after.severed,
+                }),
+                committed: true,
+            }),
+            None => Ok(self),
+        }
+    }
+
+    #[inline(never)]
+    fn classified(self, after: Input<'_>) -> Ran<'_, (PatternModifiers, Modifiers)> {
+        let modifiers = self.final_only(after)?;
+        let annotation = modifiers.flags.iter().find_map(|flag| match flag {
+            Flag::Annotation(offset) => Some(*offset),
+            Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed | Flag::Enum | Flag::Interface => {
+                None
+            }
+        });
+        let classified = match (
+            annotation,
+            modifiers.flags.contains(&Flag::Keyword(Keyword::Final)),
+        ) {
+            (Some(offset), true) => PatternModifiers::Annotated(offset, Finality::Final),
+            (Some(offset), false) => PatternModifiers::Annotated(offset, Finality::NotFinal),
+            (None, true) => PatternModifiers::Final,
+            (None, false) => PatternModifiers::None,
+        };
+        Ok(((classified, modifiers), after))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1541,6 +1587,19 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
 }
 
 #[derive(Clone, Copy)]
+pub(super) struct OptFinalGrammar;
+
+impl Grammar for OptFinalGrammar {
+    type Output = Modifiers;
+    type Failure = Failure;
+    #[inline(always)]
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Modifiers> {
+        let (modifiers, after) = ModifiersGrammar.run(input)?;
+        Ok((modifiers.final_only(after)?, after))
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct PatternModifiersGrammar;
 
 impl Grammar for PatternModifiersGrammar {
@@ -1548,49 +1607,7 @@ impl Grammar for PatternModifiersGrammar {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (PatternModifiers, Modifiers)> {
         let (modifiers, after) = ModifiersGrammar.run(input)?;
-        let (marked, refused_at) = match after.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Keyword(Keyword::Enum)) => (vec![Flag::Enum], after.pos),
-            Some(TokenKind::Keyword(Keyword::Interface)) => (vec![Flag::Interface], after.pos),
-            Some(TokenKind::Punct(Punct::At)) => (vec![Flag::Interface], after.pos + 1),
-            _ => (Vec::new(), after.pos),
-        };
-        let flags = [modifiers.flags.clone(), marked].concat();
-        let final_flag = Flag::Keyword(Keyword::Final);
-        let annotation = flags.iter().find_map(|flag| match flag {
-            Flag::Annotation(offset) => Some(*offset),
-            Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed | Flag::Enum | Flag::Interface => {
-                None
-            }
-        });
-        match (
-            JAVAC_FLAG_ORDER
-                .iter()
-                .find(|(flag, _)| *flag != final_flag && flags.contains(flag)),
-            annotation,
-            flags.contains(&final_flag),
-        ) {
-            (Some((_, name)), _, _) => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::ModifierNotAllowed(name),
-                    rule: Rule::Earlier(refused_at),
-                    at: after.pos,
-                    severed: after.severed,
-                }),
-                committed: true,
-            }),
-            (None, Some(offset), final_read) => {
-                let finality = match final_read {
-                    true => Finality::Final,
-                    false => Finality::NotFinal,
-                };
-                Ok((
-                    (PatternModifiers::Annotated(offset, finality), modifiers),
-                    after,
-                ))
-            }
-            (None, None, true) => Ok(((PatternModifiers::Final, modifiers), after)),
-            (None, None, false) => Ok(((PatternModifiers::None, modifiers), after)),
-        }
+        modifiers.classified(after)
     }
 }
 
@@ -1747,7 +1764,7 @@ impl From<Modifiers> for Tree {
 
 #[cfg(test)]
 mod tests {
-    use super::{Argued, TopLevelAnnotations};
+    use super::{Argued, OptFinalGrammar, TopLevelAnnotations};
     use crate::parser::blocks::BlockGrammar;
     use crate::parser::grammar::{Grammar, Input};
     use crate::parser::literals::Overflow;
@@ -1896,6 +1913,159 @@ mod tests {
                 .collect();
 
             assert_eq!(argued, [expected], "{source}");
+        }
+    }
+
+    #[test]
+    fn when_opt_final_with_modifiers_then_returns_where_they_end_or_javac_s_error_behind_them() {
+        let cases = [
+            ("int a", Ok(0)),
+            ("final int a", Ok(1)),
+            ("@A final @B(1) int a", Ok(8)),
+            ("static int a", Err((7, "modifier static not allowed here"))),
+            (
+                "final static int a",
+                Err((13, "modifier static not allowed here")),
+            ),
+            (
+                "static final int a",
+                Err((13, "modifier static not allowed here")),
+            ),
+            (
+                "@A static int a",
+                Err((10, "modifier static not allowed here")),
+            ),
+            (
+                "static @A int a",
+                Err((10, "modifier static not allowed here")),
+            ),
+            (
+                "final static @A int a",
+                Err((16, "modifier static not allowed here")),
+            ),
+            (
+                "static public int a",
+                Err((14, "modifier public not allowed here")),
+            ),
+            (
+                "public private int a",
+                Err((15, "modifier public not allowed here")),
+            ),
+            (
+                "private protected int a",
+                Err((18, "modifier private not allowed here")),
+            ),
+            (
+                "protected static int a",
+                Err((17, "modifier protected not allowed here")),
+            ),
+            (
+                "static synchronized int a",
+                Err((20, "modifier static not allowed here")),
+            ),
+            (
+                "synchronized volatile int a",
+                Err((22, "modifier synchronized not allowed here")),
+            ),
+            (
+                "volatile transient int a",
+                Err((19, "modifier volatile not allowed here")),
+            ),
+            (
+                "transient native int a",
+                Err((17, "modifier transient not allowed here")),
+            ),
+            (
+                "native interface a",
+                Err((7, "modifier native not allowed here")),
+            ),
+            (
+                "interface a",
+                Err((0, "modifier interface not allowed here")),
+            ),
+            (
+                "abstract interface a",
+                Err((9, "modifier interface not allowed here")),
+            ),
+            (
+                "abstract strictfp int a",
+                Err((18, "modifier abstract not allowed here")),
+            ),
+            (
+                "strictfp enum a",
+                Err((9, "modifier strictfp not allowed here")),
+            ),
+            ("enum a", Err((0, "modifier enum not allowed here"))),
+            ("final enum a", Err((6, "modifier enum not allowed here"))),
+            ("@A enum a", Err((3, "modifier enum not allowed here"))),
+            ("default enum a", Err((8, "modifier enum not allowed here"))),
+            (
+                "non-sealed sealed abstract int a",
+                Err((27, "modifier abstract not allowed here")),
+            ),
+            (
+                "non-sealed final int a",
+                Err((17, "modifier non-sealed not allowed here")),
+            ),
+            (
+                "@interface a",
+                Err((1, "modifier interface not allowed here")),
+            ),
+            (
+                "final @interface a",
+                Err((7, "modifier interface not allowed here")),
+            ),
+            (
+                "@A @interface a",
+                Err((4, "modifier interface not allowed here")),
+            ),
+            (
+                "static enum a",
+                Err((7, "modifier static not allowed here")),
+            ),
+            (
+                "static @interface a",
+                Err((8, "modifier static not allowed here")),
+            ),
+            ("final final int a", Err((6, "repeated modifier"))),
+            ("static static int a", Err((7, "repeated modifier"))),
+            ("static", Err((6, "modifier static not allowed here"))),
+            (
+                "final static  ",
+                Err((14, "modifier static not allowed here")),
+            ),
+            ("enum", Err((0, "modifier enum not allowed here"))),
+            ("interface", Err((0, "modifier interface not allowed here"))),
+            (
+                "@interface",
+                Err((1, "modifier interface not allowed here")),
+            ),
+            ("@A static", Err((9, "modifier static not allowed here"))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                severed: None,
+                overflow: Overflow::Failing,
+            };
+
+            let ended = OptFinalGrammar
+                .run(input)
+                .map(|(_, rest)| rest.pos)
+                .map_err(|failure| input.scan.error(failure));
+
+            assert_eq!(
+                ended,
+                expected.map_err(|(offset, message): (usize, &str)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
         }
     }
 }

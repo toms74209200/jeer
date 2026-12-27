@@ -7,7 +7,7 @@ use super::grammar::{
     Accept, Ahead, Alt, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Name,
     Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Underscore,
 };
-use super::modifiers::{Modifiers, PatternModifiersGrammar};
+use super::modifiers::{Modifiers, OptFinalGrammar};
 use super::operators::{Assigned, Expression};
 use super::switch::{Switch, SwitchGrammar, Switching, Yield, YieldStatement};
 use super::types::{DIMENSIONS, Dimension, TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
@@ -224,12 +224,12 @@ impl Grammar for CatchClause {
     type Output = Catch;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Catch> {
-        let ((keyword, (open, ((_, modifiers), (first, rest)))), after) = Seq(
+        let ((keyword, (open, (modifiers, (first, rest)))), after) = Seq(
             Any,
             Seq(
                 LEFT_PAREN,
                 Seq(
-                    PatternModifiersGrammar,
+                    OptFinalGrammar,
                     Seq(
                         UNRESTRICTED_TYPE_OR_VOID,
                         Many(Seq(BAR, UNRESTRICTED_TYPE_OR_VOID)),

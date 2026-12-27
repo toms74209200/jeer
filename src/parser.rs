@@ -12256,4 +12256,173 @@ import a.B;"#,
             );
         }
     }
+
+    #[test]
+    fn when_parse_with_modifiers_of_a_local_declaration_then_returns_javac_s_error_or_reads_it() {
+        let cases = [
+            (
+                "class A { Object o = (int b, static int a) -> 1; }",
+                Err((36, "modifier static not allowed here")),
+            ),
+            (
+                "class A { Object o = (int b, static @A int a) -> 1; }",
+                Err((39, "modifier static not allowed here")),
+            ),
+            (
+                "class A { Object o = (int b, default int a) -> 1; }",
+                Err((37, "modifier default not allowed here")),
+            ),
+            (
+                "class A { Object o = (final static int a) -> 1; }",
+                Err((35, "modifier static not allowed here")),
+            ),
+            (
+                "class A { Object o = (final @A abstract int a) -> 1; }",
+                Err((40, "modifier abstract not allowed here")),
+            ),
+            (
+                "class A { Object o = (int... b, static int a) -> 1; }",
+                Err((29, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "class A { Object o = (enum a) -> 1; }",
+                Err((22, "modifier enum not allowed here")),
+            ),
+            (
+                "class A { Object o = (int b, @interface a) -> 1; }",
+                Err((30, "modifier interface not allowed here")),
+            ),
+            (
+                "class A { Object o = (final static",
+                Err((34, "modifier static not allowed here")),
+            ),
+            (
+                "class A { Object o = (int a, static",
+                Err((35, "modifier static not allowed here")),
+            ),
+            (
+                "class A { Object o = (static int a) -> 1; }",
+                Err((22, "illegal start of expression")),
+            ),
+            ("class A { Object o = (final int a) -> 1; }", Ok(())),
+            (
+                "class A { void f() { for (final static int i = 0; ; ) {} } }",
+                Err((39, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f() { for (@A static int i = 0; ; ) {} } }",
+                Err((36, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f() { for (final static int i : x) {} } }",
+                Err((39, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f() { for (@A interface i : x) {} } }",
+                Err((29, "modifier interface not allowed here")),
+            ),
+            (
+                "class A { void f() { for (final static",
+                Err((38, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f() { for (static int i = 0; ; ) {} } }",
+                Err((26, "illegal start of expression")),
+            ),
+            (
+                "class A { void f() { for (enum i = 0; ; ) {} } }",
+                Err((
+                    26,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { void f() { for (final @A int i = 0; ; ) {} } }",
+                Ok(()),
+            ),
+            (
+                "class A { void f() { try (final static R r = a) {} } }",
+                Err((39, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f() { try (@A volatile R r = a) {} } }",
+                Err((38, "modifier volatile not allowed here")),
+            ),
+            (
+                "class A { void f() { try (final R a = b; @A static R r = a) {} } }",
+                Err((51, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f() { try (final enum r = a) {} } }",
+                Err((32, "modifier enum not allowed here")),
+            ),
+            (
+                "class A { void f() { try (final static",
+                Err((38, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f() { try (static R r = a) {} } }",
+                Err((26, "illegal start of expression")),
+            ),
+            ("class A { void f() { try (final @A R r = a) {} } }", Ok(())),
+            (
+                "class A { void f() { try {} catch (final static E e) {} } }",
+                Err((48, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f() { try {} catch (@A enum e) {} } }",
+                Err((38, "modifier enum not allowed here")),
+            ),
+            (
+                "class A { void f(static int a) { } }",
+                Err((24, "modifier static not allowed here")),
+            ),
+            (
+                "class A { void f(int b, final native int a) { } }",
+                Err((37, "modifier native not allowed here")),
+            ),
+            (
+                "class A { void f(enum a) { } }",
+                Err((17, "modifier enum not allowed here")),
+            ),
+            (
+                "class A { void f(interface a) { } }",
+                Err((17, "modifier interface not allowed here")),
+            ),
+            (
+                "class A { void f(@interface a) { } }",
+                Err((18, "modifier interface not allowed here")),
+            ),
+            (
+                "class A { void f(enum",
+                Err((17, "modifier enum not allowed here")),
+            ),
+            (
+                "class A { A(@A enum a) { } }",
+                Err((15, "modifier enum not allowed here")),
+            ),
+            (
+                "class A { @B(f((int b, static int a) -> 1)) int x; }",
+                Err((30, "modifier static not allowed here")),
+            ),
+            (
+                "@B(f((final static int a) -> 1)) class A { }",
+                Err((19, "modifier static not allowed here")),
+            ),
+        ];
+        for (source, expected) in cases {
+            let parsed = parse(source).map(|_| ());
+
+            assert_eq!(
+                parsed,
+                expected.map_err(|(offset, message): (usize, &str)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
 }
