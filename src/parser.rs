@@ -3137,6 +3137,11 @@ import a.B;"#,
     fn when_parse_with_an_error_javac_reports_before_it_peeks_at_a_bad_token_then_returns_the_error()
      {
         let cases = [
+            (
+                "class A { void f() { abstract record 1 #",
+                30,
+                DECLARATION_EXPECTED,
+            ),
             ("class A { Object v = (A<B> c ) 1; }", 26, "')' expected"),
             ("class A { Object v = (a < b, c); }", 27, "')' expected"),
             (
