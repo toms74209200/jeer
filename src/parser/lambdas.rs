@@ -3,18 +3,18 @@ use std::marker::PhantomData;
 use super::blocks::{Block, BlockGrammar};
 use super::declarations::{VarargsAnnotations, VariableName, varargs};
 use super::grammar::{
-    AT, Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE,
-    Input, Is, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Probe, Proposition,
-    Pushing, Ran, Reason, Refuse, Rule, Seq, Underscore,
+    Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input,
+    Is, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, Pushing, Ran,
+    Reason, Refuse, Rule, Seq, Underscore,
 };
 use super::instanceof::TypeRest;
-use super::modifiers::{Modified, Modifiers, OptFinalGrammar};
+use super::modifiers::{Annotation, Modified, Modifiers, OptFinalGrammar};
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{REST, Rest};
 use super::types::{
-    ANNOTATIONS, ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions, PushedSelection,
-    Refusing, Restriction, Selection, TypeOrVoid, shape,
+    ANNOTATIONS, AnnotationsGrammar, ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions,
+    PushedSelection, Refusing, Restriction, Selection, TypeOrVoid, Unbracketed, shape,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -129,21 +129,14 @@ const LEFT_PAREN: Is = Is(Accept::LeftParen);
 
 const RIGHT_PAREN: Is = Is(Accept::RightParen);
 
-type IllegalAnnotationsGrammar = Map<
-    Opt<Seq<Probe<Seq<Peek<Is>, super::types::AnnotationsGrammar>, Here>, Cut<Fail<()>>>>,
-    fn(Option<((), ())>),
->;
+type NoAnnotationsGrammar =
+    Refusing<Map<AnnotationsGrammar, fn(Vec<Annotation>) -> ((), Option<Unbracketed>)>>;
 
-const ILLEGAL_ANNOTATIONS: IllegalAnnotationsGrammar = Map(
-    Opt(Seq(
-        Probe(Seq(Peek(AT), ANNOTATIONS), Here),
-        Cut(Fail(
-            Message::IllegalStartOfExpression,
-            Rule::Current,
-            PhantomData,
-        )),
-    )),
-    |_| (),
+const NO_ANNOTATIONS: NoAnnotationsGrammar = Refusing(
+    Map(ANNOTATIONS, |annotations| {
+        ((), Unbracketed::read(annotations))
+    }),
+    Message::IllegalStartOfExpression,
 );
 
 type QualifiedName = (Position, (Lexeme, Vec<(Lexeme, Lexeme)>));
@@ -193,7 +186,7 @@ impl Grammar for ImplicitParameter {
     type Output = Implicit;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Implicit> {
-        let ((name, ()), rest) = Seq(ImplicitName, ILLEGAL_ANNOTATIONS).run(input)?;
+        let ((name, ()), rest) = Seq(ImplicitName, NO_ANNOTATIONS).run(input)?;
         Ok((Implicit { name }, rest))
     }
 }

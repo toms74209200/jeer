@@ -338,16 +338,14 @@ impl Grammar for LoopAnnotations {
         };
         let ((), annotated) = Peek(AT).run(input)?;
         let (_, indexed) = ANNOTATIONS.run(annotated).map_err(commit)?;
-        Opt(OpenIndex(self.0)).run(indexed).map_err(commit)?;
-        Err(Miss::Failed(Failure {
-            reason: Reason::Failed(Proposition {
-                message: Message::IllegalStartOfExpression,
-                rule: Rule::Current,
-                at: input.pos,
-                severed: input.severed,
-            }),
-            committed: true,
-        }))
+        let (_, stood) = Opt(OpenIndex(self.0)).run(indexed).map_err(commit)?;
+        Fail(
+            Message::IllegalStartOfExpression,
+            Rule::Earlier(input.pos),
+            PhantomData,
+        )
+        .run(stood)
+        .map_err(commit)
     }
 }
 
@@ -478,8 +476,37 @@ impl Grammar for BasicTermGrammar {
             })
         };
         let selectors = Many(RestSelector(self.0));
-        match (PRIMITIVE.run(input), VOID.run(input)) {
-            (Ok((keyword, rest)), _) => {
+        let (keyword, rest) = match VOID.run(input) {
+            Ok(void) => void,
+            Err(_) => PRIMITIVE.run(input)?,
+        };
+        match (
+            keyword.token.kind,
+            rest.current().map(|lexeme| lexeme.token.kind),
+        ) {
+            (TokenKind::Keyword(Keyword::Void), Some(TokenKind::Punct(Punct::Dot))) => {
+                let ((dot, class), rest) = Seq(DOT, CLASS).run(rest).map_err(commit)?;
+                let (rest_selectors, rest) = selectors.run(rest).map_err(commit)?;
+                Ok((
+                    BasicTerm::Void {
+                        keyword,
+                        literal: ClassLiteral {
+                            dot,
+                            keyword: class,
+                        },
+                        rest: rest_selectors,
+                    },
+                    rest,
+                ))
+            }
+            (TokenKind::Keyword(Keyword::Void), _) => Fail(
+                Message::IllegalStartOfExpression,
+                Rule::Earlier(keyword.at),
+                PhantomData,
+            )
+            .run(rest)
+            .map_err(commit),
+            (_, _) => {
                 let (dimensions, rest) = Refusing(BracketsOpt, Message::IllegalStartOfExpression)
                     .run(rest)
                     .map_err(commit)?;
@@ -502,33 +529,6 @@ impl Grammar for BasicTermGrammar {
                     rest,
                 ))
             }
-            (_, Ok((keyword, rest))) => match rest.current().map(|lexeme| lexeme.token.kind) {
-                Some(TokenKind::Punct(Punct::Dot)) => {
-                    let ((dot, class), rest) = Seq(DOT, CLASS).run(rest).map_err(commit)?;
-                    let (rest_selectors, rest) = selectors.run(rest).map_err(commit)?;
-                    Ok((
-                        BasicTerm::Void {
-                            keyword,
-                            literal: ClassLiteral {
-                                dot,
-                                keyword: class,
-                            },
-                            rest: rest_selectors,
-                        },
-                        rest,
-                    ))
-                }
-                _ => Err(commit(Failure {
-                    reason: Reason::Failed(Proposition {
-                        message: Message::IllegalStartOfExpression,
-                        rule: Rule::Current,
-                        at: keyword.at,
-                        severed: None,
-                    }),
-                    committed: true,
-                })),
-            },
-            _ => Err(Miss::Declined),
         }
     }
 }

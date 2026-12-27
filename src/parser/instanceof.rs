@@ -1020,11 +1020,17 @@ mod tests {
                     "(InstanceOf (Name) (Modifiers) (ArrayType (ClassType (ArrayType (ClassType) (Dimension))) (Dimension) (Dimension (Annotation (QualifiedName)))))",
                 ),
             ),
-            ("a instanceof B[].x @A", Err((19, "illegal start of type"))),
+            (
+                "a instanceof B[].x @A",
+                Err((19, "reached end of file while parsing")),
+            ),
             ("a instanceof B[].x[ b", Err((19, "']' expected"))),
             ("a instanceof B[].<T>x", Err((17, "illegal start of type"))),
             ("a instanceof B[].;", Err((17, "<identifier> expected"))),
-            ("a instanceof B[] @A .x", Err((17, "illegal start of type"))),
+            (
+                "a instanceof B[] @A .x",
+                Err((17, "reached end of file while parsing")),
+            ),
             (
                 "a instanceof R()",
                 Ok("(InstanceOf (Name) (RecordPattern (Modifiers) (ClassType)))"),
