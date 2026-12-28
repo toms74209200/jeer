@@ -1,4 +1,5 @@
 use super::Parser;
+use super::deprecation::Deprecation;
 use super::grammar::{
     Any, COMMA, Failure, Grammar, Here, Input, Lexeme, Map, Message, Opt, Proposition, Ran, Reason,
     Rule, Seq,
@@ -77,8 +78,8 @@ impl Grammar for CaseLabelGrammar {
                     raw: 0,
                     severed: after.severed,
                 };
-                match &modified.1.0 {
-                    PatternModifiers::None
+                match (&modified.1.0, Deprecation::from(&input)) {
+                    (PatternModifiers::None, Deprecation::Undeprecated)
                         if analyze(&parser, 0, 0, 0, Analyzed::Expression)
                             == Analyzed::Expression =>
                     {
@@ -541,6 +542,204 @@ mod tests {
             let result = parser
                 .read(BlockGrammar)
                 .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_deprecated_comment_at_a_case_label_then_returns_a_pattern_or_javac_s_error()
+     {
+        let cases: Vec<Case> = vec![
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ 1: } } }",
+                Err((58, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ 1 -> g(); } } }",
+                Err((58, "illegal start of type")),
+            ),
+            (
+                "class A { int x = switch (a) { case /** @deprecated */ 1 -> 2; default -> 3; }; }",
+                Err((55, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case 1, /** @deprecated */ 2: } } }",
+                Err((61, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ B: } } }",
+                Err((59, "<identifier> expected")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ B.C: } } }",
+                Err((61, "<identifier> expected")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ B.c + 1: } } }",
+                Err((61, "<identifier> expected")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ f(1): } } }",
+                Err((60, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ null: } } }",
+                Err((58, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ \"a\": } } }",
+                Err((58, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ -1: } } }",
+                Err((58, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ (1): } } }",
+                Err((58, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ /** d */ 1: } } }",
+                Err((67, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ /* c */ 1: } } }",
+                Err((66, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** d */ /** @deprecated */ 1: } } }",
+                Err((67, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ B b: } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (TypePattern (Modifiers) (ClassType)))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ R(int b): } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (PrimitiveType))))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /* @deprecated */ 1: } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (Literal))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** a @deprecated */ 1: } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (Literal))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** d */ 1: } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (Literal))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case B, /** @deprecated */ default: } } }",
+                Err((61, "default label not allowed here")),
+            ),
+            (
+                "class A { void f() { switch (a) { /** @deprecated */ case 1: } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (Literal))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ _: } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (MatchAllPattern))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ R(1): } } }",
+                Err((60, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case R(/** @deprecated */ int a): } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (PrimitiveType))))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case null, /** @deprecated */ 1: } } }",
+                Err((64, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case null, /** @deprecated */ default: } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (Literal))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ default: } } }",
+                Err((58, "default label not allowed here")),
+            ),
+            (
+                "class A { void f() { switch (a) { case final /** @deprecated */ 1: } } }",
+                Err((64, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ B b when b: } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (TypePattern (Modifiers) (ClassType)) (Guard (Name)))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ x when b: } } }",
+                Err((64, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ _ -> g(); } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (MatchAllPattern)) (ExpressionStmt (MethodCall (Name) (Arguments)))))))))))",
+                ),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ x -> 1: } } }",
+                Err((59, "<identifier> expected")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ 1",
+                Err((58, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ ",
+                Err((58, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ 1 #",
+                Err((58, "illegal start of type")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ a.b.c #",
+                Err((64, "illegal character: '#'")),
+            ),
+            (
+                "class A { void f() { switch (a) { case /** @deprecated */ a.b(1, #",
+                Err((62, "illegal start of type")),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source)
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string());
 
             assert_eq!(
                 result,

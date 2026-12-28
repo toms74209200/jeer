@@ -431,9 +431,7 @@ impl Scan<'_> {
                 "field declaration must be static (...)".to_owned()
             }
             (Some(_), Message::ExpectedOpenBraceOrSemicolon) => "'{' or ';' expected".to_owned(),
-            (_, Message::RecordComponentModifiers) => {
-                "record components cannot have modifiers".to_owned()
-            }
+            (_, Message::RecordComponentModifiers) => RECORD_COMPONENT_MODIFIERS.to_owned(),
             (_, Message::CompactSourcePackage) => {
                 "compact source file should not have package declaration".to_owned()
             }
@@ -519,6 +517,8 @@ impl Scan<'_> {
         ParseError::Diagnostic(Diagnostic { offset, message })
     }
 }
+
+pub(super) const RECORD_COMPONENT_MODIFIERS: &str = "record components cannot have modifiers";
 
 #[derive(Clone, Copy)]
 pub(super) struct Is(pub(super) Accept);

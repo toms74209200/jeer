@@ -4,13 +4,14 @@ use super::declarations::{
 };
 use std::marker::PhantomData;
 
+use super::deprecation::Deprecation;
 use super::grammar::{
     AT, Accept, Ahead, Alt, Any, COMMA, Fail, Failure, Grammar, IDENTIFIER, Input, Is, LEFT_BRACE,
-    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, RIGHT_BRACE, Ran, Refuse, Rule, Seq,
-    Word,
+    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, RECORD_COMPONENT_MODIFIERS,
+    RIGHT_BRACE, Ran, Reason, Refuse, Rule, Seq, Word,
 };
 use super::instanceof::TypeRest;
-use super::modifiers::{Annotation, Flag, Modifiers, ModifiersGrammar};
+use super::modifiers::{Annotation, Flag, Flagged, Modifiers, ModifiersGrammar};
 use super::operators::Expression;
 use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::selectors::{Call, CallGrammar};
@@ -20,7 +21,7 @@ use super::types::{
     TYPE_OR_VOID, TypeOrVoid,
 };
 use super::units::{QUALIFIED_NAME, QualifiedName};
-use super::{Parser, TypeContext};
+use super::{ParseError, Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
@@ -822,13 +823,12 @@ impl Grammar for ComponentGrammar {
     type Output = Component;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Component> {
+        let deprecation = Deprecation::from(&input);
         let (modifiers, after) = ModifiersGrammar.run(input)?;
-        let modified = modifiers
-            .flags
-            .iter()
-            .any(|flag| !matches!(flag, Flag::Annotation(_)));
-        let after = match modified {
-            true => {
+        let next = after.current().map(|lexeme| lexeme.token.kind);
+        let after = match modifiers.flagged(deprecation, next) {
+            Flagged::No => after,
+            Flagged::Placed => {
                 return Fail(
                     Message::RecordComponentModifiers,
                     Rule::Earlier(input.pos),
@@ -836,7 +836,14 @@ impl Grammar for ComponentGrammar {
                 )
                 .run(after);
             }
-            false => after,
+            Flagged::Unplaced => {
+                return Err(Failure {
+                    reason: Reason::Reported(ParseError::Unplaced(
+                        RECORD_COMPONENT_MODIFIERS.to_owned(),
+                    )),
+                    committed: true,
+                });
+            }
         };
         let (
             (
@@ -1174,6 +1181,8 @@ mod tests {
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
+
+    type PlacedCase<'c> = (&'c str, Result<&'c str, (Option<usize>, &'c str)>);
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
@@ -1651,5 +1660,150 @@ mod tests {
             })
             .collect();
         assert_eq!(tokens, [vec!["a"], vec!["...", "b"]]);
+    }
+
+    #[test]
+    fn when_parse_with_each_flag_of_a_record_component_then_returns_its_tree_or_javac_s_error_and_place()
+     {
+        let cases: Vec<PlacedCase> = vec![
+            (
+                "record R(/** @deprecated */ int a) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(int a, /** @deprecated */ int b) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ int... a) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "class A { record R(/** @deprecated */ int a) { } }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ @A int a) { }",
+                Err((Some(28), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(@A /** @deprecated */ int a) { }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers (Annotation (QualifiedName))) (PrimitiveType))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(/** @deprecated */) { }",
+                Ok("(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody)))"),
+            ),
+            (
+                "record R(/** d */ int a) { }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (PrimitiveType))) (ClassBody)))",
+                ),
+            ),
+            (
+                "record R(/** @deprecated */ enum a) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ interface a) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ @interface a) { }",
+                Err((Some(28), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ final int a) { }",
+                Err((Some(28), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ @A final int a) { }",
+                Err((Some(28), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(@A /** @deprecated */ final int a) { }",
+                Err((Some(9), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(enum a) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(interface a) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(@interface a) { }",
+                Err((Some(9), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(@A enum a) { }",
+                Err((Some(9), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(@A interface a) { }",
+                Err((Some(9), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(@A @interface a) { }",
+                Err((Some(9), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(final int a) { }",
+                Err((Some(9), "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ int a[]) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ 1) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ @A(9999999999) int a) { }",
+                Err((Some(31), "integer number too large")),
+            ),
+            (
+                "record R(int a, /** @deprecated */ ) { }",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ ",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ int",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ int #",
+                Err((None, "record components cannot have modifiers")),
+            ),
+            (
+                "record R(/** @deprecated */ #",
+                Err((Some(28), "illegal character: '#'")),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source)
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string());
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(place, message)| match place {
+                        Some(offset) => ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        }),
+                        None => ParseError::Unplaced(message.to_owned()),
+                    }),
+                "{source}"
+            );
+        }
     }
 }

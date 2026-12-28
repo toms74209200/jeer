@@ -6,6 +6,7 @@ pub(crate) mod continued;
 pub(crate) mod control;
 pub(crate) mod creators;
 pub(crate) mod declarations;
+mod deprecation;
 pub(crate) mod grammar;
 pub(crate) mod instanceof;
 pub(crate) mod lambdas;
@@ -44,7 +45,7 @@ pub struct Diagnostic {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ParseError {
     Diagnostic(Diagnostic),
-    Crash(String),
+    Unplaced(String),
 }
 
 impl From<ParseError> for pipeline::Rejection {
@@ -54,7 +55,7 @@ impl From<ParseError> for pipeline::Rejection {
                 position: pipeline::Position::Offset(offset),
                 message,
             },
-            ParseError::Crash(message) => pipeline::Rejection {
+            ParseError::Unplaced(message) => pipeline::Rejection {
                 position: pipeline::Position::Placed(None),
                 message,
             },
