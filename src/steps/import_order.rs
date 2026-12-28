@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 
 use crate::pipeline::{Position, Rejection};
+use crate::steps::list_sort::{Contradiction, sort};
 
 pub fn apply(text: &str) -> Result<String, Rejection> {
     let java_whitespace = |c: char| {
@@ -88,20 +89,23 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
             }
         }
     };
-    let (mut statics, mut others): (Vec<&str>, Vec<&str>) =
+    let (statics, others): (Vec<&str>, Vec<&str>) =
         imports.iter().partition(|name| name.starts_with("static "));
-    statics.sort_by(compare);
-    others.sort_by(compare);
-    let sorted: Vec<String> = [&statics, &others]
+    let sorted = [statics, others]
         .into_iter()
-        .filter(|g| !g.is_empty())
+        .filter(|group| !group.is_empty())
         .map(|group| {
-            group
+            let sorted = sort(&group, compare)?;
+            Ok(sorted
                 .iter()
-                .map(|name| format!("import {name};\n"))
-                .collect::<String>()
+                .flat_map(|&name| ["import ", name, ";\n"])
+                .collect())
         })
-        .collect();
+        .collect::<Result<Vec<String>, Contradiction>>()
+        .map_err(|Contradiction| Rejection {
+            position: Position::Placed(None),
+            message: "Comparison method violates its general contract! (...)".to_owned(),
+        })?;
     let block = sorted.join("\n");
     let original: String = imports
         .iter()
@@ -614,6 +618,52 @@ class A {}
             let sorted = apply(text);
 
             assert_eq!(sorted, Ok(expected.to_owned()), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_apply_with_wildcard_imports_in_a_circle_then_returns_them_in_the_order_of_spotless() {
+        let cases = [
+            ("a.*,a.$B,a.$C.*", Ok("a.*,a.$B,a.$C.*")),
+            ("a.*,a.$C.*,a.$B", Ok("a.$B,a.$C.*,a.*")),
+            ("a.$B,a.*,a.$C.*", Ok("a.$C.*,a.*,a.$B")),
+            ("a.$B,a.$C.*,a.*", Ok("a.$B,a.$C.*,a.*")),
+            ("a.$C.*,a.*,a.$B", Ok("a.$C.*,a.*,a.$B")),
+            ("a.$C.*,a.$B,a.*", Ok("a.*,a.$B,a.$C.*")),
+            (
+                "a.*,a.$O.*,a.$H.*,a.$N,a.$Q.*,a.$M,a.$J.*,a.$E,a.$D,a.$L.*,a.$C.*,a.$O,a.$G.*,a.$F,a.$F.*,a.$P.*,a.$G,a.$B.*,a.$B,a.$E.*,a.$D.*",
+                Ok(
+                    "a.$B,a.$B.*,a.$C.*,a.$D,a.$D.*,a.$E,a.$E.*,a.$F,a.$F.*,a.$G,a.$G.*,a.$H.*,a.$J.*,a.$L.*,a.$M,a.$N,a.$O,a.$O.*,a.$P.*,a.$Q.*,a.*",
+                ),
+            ),
+            (
+                "a. b,a.       *,a.   *,a.       ,a.*,a.    ,a.       *b,a.   b,a.        ,a.   c,a.     *,a. c,a.  c,a.,a.        *b,a.      c,a.  *,a. *b,a.      *b,a.  b,a.        *,a.       b,a. ,a.   *b,a.     ,a.    b,a.    *,a.  *b,a.     *b,a.        c,a. *,a.b",
+                Err("Comparison method violates its general contract! (...)"),
+            ),
+        ];
+        for (names, expected) in cases {
+            let text: String = names
+                .split(',')
+                .map(|name| format!("import {name};\n"))
+                .collect();
+
+            let sorted = apply(&text);
+
+            assert_eq!(
+                sorted,
+                expected
+                    .map(|names| {
+                        names
+                            .split(',')
+                            .map(|name| format!("import {name};\n"))
+                            .collect::<String>()
+                    })
+                    .map_err(|message| Rejection {
+                        position: Position::Placed(None),
+                        message: message.to_owned(),
+                    }),
+                "{names}"
+            );
         }
     }
 }
