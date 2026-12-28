@@ -259,6 +259,7 @@ impl Grammar for ExplicitParameter {
     type Output = (Explicit, Parameter);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
+        let deprecation = Deprecation::from(&input);
         let ((modifiers, ((selection, unbracketed), in_type)), rest) =
             Seq(OptFinalGrammar, Pushing(PushedSelection)).run(input)?;
         let declared = match &selection {
@@ -285,7 +286,7 @@ impl Grammar for ExplicitParameter {
                 committed: true,
                 ..failure
             })?;
-        let requirement = match (modifiers.modified(), &varargs, Deprecation::from(&input)) {
+        let requirement = match (modifiers.modified(), &varargs, deprecation) {
             (Modified::Yes, _, _) | (_, Some(_), _) | (_, _, Deprecation::Deprecated) => {
                 Requirement::Required
             }

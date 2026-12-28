@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::blocks::{BlockStatementGrammar, Unclosed};
+use super::deprecation::Deprecation;
 use super::grammar::{
     AT, Accept, Ahead, Alt, Any, COMMA, Close, Cut, DOT, Fail, Failure, Grammar, IDENTIFIER, Input,
     Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition,
@@ -28,6 +29,12 @@ use crate::lexer::token::{Keyword, Punct, TokenKind};
 pub(crate) enum Modified {
     No,
     Yes,
+}
+
+pub(super) enum Flagged {
+    No,
+    Placed,
+    Unplaced,
 }
 
 pub(crate) enum PatternModifiers {
@@ -1475,6 +1482,29 @@ impl Modifiers {
     }
 
     #[inline(never)]
+    pub(super) fn flagged(&self, deprecation: Deprecation, next: Option<TokenKind>) -> Flagged {
+        let flagged = self
+            .flags
+            .iter()
+            .any(|flag| !matches!(flag, Flag::Annotation(_)))
+            || matches!(
+                next,
+                Some(
+                    TokenKind::Keyword(Keyword::Enum | Keyword::Interface)
+                        | TokenKind::Punct(Punct::At)
+                )
+            )
+            || deprecation == Deprecation::Deprecated;
+        match (flagged, self.modified(), next) {
+            (false, _, _) => Flagged::No,
+            (true, Modified::Yes, _) | (true, Modified::No, Some(TokenKind::Punct(Punct::At))) => {
+                Flagged::Placed
+            }
+            (true, Modified::No, _) => Flagged::Unplaced,
+        }
+    }
+
+    #[inline(never)]
     fn classified(self, after: Input<'_>) -> Ran<'_, (PatternModifiers, Modifiers)> {
         let modifiers = self.final_only(after)?;
         let annotation = modifiers.flags.iter().find_map(|flag| match flag {
@@ -1764,8 +1794,9 @@ impl From<Modifiers> for Tree {
 
 #[cfg(test)]
 mod tests {
-    use super::{Argued, OptFinalGrammar, TopLevelAnnotations};
+    use super::{Argued, Flagged, ModifiersGrammar, OptFinalGrammar, TopLevelAnnotations};
     use crate::parser::blocks::BlockGrammar;
+    use crate::parser::deprecation::Deprecation;
     use crate::parser::grammar::{Grammar, Input};
     use crate::parser::literals::Overflow;
     use crate::parser::projection::{Construct, project};
@@ -2066,6 +2097,52 @@ mod tests {
                 }),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_flagged_with_each_flag_then_returns_whether_it_has_a_place() {
+        let cases = [
+            ("int a", "unflagged"),
+            ("@A int a", "unflagged"),
+            ("final int a", "placed"),
+            ("@A final int a", "placed"),
+            ("sealed final int a", "placed"),
+            ("enum a", "unplaced"),
+            ("interface a", "unplaced"),
+            ("@interface a", "placed"),
+            ("@A enum a", "placed"),
+            ("@A interface a", "placed"),
+            ("/** @deprecated */ int a", "unplaced"),
+            ("/** @deprecated */ enum a", "unplaced"),
+            ("/** @deprecated */ @interface a", "placed"),
+            ("/** @deprecated */ @A int a", "placed"),
+            ("@A /** @deprecated */ int a", "unflagged"),
+            ("/** @deprecated */", "unplaced"),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                severed: None,
+                overflow: Overflow::Failing,
+            };
+            let Ok((modifiers, after)) = ModifiersGrammar.run(input) else {
+                panic!("the modifiers read: {source}");
+            };
+
+            let flagged = modifiers.flagged(
+                Deprecation::from(&input),
+                after.current().map(|lexeme| lexeme.token.kind),
+            );
+
+            let placed = match flagged {
+                Flagged::No => "unflagged",
+                Flagged::Placed => "placed",
+                Flagged::Unplaced => "unplaced",
+            };
+            assert_eq!(placed, expected, "{source}");
         }
     }
 }

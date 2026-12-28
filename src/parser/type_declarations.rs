@@ -11,7 +11,7 @@ use super::grammar::{
     RIGHT_BRACE, Ran, Reason, Refuse, Rule, Seq, Word,
 };
 use super::instanceof::TypeRest;
-use super::modifiers::{Annotation, Flag, Modified, Modifiers, ModifiersGrammar};
+use super::modifiers::{Annotation, Flag, Flagged, Modifiers, ModifiersGrammar};
 use super::operators::Expression;
 use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::selectors::{Call, CallGrammar};
@@ -823,23 +823,12 @@ impl Grammar for ComponentGrammar {
     type Output = Component;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Component> {
+        let deprecation = Deprecation::from(&input);
         let (modifiers, after) = ModifiersGrammar.run(input)?;
         let next = after.current().map(|lexeme| lexeme.token.kind);
-        let flagged = modifiers
-            .flags
-            .iter()
-            .any(|flag| !matches!(flag, Flag::Annotation(_)))
-            || matches!(
-                next,
-                Some(
-                    TokenKind::Keyword(Keyword::Enum | Keyword::Interface)
-                        | TokenKind::Punct(Punct::At)
-                )
-            )
-            || Deprecation::from(&input) == Deprecation::Deprecated;
-        let after = match (flagged, modifiers.modified(), next) {
-            (false, _, _) => after,
-            (true, Modified::Yes, _) | (true, Modified::No, Some(TokenKind::Punct(Punct::At))) => {
+        let after = match modifiers.flagged(deprecation, next) {
+            Flagged::No => after,
+            Flagged::Placed => {
                 return Fail(
                     Message::RecordComponentModifiers,
                     Rule::Earlier(input.pos),
@@ -847,7 +836,7 @@ impl Grammar for ComponentGrammar {
                 )
                 .run(after);
             }
-            (true, Modified::No, _) => {
+            Flagged::Unplaced => {
                 return Err(Failure {
                     reason: Reason::Reported(ParseError::Unplaced(
                         RECORD_COMPONENT_MODIFIERS.to_owned(),
