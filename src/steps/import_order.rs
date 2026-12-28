@@ -595,6 +595,18 @@ class A {}
                 "import a.b; /* c\u{2028}x */\u{2028}class C { }\n\n\n",
                 "import a.b; /* c\u{2028}x */\u{2028}class C { }\n\n\n",
             ),
+        ];
+        for (text, expected) in cases {
+            let sorted = apply(text);
+
+            assert_eq!(sorted, Ok(expected.to_owned()), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_apply_with_no_import_line_that_counts_then_returns_text_without_blank_lines_at_the_end()
+    {
+        let cases = [
             ("package p;\n\n\n", "package p;\n"),
             ("import b;\n\n\n", "import b;\n"),
         ];
