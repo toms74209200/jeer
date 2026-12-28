@@ -3725,6 +3725,54 @@ import a.B;"#,
     fn when_parse_with_oracle_rejected_fixtures_then_returns_the_oracle_line_and_message() {
         let cases = [
             (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-end-character-behind-annotated-class-literal/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-end-character-behind-annotated-class-literal/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-end-character-behind-assignment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-end-character-behind-assignment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-end-character-behind-provided-service/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-end-character-behind-provided-service/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-end-character-behind-variable-arity-receiver/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-end-character-behind-variable-arity-receiver/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-escaped-end-character-behind-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-escaped-end-character-behind-comment/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/unused-imports/reject-end-character-behind-assignment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/unused-imports/reject-end-character-behind-assignment/expected.error"
+                ),
+            ),
+            (
                 include_str!("../tests/fixtures/gjf/reject-class-named-var-at-end/input.java"),
                 include_str!("../tests/fixtures/gjf/reject-class-named-var-at-end/expected.error"),
             ),
