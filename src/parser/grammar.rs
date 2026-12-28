@@ -348,7 +348,7 @@ impl Scan<'_> {
         }
         .current();
         let start = |token: Option<Lexeme>| {
-            token.map_or(self.scanned.source.len(), |lexeme| lexeme.token.start)
+            token.map_or(self.scanned.end_of_file, |lexeme| lexeme.token.start)
         };
         let offset = match (
             proposition.rule,
