@@ -6,6 +6,7 @@ pub(crate) mod continued;
 pub(crate) mod control;
 pub(crate) mod creators;
 pub(crate) mod declarations;
+mod deprecation;
 pub(crate) mod grammar;
 pub(crate) mod instanceof;
 pub(crate) mod lambdas;
