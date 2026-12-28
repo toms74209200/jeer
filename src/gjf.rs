@@ -229,12 +229,12 @@ fn reflow_strings(ordered: Stepped) -> Result<Stepped, Refused> {
 }
 
 fn located_in(text: &str, unformatted: Unformatted) -> Refused {
+    let lines = text
+        .strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix(['\n', '\r']))
+        .unwrap_or(text);
     match unformatted {
         Unformatted::Rejected { offset, message } => {
-            let lines = text
-                .strip_suffix("\r\n")
-                .or_else(|| text.strip_suffix(['\n', '\r']))
-                .unwrap_or(text);
             let within = offset.min(lines.len());
             let located = Located::at(
                 lines,
@@ -249,6 +249,13 @@ fn located_in(text: &str, unformatted: Unformatted) -> Refused {
                     ..place
                 }),
                 ..located
+            })
+        }
+        Unformatted::Unsynced => {
+            let breaks = lines.matches(['\n', '\r']).count() - lines.matches("\r\n").count();
+            Refused::Rejected(Located {
+                line_column: None,
+                message: format!("Index -1 out of bounds for length {} (...)", breaks + 1),
             })
         }
         Unformatted::Deferred => Refused::Deferred,
@@ -267,7 +274,7 @@ fn format(parse: Parse) -> Result<Stepped, Refused> {
         true => {
             drop(clean);
             let input = input::build(&parse.text, &parse.tokens);
-            let ordered = cleanups::in_jls_order(&parse.text, &input, &parse.unit.text);
+            let ordered = cleanups::in_jls_order(&parse.text, &input);
             match ordered == parse.text {
                 true => pass(&parse, input),
                 false => reparsed(ordered),
@@ -4764,6 +4771,29 @@ mod tests {
     }
 
     #[test]
+    fn when_located_in_with_a_rejection_before_any_sync_then_returns_the_crash_with_the_lines_of_the_text()
+     {
+        let cases = [
+            ("package p;\r\nclass D {}\rclass E {}\r\n", 3),
+            ("package p;\n\rclass D {}\n\n", 4),
+            ("package p;\r", 1),
+            ("package p;", 1),
+        ];
+        for (text, length) in cases {
+            let located = located_in(text, Unformatted::Unsynced);
+
+            assert_eq!(
+                located,
+                Refused::Rejected(Located {
+                    line_column: None,
+                    message: format!("Index -1 out of bounds for length {length} (...)"),
+                }),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_reflow_strings_with_a_long_literal_that_stays_then_returns_the_text() {
         let input = format!(
             "class A {{\n  String s =\n      \"{}\";\n}}\n",
@@ -8118,6 +8148,1191 @@ mod tests {
                 Some((Some((line, column)), message.to_owned())),
                 "{input}"
             );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_word_not_spelled_as_its_name_then_returns_the_oracle_rejection() {
+        let cases = [
+            (
+                "class A\u{1a}B { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'A\u{1a}B'; generated AB instead",
+                ),
+            ),
+            (
+                "class A { int\u{ad} x; }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'int\u{ad}'; generated int instead",
+                ),
+            ),
+            (
+                "class A { int x\u{ad}y; }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'x\u{ad}y'; generated xy instead",
+                ),
+            ),
+            (
+                "class A { int x\u{feff}; }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'x\u{feff}'; generated x instead",
+                ),
+            ),
+            (
+                "class A { int x = y\u{ad}; }",
+                (
+                    Some((1, 19)),
+                    "expected token: 'y\u{ad}'; generated y instead",
+                ),
+            ),
+            (
+                "class A { void f() { x\u{ad}(); } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'x\u{ad}'; generated x instead",
+                ),
+            ),
+            (
+                "import a.B\u{ad}; class A { B b; }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'B\u{ad}'; generated B instead",
+                ),
+            ),
+            (
+                "class A { pri\u{ad}vate int x; }",
+                (Some((1, 20)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "record R(int x, String y) { R { } stati\u{1a}c int z; }",
+                (Some((1, 43)), "did not generate token \"stati\u{1a}c\""),
+            ),
+            (
+                "cla\u{ad}ss A { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'cla\u{ad}ss'; generated class instead",
+                ),
+            ),
+            (
+                "class A { void f() { ret\u{ad}urn; } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'ret\u{ad}urn'; generated return instead",
+                ),
+            ),
+            (
+                "class A { void f() { if\u{ad} (true) g(); } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'if\u{ad}'; generated if instead",
+                ),
+            ),
+            (
+                "import java.util.List; pub\u{ad}lic class A { }",
+                (
+                    Some((1, 24)),
+                    "expected token: 'pub\u{ad}lic'; generated class instead",
+                ),
+            ),
+            (
+                "imp\u{ad}ort b.B; import a.A; class C { A a; B b; }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'imp\u{ad}ort'; generated import instead",
+                ),
+            ),
+            (
+                "import sta\u{ad}tic a.B.c;",
+                (
+                    Some((1, 1)),
+                    "expected token: 'sta\u{ad}tic'; generated static instead",
+                ),
+            ),
+            (
+                "import sta\u{ad}tic a.B.c; class A { int x = c; }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'sta\u{ad}tic'; generated static instead",
+                ),
+            ),
+            (
+                "import a.B; import sta\u{ad}tic a.B.c; class A { int x = c; B b; }",
+                (
+                    Some((1, 13)),
+                    "expected token: 'sta\u{ad}tic'; generated static instead",
+                ),
+            ),
+            (
+                "pack\u{ad}age p; import b.B; class D { }",
+                (None, "Index -1 out of bounds for length 1 (...)"),
+            ),
+            (
+                "rec\u{ad}ord R() { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'rec\u{ad}ord'; generated record instead",
+                ),
+            ),
+            (
+                "cl\\u00adass A { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'cl\\u00adass'; generated class instead",
+                ),
+            ),
+            (
+                "class A { void f() { var va\u{ad}r = 1; } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'va\u{ad}r'; generated = instead",
+                ),
+            ),
+            (
+                "class A { pri\\u0076ate int x; }",
+                (Some((1, 24)), "did not generate token \"pri\\u0076ate\""),
+            ),
+            (
+                "class A { pri\\u0076ate static int x; }",
+                (Some((1, 31)), "did not generate token \"pri\\u0076ate\""),
+            ),
+            (
+                "class A { pri\u{ad}vate static int x; }",
+                (Some((1, 27)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "class A { @B pri\u{ad}vate int x; }",
+                (Some((1, 23)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "class A { pri\u{ad}vate @B int x; }",
+                (Some((1, 20)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "class A { private @B stat\u{ad}ic @C int x; }",
+                (Some((1, 30)), "did not generate token \"stat\u{ad}ic\""),
+            ),
+            (
+                "class A { private stat\u{ad}ic @C final int x; }",
+                (Some((1, 27)), "did not generate token \"stat\u{ad}ic\""),
+            ),
+            (
+                "module m { requires sta\u{ad}tic a; }",
+                (Some((1, 29)), "did not generate token \"sta\u{ad}tic\""),
+            ),
+            (
+                "module m { requires sta\\u0074ic a; }",
+                (Some((1, 33)), "did not generate token \"sta\\u0074ic\""),
+            ),
+            (
+                "module m\u{ad} { }",
+                (
+                    Some((1, 8)),
+                    "expected token: 'm\u{ad}'; generated m instead",
+                ),
+            ),
+            (
+                "@A module m\u{ad} { }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'm\u{ad}'; generated m instead",
+                ),
+            ),
+            (
+                "/* c */ @A pack\u{ad}age p; ",
+                (
+                    Some((1, 10)),
+                    "expected token: 'pack\u{ad}age'; generated package instead",
+                ),
+            ),
+            (
+                "pack\\u0061ge p;",
+                (None, "Index -1 out of bounds for length 1 (...)"),
+            ),
+            (
+                "package p\u{ad}; class A { }",
+                (None, "Index -1 out of bounds for length 1 (...)"),
+            ),
+            (
+                "package p.q\u{ad};",
+                (None, "Index -1 out of bounds for length 1 (...)"),
+            ),
+            (
+                "class A { sta\u{ad}tic { } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'sta\u{ad}tic'; generated static instead",
+                ),
+            ),
+            (
+                "class A { void f() { la\u{ad}bel: g(); } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'la\u{ad}bel'; generated label instead",
+                ),
+            ),
+            (
+                "class A { void f() { break la\u{ad}bel; } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'la\u{ad}bel'; generated label instead",
+                ),
+            ),
+            (
+                "class A { int f() { return switch (1) { def\u{ad}ault -> 1; }; } }",
+                (
+                    Some((1, 41)),
+                    "expected token: 'def\u{ad}ault'; generated default instead",
+                ),
+            ),
+            (
+                "class A { int f() { return switch (1) { ca\u{ad}se 1 -> 1; case null, def\u{ad}ault -> 2; }; } }",
+                (
+                    Some((1, 41)),
+                    "expected token: 'ca\u{ad}se'; generated case instead",
+                ),
+            ),
+            (
+                "@A inter\u{ad}face B { }",
+                (
+                    Some((1, 2)),
+                    "expected token: 'inter\u{ad}face'; generated interface instead",
+                ),
+            ),
+            (
+                "@inter\u{ad}face B { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'inter\u{ad}face'; generated interface instead",
+                ),
+            ),
+            (
+                "class A { Object o = th\u{ad}is; }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'th\u{ad}is'; generated this instead",
+                ),
+            ),
+            (
+                "class A { Object o = sup\u{ad}er.x(); }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'sup\u{ad}er'; generated super instead",
+                ),
+            ),
+            (
+                "class A { Object o = A.th\u{ad}is; }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'th\u{ad}is'; generated this instead",
+                ),
+            ),
+            (
+                "class A { Object o = int.cla\u{ad}ss; }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'cla\u{ad}ss'; generated class instead",
+                ),
+            ),
+            (
+                "class A { Object o = A::ne\u{ad}w; }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'ne\u{ad}w'; generated new instead",
+                ),
+            ),
+            (
+                "class A { Object o = ne\u{ad}w B(); }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'ne\u{ad}w'; generated new instead",
+                ),
+            ),
+            (
+                "class A { \\u0040interf\u{ad}ace B { } }",
+                (Some((1, 11)), "expected token: '\\'; generated @ instead"),
+            ),
+            (
+                "class A { void f(A th\u{ad}is) { } }",
+                (
+                    Some((1, 20)),
+                    "expected token: 'th\u{ad}is'; generated this instead",
+                ),
+            ),
+            (
+                "class A { void f(A... x\u{ad}) { } }",
+                (
+                    Some((1, 18)),
+                    "expected token: 'x\u{ad}'; generated x instead",
+                ),
+            ),
+            (
+                "class A { ;;; pri\u{ad}vate int x; }",
+                (Some((1, 19)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { @Nullable var x = 1; } }",
+                (Some((1, 65)), "expected token: 'var'; generated x instead"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { for (@Nullable var x : y) { } } }",
+                (Some((1, 70)), "expected token: 'var'; generated x instead"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { Object o = (@Nullable var x) -> 1; }",
+                (Some((1, 66)), "expected token: 'var'; generated x instead"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { boolean b = o instanceof B(@Nullable var x); }",
+                (Some((1, 81)), "expected token: 'var'; generated x instead"),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al var x = 1; } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "class A { boolean b = o instanceof B(fin\u{ad}al var x); }",
+                (
+                    Some((1, 38)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "class A { boolean b = o instanceof B(var va\u{ad}r); }",
+                (
+                    Some((1, 38)),
+                    "expected token: 'va\u{ad}r'; generated ) instead",
+                ),
+            ),
+            (
+                "class A { boolean b = o instanceof B(fin\u{ad}al var _); }",
+                (
+                    Some((1, 38)),
+                    "expected token: 'fin\u{ad}al'; generated _ instead",
+                ),
+            ),
+            (
+                "class A { Object o = (var va\u{ad}r) -> 1; }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'va\u{ad}r'; generated ) instead",
+                ),
+            ),
+            (
+                "class A { Object o = (var x, var va\u{ad}r) -> 1; }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'va\u{ad}r'; generated ) instead",
+                ),
+            ),
+            (
+                "class A { Object o = (fin\u{ad}al var x) -> 1; }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "class A { void f() { for (var va\u{ad}r : y) { } } }",
+                (
+                    Some((1, 27)),
+                    "expected token: 'va\u{ad}r'; generated : instead",
+                ),
+            ),
+            (
+                "class A { void f() { for (var va\u{ad}r = 1; ;) { } } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'va\u{ad}r'; generated = instead",
+                ),
+            ),
+            (
+                "class A { void f() { try (var va\u{ad}r = y) { } } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'va\u{ad}r'; generated = instead",
+                ),
+            ),
+            (
+                "class A { void f() { try (fin\u{ad}al var x = y) { } } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "class A { void f() { var.B va\u{ad}r = 1; } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'va\u{ad}r'; generated var instead",
+                ),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al var.B x = 1; } }",
+                (Some((1, 29)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al int x = 1; } }",
+                (Some((1, 29)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al int x = 1, y = 2; } }",
+                (Some((1, 29)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f() { try { } catch (fin\u{ad}al E e) { } } }",
+                (Some((1, 44)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f(fin\u{ad}al int x) { } }",
+                (Some((1, 25)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { pri\u{ad}vate A() { } }",
+                (Some((1, 11)), "expected token: 'A'; generated ( instead"),
+            ),
+            (
+                "class A { pri\u{ad}vate @B A() { } }",
+                (Some((1, 20)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "class A { pri\u{ad}vate <T> A() { } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'pri\u{ad}vate'; generated < instead",
+                ),
+            ),
+            (
+                "class A { pri\u{ad}vate void f() { } }",
+                (Some((1, 20)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "class A { pri\u{ad}vate int x, y; }",
+                (Some((1, 20)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "class A { pri\u{ad}vate class B { } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'pri\u{ad}vate'; generated class instead",
+                ),
+            ),
+            (
+                "class A { pri\u{ad}vate enum B { } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'pri\u{ad}vate'; generated enum instead",
+                ),
+            ),
+            (
+                "class A { pri\u{ad}vate record B() { } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'pri\u{ad}vate'; generated record instead",
+                ),
+            ),
+            (
+                "class A { pri\u{ad}vate interface B { } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'pri\u{ad}vate'; generated interface instead",
+                ),
+            ),
+            (
+                "class A { pri\u{ad}vate @interface B { } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'pri\u{ad}vate'; generated @ instead",
+                ),
+            ),
+            (
+                "class A { @B pri\u{ad}vate @interface B { } }",
+                (
+                    Some((1, 12)),
+                    "expected token: 'pri\u{ad}vate'; generated @ instead",
+                ),
+            ),
+            (
+                "record R() { pub\u{ad}lic R { } }",
+                (Some((1, 14)), "expected token: 'R'; generated { instead"),
+            ),
+            (
+                "pub\u{ad}lic void main() { }",
+                (Some((1, 9)), "did not generate token \"pub\u{ad}lic\""),
+            ),
+            (
+                "pub\u{ad}lic int x; void main() { }",
+                (Some((1, 9)), "did not generate token \"pub\u{ad}lic\""),
+            ),
+            (
+                "interface A { def\u{ad}ault void f() { } }",
+                (Some((1, 24)), "did not generate token \"def\u{ad}ault\""),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al class B { } } }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'fin\u{ad}al'; generated class instead",
+                ),
+            ),
+            (
+                "class A { @B(x\u{ad} = 1) int x; }",
+                (
+                    Some((1, 14)),
+                    "expected token: 'x\u{ad}'; generated x instead",
+                ),
+            ),
+            (
+                "class A { @B\u{ad} int x; }",
+                (
+                    Some((1, 12)),
+                    "expected token: 'B\u{ad}'; generated B instead",
+                ),
+            ),
+            (
+                "class A { @a.B\u{ad} int x; }",
+                (
+                    Some((1, 12)),
+                    "expected token: 'B\u{ad}'; generated B instead",
+                ),
+            ),
+            (
+                "class A { @a\u{ad}.B int x; }",
+                (
+                    Some((1, 12)),
+                    "expected token: 'a\u{ad}'; generated a instead",
+                ),
+            ),
+            (
+                "enum A { X\u{ad} }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'X\u{ad}'; generated X instead",
+                ),
+            ),
+            (
+                "enum A { @B X\u{ad}, Y }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'X\u{ad}'; generated X instead",
+                ),
+            ),
+            (
+                "class A { Object o = a.b\u{ad}.c.d(); }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'b\u{ad}'; generated b instead",
+                ),
+            ),
+            (
+                "class A { Object o = a.b.c.d\u{ad}().e(); }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'd\u{ad}'; generated d instead",
+                ),
+            ),
+            (
+                "class A { \\u0070rivate int x; }",
+                (Some((1, 24)), "did not generate token \"\\\""),
+            ),
+            (
+                "class A { @B \\u0070rivate int x; }",
+                (Some((1, 27)), "did not generate token \"\\\""),
+            ),
+            (
+                "class A { \\u0070rivate static int x; }",
+                (Some((1, 31)), "did not generate token \"\\\""),
+            ),
+            (
+                "@A module m\u{ad}.n { requires a\u{ad}; }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'm\u{ad}'; generated m instead",
+                ),
+            ),
+            (
+                "module m { exports a\u{ad} to b; }",
+                (
+                    Some((1, 20)),
+                    "expected token: 'a\u{ad}'; generated a instead",
+                ),
+            ),
+            (
+                "module m { provides a with b\u{ad}, c; }",
+                (
+                    Some((1, 28)),
+                    "expected token: 'b\u{ad}'; generated b instead",
+                ),
+            ),
+            (
+                "module m { uses a.b\u{ad}; }",
+                (
+                    Some((1, 17)),
+                    "expected token: 'b\u{ad}'; generated b instead",
+                ),
+            ),
+            (
+                "module m { opens a\u{ad}; }",
+                (
+                    Some((1, 18)),
+                    "expected token: 'a\u{ad}'; generated a instead",
+                ),
+            ),
+            (
+                "import module a.b\u{ad};",
+                (
+                    Some((1, 1)),
+                    "expected token: 'b\u{ad}'; generated b instead",
+                ),
+            ),
+            (
+                "imp\u{ad}ort module a.b;",
+                (
+                    Some((1, 1)),
+                    "expected token: 'imp\u{ad}ort'; generated import instead",
+                ),
+            ),
+            (
+                "; class A\u{ad} { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'A\u{ad}'; generated A instead",
+                ),
+            ),
+            (
+                "class A { int f() { return 1; } @B(f(() -> { })) cla\u{ad}ss C { } }",
+                (
+                    Some((1, 44)),
+                    "expected token: 'cla\u{ad}ss'; generated class instead",
+                ),
+            ),
+            (
+                "class A { void f() { try { } fina\u{ad}lly { } } }",
+                (
+                    Some((1, 26)),
+                    "expected token: 'fina\u{ad}lly'; generated finally instead",
+                ),
+            ),
+            (
+                "class A { void f() { try { } cat\u{ad}ch (E e) { } } }",
+                (
+                    Some((1, 30)),
+                    "expected token: 'cat\u{ad}ch'; generated catch instead",
+                ),
+            ),
+            (
+                "class A { @B(1) List<@C int> x\u{ad}; }",
+                (
+                    Some((1, 25)),
+                    "expected token: 'x\u{ad}'; generated x instead",
+                ),
+            ),
+            (
+                "class A { List<@B ?> x\u{ad}; }",
+                (
+                    Some((1, 19)),
+                    "expected token: 'x\u{ad}'; generated x instead",
+                ),
+            ),
+            (
+                "class A { List<@B C> x\u{ad}; }",
+                (
+                    Some((1, 19)),
+                    "expected token: 'x\u{ad}'; generated x instead",
+                ),
+            ),
+            (
+                "class A { List<@B void> x\u{ad}; }",
+                (
+                    Some((1, 19)),
+                    "expected token: 'x\u{ad}'; generated x instead",
+                ),
+            ),
+            (
+                "class A { <T> @B int f\u{ad}() { } }",
+                (
+                    Some((1, 18)),
+                    "expected token: 'f\u{ad}'; generated f instead",
+                ),
+            ),
+            (
+                "class A { <T> @B void f\u{ad}() { } }",
+                (
+                    Some((1, 18)),
+                    "expected token: 'f\u{ad}'; generated f instead",
+                ),
+            ),
+            (
+                "class A { <T> @B C f\u{ad}() { } }",
+                (
+                    Some((1, 18)),
+                    "expected token: 'f\u{ad}'; generated f instead",
+                ),
+            ),
+            (
+                "class A { Object o = new @B C\u{ad}(); }",
+                (
+                    Some((1, 29)),
+                    "expected token: 'C\u{ad}'; generated C instead",
+                ),
+            ),
+            (
+                "class A { public static final int x = 1; int x\u{ad}; }",
+                (
+                    Some((1, 42)),
+                    "expected token: 'x\u{ad}'; generated x instead",
+                ),
+            ),
+            (
+                "stat\u{ad}ic non-sealed class A { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'stat\u{ad}ic'; generated class instead",
+                ),
+            ),
+            (
+                "stat\u{ad}ic sealed class A permits B { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'stat\u{ad}ic'; generated class instead",
+                ),
+            ),
+            (
+                "@A pri\u{ad}vate @B public class A { }",
+                (Some((1, 13)), "did not generate token \"pri\u{ad}vate\""),
+            ),
+            (
+                "module m { requires sta\u{ad}tic transitive a; }",
+                (Some((1, 40)), "did not generate token \"sta\u{ad}tic\""),
+            ),
+            (
+                "class A { void f(fin\u{ad}al var.B x) { } }",
+                (Some((1, 25)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { fin\u{ad}al var.B x; }",
+                (Some((1, 18)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al var<C> x = 1; } }",
+                (Some((1, 29)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { Object o = (fin\u{ad}al var<C> x) -> 1; }",
+                (Some((1, 30)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { Object o = (fin\u{ad}al var.B x) -> 1; }",
+                (Some((1, 30)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f(fin\u{ad}al var<C> x) { } }",
+                (Some((1, 25)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { fin\u{ad}al var<C> x; }",
+                (Some((1, 18)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { boolean b = o instanceof B(fin\u{ad}al var.C x); }",
+                (
+                    Some((1, 38)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { try (@Nullable var x = y) { } } }",
+                (Some((1, 70)), "expected token: 'var'; generated x instead"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { @Nullable var var = 1; } }",
+                (Some((1, 65)), "expected token: 'var'; generated = instead"),
+            ),
+            (
+                "pack\u{ad}age p;\nclass A { }",
+                (None, "Index -1 out of bounds for length 2 (...)"),
+            ),
+            (
+                "pack\u{ad}age p;\nclass A { }\n",
+                (None, "Index -1 out of bounds for length 2 (...)"),
+            ),
+            (
+                "/** a */\npack\u{ad}age p;\n\nclass A { }\n\n",
+                (None, "Index -1 out of bounds for length 5 (...)"),
+            ),
+            (
+                "class A { void f() { a.@A() @x.B b\u{ad}(); } }",
+                (Some((1, 22)), "java.lang.AssertionError: a.@A @x.B b (...)"),
+            ),
+            (
+                "class A { void f() { a\u{ad}.@A() @x.B b(); } }",
+                (Some((1, 22)), "java.lang.AssertionError: a.@A @x.B b (...)"),
+            ),
+            (
+                "class A { 名\u{ad}前 x; }",
+                (
+                    Some((1, 11)),
+                    "expected token: '名\u{ad}前'; generated 名前 instead",
+                ),
+            ),
+            (
+                "class A { Object o = (var @A [] var\u{ad}) -> 1; }",
+                (
+                    Some((1, 28)),
+                    "expected token: 'var\u{ad}'; generated var instead",
+                ),
+            ),
+            (
+                "class A { Object o = (fin\u{ad}al var @A [] x) -> 1; }",
+                (Some((1, 30)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f() { var @A [] var = 1; } }",
+                (Some((1, 11)), "expected token: '@'; generated = instead"),
+            ),
+            (
+                "class A { void f() { var x @A [] = 1; } }",
+                (Some((1, 11)), "expected token: '@'; generated = instead"),
+            ),
+            (
+                "class A { void f() { var var @A [] = 1; } }",
+                (Some((1, 11)), "expected token: '@'; generated = instead"),
+            ),
+            (
+                "class A { void f() { var va\u{ad}r @A [] = 1; } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'va\u{ad}r'; generated = instead",
+                ),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al var x @A [] = 1; } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "class A { void f() { for (var var @A [] : y) { } } }",
+                (Some((1, 27)), "expected token: '@'; generated : instead"),
+            ),
+            (
+                "class A { void f() { for (var x @A [] : y) { } } }",
+                (Some((1, 27)), "expected token: '@'; generated : instead"),
+            ),
+            (
+                "class A { void f() { for (var @A [] var @B [] : y) { } } }",
+                (Some((1, 27)), "expected token: '@'; generated : instead"),
+            ),
+            (
+                "class A { void f() { try (var x @A [] = y) { } } }",
+                (Some((1, 22)), "expected token: '@'; generated = instead"),
+            ),
+            (
+                "class A { void f() { try (var @A [] var = y) { } } }",
+                (Some((1, 22)), "expected token: '@'; generated = instead"),
+            ),
+            (
+                "class A { Object o = (fin\u{ad}al var x @A []) -> 1; }",
+                (Some((1, 30)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { Object o = (var va\u{ad}r @A []) -> 1; }",
+                (
+                    Some((1, 23)),
+                    "expected token: 'va\u{ad}r'; generated var instead",
+                ),
+            ),
+            (
+                "class A { boolean b = o instanceof B(fin\u{ad}al var @A [] x); }",
+                (
+                    Some((1, 38)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "class A { var @A [] var; }",
+                (Some((1, 1)), "expected token: '@'; generated } instead"),
+            ),
+            (
+                "class A { fin\u{ad}al var @A [] x; }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "class A { @X fin\u{ad}al var @A [] var = 1; }",
+                (
+                    Some((1, 12)),
+                    "expected token: 'fin\u{ad}al'; generated var instead",
+                ),
+            ),
+            (
+                "class A { void f() { var va\u{ad}r; } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'va\u{ad}r'; generated } instead",
+                ),
+            ),
+            (
+                "class A { void f() { var x @A []; } }",
+                (Some((1, 11)), "expected token: '@'; generated } instead"),
+            ),
+            (
+                "class A { void f() { int x\\u003b } }",
+                (Some((1, 22)), "expected token: '\\'; generated } instead"),
+            ),
+            (
+                "class A { int x\\u003b }",
+                (Some((1, 11)), "expected token: '\\'; generated } instead"),
+            ),
+            (
+                "class A { int x\\u003b int y; }",
+                (Some((1, 23)), "did not generate token \"\\\""),
+            ),
+            (
+                "class A { void f() { int x = 1\\u003b g(); } }",
+                (Some((1, 38)), "did not generate token \"\\\""),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { @Nullable var @A [] x; }",
+                (Some((1, 54)), "expected token: 'var'; generated x instead"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { @Nullable var va\u{ad}r; } }",
+                (
+                    Some((1, 65)),
+                    "expected token: 'va\u{ad}r'; generated } instead",
+                ),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al var x; } }",
+                (
+                    Some((1, 11)),
+                    "expected token: 'fin\u{ad}al'; generated x instead",
+                ),
+            ),
+            (
+                "class A { @X fin\u{ad}al var<C> @A [] x; }",
+                (Some((1, 21)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al var<C> x @A []; } }",
+                (Some((1, 29)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { void f() { fin\u{ad}al var.B x @A []; } }",
+                (Some((1, 29)), "did not generate token \"fin\u{ad}al\""),
+            ),
+            (
+                "class A { fin\u{ad}al var.B @A [] x; }",
+                (Some((1, 18)), "did not generate token \"fin\u{ad}al\""),
+            ),
+        ];
+        for (input, (line_column, message)) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input).err();
+
+            assert_eq!(
+                rejection.map(|rejection| (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message
+                )),
+                Some((line_column, message.to_owned())),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_word_the_oracle_writes_from_the_source_then_returns_its_output() {
+        let cases = [
+            (
+                "class A { boolean b = tr\\u00adue; }",
+                "class A {\n  boolean b = tr\\u00adue;\n}\n",
+            ),
+            (
+                "class A { @X B\u{ad}() { } }",
+                "class A {\n  @X\n  B\u{ad}() {}\n}\n",
+            ),
+            (
+                "class A { boolean b = true\u{ad}; }",
+                "class A {\n  boolean b = true\u{ad};\n}\n",
+            ),
+            (
+                "class A { static pri\\u0076ate int x; }",
+                "class A {\n  private static int x;\n}\n",
+            ),
+            (
+                "class A { static pri\u{ad}vate int x; }",
+                "class A {\n  private static int x;\n}\n",
+            ),
+            (
+                "class A { stat\u{ad}ic pri\u{ad}vate int x; }",
+                "class A {\n  private static int x;\n}\n",
+            ),
+            (
+                "non-sealed pub\u{ad}lic class A { }",
+                "public non-sealed class A {}\n",
+            ),
+            (
+                "class A { @X A\\u0041() { } }",
+                "class A {\n  @X\n  A\\u0041() {}\n}\n",
+            ),
+            (
+                "class A { @X A\u{ad}() { } }",
+                "class A {\n  @X\n  A\u{ad}() {}\n}\n",
+            ),
+            (
+                "class A { A\u{ad}() { } }",
+                "class A {\n  A\u{ad}() {}\n}\n",
+            ),
+            (
+                "record R(int x) { R\u{ad} { } }",
+                "record R(int x) {\n  R\u{ad} {}\n}\n",
+            ),
+            (
+                "class A { boolean b = t\\u0072ue; }",
+                "class A {\n  boolean b = t\\u0072ue;\n}\n",
+            ),
+            (
+                "class A { boolean b = tr\u{ad}ue; Object c = nu\u{ad}ll; boolean d = fal\u{ad}se; }",
+                "class A {\n  boolean b = tr\u{ad}ue;\n  Object c = nu\u{ad}ll;\n  boolean d = fal\u{ad}se;\n}\n",
+            ),
+            (
+                "class A { @B(tr\u{ad}ue) int x; }",
+                "class A {\n  @B(tr\u{ad}ue)\n  int x;\n}\n",
+            ),
+            (
+                "class A { /** {@link B\u{ad}} */ int x; /* tr\u{ad}ue */ int y; }",
+                "class A {\n  /** {@link B\u{ad}} */\n  int x; /* tr\u{ad}ue */\n\n  int y;\n}\n",
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { @Nullable String x = 1; } }",
+                "import org.jspecify.annotations.Nullable;\n\nclass A {\n  void f() {\n    @Nullable String x = 1;\n  }\n}\n",
+            ),
+            (
+                "class A { boolean b = o instanceof B(var var); }",
+                "class A {\n  boolean b = o instanceof B(var var);\n}\n",
+            ),
+            (
+                "class A { boolean b = o instanceof B(var _); }",
+                "class A {\n  boolean b = o instanceof B(var _);\n}\n",
+            ),
+            (
+                "class A { Object o = (var var) -> 1; }",
+                "class A {\n  Object o = (var var) -> 1;\n}\n",
+            ),
+            (
+                "class A { void f() { for (var var : y) { } } }",
+                "class A {\n  void f() {\n    for (var var : y) {}\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try (var var = y) { } } }",
+                "class A {\n  void f() {\n    try (var var = y) {}\n  }\n}\n",
+            ),
+            (
+                "non-sealed stat\u{ad}ic class A { }",
+                "static non-sealed class A {}\n",
+            ),
+            (
+                "class A { void f() { var.B var = 1; } }",
+                "class A {\n  void f() {\n    var.B var = 1;\n  }\n}\n",
+            ),
+            (
+                "class A { void f(var.B var) { } }",
+                "class A {\n  void f(var.B var) {}\n}\n",
+            ),
+            ("class A { var.B var; }", "class A {\n  var.B var;\n}\n"),
+            (
+                "class A { Object o = (var.B var) -> 1; }",
+                "class A {\n  Object o = (var.B var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (var<C> var) -> 1; }",
+                "class A {\n  Object o = (var<C> var) -> 1;\n}\n",
+            ),
+            (
+                "class A { void f() { var<C> var = 1; } }",
+                "class A {\n  void f() {\n    var<C> var = 1;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { try (var<C> var = 1) { } } }",
+                "class A {\n  void f() {\n    try (var<C> var = 1) {}\n  }\n}\n",
+            ),
+            (
+                "class A { boolean b = o instanceof var.B var; }",
+                "class A {\n  boolean b = o instanceof var.B var;\n}\n",
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { @Nullable var.B x = 1; } }",
+                "import org.jspecify.annotations.Nullable;\n\nclass A {\n  void f() {\n    @Nullable var.B x = 1;\n  }\n}\n",
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { @Nullable var<B> x = 1; } }",
+                "import org.jspecify.annotations.Nullable;\n\nclass A {\n  void f() {\n    @Nullable var<B> x = 1;\n  }\n}\n",
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f(@Nullable var.B x) { } }",
+                "import org.jspecify.annotations.Nullable;\n\nclass A {\n  void f(@Nullable var.B x) {}\n}\n",
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { @Nullable var.B x; }",
+                "import org.jspecify.annotations.Nullable;\n\nclass A {\n  @Nullable var.B x;\n}\n",
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { Object o = (@Nullable var.B x) -> 1; }",
+                "import org.jspecify.annotations.Nullable;\n\nclass A {\n  Object o = (@Nullable var.B x) -> 1;\n}\n",
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { void f() { @Nullable final var x = 1; } }",
+                "import org.jspecify.annotations.Nullable;\n\nclass A {\n  void f() {\n    @Nullable final var x = 1;\n  }\n}\n",
+            ),
+            ("class A { 名前 x; }", "class A {\n  名前 x;\n}\n"),
+            (
+                "class A { Object o = (var [] @A [] var) -> 1; }",
+                "class A {\n  Object o = (var[] @A [] var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (var @A [] var) -> 1; }",
+                "class A {\n  Object o = (var @A [] var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (var x @A []) -> 1; }",
+                "class A {\n  Object o = (var x @A []) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (var var @A []) -> 1; }",
+                "class A {\n  Object o = (var var @A []) -> 1;\n}\n",
+            ),
+            (
+                "class A { void f() { var.B var @A [] = 1; } }",
+                "class A {\n  void f() {\n    var.B var @A [] = 1;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { B x @A [] = 1; } }",
+                "class A {\n  void f() {\n    B x @A [] = 1;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { B x @A [] [] = 1; } }",
+                "class A {\n  void f() {\n    B x @A [][] = 1;\n  }\n}\n",
+            ),
+            (
+                "class A { int x; ; int y;; }",
+                "class A {\n  int x;\n  int y;\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(formatted, Ok(expected.to_owned()), "{input:?}");
         }
     }
 

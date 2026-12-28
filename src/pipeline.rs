@@ -960,7 +960,7 @@ mod tests {
             ("class A<T,\n    \\u0055> {}\n", Err(Some((2, 5)))),
             (
                 "class A {\n  void m(int a,\n      fin\\u0061l int b) {}\n}\n",
-                Err(Some((3, 7))),
+                Err(Some((3, 18))),
             ),
             ("class A {}\r", Ok("class A {}\n".to_owned())),
             ("class A {", Err(Some((1, 10)))),

@@ -1,9 +1,10 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
+use super::super::escapes;
 use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
 use super::annotations::{AnnotationKind, Valued, valued};
-use super::declared::{Declared, DeclaredHead, DeclaredType, Typing};
+use super::declared::{Declared, DeclaredHead, DeclaredType, Typing, Var};
 use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
 use super::statements::Collapse;
@@ -697,7 +698,19 @@ impl<'a> Visitor<'a> {
                 }
             }
             match item {
-                Modifier::Keyword(keyword) => self.token(&keyword.token, ZERO, None)?,
+                Modifier::Keyword(Lexeme { token, .. }) => {
+                    let text = &self.source[token.start..token.end];
+                    if escapes::name(text, token.start, self.decoded) != text {
+                        return items
+                            .iter()
+                            .filter_map(ANNOTATION)
+                            .find(|annotation| annotation.at.token.start > token.start)
+                            .map_or(Ok(()), |annotation| {
+                                self.typed_annotation(annotation, AnnotationKind::Declaration)
+                            });
+                    }
+                    self.token(token, ZERO, None)?;
+                }
                 Modifier::Annotation(annotation) => {
                     self.typed_annotation(annotation, AnnotationKind::Declaration)?
                 }
@@ -711,7 +724,9 @@ impl<'a> Visitor<'a> {
     }
 
     fn type_declaration(&mut self, typed: &'a TypeDeclaration) -> Result<(), Unformatted> {
-        self.markdown_javadoc(type_declaration_start(typed))?;
+        let start = type_declaration_start(typed);
+        self.markdown_javadoc(start)?;
+        self.builder.add(Op::Sync(start.start))?;
         match &typed.form {
             Form::Interface {
                 at: Some(at), body, ..
@@ -1245,8 +1260,11 @@ impl<'a> Visitor<'a> {
         self.builder.add(FORCED)?;
         self.token(&word.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        for modifier in modifiers {
-            self.token(&modifier.token, ZERO, None)?;
+        for Lexeme { token, .. } in modifiers {
+            let ("static" | "transitive") = &self.source[token.start..token.end] else {
+                break;
+            };
+            self.token(token, ZERO, None)?;
             self.builder.add(SPACE)?;
         }
         self.typed_names(
@@ -1334,12 +1352,13 @@ impl<'a> Visitor<'a> {
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.builder.add(OPEN_ZERO)?;
         self.builder.add(OPEN_ZERO)?;
+        let (Named::Name { name, .. } | Named::Receiver(_, name)) = formal.named;
+        let var = self.var(Some(name));
         self.inline_annotations(&annotations)?;
         if !annotations.is_empty() {
             self.builder.add(FILL_SPACE)?;
         }
-        let (Named::Name { name, .. } | Named::Receiver(_, name)) = formal.named;
-        match (ty, formal.named) {
+        match (ty, formal.named, var) {
             (
                 DeclaredType::Selected(
                     DeclaredHead::Type(Type {
@@ -1349,7 +1368,7 @@ impl<'a> Visitor<'a> {
                                     BaseKind::Class(ClassType {
                                         name:
                                             TypeName {
-                                                lexeme: var,
+                                                lexeme,
                                                 kind: NameKind::Var,
                                             },
                                         ..
@@ -1367,7 +1386,7 @@ impl<'a> Visitor<'a> {
                                             BaseKind::Class(ClassType {
                                                 name:
                                                     TypeName {
-                                                        lexeme: var,
+                                                        lexeme,
                                                         kind: NameKind::Var,
                                                     },
                                                 ..
@@ -1380,11 +1399,10 @@ impl<'a> Visitor<'a> {
                     },
                 ),
                 _,
-            ) if &self.source[name.token.start..name.token.end] != "var" => {
-                self.token(&var.token, ZERO, None)?;
-            }
-            (ty, Named::Receiver(..)) => self.typed_type_or_void(ty)?,
-            (ty, Named::Name { varargs, .. }) => {
+                Var::Written,
+            ) => self.token(&lexeme.token, ZERO, None)?,
+            (ty, Named::Receiver(..), _) => self.typed_type_or_void(ty)?,
+            (ty, Named::Name { varargs, .. }, _) => {
                 match ty {
                     DeclaredType::Selected(DeclaredHead::Type(ty)) => {
                         self.typed_base(&ty.base)?;
@@ -1483,33 +1501,59 @@ impl<'a> Visitor<'a> {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.builder.add(OPEN_ZERO)?;
                 self.builder.add(OPEN_ZERO)?;
+                let var = self.var(Some(&declarator.name));
                 self.inline_annotations(&annotations)?;
                 if !annotations.is_empty() {
                     self.builder.add(FILL_SPACE)?;
                 }
-                match &field.ty {
-                    Type {
-                        base:
-                            Base {
-                                kind:
-                                    BaseKind::Class(ClassType {
-                                        name:
-                                            TypeName {
-                                                lexeme,
-                                                kind: NameKind::Var,
-                                            },
-                                        ..
-                                    }),
-                                ..
-                            },
-                        ..
-                    } if &self.source[declarator.name.token.start..declarator.name.token.end]
-                        != "var" =>
-                    {
+                let dimensions: &[Dimension] = match (&field.ty, var) {
+                    (
+                        Type {
+                            base:
+                                Base {
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    lexeme,
+                                                    kind: NameKind::Var,
+                                                },
+                                            ..
+                                        }),
+                                    ..
+                                },
+                            ..
+                        },
+                        Var::Written,
+                    ) => {
                         self.token(&lexeme.token, ZERO, None)?;
+                        &[]
                     }
-                    field_ty => self.field_type(field_ty)?,
-                }
+                    (
+                        Type {
+                            base:
+                                Base {
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    kind: NameKind::Var,
+                                                    ..
+                                                },
+                                            arguments: None,
+                                            members,
+                                        }),
+                                    ..
+                                },
+                            ..
+                        },
+                        Var::Unwritten,
+                    ) if members.is_empty() => &[],
+                    (field_ty, _) => {
+                        self.field_type(field_ty)?;
+                        &declarator.dimensions
+                    }
+                };
                 self.builder.add(CLOSE)?;
                 self.builder.add(Op::Break {
                     mode: BreakMode::Fill,
@@ -1523,7 +1567,7 @@ impl<'a> Visitor<'a> {
                     Box::new(ZERO),
                 )))?;
                 self.token(&declarator.name.token, ZERO, None)?;
-                self.typed_dimensions(&declarator.dimensions)?;
+                self.typed_dimensions(dimensions)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
                 if let Some((equals, value)) = &declarator.initializer {
@@ -1547,7 +1591,15 @@ impl<'a> Visitor<'a> {
                     }
                     self.builder.add(CLOSE)?;
                 }
-                self.token(&field.semicolon.token, ZERO, None)?;
+                if let Some(";") = self
+                    .builder
+                    .input
+                    .tokens
+                    .get(self.builder.next)
+                    .map(|next| next.tok.text)
+                {
+                    self.token(&field.semicolon.token, ZERO, None)?;
+                }
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(Op::BlankLine(blank_line))?;
@@ -2065,6 +2117,7 @@ impl<'a> Visitor<'a> {
         leading: BlankLine,
         trailing: BlankLine,
     ) -> Result<(), Unformatted> {
+        self.builder.add(Op::Sync(block.open.token.start))?;
         match (collapse, block.statements.is_empty()) {
             (Collapse::Empty, true) => {
                 self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
@@ -2090,6 +2143,7 @@ impl<'a> Visitor<'a> {
     fn typed_catch(&mut self, catch: &'a Catch, trailing: BlankLine) -> Result<(), Unformatted> {
         let start = declared_start(&catch.modifiers.modifiers, catch.first.as_ref().into()).start;
         self.builder.add(SPACE)?;
+        self.builder.add(Op::Sync(catch.keyword.token.start))?;
         self.token(&catch.keyword.token, ZERO, None)?;
         self.builder.add(SPACE)?;
         self.token(&catch.open.token, ZERO, None)?;
@@ -2392,34 +2446,59 @@ impl<'a> Visitor<'a> {
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.builder.add(OPEN_ZERO)?;
         self.builder.add(OPEN_ZERO)?;
+        let var = self.var(Some(&fragment.declarator.name));
         self.inline_annotations(&annotations)?;
         if !annotations.is_empty() {
             self.builder.add(FILL_SPACE)?;
         }
-        match &variable.ty {
-            TypeOrVoid::Type(Type {
-                base:
-                    Base {
-                        kind:
-                            BaseKind::Class(ClassType {
-                                name:
-                                    TypeName {
-                                        lexeme,
-                                        kind: NameKind::Var,
-                                    },
-                                ..
-                            }),
-                        ..
-                    },
-                ..
-            }) if &self.source
-                [fragment.declarator.name.token.start..fragment.declarator.name.token.end]
-                != "var" =>
-            {
+        let dimensions: &[Dimension] = match (&variable.ty, var) {
+            (
+                TypeOrVoid::Type(Type {
+                    base:
+                        Base {
+                            kind:
+                                BaseKind::Class(ClassType {
+                                    name:
+                                        TypeName {
+                                            lexeme,
+                                            kind: NameKind::Var,
+                                        },
+                                    ..
+                                }),
+                            ..
+                        },
+                    ..
+                }),
+                Var::Written,
+            ) => {
                 self.token(&lexeme.token, ZERO, None)?;
+                &[]
             }
-            ty => write_type(self, ty)?,
-        }
+            (
+                TypeOrVoid::Type(Type {
+                    base:
+                        Base {
+                            kind:
+                                BaseKind::Class(ClassType {
+                                    name:
+                                        TypeName {
+                                            kind: NameKind::Var,
+                                            ..
+                                        },
+                                    arguments: None,
+                                    members,
+                                }),
+                            ..
+                        },
+                    ..
+                }),
+                Var::Unwritten,
+            ) if members.is_empty() => &[],
+            (ty, _) => {
+                write_type(self, ty)?;
+                &fragment.declarator.dimensions
+            }
+        };
         self.builder.add(CLOSE)?;
         self.builder.add(Op::Break {
             mode: BreakMode::Fill,
@@ -2433,7 +2512,7 @@ impl<'a> Visitor<'a> {
             Box::new(ZERO),
         )))?;
         self.token(&fragment.declarator.name.token, ZERO, None)?;
-        self.typed_dimensions(&fragment.declarator.dimensions)?;
+        self.typed_dimensions(dimensions)?;
         self.builder.add(CLOSE)?;
         self.builder.add(CLOSE)?;
         if let Some((equals, value)) = fragment.initializer {
@@ -2457,7 +2536,8 @@ impl<'a> Visitor<'a> {
             }
             self.builder.add(CLOSE)?;
         }
-        if let Some(trailing) = trailing {
+        let next = self.builder.input.tokens.get(self.builder.next);
+        if let (Some(trailing), Some(";")) = (trailing, next.map(|next| next.tok.text)) {
             self.token(&trailing.token, ZERO, None)?;
         }
         self.builder.add(CLOSE)?;
@@ -2467,25 +2547,6 @@ impl<'a> Visitor<'a> {
 
     fn local_type(&mut self, ty: &'a TypeOrVoid) -> Result<(), Unformatted> {
         match ty {
-            TypeOrVoid::Type(Type {
-                base:
-                    Base {
-                        annotations,
-                        kind:
-                            BaseKind::Class(ClassType {
-                                name:
-                                    TypeName {
-                                        lexeme,
-                                        kind: NameKind::Var,
-                                    },
-                                arguments: None,
-                                members,
-                            }),
-                    },
-                ..
-            }) if annotations.is_empty() && members.is_empty() => {
-                self.token(&lexeme.token, ZERO, None)
-            }
             TypeOrVoid::Type(ty) => self.field_type(ty),
             void @ TypeOrVoid::Void { .. } => self.typed_type_or_void(void),
         }
@@ -2735,7 +2796,9 @@ impl<'a> Visitor<'a> {
     }
 
     fn typed_method(&mut self, method: &'a Method, appended: Appended) -> Result<(), Unformatted> {
-        self.markdown_javadoc(method_start(&method.modifiers.modifiers, method))?;
+        let start = method_start(&method.modifiers.modifiers, method);
+        self.markdown_javadoc(start)?;
+        self.builder.add(Op::Sync(start.start))?;
         let returned = match &method.returns {
             Returns::Constructor => None,
             Returns::Void { keyword, .. } => Some(ReturnType::Void(keyword)),
@@ -2803,7 +2866,6 @@ impl<'a> Visitor<'a> {
                 self.builder.add(SPACE_BREAK)?;
             }
             match (returns, own) {
-                (ReturnType::Void(keyword), 1..) => self.token(&keyword.token, ZERO, None)?,
                 (
                     ReturnType::Value(Type {
                         base:
@@ -2815,6 +2877,7 @@ impl<'a> Visitor<'a> {
                     }),
                     1..,
                 ) => {
+                    self.builder.add(Op::Sync(keyword.token.start))?;
                     self.token(&keyword.token, ZERO, None)?;
                     self.typed_dimensions(dimensions)?;
                 }
@@ -2837,7 +2900,7 @@ impl<'a> Visitor<'a> {
                     self.typed_base(&value.base)?;
                     self.typed_dimensions(&value.dimensions)?;
                 }
-                (ReturnType::Void(keyword), 0) => {
+                (ReturnType::Void(keyword), _) => {
                     self.builder.add(Op::Sync(keyword.token.start))?;
                     self.token(&keyword.token, ZERO, None)?;
                 }

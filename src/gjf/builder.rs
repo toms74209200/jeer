@@ -67,6 +67,7 @@ pub struct Document<'a> {
 pub enum Unformatted {
     Deferred,
     Rejected { offset: usize, message: String },
+    Unsynced,
     RejectedAt(Located),
 }
 
@@ -89,6 +90,13 @@ enum Event<'a> {
     Header(HeaderMark),
 }
 
+pub(super) fn rejected(position: Option<usize>, message: String) -> Unformatted {
+    match position {
+        Some(offset) => Unformatted::Rejected { offset, message },
+        None => Unformatted::Unsynced,
+    }
+}
+
 enum Item<'a> {
     Doc(Doc<'a>),
     Level(usize),
@@ -107,7 +115,7 @@ pub struct Builder<'a> {
     tags: usize,
     points: usize,
     blank_lines: BTreeMap<usize, BlankLine>,
-    pub(super) input_position: usize,
+    pub(super) input_position: Option<usize>,
     boundary: Option<usize>,
     regions: Vec<Region>,
 }
@@ -121,7 +129,7 @@ impl<'a> From<&'a Input<'a>> for Builder<'a> {
             tags: 0,
             points: 0,
             blank_lines: BTreeMap::new(),
-            input_position: 0,
+            input_position: None,
             boundary: None,
             regions: Vec::new(),
         }
@@ -170,13 +178,13 @@ impl<'a> Builder<'a> {
             })),
             Op::Space => self.events.push(Event::Space),
             Op::Sync(position) => {
-                if position > self.input_position {
-                    self.input_position = position;
+                if Some(position) > self.input_position {
+                    self.input_position = Some(position);
                     if let Some(token) = self.input.tokens.get(self.next)
                         && position > token.tok.position
                     {
                         return Err(Unformatted::Rejected {
-                            offset: self.input_position,
+                            offset: position,
                             message: format!("did not generate token \"{}\"", token.tok.text),
                         });
                     }
@@ -197,9 +205,11 @@ impl<'a> Builder<'a> {
                     .iter()
                     .chain([&self.input.eof])
                     .nth(self.next)
-                    .ok_or(Unformatted::Rejected {
-                        offset: self.input_position,
-                        message: "blank line requested after the end of the input".to_owned(),
+                    .ok_or_else(|| {
+                        rejected(
+                            self.input_position,
+                            "blank line requested after the end of the input".to_owned(),
+                        )
                     })?;
                 let (k, _) = token.first();
                 let merged = match self.blank_lines.remove(&k) {
@@ -250,17 +260,17 @@ impl<'a> Builder<'a> {
                 });
                 Ok(())
             }
-            Some(token) => Err(Unformatted::Rejected {
-                offset: self.input_position,
-                message: format!(
+            Some(token) => Err(rejected(
+                self.input_position,
+                format!(
                     "expected token: '{}'; generated {text} instead",
                     token.tok.text
                 ),
-            }),
-            None => Err(Unformatted::Rejected {
-                offset: self.input_position,
-                message: format!("expected token: 'null'; generated {text} instead"),
-            }),
+            )),
+            None => Err(rejected(
+                self.input_position,
+                format!("expected token: 'null'; generated {text} instead"),
+            )),
         }
     }
 
@@ -324,7 +334,7 @@ impl<'a> Builder<'a> {
                                 newlines += 1;
                                 continue;
                             }
-                            TokKind::Token(_) | TokKind::Space => continue,
+                            TokKind::Token(..) | TokKind::Space => continue,
                             TokKind::Comment(kind, _) => kind,
                         };
                         let slash_slash = match comment {
@@ -406,7 +416,7 @@ impl<'a> Builder<'a> {
                                 newlines = 0;
                                 last_was_comment = true;
                             }
-                            TokKind::Token(_) | TokKind::Space => {}
+                            TokKind::Token(..) | TokKind::Space => {}
                         }
                         if last_was_comment && newlines > 0 {
                             before.push(Event::Break(forced(Indent::Const(0))));
@@ -471,10 +481,7 @@ impl<'a> Builder<'a> {
             spliced.push(event);
         }
 
-        let unbalanced = || Unformatted::Rejected {
-            offset: self.input_position,
-            message: "unbalanced close".to_owned(),
-        };
+        let unbalanced = || rejected(self.input_position, "unbalanced close".to_owned());
         let mut levels = vec![Level {
             indent: Indent::Const(0),
             role: Role::Plain,
@@ -533,10 +540,10 @@ impl<'a> Builder<'a> {
             }
         }
         if stack.len() != 1 {
-            return Err(Unformatted::Rejected {
-                offset: self.input_position,
-                message: format!("saw {} unclosed ops", stack.len() - 1),
-            });
+            return Err(rejected(
+                self.input_position,
+                format!("saw {} unclosed ops", stack.len() - 1),
+            ));
         }
         let mut built: Vec<Option<(Role, Group)>> = vec![None; levels.len()];
         for (index, level) in levels.into_iter().enumerate().rev() {
@@ -750,10 +757,15 @@ mod tests {
 
     #[test]
     fn when_build_with_a_token_the_input_does_not_have_then_returns_gjf_rejection() {
-        let cases: [(&str, &[&str], Unformatted); 3] = [
+        let token = |text| Op::Token {
+            text,
+            comments_indent: Indent::Const(0),
+            trailing: None,
+        };
+        let cases = [
             (
                 "a",
-                &["b"],
+                vec![Op::Sync(0), token("b")],
                 Unformatted::Rejected {
                     offset: 0,
                     message: "expected token: 'a'; generated b instead".to_owned(),
@@ -761,7 +773,7 @@ mod tests {
             ),
             (
                 "",
-                &["b"],
+                vec![Op::Sync(0), token("b")],
                 Unformatted::Rejected {
                     offset: 0,
                     message: "expected token: ''; generated b instead".to_owned(),
@@ -769,29 +781,61 @@ mod tests {
             ),
             (
                 "",
-                &["", "b"],
+                vec![Op::Sync(0), token(""), token("b")],
                 Unformatted::Rejected {
                     offset: 0,
                     message: "expected token: 'null'; generated b instead".to_owned(),
                 },
             ),
+            ("a", vec![token("b")], Unformatted::Unsynced),
+            ("", vec![token(""), token("b")], Unformatted::Unsynced),
         ];
-        for (source, texts, expected) in cases {
+        for (source, ops, expected) in cases {
             let tokens = lexer::scan(source)
                 .map(|lexed| lexed.tokens)
                 .unwrap_or_default();
             let input = input::build(source, &tokens);
             let mut builder = Builder::from(&input);
 
-            let added = texts.iter().try_for_each(|text| {
-                builder.add(Op::Token {
-                    text,
-                    comments_indent: Indent::Const(0),
-                    trailing: None,
-                })
-            });
+            let added = ops.into_iter().try_for_each(|op| builder.add(op));
 
             assert_eq!(added, Err(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_build_with_levels_or_blank_lines_past_their_end_then_returns_the_rejection() {
+        let rejected = |message: &str| Unformatted::Rejected {
+            offset: 0,
+            message: message.to_owned(),
+        };
+        let written = Op::Token {
+            text: "",
+            comments_indent: Indent::Const(0),
+            trailing: None,
+        };
+        let cases = [
+            (
+                vec![Op::Sync(0), written, Op::BlankLine(BlankLine::Yes)],
+                rejected("blank line requested after the end of the input"),
+            ),
+            (vec![Op::Sync(0), Op::Close], rejected("unbalanced close")),
+            (
+                vec![Op::Sync(0), Op::Open(Indent::Const(0))],
+                rejected("saw 1 unclosed ops"),
+            ),
+            (vec![Op::Open(Indent::Const(0))], Unformatted::Unsynced),
+        ];
+        for (ops, expected) in cases {
+            let input = input::build("", &[]);
+            let mut builder = Builder::from(&input);
+
+            let built = ops
+                .into_iter()
+                .try_for_each(|op| builder.add(op))
+                .and_then(|()| builder.build());
+
+            assert_eq!(built.err(), Some(expected));
         }
     }
 

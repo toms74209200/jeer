@@ -123,6 +123,7 @@ impl<'a> Visitor<'a> {
         match kind {
             BaseKind::Primitive(keyword) => {
                 self.type_annotations(annotations)?;
+                self.builder.add(Op::Sync(keyword.token.start))?;
                 self.token(&keyword.token, ZERO, None)
             }
             BaseKind::Class(class) => self.typed_class(annotations, class),
@@ -178,6 +179,7 @@ impl<'a> Visitor<'a> {
                 self.builder
                     .add(Op::Sync(annotated_start(annotations, question).start))?;
                 self.type_annotations(annotations)?;
+                self.builder.add(Op::Sync(question.token.start))?;
                 self.builder.add(OPEN_ZERO)?;
                 self.token(&question.token, ZERO, None)?;
                 if let Some((keyword, bound)) = bound {
@@ -234,6 +236,7 @@ impl<'a> Visitor<'a> {
                 self.builder
                     .add(Op::Sync(annotated_start(annotations, keyword).start))?;
                 self.type_annotations(annotations)?;
+                self.builder.add(Op::Sync(keyword.token.start))?;
                 self.token(&keyword.token, ZERO, None)
             }
             DeclaredType::Selected(DeclaredHead::Tested {

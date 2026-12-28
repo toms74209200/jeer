@@ -1,5 +1,5 @@
 use super::width::{Extent, extent};
-use crate::lexer::token::{Token as LexToken, TokenKind};
+use crate::lexer::token::{Keyword, Token as LexToken, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tok<'s> {
@@ -11,7 +11,7 @@ pub struct Tok<'s> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokKind {
-    Token(usize),
+    Token(usize, Option<Keyword>),
     Space,
     Newline,
     Comment(CommentKind, usize),
@@ -44,7 +44,7 @@ pub enum CommentKind {
 impl Tok<'_> {
     pub fn index(&self) -> Option<usize> {
         match self.kind {
-            TokKind::Token(index) | TokKind::Comment(_, index) => Some(index),
+            TokKind::Token(index, _) | TokKind::Comment(_, index) => Some(index),
             TokKind::Space | TokKind::Newline => None,
         }
     }
@@ -197,9 +197,13 @@ pub fn toks<'s>(text: &'s str, tokens: &[LexToken]) -> (Vec<Tok<'s>>, Tok<'s>, u
                 Some(_) | None => Pieces::Characters,
             },
         };
+        let keyword = match (pieces, token.kind) {
+            (Pieces::Whole(_), TokenKind::Keyword(keyword)) => Some(keyword),
+            (_, _) => None,
+        };
         let mut push = |piece_text: &'s str, position: usize, piece: Piece| {
             let kind = match piece {
-                Piece::Token => TokKind::Token(numbered),
+                Piece::Token => TokKind::Token(numbered, keyword),
                 Piece::Comment(comment) => TokKind::Comment(comment, numbered),
                 Piece::Space => TokKind::Space,
                 Piece::Newline => TokKind::Newline,
@@ -235,7 +239,7 @@ pub fn toks<'s>(text: &'s str, tokens: &[LexToken]) -> (Vec<Tok<'s>>, Tok<'s>, u
         text: "",
         position: text.len(),
         column,
-        kind: TokKind::Token(numbered),
+        kind: TokKind::Token(numbered, None),
     };
     (toks, eof, numbered)
 }
@@ -283,7 +287,7 @@ pub fn build<'s>(text: &'s str, tokens: &[LexToken]) -> Input<'s> {
     }
 
     let numbered_tok = |tok: &Tok| match tok.kind {
-        TokKind::Token(index) => Some(index),
+        TokKind::Token(index, _) => Some(index),
         TokKind::Space | TokKind::Newline | TokKind::Comment(..) => None,
     };
     let mut built = Vec::new();

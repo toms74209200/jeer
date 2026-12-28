@@ -1,13 +1,11 @@
-use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::collections::BTreeMap;
 
 use super::builder::Unformatted;
 use super::walk::Walk;
-use super::{escapes, input, reflow};
+use super::{input, reflow};
 use crate::lexer::identifier::{self, CharClass};
-use crate::lexer::token::{Punct, Token, TokenKind};
-use crate::lexer::unicode_escapes::Translated;
+use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use crate::lexer::{self};
 use crate::parser::Unit;
 use crate::pipeline::Located;
@@ -157,45 +155,53 @@ pub fn reorder_modifiers(
     let input = input::build(cleaned, &lexed.tokens);
     let actual = input.toks.iter().filter(comment).map(|tok| tok.text);
     match expected().eq(actual) {
-        true => Ok(in_jls_order(cleaned, &input, &lexed.text)),
+        true => Ok(in_jls_order(cleaned, &input)),
         false => Err(modified()),
     }
 }
 
-pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) -> String {
+pub fn in_jls_order(source: &str, input: &input::Input) -> String {
     let tokens: Vec<&input::Token> = input.tokens.iter().chain([&input.eof]).collect();
-    let text = |index: usize| -> Cow<'_, str> {
-        let tok = &tokens[index].tok;
-        escapes::decoded(tok.text, tok.position, decoded)
-    };
     let order = [
-        "public",
-        "protected",
-        "private",
-        "abstract",
-        "default",
-        "static",
-        "sealed",
-        "non-sealed",
-        "final",
-        "transient",
-        "volatile",
-        "synchronized",
-        "native",
-        "strictfp",
+        (Some(Keyword::Public), "public"),
+        (Some(Keyword::Protected), "protected"),
+        (Some(Keyword::Private), "private"),
+        (Some(Keyword::Abstract), "abstract"),
+        (Some(Keyword::Default), "default"),
+        (Some(Keyword::Static), "static"),
+        (None, "sealed"),
+        (None, "non-sealed"),
+        (Some(Keyword::Final), "final"),
+        (Some(Keyword::Transient), "transient"),
+        (Some(Keyword::Volatile), "volatile"),
+        (Some(Keyword::Synchronized), "synchronized"),
+        (Some(Keyword::Native), "native"),
+        (Some(Keyword::Strictfp), "strictfp"),
     ];
-    let rank = |name: &str| order.iter().position(|modifier| *modifier == name);
+    let text = |index: usize| tokens[index].tok.text;
+    let named = |name: &str| order.iter().position(|(_, modifier)| *modifier == name);
     let modifier_at = |index: usize| -> (Option<(usize, usize, usize)>, usize) {
-        match (&*text(index), index + 2 < tokens.len()) {
-            ("non", true) if text(index + 1) == "-" => {
-                let modifier = match &*text(index + 2) {
-                    "sealed" => rank("non-sealed").map(|rank| (rank, index, index + 2)),
+        match (
+            tokens[index].tok.kind,
+            text(index),
+            index + 2 < tokens.len(),
+        ) {
+            (input::TokKind::Token(_, Some(keyword)), _, _) => {
+                let rank = order
+                    .iter()
+                    .position(|(modifier, _)| *modifier == Some(keyword));
+                (rank.map(|rank| (rank, index, index)), index + 1)
+            }
+            (_, "non", true) if text(index + 1) == "-" => {
+                let modifier = match text(index + 2) {
+                    "sealed" => named("non-sealed").map(|rank| (rank, index, index + 2)),
                     _ => None,
                 };
                 (modifier, index + 3)
             }
-            ("non", _) => (None, (index + 2).min(tokens.len())),
-            (name, _) => (rank(name).map(|rank| (rank, index, index)), index + 1),
+            (_, "non", _) => (None, (index + 2).min(tokens.len())),
+            (_, "sealed", _) => (named("sealed").map(|rank| (rank, index, index)), index + 1),
+            (_, _, _) => (None, index + 1),
         }
     };
     let modifiers: Vec<Option<(usize, usize, usize)>> =
@@ -228,7 +234,7 @@ pub fn in_jls_order(source: &str, input: &input::Input, decoded: &Translated) ->
                         true => String::new(),
                         false => trivia(&tokens[last].after),
                     };
-                    before + order[modifier.0] + &after
+                    before + order[modifier.0].1 + &after
                 })
                 .collect();
             let begin = tokens[run[0].1].tok.position;
@@ -420,6 +426,36 @@ mod tests {
                 "class A { static public int x; int y; final /* c */ static int z; }\n",
                 "class A { public static int x; int y; static /* c */ final int z; }\n",
             ),
+            (
+                "strictfp native synchronized volatile transient final non-sealed sealed static default abstract private protected public",
+                "public protected private abstract default static sealed non-sealed final transient volatile synchronized native strictfp",
+            ),
+            (
+                "class A { stat\u{ad}ic publi\u{1a}c int x; }\n",
+                "class A { public static int x; }\n",
+            ),
+            (
+                "static seal\u{ad}ed public class A {}\n",
+                "static seal\u{ad}ed public class A {}\n",
+            ),
+            (
+                "final no\u{ad}n-sealed class A {}\n",
+                "final no\u{ad}n-sealed class A {}\n",
+            ),
+            (
+                "final non\\u002dsealed class A {}\n",
+                "final non\\u002dsealed class A {}\n",
+            ),
+            (
+                "final non-se\\u0061led class A {}\n",
+                "final non-se\\u0061led class A {}\n",
+            ),
+            (
+                "static \\u0070ublic int x;\n",
+                "static \\u0070ublic int x;\n",
+            ),
+            ("final non x sealed y", "final non x sealed y"),
+            ("non static public x", "non static public x"),
             ("non", "non"),
         ];
         for (source, expected) in cases {

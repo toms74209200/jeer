@@ -470,6 +470,7 @@ impl<'a> Visitor<'a> {
             }
             Ended::Class(Class::Type(Innermost::Annotated(annotations, name))) => {
                 self.type_annotations(annotations)?;
+                self.builder.add(Op::Sync(name.start))?;
                 self.token(name, ZERO, None)
             }
             Ended::Class(Class::Type(Innermost::Member(qualifier, dot, annotations, name))) => {
