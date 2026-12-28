@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::{Context, Request};
-use crate::gjf::visitor::declarations::type_declaration_start;
+use crate::gjf::visitor::declarations::{type_declaration_start, unit_start};
 use crate::gjf::visitor::types::annotated_start;
 use crate::gjf::walk::{Construct, Reader, Taken, Walk};
 use crate::lexer::token::{Punct, TokenKind};
@@ -35,8 +35,17 @@ impl<'a> Reader for Context<'a> {
             &from[..from.partition_point(|&at| at < range.end)]
         };
         let requested: Vec<Request> = match construct {
-            Construct::CompilationUnit(_)
-            | Construct::Module(_)
+            Construct::CompilationUnit(unit) => {
+                let end = unit_start(unit).map_or(self.semicolons.len(), |first| {
+                    self.semicolons.partition_point(|&at| at < first.start)
+                });
+                self.semicolons[..end]
+                    .iter()
+                    .copied()
+                    .map(Request::Semicolon)
+                    .collect()
+            }
+            Construct::Module(_)
             | Construct::Name(_)
             | Construct::TopLevelMember { .. }
             | Construct::Member(_) => Vec::new(),
@@ -188,7 +197,34 @@ impl<'a> Reader for Context<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::ast_cleanups;
-    use crate::parser;
+    use crate::{lexer, parser};
+
+    #[test]
+    fn when_ast_cleanups_with_a_unit_that_holds_none_of_the_tokens_then_returns_every_semicolon_dropped()
+     {
+        let cases = [
+            ("@A", "@A"),
+            ("@A\n", "@A\n"),
+            ("@A\n\n", "@A\n\n"),
+            ("// c;\n@A", "// c;\n@A"),
+            ("@X(new B() { ; })", "@X(new B() {})"),
+            ("@X(new B() { int x; })", "@X(new B() { int x})"),
+            (
+                "@X(new B() { void f() { int x; } })",
+                "@X(new B() { void f() { int x} })",
+            ),
+            ("@X(() -> { return; })", "@X(() -> { return})"),
+            ("@X(new B() {\n;\n}) @C()", "@X(new B() {\n}) @C()"),
+        ];
+        for (source, expected) in cases {
+            let cleaned = parser::parse("")
+                .ok()
+                .zip(lexer::scan(source).ok())
+                .map(|(unit, lexed)| ast_cleanups(source, &unit, &lexed.tokens));
+
+            assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
+        }
+    }
 
     #[test]
     fn when_ast_cleanups_with_semicolons_in_declarations_then_returns_them_dropped() {
