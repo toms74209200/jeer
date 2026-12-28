@@ -342,7 +342,7 @@ impl Grammar for TypeTestTarget {
                 )),
             };
             Failure {
-                reason: Reason::Reported(ParseError::Crash(format!(
+                reason: Reason::Reported(ParseError::Unplaced(format!(
                     "Unexpected type tree: {} (...)",
                     printed
                         .split_once('\n')
@@ -1762,7 +1762,7 @@ mod tests {
 
             assert_eq!(
                 result,
-                Err(ParseError::Crash(message.to_owned())),
+                Err(ParseError::Unplaced(message.to_owned())),
                 "{source}"
             );
         }

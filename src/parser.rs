@@ -44,7 +44,7 @@ pub struct Diagnostic {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ParseError {
     Diagnostic(Diagnostic),
-    Crash(String),
+    Unplaced(String),
 }
 
 impl From<ParseError> for pipeline::Rejection {
@@ -54,7 +54,7 @@ impl From<ParseError> for pipeline::Rejection {
                 position: pipeline::Position::Offset(offset),
                 message,
             },
-            ParseError::Crash(message) => pipeline::Rejection {
+            ParseError::Unplaced(message) => pipeline::Rejection {
                 position: pipeline::Position::Placed(None),
                 message,
             },
