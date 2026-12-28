@@ -92,12 +92,9 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
         imports.iter().partition(|name| name.starts_with("static "));
     statics.sort_by(compare);
     others.sort_by(compare);
-    let groups: Vec<&Vec<&str>> = [&statics, &others]
+    let sorted: Vec<String> = [&statics, &others]
         .into_iter()
         .filter(|g| !g.is_empty())
-        .collect();
-    let sorted: Vec<String> = groups
-        .iter()
         .map(|group| {
             group
                 .iter()
@@ -110,7 +107,7 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
         .iter()
         .map(|name| format!("import {name};\n"))
         .collect();
-    if first > 0 && groups.len() <= 1 && block == original {
+    if first > 0 && block == original {
         return Ok(text.to_owned());
     }
     if text.is_empty() {
