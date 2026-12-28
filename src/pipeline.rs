@@ -983,7 +983,7 @@ mod tests {
                 "import b.B;\r\nimport a.A;\r\nclass A {}\r\n",
                 Ok("import a.A;\nimport b.B;\nclass A {}\n".to_owned()),
             ),
-            (Profile::ImportOrder, "  ", Err(Some((1, 1)))),
+            (Profile::ImportOrder, "  ", Err(None)),
             (Profile::ImportOrderNewline, "  ", Ok("\n".to_owned())),
             (
                 Profile::ImportOrderNewline,
@@ -1161,7 +1161,7 @@ mod tests {
                 Fence::ToggleOffOn,
                 vec![SpotlessStep::ImportOrder, SpotlessStep::EndWithNewline],
                 "  ",
-                Err((1, 1, "import order failed")),
+                Err((None, "String index out of range: -1 (...)")),
             ),
             (
                 Fence::Unfenced,
@@ -1172,7 +1172,13 @@ mod tests {
                     SpotlessStep::TrimTrailingWhitespace,
                 ],
                 "class A {  \n",
-                Err((1, 10, "reached end of file while parsing")),
+                Err((
+                    Some(LineColumn {
+                        line: 1,
+                        column: 10,
+                    }),
+                    "reached end of file while parsing",
+                )),
             ),
             (
                 Fence::Unfenced,
@@ -1184,7 +1190,13 @@ mod tests {
                     },
                 ],
                 "import b.B;\n\n\nimport a.A;\nclass A {",
-                Err((3, 10, "reached end of file while parsing")),
+                Err((
+                    Some(LineColumn {
+                        line: 3,
+                        column: 10,
+                    }),
+                    "reached end of file while parsing",
+                )),
             ),
         ];
         for (fence, steps, source, expected) in cases {
@@ -1196,12 +1208,47 @@ mod tests {
                 formatted,
                 expected
                     .map(str::to_owned)
-                    .map_err(|(line, column, message)| Located {
-                        line_column: Some(LineColumn { line, column }),
+                    .map_err(|(line_column, message)| Located {
+                        line_column,
                         message: message.to_owned(),
                     }),
                 "{message}",
             );
+        }
+    }
+
+    #[test]
+    fn when_format_with_a_blank_file_in_import_order_then_returns_what_the_oracle_does() {
+        let refused = Err("String index out of range: -1 (...)");
+        let cases = [
+            (" ", refused),
+            ("  ", refused),
+            ("\t", refused),
+            (" \n ", refused),
+            ("\n\n\t", refused),
+            ("\u{3000}", refused),
+            ("\u{1c}", refused),
+            (" \u{2028}", refused),
+            ("\r ", refused),
+            (" \u{85}", refused),
+            (" \n", Ok("")),
+            ("\u{85}", Ok("")),
+            ("\r", Ok("")),
+            (" \r", Ok("")),
+        ];
+        for (source, expected) in cases {
+            let sorted = Profile::ImportOrder.pipeline()(source);
+            let ended = Profile::ImportOrderNewline.pipeline()(source);
+
+            assert_eq!(
+                sorted,
+                expected.map(str::to_owned).map_err(|message| Located {
+                    line_column: None,
+                    message: message.to_owned(),
+                }),
+                "{source:?}",
+            );
+            assert_eq!(ended, Ok("\n".to_owned()), "{source:?}");
         }
     }
 
