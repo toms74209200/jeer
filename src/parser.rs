@@ -77,6 +77,7 @@ struct Scanned {
     text: Translated,
     tokens: Vec<Token>,
     significant: Vec<usize>,
+    end_of_file: usize,
     lexemes: Vec<Lexeme>,
     closing: Vec<Option<usize>>,
     severed: RefCell<Vec<Severed>>,
@@ -257,11 +258,26 @@ impl Scanned {
                 at,
             })
             .collect();
+        let end_of_file = tokens
+            .iter()
+            .rev()
+            .take_while(|token| matches!(token.kind.class(), TokenClass::Trivia))
+            .filter_map(|token| match token.kind {
+                TokenKind::Eof => Some(token.start),
+                TokenKind::Whitespace => source[token.start..token.end]
+                    .match_indices(['\u{1a}', '\\'])
+                    .map(|(within, _)| token.start + within)
+                    .find(|&at| text.decoded(at, at + 1) == "\u{1a}"),
+                _ => None,
+            })
+            .last()
+            .unwrap_or(source.len());
         let scanned = Scanned {
             source: source.to_owned(),
             text: text.clone(),
             tokens,
             significant,
+            end_of_file,
             lexemes,
             closing,
             severed: RefCell::new(Vec::new()),
@@ -2905,6 +2921,68 @@ import a.B;"#,
                 14,
                 "underscore not allowed here",
             ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_the_end_character_then_returns_javac_s_error_at_it_or_behind_the_last_token()
+    {
+        let ended = "reached end of file while parsing";
+        let cases = [
+            ("class A { int x = \u{1a}; }", 18, ended),
+            ("class A { int x = \u{1a}", 18, ended),
+            ("class A { void f(\u{1a}) { } }", 17, ended),
+            ("@A(b = \u{1a}) class B { }", 7, ended),
+            (
+                "class A { Object o = @A b.class \u{1a}; }",
+                32,
+                "no annotations are allowed in the type of a class literal",
+            ),
+            (
+                "class A { void f(A ... this \u{1a}) { } }",
+                28,
+                "varargs notation not allowed on receiver parameter",
+            ),
+            (
+                "module m { provides a.B \u{1a} with c.D; }",
+                24,
+                "'with' expected",
+            ),
+            ("class A { \u{1a} }", 9, ended),
+            ("class A { int x = 1 \u{1a}", 19, ended),
+            ("class A { int x = \\u001a; }", 18, ended),
+            ("class A { int x = \\uuu001A y", 18, ended),
+            ("class A { int x = \\u0020\\u001a y", 24, ended),
+            ("class A { int x = \\u0009\u{1a}", 24, ended),
+            ("class A { int x = \u{1a}\u{1a} \u{1a}\n\u{1a}", 18, ended),
+            ("class A { int x = \u{1a}\nb;\n\n}\n", 18, ended),
+            ("class A { int x = \u{1a} \\u12", 18, ended),
+            ("class A { int x = \u{1a} \\u001a \\u12", 18, ended),
+            ("class A { int x = \u{1a} /* \" #", 18, ended),
+            ("class A { int x =\n\n  \u{1a}\n;", 21, ended),
+            ("class A { int x =\r\n\u{1a};", 19, ended),
+            ("class A { int x = /* c */\u{1a}; }", 25, ended),
+            ("class A { int x = /* c */ \u{1a}; }", 26, ended),
+            (
+                "class A { int x = /* \u{1a} */ // \u{1a}\n \u{1a};",
+                32,
+                ended,
+            ),
+            ("class A { int x = /* \u{1a} */ ", 26, ended),
+            ("class A { String s = \"\u{1a}\" + \u{1a};", 27, ended),
+            ("class A { int x = \n ", 20, ended),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
