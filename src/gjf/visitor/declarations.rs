@@ -12,7 +12,7 @@ use super::types::{ANNOTATION, annotated_start, base_start};
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
     OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor,
-    ZERO,
+    WithoutSlashes, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::blocks::{
@@ -562,7 +562,8 @@ impl<'a> Visitor<'a> {
                 let text = match crate::gjf::javadoc::text::markdown_comment_text(comment) {
                     Ok(text) => text,
                     Err(line) => {
-                        self.lines_without_slashes.insert(position, line.to_owned());
+                        let line = WithoutSlashes(line.to_owned());
+                        self.markdown_positions.insert(position, Err(line));
                         return Ok(());
                     }
                 };
@@ -578,12 +579,12 @@ impl<'a> Visitor<'a> {
                         }));
                     }
                 };
-                self.markdown_positions.insert(position, marked);
+                self.markdown_positions.insert(position, Ok(marked));
                 Ok(())
             }
             Some((TokKind::Comment(CommentKind::Line, _), position, _)) => {
                 self.markdown_positions
-                    .insert(position, Marked::LineComment);
+                    .insert(position, Ok(Marked::LineComment));
                 Ok(())
             }
             Some(_) | None => Ok(()),

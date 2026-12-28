@@ -298,7 +298,6 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
         not_huggable: std::collections::HashSet::new(),
         type_annotations: std::collections::HashSet::new(),
         markdown_positions: std::collections::HashMap::new(),
-        lines_without_slashes: std::collections::HashMap::new(),
         enclosing: visitor::Enclosing::Declaration,
     };
     visitor.compilation_unit(&parsed.unit.unit)?;
@@ -311,30 +310,29 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
     let documented: Vec<(usize, String)> = input
         .toks
         .iter()
-        .filter(|tok| {
-            matches!(
-                tok.comment(),
-                Some(CommentKind::Doc | CommentKind::MarkdownDoc)
-            )
-        })
-        .filter_map(|tok| {
-            let documented = match visitor.lines_without_slashes.get(&tok.position) {
-                Some(line) => Err(format!("Line does not contain ///: {line} (...)")),
-                None if tok.text.starts_with("///") => return None,
-                None => javadoc::text::classic_comment_text(tok.text).ok_or_else(|| {
+        .filter_map(|tok| match tok.comment()? {
+            CommentKind::Doc => {
+                let text = javadoc::text::classic_comment_text(tok.text).ok_or_else(|| {
                     let line = tok.text.lines().next().unwrap_or_default();
                     format!("Missing */: {line} (...)")
-                }),
-            };
-            Some(match documented {
-                Ok(text) => Ok((tok.position, text)),
-                Err(message) => Err(Unformatted::RejectedAt(Located {
-                    line_column: None,
-                    message,
-                })),
-            })
+                });
+                Some(text.map(|text| (tok.position, text)))
+            }
+            CommentKind::MarkdownDoc => match visitor.markdown_positions.get(&tok.position)? {
+                Ok(_) => None,
+                Err(visitor::WithoutSlashes(line)) => {
+                    Some(Err(format!("Line does not contain ///: {line} (...)")))
+                }
+            },
+            CommentKind::Line | CommentKind::Block => None,
         })
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<_, _>>()
+        .map_err(|message| {
+            Unformatted::RejectedAt(Located {
+                line_column: None,
+                message,
+            })
+        })?;
     let javadocs: HashMap<usize, Vec<javadoc::lexer::Token>> = documented
         .iter()
         .filter_map(|(position, text)| {
@@ -342,7 +340,11 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
                 .map(|tokens| (*position, tokens))
         })
         .collect();
-    let markdown = visitor.markdown_positions;
+    let markdown: HashMap<usize, visitor::Marked> = visitor
+        .markdown_positions
+        .into_iter()
+        .filter_map(|(position, marked)| marked.ok().map(|marked| (position, marked)))
+        .collect();
     let rewrite = |text: &str, position: usize, max_width: usize, column: usize| {
         let formatted = javadocs.get(&position).map(|tokens| {
             javadoc::writer::render(tokens, javadoc::lexer::Flavor::Classic, column, max_width)
@@ -9580,7 +9582,6 @@ mod tests {
             not_huggable: std::collections::HashSet::new(),
             type_annotations: std::collections::HashSet::new(),
             markdown_positions: HashMap::new(),
-            lines_without_slashes: HashMap::new(),
             enclosing: visitor::Enclosing::Declaration,
         };
 
@@ -9649,7 +9650,6 @@ mod tests {
                 not_huggable: std::collections::HashSet::new(),
                 type_annotations: std::collections::HashSet::new(),
                 markdown_positions: HashMap::new(),
-                lines_without_slashes: HashMap::new(),
                 enclosing: visitor::Enclosing::Declaration,
             };
 
@@ -9746,7 +9746,6 @@ mod tests {
                 not_huggable: std::collections::HashSet::new(),
                 type_annotations: std::collections::HashSet::new(),
                 markdown_positions: HashMap::new(),
-                lines_without_slashes: HashMap::new(),
                 enclosing: visitor::Enclosing::Declaration,
             };
 
