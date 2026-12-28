@@ -213,6 +213,85 @@ mod tests {
     }
 
     #[test]
+    fn when_scan_with_ignorable_characters_in_a_word_then_returns_the_kind_of_its_name() {
+        let private = TokenKind::Keyword(Keyword::Private);
+        let cases = [
+            ("private\u{1a}", private),
+            ("private\u{ad}", private),
+            ("p\u{ad}rivate", private),
+            ("pri\u{1a}vate", private),
+            ("p\u{0}r\u{8}i\u{e}v\u{1b}a\u{7f}t\u{80}e\u{9f}", private),
+            ("private\u{ad}\u{1a}\u{feff}\u{200b}", private),
+            ("\\u0070ri\\u00advate\\u001a", private),
+            ("_\u{0}", TokenKind::Keyword(Keyword::Underscore)),
+            ("tr\u{ad}ue", TokenKind::True),
+            ("false\u{ad}", TokenKind::False),
+            ("nu\u{202e}ll", TokenKind::Null),
+            ("x\u{ad}", TokenKind::Identifier),
+            ("private\u{ad}x", TokenKind::Identifier),
+            ("private\u{ad}1", TokenKind::Identifier),
+            ("priv\u{ad}te", TokenKind::Identifier),
+            ("rec\u{ad}ord", TokenKind::Identifier),
+            ("private\u{301}", TokenKind::Identifier),
+            ("private\u{ad}\u{301}", TokenKind::Identifier),
+            ("pri\u{e0001}vate", TokenKind::Identifier),
+            ("pri\\udb40\\udc01vate", TokenKind::Identifier),
+            ("é\u{ad}private", TokenKind::Identifier),
+        ];
+        for (source, kind) in cases {
+            let tokens = scan(source).map(|lexed| lexed.tokens);
+
+            assert_eq!(
+                tokens,
+                Ok(vec![Token {
+                    kind,
+                    start: 0,
+                    end: source.len()
+                }]),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_scan_with_a_token_behind_ignorable_characters_then_returns_it_from_the_end_of_the_word()
+    {
+        let int = TokenKind::Keyword(Keyword::Int);
+        let cases = [
+            ("int\u{ad};", int, 5, TokenKind::Punct(Punct::Semicolon)),
+            ("i\u{1a}nt\n", int, 4, TokenKind::Newline),
+            ("in\u{ad}t\u{1a} ", int, 6, TokenKind::Whitespace),
+            (
+                "x\u{ad}\u{feff}(",
+                TokenKind::Identifier,
+                6,
+                TokenKind::Punct(Punct::LParen),
+            ),
+            ("int\\u00ad\"s\"", int, 9, TokenKind::StringLiteral),
+        ];
+        for (source, word, end, behind) in cases {
+            let tokens = scan(source).map(|lexed| lexed.tokens);
+
+            assert_eq!(
+                tokens,
+                Ok(vec![
+                    Token {
+                        kind: word,
+                        start: 0,
+                        end
+                    },
+                    Token {
+                        kind: behind,
+                        start: end,
+                        end: source.len()
+                    },
+                ]),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_scan_with_each_keyword_or_punct_then_returns_its_kind() {
         let cases = [
             ("abstract", TokenKind::Keyword(Keyword::Abstract)),

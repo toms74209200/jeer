@@ -2888,6 +2888,39 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_ignorable_characters_in_a_keyword_then_returns_javac_s_error() {
+        let premature_end = "reached end of file while parsing";
+        let no_declaration =
+            "class, interface, annotation type, enum, record, method or field expected";
+        let cases = [
+            ("@B @interface\u{1a}", 14, premature_end),
+            ("@B @interface\u{ad}", 15, premature_end),
+            ("class A { } class\u{1a}", 18, premature_end),
+            ("class A { } @B @interface\u{1a}", 26, premature_end),
+            ("class A { } @B i\u{1a}", 15, premature_end),
+            ("int\u{1a}", 0, no_declaration),
+            ("class A { } true\u{1a}", 12, no_declaration),
+            (
+                "class A { int _\u{ad}; }",
+                14,
+                "underscore not allowed here",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_syntax_error_in_front_of_a_bad_token_javac_had_not_read_then_returns_the_syntax_error()
      {
         let cases = [

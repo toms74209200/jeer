@@ -999,6 +999,32 @@ mod tests {
     }
 
     #[test]
+    fn when_remove_with_ignorable_characters_in_a_keyword_then_returns_what_the_keyword_reads() {
+        let cases = [
+            ("@A public\u{1a}", "@A public\u{1a}"),
+            ("@A public\u{ad}", "@A public\u{ad}"),
+            ("@A pri\u{1a}vate", "@A pri\u{1a}vate"),
+            (
+                "class A { boolean b = true\u{ad}; }",
+                "class A { boolean b = true\u{ad}; }",
+            ),
+            (
+                "imp\u{ad}ort a.B;\nclass C { D d; }\n",
+                "class C { D d; }\n",
+            ),
+            (
+                "import a.B;\ncl\u{1a}ass C { priv\u{feff}ate D d; }\n",
+                "cl\u{1a}ass C { priv\u{feff}ate D d; }\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
     fn when_remove_with_a_doc_comment_naming_it_in_each_html_or_string_then_returns_it_removed_or_kept()
      {
         let cases = [
