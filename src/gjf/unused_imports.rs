@@ -4,8 +4,10 @@ mod references;
 mod unicode_identifier_table;
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::cell::LazyCell;
+use std::collections::{HashMap, HashSet};
 
+use super::escapes;
 use super::visitor::declarations::{
     member_start, module_start, type_declaration_start, unit_start, unmodified_start,
 };
@@ -24,7 +26,13 @@ use references::references;
 
 enum Imported<'a> {
     OnDemand,
-    Single(&'a str),
+    Single(Cow<'a, str>),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Name<'a> {
+    Written { text: &'a str, start: usize },
+    Decoded(String),
 }
 
 enum Comment {
@@ -75,8 +83,8 @@ impl<'a> Used<'a> {
     fn documented(
         &self,
         comment: Option<Comment>,
-        found: Vec<Result<Cow<'a, str>, Thrown>>,
-    ) -> Vec<Result<Cow<'a, str>, Thrown>> {
+        found: Vec<Result<Name<'a>, Thrown>>,
+    ) -> Vec<Result<Name<'a>, Thrown>> {
         let names = match comment {
             None => Ok(Vec::new()),
             Some(Comment::Javadoc(content)) => {
@@ -97,7 +105,7 @@ impl<'a> Used<'a> {
         };
         let mut found = found;
         match names {
-            Ok(names) => found.extend(names.into_iter().map(Cow::Owned).map(Ok)),
+            Ok(names) => found.extend(names.into_iter().map(Name::Decoded).map(Ok)),
             Err(thrown) => found.push(Err(thrown)),
         }
         found
@@ -105,19 +113,20 @@ impl<'a> Used<'a> {
 }
 
 impl<'a> Reader for Used<'a> {
-    type Found = Result<Cow<'a, str>, Thrown>;
+    type Found = Result<Name<'a>, Thrown>;
 
     fn read(
         &self,
         construct: Construct,
-        found: Vec<Result<Cow<'a, str>, Thrown>>,
-    ) -> Vec<Result<Cow<'a, str>, Thrown>> {
+        found: Vec<Result<Name<'a>, Thrown>>,
+    ) -> Vec<Result<Name<'a>, Thrown>> {
         match construct {
             Construct::Name(name) => {
                 let mut found = found;
-                found.push(Ok(Cow::Borrowed(
-                    &self.text[name.token.start..name.token.end],
-                )));
+                found.push(Ok(Name::Written {
+                    text: &self.text[name.token.start..name.token.end],
+                    start: name.token.start,
+                }));
                 found
             }
             Construct::CompilationUnit(unit) => {
@@ -168,8 +177,8 @@ impl<'a> Reader for Used<'a> {
     fn take(
         &self,
         taken: Taken,
-        found: Vec<Result<Cow<'a, str>, Thrown>>,
-    ) -> Vec<Result<Cow<'a, str>, Thrown>> {
+        found: Vec<Result<Name<'a>, Thrown>>,
+    ) -> Vec<Result<Name<'a>, Thrown>> {
         taken.walk(self, found)
     }
 }
@@ -180,18 +189,22 @@ pub fn remove(text: &str) -> Result<String, Rejection> {
 }
 
 pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejection> {
-    let used: HashSet<Cow<str>> = unit
-        .unit
-        .walk(
-            &Used {
-                text,
-                decoded: &unit.text,
-                tokens,
-            },
-            Vec::new(),
-        )
-        .into_iter()
-        .collect::<Result<HashSet<Cow<str>>, Thrown>>()
+    let names = unit.unit.walk(
+        &Used {
+            text,
+            decoded: &unit.text,
+            tokens,
+        },
+        Vec::new(),
+    );
+    let used = names
+        .iter()
+        .map(|found| match found {
+            Ok(name @ Name::Written { text, .. }) => Ok((*text, name)),
+            Ok(name @ Name::Decoded(text)) => Ok((text.as_str(), name)),
+            Err(thrown) => Err(thrown),
+        })
+        .collect::<Result<HashMap<&str, &Name>, &Thrown>>()
         .map_err(|thrown| Rejection {
             position: Position::Placed(None),
             message: match thrown {
@@ -207,20 +220,30 @@ pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejecti
                 }
             },
         })?;
-    let spelled = |lexeme: &Lexeme| &text[lexeme.token.start..lexeme.token.end];
-    let dotted = |parts: Vec<&Lexeme>| {
-        parts
-            .into_iter()
-            .map(spelled)
-            .collect::<Vec<&str>>()
-            .join(".")
-    };
-    let package = unit.unit.package.as_ref().map(|package| {
-        dotted(
-            std::iter::once(&package.body.name.first)
-                .chain(package.body.name.rest.iter().map(|(_, part)| part))
-                .collect(),
+    let held = |lexeme: &Lexeme| {
+        escapes::name(
+            &text[lexeme.token.start..lexeme.token.end],
+            lexeme.token.start,
+            &unit.text,
         )
+    };
+    let rewritten = LazyCell::new(|| -> HashSet<String> {
+        used.values()
+            .map(|name| match name {
+                Name::Written { text, start } => escapes::name(text, *start, &unit.text),
+                Name::Decoded(text) => escapes::visible(text),
+            })
+            .filter_map(|name| match name {
+                Cow::Owned(name) => Some(name),
+                Cow::Borrowed(_) => None,
+            })
+            .collect()
+    });
+    let package = unit.unit.package.as_ref().map(|package| {
+        std::iter::once(&package.body.name.first)
+            .chain(package.body.name.rest.iter().map(|(_, part)| part))
+            .map(held)
+            .collect::<Vec<Cow<str>>>()
     });
     let removals = unit.unit.items.iter().filter_map(|item| match item {
         Item::Import { keyword, body } => match body.as_ref() {
@@ -241,16 +264,26 @@ pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejecti
                             });
                         match star {
                             Some(_) => ([qualifier, vec![last]].concat(), Imported::OnDemand),
-                            None => (qualifier, Imported::Single(spelled(last))),
+                            None => (qualifier, Imported::Single(held(last))),
                         }
                     }
                 };
-                let qualifier = dotted(qualifier);
-                let unused = match (qualifier.as_str(), imported) {
-                    ("java.lang", _) => true,
-                    (qualifier, _) if package.as_deref() == Some(qualifier) => true,
-                    (_, Imported::OnDemand) => false,
-                    (_, Imported::Single(simple)) => !used.contains(simple),
+                let unused = match imported {
+                    _ if qualifier.iter().copied().map(held).eq(["java", "lang"]) => true,
+                    _ if package.as_ref().is_some_and(|package| {
+                        qualifier
+                            .iter()
+                            .copied()
+                            .map(held)
+                            .eq(package.iter().map(|part| &**part))
+                    }) =>
+                    {
+                        true
+                    }
+                    Imported::OnDemand => false,
+                    Imported::Single(simple) => {
+                        !used.contains_key(&*simple) && !rewritten.contains(&*simple)
+                    }
                 };
                 let stop = semicolon.token.end;
                 let stop = text[stop..]
@@ -274,9 +307,8 @@ pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejecti
 
 #[cfg(test)]
 mod tests {
-    use super::{Used, Walk, remove};
+    use super::{Name, Used, Walk, remove};
     use crate::pipeline::{Position, Rejection};
-    use std::borrow::Cow;
     use std::collections::BTreeSet;
 
     #[test]
@@ -342,7 +374,13 @@ mod tests {
                     Vec::new(),
                 )
                 .into_iter()
-                .collect::<Result<Vec<Cow<str>>, _>>()
+                .map(|name| {
+                    name.map(|name| match name {
+                        Name::Written { text, .. } => text.to_owned(),
+                        Name::Decoded(text) => text,
+                    })
+                })
+                .collect::<Result<Vec<String>, _>>()
                 .map(|mut names| {
                     names.sort();
                     names
@@ -350,7 +388,7 @@ mod tests {
 
             assert_eq!(
                 names,
-                Ok(expected.iter().map(|&name| Cow::Borrowed(name)).collect()),
+                Ok(expected.iter().map(|&name| name.to_owned()).collect()),
                 "{source}"
             );
         }
@@ -499,11 +537,17 @@ mod tests {
                     Vec::new(),
                 )
                 .into_iter()
-                .collect::<Result<BTreeSet<Cow<str>>, _>>();
+                .map(|name| {
+                    name.map(|name| match name {
+                        Name::Written { text, .. } => text.to_owned(),
+                        Name::Decoded(text) => text,
+                    })
+                })
+                .collect::<Result<BTreeSet<String>, _>>();
 
             assert_eq!(
                 names,
-                Ok(expected.iter().map(|&name| Cow::Borrowed(name)).collect()),
+                Ok(expected.iter().map(|&name| name.to_owned()).collect()),
                 "{source}"
             );
         }
@@ -1072,6 +1116,130 @@ mod tests {
                 Some(format!("import p.{used};\nclass A {{ {used} f; }}\n")),
                 "{source:?}"
             );
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_name_the_file_uses_as_javac_holds_it_then_returns_the_source_as_it_is() {
+        let cases = [
+            "import a.B\u{ad}; class A { B b; }",
+            "import a.B; class A { B\u{ad} b; }",
+            "import a.B\u{ad}; class A { B\u{ad} b; }",
+            "import a.B; class A { /** {@link B\u{ad}} */ int x; }",
+            "import a.B; class A { \\u0042 m; }",
+            "import a.B; class A { @\\u0042 int m; }",
+            "import a.B; class A { int m = \\u0042.x; }",
+            "import a.Bc; class A { \\u0042c m; }",
+            "import a.\\u0042; class A { B m; }",
+            "import a.\\u0042; class A { /** {@link B} */ int x; }",
+            "import static a.A.B; class A { int x = \\u0042; }",
+            "import a.\\u0042; class A { \\u0042 m; }",
+            "import a.B; class A { /** {@link \\u0042} */ int x; }",
+            "import a.B; /// [B\u{ad}]\nclass A { }",
+            "import a.B; /// {@link B\u{ad}#x}\nclass A { }",
+            "import a.B; class A { /** @see B\u{ad} */ int x; }",
+            "import a.B; class A { /** @throws B\u{ad} x */ void f() { } }",
+            "import a.B; class A { /** {@value B\u{ad}#x} */ int x; }",
+            "import a.B; class A { /** {@link C#f(B\u{ad}, B\u{ad} c)} */ int x; }",
+            "import a.B; class A { /** {@link m/B\u{ad}} */ int x; }",
+            "import a.B; class A { /** {@link B\u{ad}\u{ad}<C>} */ int x; }",
+            "import a.B; class A { /** {@link B\\u00ad} */ int x; }",
+            "import a.B; class A { /** {@link B\u{1a}} */ int x; }",
+            "import a.B; class A { /** {@link \\u005cu0042} */ int x; }",
+            "import a.B; class A { /** {@link B\\u005cu00ad} */ int x; }",
+            "import a.B\u{e0001}; class A { B\u{e0001} b; }",
+            "import a.B; module m { uses B\u{ad}; }",
+            "import a.B; module m { provides a.C with \\u0042; }",
+            "import module B\u{ad}; class A { }",
+            "@B\u{ad} package p; import a.B;",
+            "import a.B; @\\u0042 module B\u{ad} { }",
+        ];
+        for source in cases {
+            let kept = remove(source);
+
+            assert_eq!(kept.as_deref(), Ok(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_name_that_is_unused_as_javac_holds_it_then_returns_the_source_without_its_import()
+     {
+        let cases = [
+            ("import a.B\u{ad}; class A { }", "class A { }"),
+            ("import a.\\u0042; class A { }", "class A { }"),
+            (
+                "import java.la\u{ad}ng.B; class A { B b; }",
+                "class A { B b; }",
+            ),
+            ("import java\u{ad}.lang.*; class A { }", "class A { }"),
+            (
+                "import java.l\\u0061ng.B; class A { B b; }",
+                "class A { B b; }",
+            ),
+            (
+                "package p\u{ad}.q; import p.q.B; class A { B b; }",
+                "package p\u{ad}.q; class A { B b; }",
+            ),
+            (
+                "package p.q; import p.\\u0071.B; class A { B b; }",
+                "package p.q; class A { B b; }",
+            ),
+            (
+                "package p.q; import p\u{ad}.q.*; class A { B b; }",
+                "package p.q; class A { B b; }",
+            ),
+            (
+                "import java.lang\\u002eB; class A { B b; }",
+                "class A { B b; }",
+            ),
+            (
+                "import a.B\u{ad}; class A { /** {@link B\\\\u00ad} */ int x; }",
+                "class A { /** {@link B\\\\u00ad} */ int x; }",
+            ),
+            (
+                "import a.B; class A { /** {@link \\\\u0042} */ int x; }",
+                "class A { /** {@link \\\\u0042} */ int x; }",
+            ),
+            (
+                "import a.B; class A { /** {@link \u{ad}B} */ int x; }",
+                "class A { /** {@link \u{ad}B} */ int x; }",
+            ),
+            (
+                "import a.B; class A { /** {@li\u{ad}nk B} */ int x; }",
+                "class A { /** {@li\u{ad}nk B} */ int x; }",
+            ),
+            (
+                "import a.B; class A { String s = \"\\u0042\"; /* B\u{ad} */ C.B\u{ad} b; }",
+                "class A { String s = \"\\u0042\"; /* B\u{ad} */ C.B\u{ad} b; }",
+            ),
+            (
+                "import a.B; class A { BC\u{ad} b; }",
+                "class A { BC\u{ad} b; }",
+            ),
+            (
+                "import a.B; class A { B\u{e0001} b; }",
+                "class A { B\u{e0001} b; }",
+            ),
+            ("import a.B\u{e0001}; class A { B b; }", "class A { B b; }"),
+            ("import a.B\u{301}; class A { B b; }", "class A { B b; }"),
+            (
+                "import a.B\u{ad}\\u003b   \nimport a.C\u{ad}; class A { C c; }",
+                "import a.C\u{ad}; class A { C c; }",
+            ),
+            (
+                "import a.\\u0042;\n\nimport static a.C.\\u0042x;\nclass A { Bx c; }",
+                "\nimport static a.C.\\u0042x;\nclass A { Bx c; }",
+            ),
+            (
+                "import a.B; class A { int B\u{ad}; }",
+                "class A { int B\u{ad}; }",
+            ),
+            ("import a.B; class B\u{ad} { }", "class B\u{ad} { }"),
+        ];
+        for (source, expected) in cases {
+            let kept = remove(source);
+
+            assert_eq!(kept.as_deref(), Ok(expected), "{source:?}");
         }
     }
 }

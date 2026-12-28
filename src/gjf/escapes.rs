@@ -16,11 +16,17 @@ pub fn name<'s>(text: &'s str, position: usize, translated: &Translated) -> Cow<
         .all(|byte| matches!(byte, b'_'..=b'z' | b'$'..=b'Z'))
     {
         true => Cow::Borrowed(text),
-        false => Cow::Owned(
-            translated
-                .decoded(position, position + text.len())
-                .replace(|c| identifier::class(c) == CharClass::Ignorable, ""),
-        ),
+        false => {
+            Cow::Owned(visible(&translated.decoded(position, position + text.len())).into_owned())
+        }
+    }
+}
+
+pub fn visible(decoded: &str) -> Cow<'_, str> {
+    let ignorable = |c: char| identifier::class(c) == CharClass::Ignorable;
+    match decoded.chars().any(ignorable) {
+        true => Cow::Owned(decoded.replace(ignorable, "")),
+        false => Cow::Borrowed(decoded),
     }
 }
 
@@ -94,6 +100,27 @@ mod tests {
                     .map(|name| (&**name, matches!(name, Cow::Borrowed(_)))),
                 Ok((&*expected, matches!(expected, Cow::Borrowed(_)))),
                 "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_visible_with_a_decoded_name_then_returns_it_borrowed_unless_it_has_ignorable_characters()
+     {
+        let cases = [
+            ("Bc", Cow::Borrowed("Bc")),
+            ("\u{540d}\u{301}9", Cow::Borrowed("\u{540d}\u{301}9")),
+            ("B\u{e0001}", Cow::Borrowed("B\u{e0001}")),
+            ("B\u{ad}", Cow::Owned("B".to_owned())),
+            ("B\u{1a}c\u{feff}\0", Cow::Owned("Bc".to_owned())),
+        ];
+        for (decoded, expected) in cases {
+            let visible = visible(decoded);
+
+            assert_eq!(
+                (&*visible, matches!(visible, Cow::Borrowed(_))),
+                (&*expected, matches!(expected, Cow::Borrowed(_))),
+                "{decoded:?}"
             );
         }
     }
