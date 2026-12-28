@@ -1182,7 +1182,7 @@ mod tests {
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
-    type Flagged<'c> = (&'c str, Result<&'c str, (Option<usize>, &'c str)>);
+    type PlacedCase<'c> = (&'c str, Result<&'c str, (Option<usize>, &'c str)>);
 
     #[test]
     fn when_parse_with_a_type_declaration_then_returns_its_tree_or_javac_s_error() {
@@ -1665,7 +1665,7 @@ mod tests {
     #[test]
     fn when_parse_with_each_flag_of_a_record_component_then_returns_its_tree_or_javac_s_error_and_place()
      {
-        let cases: Vec<Flagged> = vec![
+        let cases: Vec<PlacedCase> = vec![
             (
                 "record R(/** @deprecated */ int a) { }",
                 Err((None, "record components cannot have modifiers")),
