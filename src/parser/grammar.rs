@@ -1,6 +1,7 @@
 use super::literals::Overflow;
 use super::spelling::Spelling;
 use super::{Asked, Diagnostic, ParseError, Scan};
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -407,7 +408,7 @@ impl Scan<'_> {
             (_, Message::WrongReceiver) => "wrong receiver parameter name".to_owned(),
             (_, Message::InvalidCompactConstructor(record)) => format!(
                 "invalid compact constructor in record {} (...)",
-                &self.scanned.source[record.token.start..record.token.end]
+                Cow::from(Spelling(record.token, self.scanned))
             ),
             (_, Message::IntegerTooLarge) => "integer number too large".to_owned(),
             (_, Message::IllegalBinaryDigit) => {

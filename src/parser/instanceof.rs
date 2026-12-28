@@ -534,6 +534,7 @@ impl Grammar for TypeTestTarget {
 #[cfg(test)]
 mod tests {
     use super::{Grammar, Input, Tail, Target, TestedType, TypeTestTarget};
+    use crate::lexer::token::TokenKind;
     use crate::parser::literals::Overflow;
     use crate::parser::operators::Expression;
     use crate::parser::pretty;
@@ -1752,19 +1753,33 @@ mod tests {
                 "Unexpected type tree: B<T>[]::m.n((final int x, String... y)->x) (...)",
             ),
         ];
-        for (source, message) in cases {
-            let (scanned, _) = Scanned::new(source).expect(source);
-            let mut parser = Parser::from(&scanned);
+        for (plain, message) in cases {
+            let (words, _) = Scanned::new(plain).expect(plain);
+            let dropped = words
+                .tokens
+                .iter()
+                .flat_map(|token| {
+                    let behind = match token.kind {
+                        TokenKind::Identifier | TokenKind::Keyword(_) => "\u{ad}",
+                        _ => "",
+                    };
+                    [&plain[token.start..token.end], behind]
+                })
+                .collect::<String>();
+            for source in [plain, &dropped] {
+                let (scanned, _) = Scanned::new(source).expect(source);
+                let mut parser = Parser::from(&scanned);
 
-            let result = parser
-                .read(Expression)
-                .map(|read| parser.weave(Tree::from(read)).to_string());
+                let result = parser
+                    .read(Expression)
+                    .map(|read| parser.weave(Tree::from(read)).to_string());
 
-            assert_eq!(
-                result,
-                Err(ParseError::Unplaced(message.to_owned())),
-                "{source}"
-            );
+                assert_eq!(
+                    result,
+                    Err(ParseError::Unplaced(message.to_owned())),
+                    "{source}"
+                );
+            }
         }
     }
 }

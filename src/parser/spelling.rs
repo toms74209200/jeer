@@ -46,7 +46,7 @@ fn names(start: usize, end: usize, text: &Translated, held: &str) -> bool {
     name == held
 }
 
-fn name(start: usize, end: usize, text: &Translated) -> String {
+pub(super) fn name(start: usize, end: usize, text: &Translated) -> String {
     let mut name = text.decoded(start, end);
     name.retain(|c| identifier::class(c) != CharClass::Ignorable);
     name

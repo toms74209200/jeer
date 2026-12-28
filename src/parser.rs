@@ -3080,6 +3080,16 @@ import a.B;"#,
                 27,
                 "illegal start of type",
             ),
+            (
+                "record R\u{ad}(int x) { \\u0052 throws E { } }",
+                27,
+                "invalid compact constructor in record R (...)",
+            ),
+            (
+                "record R(int x) { R\u{ad} throws E { } }",
+                22,
+                "invalid compact constructor in record R (...)",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
