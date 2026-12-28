@@ -11,10 +11,10 @@ pub fn rewrite<'a>(text: &'a str, max_width: usize, column: usize) -> String {
                 .map(|line| line.trim_matches(char::is_whitespace))
             {
                 let slashes = line.chars().take_while(|&c| c == '/').count();
-                let missing_space = line[slashes..]
-                    .chars()
-                    .next()
-                    .is_some_and(|c| !matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r'));
+                let missing_space = slashes > 1
+                    && line[slashes..].chars().next().is_some_and(|c| {
+                        !matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r')
+                    });
                 let rest = &line[slashes..];
                 let exempt = rest.starts_with("noinspection")
                     || rest
@@ -138,6 +138,7 @@ mod tests {
             ("x", 100, 4, "x"),
             ("//no space", 100, 0, "// no space"),
             ("///triple", 100, 0, "/// triple"),
+            ("/// a\n/\\u002f/b", 100, 0, "/// a\n/\\u002f/b"),
             ("//noinspection Foo", 100, 0, "//noinspection Foo"),
             ("//$NON-NLS-1$", 100, 0, "//$NON-NLS-1$"),
             ("// MOE: a b c d e f", 10, 0, "// MOE: a b c d e f"),

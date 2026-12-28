@@ -35,15 +35,17 @@ impl<'a> Reader for Context<'a> {
             &from[..from.partition_point(|&at| at < range.end)]
         };
         let requested: Vec<Request> = match construct {
-            Construct::CompilationUnit(unit) => match unit_start(unit) {
-                Some(_) => Vec::new(),
-                None => self
-                    .semicolons
-                    .iter()
-                    .copied()
+            Construct::CompilationUnit(unit) => {
+                let undeclared = match unit_start(unit) {
+                    Some(_) => &[],
+                    None => self.semicolons,
+                };
+                [undeclared, self.unread_semicolons]
+                    .concat()
+                    .into_iter()
                     .map(Request::Semicolon)
-                    .collect(),
-            },
+                    .collect()
+            }
             Construct::Module(_)
             | Construct::Name(_)
             | Construct::TopLevelMember { .. }

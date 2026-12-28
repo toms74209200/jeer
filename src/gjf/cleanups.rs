@@ -21,6 +21,7 @@ enum Request {
 struct Context<'a> {
     semicolons: &'a [usize],
     comments: &'a [usize],
+    unread_semicolons: &'a [usize],
 }
 
 fn merge(deletions: BTreeMap<usize, usize>, (low, high): (usize, usize)) -> BTreeMap<usize, usize> {
@@ -87,9 +88,26 @@ pub fn ast_cleanups(source: &str, unit: &Unit, tokens: &[Token]) -> String {
         TokenKind::BlockComment,
         TokenKind::JavadocComment,
     ]);
+    let unread_semicolons: Vec<usize> = tokens
+        .iter()
+        .rev()
+        .map_while(|token| match token.kind {
+            TokenKind::Whitespace | TokenKind::Newline | TokenKind::Eof => Some(token.start),
+            _ => None,
+        })
+        .last()
+        .filter(|&start| !source[start..].starts_with(char::is_whitespace))
+        .into_iter()
+        .flat_map(|start| {
+            source[start..]
+                .match_indices(';')
+                .map(move |(at, _)| start + at)
+        })
+        .collect();
     let context = Context {
         semicolons: &semicolons,
         comments: &comments,
+        unread_semicolons: &unread_semicolons,
     };
     let line_ends = LazyCell::new(|| -> Vec<usize> {
         source
@@ -327,6 +345,13 @@ mod tests {
                 "class A { void f() { for (;;) ; } }\n",
             ),
             (";\nclass A {}\n", "class A {}\n"),
+            ("class A {}\u{1a};\n ; a;b", "class A {}\u{1a}\na b"),
+            ("class A {}\\u001a;", "class A {}\\u001a"),
+            ("class A {};\\u000a\u{1a};", "class A {}\\u000a\u{1a}"),
+            ("package p;\u{1a};", "package p;\u{1a}"),
+            ("; \u{1a};", "\u{1a};"),
+            ("class A {}\n\u{1a};\n;", "class A {}\n\u{1a};\n;"),
+            ("class A {}\n\\u000a\u{1a};", "class A {}\n\\u000a\u{1a};"),
             (" ; ;\nclass A {}\n", "class A {}\n"),
             (
                 "class A {\n  ; ;;\n  int x;\n}\n",

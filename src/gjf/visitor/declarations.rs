@@ -559,7 +559,13 @@ impl<'a> Visitor<'a> {
             });
         match javadoc.map(|tok| (tok.kind, tok.position, tok.text)) {
             Some((TokKind::Comment(CommentKind::MarkdownDoc, _), position, comment)) => {
-                let text = crate::gjf::javadoc::text::markdown_comment_text(comment);
+                let text = match crate::gjf::javadoc::text::markdown_comment_text(comment) {
+                    Ok(text) => text,
+                    Err(line) => {
+                        self.lines_without_slashes.insert(position, line.to_owned());
+                        return Ok(());
+                    }
+                };
                 let marked = match crate::gjf::javadoc::markdown::parse(&text)
                     .ok_or(Unformatted::Deferred)?
                 {

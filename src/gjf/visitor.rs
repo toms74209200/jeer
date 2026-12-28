@@ -79,6 +79,7 @@ pub struct Visitor<'a> {
     pub not_huggable: std::collections::HashSet<usize>,
     pub type_annotations: std::collections::HashSet<String>,
     pub markdown_positions: std::collections::HashMap<usize, Marked>,
+    pub lines_without_slashes: std::collections::HashMap<usize, String>,
     pub enclosing: Enclosing,
 }
 

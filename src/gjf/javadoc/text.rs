@@ -1,5 +1,8 @@
-pub fn classic_comment_text(input: &str) -> String {
-    let stripped = input[3..input.len() - 2].trim_end_matches('*');
+pub fn classic_comment_text(input: &str) -> Option<String> {
+    let stripped = input
+        .strip_prefix("/**")?
+        .strip_suffix("*/")?
+        .trim_end_matches('*');
     let lines: Vec<&str> = stripped.lines().collect();
     let (first, continuations) = lines.split_first().unwrap_or((&"", &[]));
     let star = |line: &str| {
@@ -26,15 +29,18 @@ pub fn classic_comment_text(input: &str) -> String {
             None => line.get(strip..).unwrap_or(""),
         }))
         .collect();
-    strip_common_leading_whitespace(&processed)
+    Some(strip_common_leading_whitespace(&processed))
 }
 
-pub fn markdown_comment_text(input: &str) -> String {
+pub fn markdown_comment_text(input: &str) -> Result<String, &str> {
     let lines: Vec<&str> = input
         .lines()
-        .map(|line| line.find("///").map_or("", |start| &line[start + 3..]))
-        .collect();
-    strip_common_leading_whitespace(&lines)
+        .map(|line| match line.find("///") {
+            Some(start) => Ok(&line[start + 3..]),
+            None => Err(line),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(strip_common_leading_whitespace(&lines))
 }
 
 fn strip_common_leading_whitespace(lines: &[&str]) -> String {
@@ -66,29 +72,40 @@ mod tests {
             ("/**\n * a\n  b\n */", "\na\nb\n"),
             ("/** text ***/", "text "),
             ("/** */", " "),
+            ("/***/", ""),
         ];
         for (input, expected) in cases {
             let text = classic_comment_text(input);
 
-            assert_eq!(text, expected, "{input:?}");
+            assert_eq!(text.as_deref(), Some(expected), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_classic_comment_text_with_a_comment_that_is_not_closed_then_returns_none() {
+        for input in ["/**/", "/**/x", "/** a", "/** a */ ", "/** \u{1f600}"] {
+            let text = classic_comment_text(input);
+
+            assert_eq!(text, None, "{input:?}");
         }
     }
 
     #[test]
     fn when_markdown_comment_text_with_each_shape_then_returns_gjf_comment_text() {
         let cases = [
-            ("/// One line.", "One line."),
+            ("/// One line.", Ok("One line.")),
             (
                 "/// First.\n  ///\n  ///   indented",
-                "First.\n\n  indented",
+                Ok("First.\n\n  indented"),
             ),
-            ("///a\n    ///  b", "a\n  b"),
-            ("///   a\n///   b", "a\nb"),
+            ("///a\n    ///  b", Ok("a\n  b")),
+            ("///   a\n///   b", Ok("a\nb")),
+            ("/// a\n  /\\u002f/ b\n// c", Err(&"  /\\u002f/ b")),
         ];
         for (input, expected) in cases {
             let text = markdown_comment_text(input);
 
-            assert_eq!(text, expected, "{input:?}");
+            assert_eq!(text.as_deref(), expected, "{input:?}");
         }
     }
 }

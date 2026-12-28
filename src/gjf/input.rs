@@ -1,5 +1,6 @@
 use super::width::{Extent, extent};
 use crate::lexer::token::{Keyword, Token as LexToken, TokenKind};
+use crate::lexer::unicode_escapes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tok<'s> {
@@ -14,7 +15,7 @@ pub enum TokKind {
     Token(usize, Option<Keyword>),
     Space,
     Newline,
-    Comment(CommentKind, usize),
+    Comment(CommentKind, Option<usize>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +45,8 @@ pub enum CommentKind {
 impl Tok<'_> {
     pub fn index(&self) -> Option<usize> {
         match self.kind {
-            TokKind::Token(index, _) | TokKind::Comment(_, index) => Some(index),
+            TokKind::Token(index, _) => Some(index),
+            TokKind::Comment(_, index) => index,
             TokKind::Space | TokKind::Newline => None,
         }
     }
@@ -110,17 +112,74 @@ enum Piece {
     Space,
     Newline,
     Comment(CommentKind),
+    Unread(CommentKind),
 }
 
 #[derive(Clone, Copy)]
 enum Pieces {
     Whole(Piece),
+    Lines,
     Characters,
+}
+
+fn comment_kind(text: &str) -> Option<CommentKind> {
+    let doc = |slashes: &str, not_doc: &str| {
+        text.starts_with(slashes)
+            && !text.starts_with(not_doc)
+            && text.encode_utf16().nth(4).is_some()
+    };
+    match (text.starts_with("//"), text.starts_with("/*")) {
+        (true, _) if doc("///", "////") => Some(CommentKind::MarkdownDoc),
+        (true, _) => Some(CommentKind::Line),
+        (_, true) if doc("/**", "/***") => Some(CommentKind::Doc),
+        (_, true) => Some(CommentKind::Block),
+        (false, false) => None,
+    }
+}
+
+fn line_pieces(text: &str) -> impl Iterator<Item = (usize, Piece)> {
+    let line = |start: usize| {
+        let rest = &text[start..];
+        let (length, piece) = match rest.find(['\n', '\r']) {
+            Some(0) if rest.starts_with("\r\n") => (2, Piece::Newline),
+            Some(0) => (1, Piece::Newline),
+            end => {
+                let length = end.unwrap_or(rest.len());
+                let piece = comment_kind(&rest[..length]).map_or(Piece::Space, Piece::Unread);
+                (length, piece)
+            }
+        };
+        (length > 0).then_some((start + length, piece))
+    };
+    std::iter::successors(line(0), move |&(end, _)| line(end))
+}
+
+fn joined_gaps(tokens: Vec<LexToken>) -> Vec<LexToken> {
+    let mut joined = tokens;
+    joined.dedup_by(|token, gap| match (gap.kind, token.kind) {
+        (
+            TokenKind::Whitespace | TokenKind::Newline | TokenKind::Eof,
+            TokenKind::Whitespace | TokenKind::Newline,
+        ) => {
+            gap.end = token.end;
+            true
+        }
+        (_, _) => false,
+    });
+    joined
 }
 
 fn markdown_lines(text: &str, tokens: &[LexToken]) -> Vec<LexToken> {
     let markdown = |token: &LexToken| {
-        token.kind == TokenKind::LineComment && text[token.start..token.end].starts_with("///")
+        token.kind == TokenKind::LineComment && {
+            let comment = &text[token.start..token.end];
+            match comment.bytes().take(3).any(|byte| byte == b'\\') {
+                false => comment.starts_with("///"),
+                true => unicode_escapes::translate(comment).is_ok_and(|translated| {
+                    translated.decoded(0, comment.len()).starts_with("///")
+                }),
+            }
+        }
     };
     let mut merged: Vec<LexToken> = Vec::new();
     for token in tokens {
@@ -152,35 +211,24 @@ fn markdown_lines(text: &str, tokens: &[LexToken]) -> Vec<LexToken> {
 }
 
 pub fn toks<'s>(text: &'s str, tokens: &[LexToken]) -> (Vec<Tok<'s>>, Tok<'s>, usize) {
-    let tokens = &markdown_lines(text, tokens);
+    let tokens = joined_gaps(markdown_lines(text, tokens));
     let mut toks: Vec<Tok> = Vec::with_capacity(tokens.len());
     let mut numbered = 0;
     let mut column = 0;
-    for token in tokens {
+    for token in &tokens {
         let original = &text[token.start..token.end];
         let escaped = original.starts_with('\\');
         let pieces = match (escaped, token.kind) {
             (_, TokenKind::StringLiteral | TokenKind::TextBlock) => Pieces::Whole(Piece::Token),
-            (true, _) | (false, TokenKind::Punct(_)) => Pieces::Characters,
-            (false, TokenKind::Whitespace) => Pieces::Whole(Piece::Space),
-            (false, TokenKind::Newline) => Pieces::Whole(Piece::Newline),
+            (true, _) | (false, TokenKind::Punct(_) | TokenKind::Eof) => Pieces::Characters,
+            (false, TokenKind::Whitespace | TokenKind::Newline) => Pieces::Lines,
             (
                 false,
                 TokenKind::LineComment | TokenKind::BlockComment | TokenKind::JavadocComment,
-            ) => {
-                let doc = original.len() > 4;
-                let kind = match (
-                    &original[..2],
-                    doc && original.starts_with("///") && !original.starts_with("////"),
-                    doc && original.starts_with("/**") && !original.starts_with("/***"),
-                ) {
-                    ("//", true, _) => CommentKind::MarkdownDoc,
-                    ("//", false, _) => CommentKind::Line,
-                    (_, _, true) => CommentKind::Doc,
-                    (_, _, false) => CommentKind::Block,
-                };
-                Pieces::Whole(Piece::Comment(kind))
-            }
+            ) => match comment_kind(original) {
+                Some(kind) => Pieces::Whole(Piece::Comment(kind)),
+                None => Pieces::Characters,
+            },
             (false, TokenKind::CharLiteral) => Pieces::Whole(Piece::Token),
             (
                 false,
@@ -190,8 +238,7 @@ pub fn toks<'s>(text: &'s str, tokens: &[LexToken]) -> (Vec<Tok<'s>>, Tok<'s>, u
                 | TokenKind::False
                 | TokenKind::Null
                 | TokenKind::IntegerLiteral
-                | TokenKind::FloatingLiteral
-                | TokenKind::Eof,
+                | TokenKind::FloatingLiteral,
             ) => match original.chars().next() {
                 Some(first) if u32::from(first) <= 0xFFFF => Pieces::Whole(Piece::Token),
                 Some(_) | None => Pieces::Characters,
@@ -201,10 +248,12 @@ pub fn toks<'s>(text: &'s str, tokens: &[LexToken]) -> (Vec<Tok<'s>>, Tok<'s>, u
             (Pieces::Whole(_), TokenKind::Keyword(keyword)) => Some(keyword),
             (_, _) => None,
         };
+        let width = extent(original);
         let mut push = |piece_text: &'s str, position: usize, piece: Piece| {
             let kind = match piece {
                 Piece::Token => TokKind::Token(numbered, keyword),
-                Piece::Comment(comment) => TokKind::Comment(comment, numbered),
+                Piece::Comment(comment) => TokKind::Comment(comment, Some(numbered)),
+                Piece::Unread(comment) => TokKind::Comment(comment, None),
                 Piece::Space => TokKind::Space,
                 Piece::Newline => TokKind::Newline,
             };
@@ -217,13 +266,19 @@ pub fn toks<'s>(text: &'s str, tokens: &[LexToken]) -> (Vec<Tok<'s>>, Tok<'s>, u
                 column,
                 kind,
             });
-            column = match extent(original) {
+            column = match width {
                 Extent::Lines { last, .. } => last,
                 Extent::Line(width) => column + width,
             };
         };
         match pieces {
             Pieces::Whole(piece) => push(original, token.start, piece),
+            Pieces::Lines => {
+                line_pieces(original).fold(0, |start, (end, piece)| {
+                    push(&original[start..end], token.start + start, piece);
+                    end
+                });
+            }
             Pieces::Characters => {
                 for (offset, c) in original.char_indices() {
                     let unit = match c.len_utf16() {
@@ -500,6 +555,144 @@ mod tests {
                 })
                 .collect();
             assert_eq!(actual, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_toks_with_text_between_tokens_then_returns_its_lines_or_its_characters_as_java_input_does()
+     {
+        let token = |index| TokKind::Token(index, None);
+        let unread = |kind| TokKind::Comment(kind, None);
+        let space = TokKind::Space;
+        let newline = TokKind::Newline;
+        let cases = [
+            (
+                "a \\u0020 \\u000a b",
+                vec![
+                    ("a", token(0)),
+                    (" \\u0020 \\u000a ", space),
+                    ("b", token(1)),
+                ],
+            ),
+            (
+                "a\n\n\\u000a \n b",
+                vec![
+                    ("a", token(0)),
+                    ("\n", newline),
+                    ("\n", newline),
+                    ("\\u000a ", space),
+                    ("\n", newline),
+                    (" ", space),
+                    ("b", token(1)),
+                ],
+            ),
+            (
+                "a \r\n\r\r\n",
+                vec![
+                    ("a", token(0)),
+                    (" ", space),
+                    ("\r\n", newline),
+                    ("\r", newline),
+                    ("\r\n", newline),
+                ],
+            ),
+            (
+                "1\u{1a} ;\n//",
+                vec![
+                    ("1", token(0)),
+                    ("\u{1a}", token(1)),
+                    (" ", token(2)),
+                    (";", token(3)),
+                    ("\n", token(4)),
+                    ("/", token(5)),
+                    ("/", token(6)),
+                ],
+            ),
+            (
+                "// c\n\u{1a}\n//\n// d\n///\n/// d\n////d",
+                vec![
+                    ("// c", TokKind::Comment(CommentKind::Line, Some(0))),
+                    ("\n", newline),
+                    ("\u{1a}", space),
+                    ("\n", newline),
+                    ("//", unread(CommentKind::Line)),
+                    ("\n", newline),
+                    ("// d", unread(CommentKind::Line)),
+                    ("\n", newline),
+                    ("///", unread(CommentKind::Line)),
+                    ("\n", newline),
+                    ("/// d", unread(CommentKind::MarkdownDoc)),
+                    ("\n", newline),
+                    ("////d", unread(CommentKind::Line)),
+                ],
+            ),
+            (
+                "a \u{1a}\n/*\n/**/\n/**\u{e9}\n/***/\n/** d\n /** d\n/",
+                vec![
+                    ("a", token(0)),
+                    (" \u{1a}", space),
+                    ("\n", newline),
+                    ("/*", unread(CommentKind::Block)),
+                    ("\n", newline),
+                    ("/**/", unread(CommentKind::Block)),
+                    ("\n", newline),
+                    ("/**\u{e9}", unread(CommentKind::Block)),
+                    ("\n", newline),
+                    ("/***/", unread(CommentKind::Block)),
+                    ("\n", newline),
+                    ("/** d", unread(CommentKind::Doc)),
+                    ("\n", newline),
+                    (" /** d", space),
+                    ("\n", newline),
+                    ("/", space),
+                ],
+            ),
+            (
+                "/// a\n/\\u002f/ b\n//\\u002fc",
+                vec![(
+                    "/// a\n/\\u002f/ b\n//\\u002fc",
+                    TokKind::Comment(CommentKind::MarkdownDoc, Some(0)),
+                )],
+            ),
+            (
+                "/// a\n//\\u002e",
+                vec![
+                    ("/// a", TokKind::Comment(CommentKind::MarkdownDoc, Some(0))),
+                    ("\n", newline),
+                    ("//\\u002e", TokKind::Comment(CommentKind::Line, Some(1))),
+                ],
+            ),
+        ];
+        for (source, expected) in cases {
+            let tokens = lexer::scan(source)
+                .map(|lexed| lexed.tokens)
+                .unwrap_or_default();
+
+            let (toks, _, _) = toks(source, &tokens);
+
+            let actual: Vec<(&str, TokKind)> =
+                toks.iter().map(|tok| (tok.text, tok.kind)).collect();
+            assert_eq!(actual, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_toks_with_lines_between_tokens_then_returns_the_column_behind_them_for_the_later_ones()
+    {
+        let cases = [
+            ("ab  c", vec![0, 2, 4]),
+            ("ab\n   c", vec![0, 2, 3, 3]),
+            ("ab\n\n c", vec![0, 2, 1, 1, 1]),
+        ];
+        for (source, expected) in cases {
+            let tokens = lexer::scan(source)
+                .map(|lexed| lexed.tokens)
+                .unwrap_or_default();
+
+            let (toks, _, _) = toks(source, &tokens);
+
+            let columns: Vec<usize> = toks.iter().map(|tok| tok.column).collect();
+            assert_eq!(columns, expected, "{source:?}");
         }
     }
 
