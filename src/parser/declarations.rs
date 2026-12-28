@@ -14,6 +14,7 @@ use super::modifiers::{
 };
 use super::operators::{Assigned, Expression};
 use super::projection::{Construct, Piece, Selecting, Tree, project};
+use super::spelling::Spelling;
 use super::syntax::NodeKind;
 use super::type_declarations::{
     TypeDeclaration, TypeDeclarationGrammar, TypeParameters, TypeParametersGrammar,
@@ -292,20 +293,22 @@ impl Grammar for MemberGrammar {
             }
             _ => None,
         };
-        let start = match (kind_at(input, 0), view.kind(0), view.text(0), leading) {
-            (TokenKind::Punct(Punct::Semicolon), _, _, _) => Start::Empty,
+        let scanned = view.scan.scanned;
+        let start = match (kind_at(input, 0), view.kind(0), leading) {
+            (TokenKind::Punct(Punct::Semicolon), _, _) => Start::Empty,
             (
                 _,
                 TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
                 | TokenKind::Punct(Punct::At),
                 _,
-                _,
             ) => Start::Type,
-            (_, TokenKind::Identifier, "record", _) => match view.kind(1) {
-                TokenKind::Identifier => Start::Type,
-                _ => Start::Declared,
-            },
-            (_, TokenKind::Punct(Punct::LBrace), _, Some(leading)) => Start::Initializer(leading),
+            (_, TokenKind::Identifier, _)
+                if matches!(view.token(0), Some(word) if Spelling(word, scanned) == "record")
+                    && view.kind(1) == TokenKind::Identifier =>
+            {
+                Start::Type
+            }
+            (_, TokenKind::Punct(Punct::LBrace), Some(leading)) => Start::Initializer(leading),
             (
                 _,
                 TokenKind::Keyword(
@@ -322,9 +325,8 @@ impl Grammar for MemberGrammar {
                     | Keyword::Throw,
                 ),
                 _,
-                _,
             ) => Start::Statement,
-            (_, _, _, _) => Start::Declared,
+            (_, _, _) => Start::Declared,
         };
         match start {
             Start::Empty => Map(SEMICOLON, Member::Empty).run(input),

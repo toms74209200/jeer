@@ -2,6 +2,8 @@ use super::declarations::{
     Declarator, Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations,
     VariableDeclaratorId, VariableName,
 };
+use super::spelling::Spelling;
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use super::deprecation::Deprecation;
@@ -196,8 +198,8 @@ impl Grammar for TypeDeclarationGrammar {
             raw: 0,
             severed: after.severed,
         };
-        match (view.kind(0), view.text(0)) {
-            (TokenKind::Keyword(Keyword::Class), _) => {
+        match view.kind(0) {
+            TokenKind::Keyword(Keyword::Class) => {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
@@ -224,7 +226,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (TokenKind::Keyword(Keyword::Interface) | TokenKind::Punct(Punct::At), _) => {
+            TokenKind::Keyword(Keyword::Interface) | TokenKind::Punct(Punct::At) => {
                 let (at, after) = Opt(AT).run(after)?;
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
@@ -248,7 +250,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (TokenKind::Keyword(Keyword::Enum), _) => {
+            TokenKind::Keyword(Keyword::Enum) => {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let after = without_type_parameters(after)?;
@@ -264,7 +266,10 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (TokenKind::Identifier, "record") if view.kind(1) == TokenKind::Identifier => {
+            TokenKind::Identifier
+                if matches!(view.token(0), Some(word) if Spelling(word, view.scan.scanned) == "record")
+                    && view.kind(1) == TokenKind::Identifier =>
+            {
                 let (keyword, after) = Any.run(after)?;
                 let (name, after) = TypeName.run(after)?;
                 let (parameters, after) = TypeParametersGrammar.run(after)?;
@@ -286,10 +291,7 @@ impl Grammar for TypeDeclarationGrammar {
                     rest,
                 ))
             }
-            (
-                TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert),
-                _,
-            ) => {
+            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert) => {
                 let (name, read) = Name.run(after)?;
                 Fail(
                     Message::DefinitionExpected,
@@ -298,7 +300,7 @@ impl Grammar for TypeDeclarationGrammar {
                 )
                 .run(read)
             }
-            (_, _) => Fail(Message::DefinitionExpected, Rule::Current, PhantomData).run(after),
+            _ => Fail(Message::DefinitionExpected, Rule::Current, PhantomData).run(after),
         }
     }
 }
@@ -310,11 +312,12 @@ fn permits(sealing: Sealing, input: Input<'_>) -> Ran<'_, Option<Clause<Qualifie
         raw: 0,
         severed: input.severed,
     };
-    match (view.kind(0), view.text(0), sealing) {
-        (TokenKind::Identifier, "permits", Sealing::Unsealed) => {
+    let scanned = view.scan.scanned;
+    match (view.token(0), sealing) {
+        (Some(word), Sealing::Unsealed) if Spelling(word, scanned) == "permits" => {
             Fail(Message::InvalidPermits, Rule::Current, PhantomData).run(input)
         }
-        (TokenKind::Identifier, "permits", Sealing::Sealed) => {
+        (Some(word), Sealing::Sealed) if Spelling(word, scanned) == "permits" => {
             let (keyword, after) = Any.run(input)?;
             let ((first, rest), after) =
                 Seq(QUALIFIED_NAME, Many(Seq(COMMA, QUALIFIED_NAME))).run(after)?;
@@ -327,7 +330,7 @@ fn permits(sealing: Sealing, input: Input<'_>) -> Ran<'_, Option<Clause<Qualifie
                 after,
             ))
         }
-        (_, _, _) => Ok((None, input)),
+        (_, _) => Ok((None, input)),
     }
 }
 
@@ -598,7 +601,8 @@ impl Grammar for EnumBodyGrammar {
             }
             _ => (Vec::new(), Section::Constants, after),
         };
-        let (items, after) = enumerated(self.0, section, items, after)?;
+        let held = Cow::from(Spelling(self.0.token, input.scan.scanned));
+        let (items, after) = enumerated(self.0, &held, section, items, after)?;
         let (close, rest) = RIGHT_BRACE.run(after)?;
         Ok((EnumBody { open, items, close }, rest))
     }
@@ -606,6 +610,7 @@ impl Grammar for EnumBodyGrammar {
 
 fn enumerated<'a>(
     name: Lexeme,
+    held: &str,
     section: Section,
     mut read: Vec<EnumItem>,
     input: Input<'a>,
@@ -630,7 +635,7 @@ fn enumerated<'a>(
         }
         (_, section) => (section, input),
     };
-    match (placement(name, after), section) {
+    match (placement(held, after), section) {
         (Placement::Enumerator, Section::Members) => {
             Fail(Message::EnumConstantNotExpected, Rule::Current, PhantomData).run(after)
         }
@@ -642,12 +647,12 @@ fn enumerated<'a>(
                 .map_or(TokenKind::Eof, |lexeme| lexeme.token.kind)
             {
                 TokenKind::Punct(Punct::RBrace | Punct::Semicolon) | TokenKind::Eof => {
-                    enumerated(name, section, read, after)
+                    enumerated(name, held, section, read, after)
                 }
                 TokenKind::Punct(Punct::Comma) => {
                     let (comma, after) = Any.run(after)?;
                     read.push(EnumItem::Separator(comma));
-                    enumerated(name, section, read, after)
+                    enumerated(name, held, section, read, after)
                 }
                 _ => Fail(
                     Message::ExpectedCommaBraceOrSemicolon,
@@ -663,24 +668,23 @@ fn enumerated<'a>(
         (Placement::Member | Placement::Unknown, Section::Members) => {
             let (member, after) = MemberGrammar(TypeContext::Class(Some(name))).run(after)?;
             read.push(EnumItem::Member(member));
-            enumerated(name, section, read, after)
+            enumerated(name, held, section, read, after)
         }
     }
 }
 
-fn placement(name: Lexeme, input: Input<'_>) -> Placement {
+fn placement(held: &str, input: Input<'_>) -> Placement {
     let view = Parser {
         scan: input.scan,
         pos: input.pos,
         raw: 0,
         severed: input.severed,
     };
-    let spelled = |lexeme: Lexeme| &input.scan.scanned.source[lexeme.token.start..lexeme.token.end];
     let record = Peek(Ahead(Word("record"), IDENTIFIER)).run(input);
     match (view.kind(0), record) {
         (TokenKind::Identifier, Ok(_)) => Placement::Member,
         (TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore), _)
-            if view.text(0) != spelled(name)
+            if matches!(view.token(0), Some(word) if Spelling(word, view.scan.scanned) != held)
                 && matches!(
                     view.kind(1),
                     TokenKind::Punct(

@@ -9,6 +9,7 @@ use super::modifiers::{PatternModifiers, PatternModifiersGrammar, annotation_end
 use super::operators::{Assigned, Assignment, Conditioned, NO_LAMBDA_UNARY, Operand, Operation};
 use super::patterns::{Modified, Pattern, PatternPosition, patterned};
 use super::selectors::Head;
+use super::spelling::Spelling;
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -238,12 +239,12 @@ pub(super) fn analyze(
             },
             (_, _) => analyze(parser, at + 1, types, parens + 1, pending),
         },
-        TokenKind::Punct(Punct::RParen) => {
-            match (parens - 1, types, parser.kind(at + 1), parser.text(at + 1)) {
-                (0, 0, TokenKind::Identifier, "when") => Analyzed::Pattern,
-                (depth, _, _, _) => analyze(parser, at + 1, types, depth, pending),
+        TokenKind::Punct(Punct::RParen) => match (parens - 1, types, parser.token(at + 1)) {
+            (0, 0, Some(word)) if Spelling(word, parser.scan.scanned) == "when" => {
+                Analyzed::Pattern
             }
-        }
+            (depth, _, _) => analyze(parser, at + 1, types, depth, pending),
+        },
         TokenKind::Punct(Punct::Arrow) => match parens {
             1.. => Analyzed::Expression,
             _ => pending,

@@ -1,4 +1,5 @@
 use super::literals::Overflow;
+use super::spelling::Spelling;
 use super::{Asked, Diagnostic, ParseError, Scan};
 use std::marker::PhantomData;
 
@@ -555,11 +556,10 @@ impl Grammar for Word {
     type Output = Lexeme;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
-        let spelled =
-            |lexeme: &Lexeme| &input.scan.scanned.source[lexeme.token.start..lexeme.token.end];
         match input.current() {
             Some(lexeme)
-                if lexeme.token.kind == TokenKind::Identifier && spelled(&lexeme) == self.0 =>
+                if lexeme.token.kind == TokenKind::Identifier
+                    && Spelling(lexeme.token, input.scan.scanned) == self.0 =>
             {
                 Ok((
                     lexeme,

@@ -10,6 +10,7 @@ use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, OptFinalGrammar, Sealed, sealed_modifier};
 use super::operators::{Assigned, Assignment, Expression, STATEMENT_OPERAND, UNARY};
 use super::projection::{Piece, Root, Rooted, Tree};
+use super::spelling::Spelling;
 use super::switch::{Yielding, yielding};
 use super::syntax::NodeKind;
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
@@ -563,13 +564,9 @@ impl Grammar for LocalStatement {
             }),
             committed: true,
         };
-        match (sealing(input), parser.kind(0), parser.text(0)) {
-            (Sealing::Local, _, _) => Err(refused(Message::SealedLocalClass, here)),
-            (
-                Sealing::Other,
-                TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At),
-                _,
-            ) => {
+        match (sealing(input), parser.kind(0)) {
+            (Sealing::Local, _) => Err(refused(Message::SealedLocalClass, here)),
+            (Sealing::Other, TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
                 let (modifiers, after) = ModifiersGrammar.run(input)?;
                 let start = Alt(
                     Map(Peek(CLASS_KEYWORD), |_| ()),
@@ -595,14 +592,14 @@ impl Grammar for LocalStatement {
                     | Keyword::Interface
                     | Keyword::Enum,
                 ),
-                _,
             ) => class(input),
-            (Sealing::Other, TokenKind::Identifier, "record")
-                if matches!(parser.kind(1), TokenKind::Identifier) =>
+            (Sealing::Other, TokenKind::Identifier)
+                if matches!(parser.token(0), Some(word) if Spelling(word, parser.scan.scanned) == "record")
+                    && matches!(parser.kind(1), TokenKind::Identifier) =>
             {
                 class(input)
             }
-            (Sealing::Other, _, _) => match Classify.run(input)?.0 {
+            (Sealing::Other, _) => match Classify.run(input)?.0 {
                 Decision::Type => {
                     let (ty, rest) = TYPE.run(input)?;
                     let tree = type_position(&ty);

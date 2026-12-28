@@ -20,6 +20,7 @@ pub(crate) mod pretty;
 pub(crate) mod projection;
 pub(crate) mod recovered;
 pub(crate) mod selectors;
+mod spelling;
 pub(crate) mod switch;
 pub mod syntax;
 pub(crate) mod type_declarations;
@@ -309,13 +310,6 @@ impl Parser<'_> {
         match self.token(n) {
             Some(token) => token.kind,
             None => TokenKind::Eof,
-        }
-    }
-
-    fn text(&self, n: usize) -> &str {
-        match self.token(n) {
-            Some(token) => &self.scan.scanned.source[token.start..token.end],
-            None => "",
         }
     }
 
@@ -2920,6 +2914,279 @@ import a.B;"#,
                 "class A { int _\u{ad}; }",
                 14,
                 "underscore not allowed here",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_word_javac_knows_by_its_name_spelled_otherwise_then_returns_its_error() {
+        let cases = [
+            ("class va\u{ad}r { }", 6, "'var' not allowed here (...)"),
+            ("class v\\u0061r { }", 6, "'var' not allowed here (...)"),
+            ("class var\u{1a}", 6, "reached end of file while parsing"),
+            (
+                "interface yi\u{ad}eld { }",
+                10,
+                "'yield' not allowed here (...)",
+            ),
+            (
+                "enum rec\u{ad}ord { }",
+                5,
+                "'record' not allowed here (...)",
+            ),
+            (
+                "record seal\u{ad}ed(int x) { }",
+                7,
+                "'sealed' not allowed here (...)",
+            ),
+            (
+                "class A<per\u{ad}mits> { }",
+                8,
+                "'permits' not allowed here (...)",
+            ),
+            ("class A { rec\u{ad}ord x; }", 20, "'(' expected"),
+            ("class A { r\\u0065cord x; }", 23, "'(' expected"),
+            (
+                "class A { va\u{ad}r x = 1; }",
+                10,
+                "'var' is not allowed here",
+            ),
+            (
+                "class A { yie\u{ad}ld x = 1; }",
+                10,
+                "'yield' is not allowed here",
+            ),
+            (
+                "class A { per\u{ad}mits x = 1; }",
+                10,
+                "'permits' is not allowed here",
+            ),
+            (
+                "class A { seal\u{ad}ed x = 1; }",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { void f(va\u{ad}r a) { } }",
+                17,
+                "'var' is not allowed here",
+            ),
+            (
+                "class A { void f() { va\u{ad}r[] x = 1; } }",
+                21,
+                "'var' is not allowed as an element type of an array",
+            ),
+            (
+                "class A { void f() { va\u{ad}r x = 1, y = 2; } }",
+                21,
+                "'var' is not allowed in a compound declaration",
+            ),
+            (
+                "class A { void f() { rec\u{ad}ord x; } }",
+                31,
+                "'(' expected",
+            ),
+            (
+                "class A { void f() { yie\u{ad}ld(); } }",
+                21,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
+            (
+                "class A { void f() { x = yie\u{ad}ld(1) + 2; } }",
+                25,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
+            (
+                "class A { void f() { x = @X yie\u{ad}ld(1); } }",
+                28,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
+            (
+                "class A { void f() { x = o instanceof va\u{ad}r y; } }",
+                38,
+                "'var' is not allowed here",
+            ),
+            (
+                "class A { Object o = (va\u{ad}r x, int y) -> 1; }",
+                21,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "class A per\u{ad}mits B { }",
+                8,
+                "invalid permits clause (...)",
+            ),
+            (
+                "class A { void f() { seal\u{ad}ed class R { } } }",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f() { non\u{ad}-seal\u{ad}ed class R { } } }",
+                21,
+                "sealed or non-sealed local classes are not allowed",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case 1 wh\u{ad}en b -> { } } } }",
+                49,
+                "guards are only allowed for case with a pattern",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case R(int\n ) when\u{1a} ",
+                52,
+                "<identifier> expected",
+            ),
+            ("module\u{1a} a {", 11, "reached end of file while parsing"),
+            (
+                "module a { exports\u{1a}",
+                19,
+                "reached end of file while parsing",
+            ),
+            (
+                "module a { requires trans\u{ad}itive trans\u{ad}itive b; }",
+                33,
+                "repeated modifier",
+            ),
+            ("op\u{ad}en class a { }", 7, "expected 'module'"),
+            (
+                "enum E { rec\u{ad}ord R() { } }",
+                9,
+                "enum constant expected here",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_word_javac_knows_by_its_name_spelled_otherwise_then_returns_its_tree() {
+        let cases = [
+            (
+                "seal\u{ad}ed class A permits B { }",
+                "(CompilationUnit (ClassDecl (Modifiers) (PermitsClause (ClassType)) (ClassBody)))",
+            ),
+            (
+                "sealed class A per\u{ad}mits B { }",
+                "(CompilationUnit (ClassDecl (Modifiers) (PermitsClause (ClassType)) (ClassBody)))",
+            ),
+            (
+                "non\u{ad}-sealed class A { }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))",
+            ),
+            (
+                "non-seal\u{ad}ed class A { }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody)))",
+            ),
+            (
+                "class A { non\\u002dsealed class B { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ClassDecl (Modifiers) (ClassBody)))))",
+            ),
+            (
+                "rec\u{ad}ord R() { }",
+                "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody)))",
+            ),
+            (
+                "class A { r\\u0065cord R() { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (RecordDecl (Modifiers) (RecordHeader) (ClassBody)))))",
+            ),
+            (
+                "class A { void f() { record\u{1a} R() { } } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalClassDecl (RecordDecl (Modifiers) (RecordHeader) (ClassBody))))))))",
+            ),
+            (
+                "class A { int f() { return switch (1) { default -> { y\\u0069eld 1; } }; } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (PrimitiveType) (FormalParameters) (Block (ReturnStmt (SwitchExpr (Literal) (SwitchBlock (SwitchRule (SwitchLabel) (Block (YieldStmt (Literal))))))))))))",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case B b wh\u{ad}en c -> { } } } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType))) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (TypePattern (Modifiers) (ClassType)) (Guard (Name))) (Block)))))))))",
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case R(int x) wh\u{ad}en c -> { } } } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (ClassType))) (Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchRule (SwitchLabel (RecordPattern (Modifiers) (ClassType) (TypePattern (Modifiers) (PrimitiveType))) (Guard (Name))) (Block)))))))))",
+            ),
+            (
+                "mod\u{ad}ule a { }",
+                "(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))",
+            ),
+            (
+                "op\u{ad}en mod\\u0075le a { }",
+                "(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName)))",
+            ),
+            (
+                "module a { req\u{ad}uires trans\u{ad}itive b; exp\u{ad}orts b t\u{ad}o c; op\u{ad}ens d; us\u{ad}es e; prov\u{ad}ides f wi\u{ad}th g; }",
+                "(CompilationUnit (ModuleDecl (Modifiers) (QualifiedName) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName) (QualifiedName)) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName)) (ModuleDirective (QualifiedName) (QualifiedName))))",
+            ),
+            ("import mod\u{ad}ule a.b;", "(CompilationUnit (ImportDecl))"),
+            (
+                "enum E { B; E\u{ad}(int x) { } }",
+                "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers)) (ConstructorDecl (Modifiers) (FormalParameters (FormalParameter (Modifiers) (PrimitiveType))) (Block)))))",
+            ),
+            (
+                "enum E\u{1a} { B; E(int x) { } }",
+                "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers)) (ConstructorDecl (Modifiers) (FormalParameters (FormalParameter (Modifiers) (PrimitiveType))) (Block)))))",
+            ),
+            (
+                "enum E { B; \\u0045(int x) { } }",
+                "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers)) (ConstructorDecl (Modifiers) (FormalParameters (FormalParameter (Modifiers) (PrimitiveType))) (Block)))))",
+            ),
+        ];
+        for (source, expected) in cases {
+            let tree = parse(source).map(|unit| Node::from(&unit).to_string());
+
+            assert_eq!(tree.as_deref(), Ok(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_another_word_where_javac_knows_one_by_its_name_then_returns_its_error() {
+        let cases = [
+            ("class A foo B { }", 7, "'{' expected"),
+            (
+                "class A { void f() { abstract foo R() { } } }",
+                30,
+                DECLARATION_EXPECTED,
+            ),
+            ("sealed class A foo B { }", 14, "'{' expected"),
+            ("class A fo\u{ad}o B { }", 7, "'{' expected"),
+            ("sealed foo A() { }", 0, DECLARATION_EXPECTED),
+            ("class A { } public foo bar", 19, DECLARATION_EXPECTED),
+            (
+                "class A { void f() { switch (o) { case f(a) foo -> { } } } }",
+                43,
+                ": or -> expected",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(a) foo b -> { } } } }",
+                42,
+                "<identifier> expected",
+            ),
+            (
+                "class A { void f() { switch (o) { case f(a) when -> { } } } }",
+                42,
+                "<identifier> expected",
             ),
         ];
         for (source, offset, message) in cases {

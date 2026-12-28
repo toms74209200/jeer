@@ -11,6 +11,7 @@ use super::selectors::{
     COLON_COLON, ClassLiteral, End, OPEN_BRACKET, OpenIndex, Qualident, Qualified, Qualify, Rest,
     RestSelector, Segment,
 };
+use super::spelling::Spelling;
 use super::types::{
     ACCEPTED_TYPE_ARGUMENTS, ANNOTATIONS, BracketsOpt, Dimension, PRIMITIVE, Refusing,
     TYPE_ARGUMENTS, TypeArguments,
@@ -357,11 +358,10 @@ impl Grammar for NameTerm {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Named> {
         let ((name, Qualident { segments, end }), rest) = Seq(Name, Qualify(self.0)).run(input)?;
-        if let ("yield", true, Some(End::Call(_))) = (
-            &input.scan.scanned.source[name.token.start..name.token.end],
-            segments.is_empty(),
-            &end,
-        ) {
+        if segments.is_empty()
+            && let Some(End::Call(_)) = &end
+            && Spelling(name.token, input.scan.scanned) == "yield"
+        {
             return Err(Failure {
                 reason: Reason::Failed(Proposition {
                     message: Message::InvalidYield,

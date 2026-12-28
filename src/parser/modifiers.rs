@@ -18,6 +18,7 @@ use super::operators::{
 use super::parens::{Analyzed, Parens, RIGHT_PAREN};
 use super::projection::{Piece, Tree};
 use super::selectors::{COLON_COLON, RestSelector};
+use super::spelling::Spelling;
 use super::syntax::NodeKind;
 use super::types::{
     ARGUMENT, ArgumentType, DIMENSIONS, Dimension, PRIMITIVE, PushedSelection, Refusing, Selection,
@@ -1387,14 +1388,15 @@ pub(super) fn annotation_end(parser: &Parser, at: usize) -> usize {
 }
 
 pub(super) fn sealed_modifier(parser: &Parser) -> Option<(Sealed, usize)> {
-    match (parser.kind(0), parser.text(0)) {
-        (TokenKind::Identifier, "sealed") => Some((Sealed::Sealed, 1)),
-        (TokenKind::Identifier, "non") => match parser.text(1) {
-            "-" => match (parser.token(0), parser.token(1), parser.token(2)) {
-                (Some(non), Some(minus), Some(sealed))
+    let scanned = parser.scan.scanned;
+    match parser.token(0) {
+        Some(word) if Spelling(word, scanned) == "sealed" => Some((Sealed::Sealed, 1)),
+        Some(non) if Spelling(non, scanned) == "non" => match parser.kind(1) {
+            TokenKind::Punct(Punct::Minus) => match (parser.token(1), parser.token(2)) {
+                (Some(minus), Some(sealed))
                     if non.end == minus.start
                         && minus.end == sealed.start
-                        && parser.text(2) == "sealed" =>
+                        && Spelling(sealed, scanned) == "sealed" =>
                 {
                     Some((Sealed::NonSealed, 3))
                 }
