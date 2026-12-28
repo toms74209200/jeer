@@ -20,6 +20,7 @@ fn label(text: &str) -> Option<&str> {
 
 pub(super) fn references(markdown: &str) -> Vec<String> {
     let comment = markdown
+        .replace('\0', "\u{fffd}")
         .split('\n')
         .map(|line| line.trim_start_matches(|c: char| c.is_whitespace() || c == '>'))
         .collect::<Vec<&str>>()
@@ -86,7 +87,7 @@ mod tests {
 
     #[test]
     fn when_references_with_a_markdown_text_then_returns_the_names_of_its_links() {
-        let cases: [(&str, &[&str]); 20] = [
+        let cases: [(&str, &[&str]); 21] = [
             (
                 " See [Doc] and [text][Other] but not `[Code]` or \\[1].",
                 &["Doc", "Other", "Other"],
@@ -110,6 +111,7 @@ mod tests {
             (" > [B#f(C,\n > D)]", &["B", "C", "D"]),
             (" [m/#f]", &[]),
             (" a\n   [B]", &["B"]),
+            (" [B\0] [C] [D\0][] [x][E\0]", &["C"]),
         ];
         for (markdown, expected) in cases {
             let names = references(markdown);
