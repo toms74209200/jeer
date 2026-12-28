@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar};
 use super::declarations::{VarargsAnnotations, VariableName, varargs};
+use super::deprecation::Deprecation;
 use super::grammar::{
     Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input,
     Is, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, Pushing, Ran,
@@ -284,9 +285,11 @@ impl Grammar for ExplicitParameter {
                 committed: true,
                 ..failure
             })?;
-        let requirement = match (modifiers.modified(), &varargs) {
-            (Modified::Yes, _) | (_, Some(_)) => Requirement::Required,
-            (Modified::No, None) => Requirement::Optional,
+        let requirement = match (modifiers.modified(), &varargs, Deprecation::from(&input)) {
+            (Modified::Yes, _, _) | (_, Some(_), _) | (_, _, Deprecation::Deprecated) => {
+                Requirement::Required
+            }
+            (Modified::No, None, Deprecation::Undeprecated) => Requirement::Optional,
         };
         let ((at, name), rest) =
             Seq(Here, ParameterName(requirement))
@@ -645,7 +648,41 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 72] = [
+        let cases: [Case; 80] = [
+            (
+                "(int a, /** @deprecated */ int) -> 1",
+                Err((30, "<identifier> expected")),
+            ),
+            (
+                "(int a, int) -> 1",
+                Err((0, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "(int a, /** @deprecated */ b) -> 1",
+                Err((28, "<identifier> expected")),
+            ),
+            (
+                "(int a, b) -> 1",
+                Err((0, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "(/** @deprecated */ int a, b) -> 1",
+                Err((0, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "(/** @deprecated */ A<B>, C c) -> 1",
+                Err((24, "<identifier> expected")),
+            ),
+            (
+                "(A<B>, C c) -> 1",
+                Err((0, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "(int a, /** @deprecated */ int b) -> 1",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType)) (FormalParameter (Modifiers) (PrimitiveType))) (Literal))",
+                ),
+            ),
             (
                 "x -> switch (a) { default -> 1; }.g()",
                 Ok(
