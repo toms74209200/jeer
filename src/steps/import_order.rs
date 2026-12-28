@@ -622,8 +622,7 @@ class A {}
     }
 
     #[test]
-    fn when_apply_with_nothing_but_white_space_behind_the_last_line_then_returns_no_text_or_refuses()
-     {
+    fn when_apply_with_white_space_at_the_end_then_returns_what_spotless_leaves_or_refuses() {
         let refused = Err("String index out of range: -1 (...)");
         let cases = [
             (" ", refused),
