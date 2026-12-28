@@ -8318,6 +8318,10 @@ mod tests {
                 Err((None, "Missing */: /** c *\\u002f (...)")),
             ),
             (
+                "/** c\n *\\u002f\nclass A { }",
+                Err((None, "Missing */: /** c (...)")),
+            ),
+            (
                 "class A { }\n/\\u002f c",
                 Err((Some((2, 10)), "did not generate token \"/\"")),
             ),
