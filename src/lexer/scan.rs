@@ -22,7 +22,7 @@ pub fn next_token(text: &str, start: usize, first: char) -> Scanned {
         '\n' => Ok((TokenKind::Newline, start + 1)),
         '\r' if at(start + 1) == Some(b'\n') => Ok((TokenKind::Newline, start + 2)),
         '\r' => Ok((TokenKind::Newline, start + 1)),
-        '\u{1a}' if start + 1 == bytes.len() => Ok((TokenKind::Whitespace, start + 1)),
+        '\u{1a}' => Ok((TokenKind::Eof, start + 1)),
         '/' if at(start + 1) == Some(b'/') => {
             let end = (start..bytes.len())
                 .find(|&i| matches!(bytes[i], b'\n' | b'\r'))

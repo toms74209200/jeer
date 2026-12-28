@@ -5,7 +5,7 @@ pub mod scan;
 pub mod token;
 pub mod unicode_escapes;
 
-use token::{LexError, LexErrorKind, Token};
+use token::{LexError, LexErrorKind, Token, TokenKind};
 use unicode_escapes::{Malformed, Translated};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +24,11 @@ pub enum End {
 pub struct Read {
     pub lexed: Lexed,
     pub end: End,
+}
+
+enum Tokens {
+    OfWholeText(Vec<Token>),
+    ToEndCharacter(Vec<Token>),
 }
 
 struct Stopped {
@@ -47,8 +52,8 @@ pub fn scan(source: &str) -> Result<Lexed, LexError> {
 
 pub fn read(source: &str) -> Read {
     match unicode_escapes::translate(source) {
-        Ok(text) => match tokens(&text) {
-            Ok(tokens) => Read {
+        Ok(text) => match tokens(source, &text) {
+            Ok(Tokens::OfWholeText(tokens) | Tokens::ToEndCharacter(tokens)) => Read {
                 lexed: Lexed { tokens, text },
                 end: End::Source,
             },
@@ -65,34 +70,63 @@ pub fn read(source: &str) -> Read {
                 kind: LexErrorKind::IllegalUnicodeEscape,
                 offset,
             };
-            let (tokens, error) = match tokens(&before) {
+            let (tokens, end) = match tokens(source, &before) {
                 Err(Stopped {
                     before: tokens,
                     error,
                     read,
-                }) if read < before.text.len() => (tokens, error),
-                Err(Stopped { before: tokens, .. }) => (tokens, escape),
-                Ok(mut tokens) => {
+                }) if read < before.text.len() => (tokens, End::BadToken(error)),
+                Err(Stopped { before: tokens, .. }) => (tokens, End::BadToken(escape)),
+                Ok(Tokens::OfWholeText(mut tokens)) => {
                     tokens.pop();
-                    (tokens, escape)
+                    (tokens, End::BadToken(escape))
                 }
+                Ok(Tokens::ToEndCharacter(tokens)) => (tokens, End::Source),
             };
             Read {
                 lexed: Lexed {
                     tokens,
                     text: before,
                 },
-                end: End::BadToken(error),
+                end,
             }
         }
     }
 }
 
-fn tokens(text: &Translated) -> Result<Vec<Token>, Stopped> {
-    let mut tokens = Vec::with_capacity(text.text.len() / 4);
+fn tokens(source: &str, text: &Translated) -> Result<Tokens, Stopped> {
+    let mut tokens: Vec<Token> = Vec::with_capacity(text.text.len() / 4);
     let mut index = 0;
     while let Some(first) = text.text[index..].chars().next() {
         match scan::next_token(&text.text, index, first) {
+            Ok((TokenKind::Eof, end)) => {
+                let start = text.offset(index);
+                let end = text.offset(end);
+                let unread = match tokens.last().copied() {
+                    Some(Token {
+                        kind: TokenKind::Whitespace,
+                        start: spaces,
+                        ..
+                    }) => {
+                        tokens.pop();
+                        spaces
+                    }
+                    Some(Token {
+                        kind: TokenKind::Newline,
+                        ..
+                    }) => start,
+                    Some(_) | None => {
+                        tokens.push(Token {
+                            kind: TokenKind::Eof,
+                            start,
+                            end,
+                        });
+                        end
+                    }
+                };
+                tokens.extend(lines(source, unread));
+                return Ok(Tokens::ToEndCharacter(tokens));
+            }
             Ok((kind, end)) => {
                 tokens.push(Token {
                     kind,
@@ -111,12 +145,30 @@ fn tokens(text: &Translated) -> Result<Vec<Token>, Stopped> {
             }
         }
     }
-    Ok(tokens)
+    Ok(Tokens::OfWholeText(tokens))
+}
+
+fn lines(source: &str, start: usize) -> impl Iterator<Item = Token> {
+    let piece = move |start: usize| {
+        let rest = &source[start..];
+        let (kind, length) = match (rest.find(['\n', '\r']), rest.starts_with("\r\n")) {
+            (Some(0), true) => (TokenKind::Newline, 2),
+            (Some(0), false) => (TokenKind::Newline, 1),
+            (Some(line), _) => (TokenKind::Whitespace, line),
+            (None, _) => (TokenKind::Whitespace, rest.len()),
+        };
+        (length > 0).then_some(Token {
+            kind,
+            start,
+            end: start + length,
+        })
+    };
+    std::iter::successors(piece(start), move |token| piece(token.end))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::token::{Keyword, LexErrorKind, Punct, TokenKind};
+    use super::token::{Keyword, Punct};
     use super::*;
     use std::hash::{BuildHasher, RandomState};
 
@@ -195,7 +247,7 @@ mod tests {
             ("@", TokenKind::Punct(Punct::At)),
             ("/", TokenKind::Punct(Punct::Slash)),
             ("/=", TokenKind::Punct(Punct::SlashEq)),
-            ("\u{1a}", TokenKind::Whitespace),
+            ("\u{1a}", TokenKind::Eof),
         ];
         for (source, kind) in cases {
             let tokens = scan(source).map(|lexed| lexed.tokens);
@@ -250,6 +302,93 @@ mod tests {
                 }]),
                 "{source:?}"
             );
+        }
+    }
+
+    #[test]
+    fn when_scan_with_the_end_character_in_front_of_a_token_then_returns_the_lines_behind_it_unread()
+     {
+        let identifier = TokenKind::Identifier;
+        let space = TokenKind::Whitespace;
+        let newline = TokenKind::Newline;
+        let eof = TokenKind::Eof;
+        let cases = [
+            ("a \u{1a}", vec![(identifier, 0, 1), (space, 1, 3)]),
+            (
+                "a\n\u{1a}",
+                vec![(identifier, 0, 1), (newline, 1, 2), (space, 2, 3)],
+            ),
+            (
+                "a\n\u{1a}\n",
+                vec![
+                    (identifier, 0, 1),
+                    (newline, 1, 2),
+                    (space, 2, 3),
+                    (newline, 3, 4),
+                ],
+            ),
+            ("a \u{1a} b", vec![(identifier, 0, 1), (space, 1, 5)]),
+            ("a \u{1a} #", vec![(identifier, 0, 1), (space, 1, 5)]),
+            ("a \u{1a}\u{1a} /*", vec![(identifier, 0, 1), (space, 1, 7)]),
+            (
+                "a \u{1a} é\r\n\r\n\t'\r\r\"\n",
+                vec![
+                    (identifier, 0, 1),
+                    (space, 1, 6),
+                    (newline, 6, 8),
+                    (newline, 8, 10),
+                    (space, 10, 12),
+                    (newline, 12, 13),
+                    (newline, 13, 14),
+                    (space, 14, 15),
+                    (newline, 15, 16),
+                ],
+            ),
+            (
+                "a\n \u{1a}\u{c}b",
+                vec![(identifier, 0, 1), (newline, 1, 2), (space, 2, 6)],
+            ),
+            (
+                "a \\u001a\\u000ab\n\\u0061",
+                vec![
+                    (identifier, 0, 1),
+                    (space, 1, 15),
+                    (newline, 15, 16),
+                    (space, 16, 22),
+                ],
+            ),
+            ("\u{1a}", vec![(eof, 0, 1)]),
+            ("\\u001a", vec![(eof, 0, 6)]),
+            ("\u{1a}a", vec![(eof, 0, 1), (space, 1, 2)]),
+            (
+                "1\u{1a} b\n;",
+                vec![
+                    (TokenKind::IntegerLiteral, 0, 1),
+                    (eof, 1, 2),
+                    (space, 2, 4),
+                    (newline, 4, 5),
+                    (space, 5, 6),
+                ],
+            ),
+            (
+                "/* c */\u{1a}\n",
+                vec![
+                    (TokenKind::BlockComment, 0, 7),
+                    (eof, 7, 8),
+                    (newline, 8, 9),
+                ],
+            ),
+            ("// c\u{1a} d", vec![(TokenKind::LineComment, 0, 7)]),
+            ("\"\u{1a}\"", vec![(TokenKind::StringLiteral, 0, 3)]),
+        ];
+        for (source, expected) in cases {
+            let tokens = scan(source).map(|lexed| lexed.tokens);
+
+            let expected = expected
+                .into_iter()
+                .map(|(kind, start, end)| Token { kind, start, end })
+                .collect();
+            assert_eq!(tokens, Ok(expected), "{source:?}");
         }
     }
 
@@ -802,6 +941,55 @@ mod tests {
                     text,
                 },
                 end: End::BadToken(LexError { kind, offset }),
+            });
+
+            let read = read(source);
+
+            assert_eq!(Ok(read), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_read_with_a_malformed_unicode_escape_behind_the_end_character_then_returns_the_end_of_the_source()
+     {
+        let identifier = TokenKind::Identifier;
+        let space = TokenKind::Whitespace;
+        let cases = [
+            (
+                "a \u{1a}\\u12",
+                "a \u{1a}",
+                vec![(identifier, 0, 1), (space, 1, 7)],
+            ),
+            (
+                "a\u{ad} \u{1a} é\n\\u12 b",
+                "a\u{ad} \u{1a} é\n",
+                vec![
+                    (identifier, 0, 3),
+                    (space, 3, 8),
+                    (TokenKind::Newline, 8, 9),
+                    (space, 9, 15),
+                ],
+            ),
+            (
+                ";\u{1a}\\u",
+                ";\u{1a}",
+                vec![
+                    (TokenKind::Punct(Punct::Semicolon), 0, 1),
+                    (TokenKind::Eof, 1, 2),
+                    (space, 2, 4),
+                ],
+            ),
+        ];
+        for (source, well_formed, tokens) in cases {
+            let expected = unicode_escapes::translate(well_formed).map(|text| Read {
+                lexed: Lexed {
+                    tokens: tokens
+                        .into_iter()
+                        .map(|(kind, start, end)| Token { kind, start, end })
+                        .collect(),
+                    text,
+                },
+                end: End::Source,
             });
 
             let read = read(source);

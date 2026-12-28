@@ -1,0 +1,4 @@
+import a.C;
+class A { C c; }
+
+ B b;
