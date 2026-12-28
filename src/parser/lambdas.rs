@@ -240,14 +240,25 @@ impl Grammar for ParameterName {
     }
 }
 
-fn kind(declared: &Declared, varargs: bool, trailing: Dimensions, named: bool) -> Option<Kind> {
+fn kind(
+    declared: &Declared,
+    varargs: Dimensions,
+    trailing: Dimensions,
+    named: bool,
+) -> Option<Kind> {
     match (declared, varargs, trailing, named) {
-        (Declared::Var(_), _, Dimensions::Annotated, true) => Some(Kind::Explicit),
+        (Declared::Var(_), Dimensions::Annotated, _, true)
+        | (Declared::Var(_), _, Dimensions::Annotated, true) => Some(Kind::Explicit),
         (Declared::Var(Arrayed::Yes), _, Dimensions::Absent | Dimensions::Plain, _)
-        | (Declared::Var(Arrayed::No), true, Dimensions::Absent | Dimensions::Plain, _)
-        | (Declared::Var(Arrayed::No), false, Dimensions::Plain, _) => None,
+        | (
+            Declared::Var(Arrayed::No),
+            Dimensions::Plain,
+            Dimensions::Absent | Dimensions::Plain,
+            _,
+        )
+        | (Declared::Var(Arrayed::No), _, Dimensions::Plain, _) => None,
         (_, _, _, false) => Some(Kind::Implicit),
-        (Declared::Var(Arrayed::No), false, Dimensions::Absent, true) => Some(Kind::Var),
+        (Declared::Var(Arrayed::No), _, Dimensions::Absent, true) => Some(Kind::Var),
         (Declared::Explicit, _, _, true) => Some(Kind::Explicit),
     }
 }
@@ -334,7 +345,13 @@ impl Grammar for ExplicitParameter {
         }
         let parameter = match kind(
             &declared,
-            varargs.is_some(),
+            match &varargs {
+                None => Dimensions::Absent,
+                Some((annotations, _)) => match annotations.as_slice() {
+                    [] => Dimensions::Plain,
+                    [_, ..] => Dimensions::Annotated,
+                },
+            },
             shape(&dimensions),
             name.is_some(),
         ) {
@@ -649,7 +666,7 @@ mod tests {
 
     #[test]
     fn when_expression_with_each_lambda_form_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 80] = [
+        let cases: [Case; 85] = [
             (
                 "(int a, /** @deprecated */ int) -> 1",
                 Err((30, "<identifier> expected")),
@@ -766,6 +783,32 @@ mod tests {
                 Ok(
                     "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType) (Annotation (QualifiedName)))) (Name))",
                 ),
+            ),
+            (
+                "(var @A ... a) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType) (Annotation (QualifiedName)))) (Name))",
+                ),
+            ),
+            (
+                "(int a, var @A ... b) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (PrimitiveType)) (FormalParameter (Modifiers) (ClassType) (Annotation (QualifiedName)))) (Name))",
+                ),
+            ),
+            (
+                "(var a, var @A ... b) -> a",
+                Err((0, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "(var[] @A ... a) -> a",
+                Ok(
+                    "(Lambda (LambdaParameters (FormalParameter (Modifiers) (ArrayType (ClassType) (Dimension)) (Annotation (QualifiedName)))) (Name))",
+                ),
+            ),
+            (
+                "(var ... a) -> a",
+                Err((9, "'var' is not allowed as an element type of an array")),
             ),
             (
                 "(int a[]) -> a",
