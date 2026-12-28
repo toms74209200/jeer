@@ -77,11 +77,25 @@ pub fn next_token(text: &str, start: usize, first: char) -> Scanned {
         '.' if at(start + 1).is_some_and(|b| b.is_ascii_digit()) => number(bytes, start),
         c if identifier::class(c) == CharClass::Start => {
             let rest = &text[start..];
-            let length = rest
+            let interrupted = rest
                 .char_indices()
-                .find(|&(_, c)| identifier::class(c) == CharClass::Other)
-                .map_or(rest.len(), |(index, _)| index);
-            Ok((TokenKind::word(&rest[..length]), start + length))
+                .map(|(index, c)| (index, identifier::class(c)))
+                .find(|(_, class)| matches!(class, CharClass::Ignorable | CharClass::Other));
+            match interrupted {
+                Some((index, CharClass::Ignorable)) => {
+                    let length = rest[index..]
+                        .char_indices()
+                        .find(|&(_, c)| identifier::class(c) == CharClass::Other)
+                        .map_or(rest.len(), |(behind, _)| index + behind);
+                    let name: String = rest[..length]
+                        .chars()
+                        .filter(|&c| identifier::class(c) != CharClass::Ignorable)
+                        .collect();
+                    Ok((TokenKind::word(&name), start + length))
+                }
+                Some((length, _)) => Ok((TokenKind::word(&rest[..length]), start + length)),
+                None => Ok((TokenKind::word(rest), text.len())),
+            }
         }
         illegal => Punct::leading(&bytes[start..])
             .map(|(punct, length)| (TokenKind::Punct(punct), start + length))

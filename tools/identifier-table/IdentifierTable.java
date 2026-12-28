@@ -22,5 +22,7 @@ public class IdentifierTable {
         ranges("START", Character::isJavaIdentifierStart);
         System.out.println();
         ranges("PART", Character::isJavaIdentifierPart);
+        System.out.println();
+        ranges("IGNORABLE", c -> c > 0x7F && c <= Character.MAX_VALUE && Character.isIdentifierIgnorable(c));
     }
 }
