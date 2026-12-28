@@ -92,12 +92,9 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
         imports.iter().partition(|name| name.starts_with("static "));
     statics.sort_by(compare);
     others.sort_by(compare);
-    let groups: Vec<&Vec<&str>> = [&statics, &others]
+    let sorted: Vec<String> = [&statics, &others]
         .into_iter()
         .filter(|g| !g.is_empty())
-        .collect();
-    let sorted: Vec<String> = groups
-        .iter()
         .map(|group| {
             group
                 .iter()
@@ -110,7 +107,7 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
         .iter()
         .map(|name| format!("import {name};\n"))
         .collect();
-    if groups.len() == 1 && block == original {
+    if first > 0 && block == original {
         return Ok(text.to_owned());
     }
     if text.is_empty() {
@@ -553,6 +550,70 @@ class A {}
             let output = apply(input).ok();
 
             assert_eq!(output.as_deref(), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_apply_with_comments_open_behind_imports_then_returns_unsorted_text_as_it_is() {
+        let cases = [
+            (
+                "import a.b; /* c\nd */\nclass C { }\n",
+                "import a.b; /* c\nd */\nclass C { }\n",
+            ),
+            ("import a. /* c\nd */ b;\n", "import a. /* c\nd */ b;\n"),
+            (
+                "import a. /* c\nd */ b;\nclass C { }\n",
+                "import a. /* c\nd */ b;\nclass C { }\n",
+            ),
+            (
+                "package p;\nimport a.b; /* c\n */ import a.a;\n",
+                "package p;\nimport a.b; /* c\n */ import a.a;\n",
+            ),
+            (
+                "import a.b; // c /*\nclass C { }\n",
+                "import a.b; // c /*\nclass C { }\n",
+            ),
+            (
+                "import a.b; /* c */\nclass C { }\n",
+                "import a.b; /* c */\nclass C { }\n",
+            ),
+            (
+                "import a.c;\nimport a.b; /* c\n */\nclass C { }\n",
+                "import a.c;\nimport a.b; /* c\n */\nclass C { }\n",
+            ),
+            (
+                "import a.b; /* c\n */\nimport a.a;\n",
+                "import a.b; /* c\n */\nimport a.a;\n",
+            ),
+            (
+                "import /* c\nd */ a.b;\nclass C { }\n",
+                "import /* c\nd */ a.b;\nclass C { }\n",
+            ),
+            ("import a.b; /* c", "import a.b; /* c"),
+            ("import a.b; /* c\n */\n\n\n", "import a.b; /* c\n */\n\n\n"),
+            (
+                "import a.b; /* c\u{2028}x */\u{2028}class C { }\n\n\n",
+                "import a.b; /* c\u{2028}x */\u{2028}class C { }\n\n\n",
+            ),
+        ];
+        for (text, expected) in cases {
+            let sorted = apply(text);
+
+            assert_eq!(sorted, Ok(expected.to_owned()), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_apply_with_no_import_line_that_counts_then_returns_text_without_blank_lines_at_the_end()
+    {
+        let cases = [
+            ("package p;\n\n\n", "package p;\n"),
+            ("import b;\n\n\n", "import b;\n"),
+        ];
+        for (text, expected) in cases {
+            let sorted = apply(text);
+
+            assert_eq!(sorted, Ok(expected.to_owned()), "{text:?}");
         }
     }
 }
