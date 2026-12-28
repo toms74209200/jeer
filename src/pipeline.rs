@@ -891,6 +891,29 @@ mod tests {
                 "class A {\r\n  int x; // c\r\n}",
                 Ok("class A {\r\n  int x; // c\r\n}".to_owned()),
             ),
+            ("@A", Ok("@A".to_owned())),
+            ("@A\n", Ok("@A\n".to_owned())),
+            ("@A(b = 1)", Ok("@A(b = 1)".to_owned())),
+            ("@A @B", Ok("@A @B".to_owned())),
+            ("@A public", Ok("@A public".to_owned())),
+            ("@sealed", Ok("@sealed".to_owned())),
+            ("@X(new B() { })", Ok("@X(new B() { })".to_owned())),
+            (
+                "@X(new B() { void f() { } })",
+                Ok("@X(new B() { void f() { } })".to_owned()),
+            ),
+            (
+                "@X(new B() { int x; })",
+                Ok("@X(new B() { int x; })".to_owned()),
+            ),
+            (
+                "@X(new B() { void f() { int x; } })",
+                Ok("@X(new B() { void f() { int x; } })".to_owned()),
+            ),
+            (
+                "// c\r\n@A /* d */\n",
+                Ok("// c\r\n@A /* d */\n".to_owned()),
+            ),
             ("class A { int x = 1 }", Err(Some((1, 20)))),
         ];
         for (source, expected) in cases {

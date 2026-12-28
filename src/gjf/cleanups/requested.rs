@@ -196,7 +196,7 @@ impl<'a> Reader for Context<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::ast_cleanups;
-    use crate::{lexer, parser};
+    use crate::parser;
 
     #[test]
     fn when_ast_cleanups_with_a_unit_that_holds_none_of_the_tokens_then_returns_every_semicolon_dropped()
@@ -216,10 +216,9 @@ mod tests {
             ("@X(new B() {\n;\n}) @C()", "@X(new B() {\n}) @C()"),
         ];
         for (source, expected) in cases {
-            let cleaned = parser::parse("")
+            let cleaned = parser::parse(source)
                 .ok()
-                .zip(lexer::scan(source).ok())
-                .map(|(unit, lexed)| ast_cleanups(source, &unit, &lexed.tokens));
+                .map(|unit| ast_cleanups(source, &unit, &unit.tokens()));
 
             assert_eq!(cleaned.as_deref(), Some(expected), "{source:?}");
         }

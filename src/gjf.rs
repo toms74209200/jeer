@@ -4095,6 +4095,22 @@ mod tests {
                     "../tests/fixtures/gjf/reject-cleanup-malformed-literal-with-comment/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let parsed = Parsed::try_from(input.to_owned()).ok();
@@ -4824,6 +4840,12 @@ mod tests {
             ("@A\n\r\n", (2, 3), missed),
             ("@A\t\n", (1, 10), missed),
             ("// c\n@A", (2, 3), missed),
+            ("@A(b = 1)", (1, 10), missed),
+            ("@A @B", (1, 6), missed),
+            ("@A public", (1, 10), missed),
+            ("@sealed", (1, 8), missed),
+            ("@X(new B() { })", (1, 16), missed),
+            ("@X(new B() { void f() { } })", (1, 29), missed),
             ("@X(new B() {})", (1, 15), missed),
             ("@X(new B() { int x; })", (1, 19), "';' expected"),
             (
@@ -4838,14 +4860,8 @@ mod tests {
             ),
         ];
         for (source, (line, column), message) in cases {
-            let refused = parser::parse("")
+            let refused = Parsed::try_from(source.to_owned())
                 .ok()
-                .zip(crate::lexer::scan(source).ok())
-                .map(|(unit, lexed)| Parsed {
-                    text: source.to_owned(),
-                    unit,
-                    tokens: lexed.tokens,
-                })
                 .and_then(|parsed| format(Parse::ImportsUnread(Rc::new(parsed))).err());
 
             assert_eq!(
@@ -7313,6 +7329,24 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/expected.error"
                 ),
             ),
         ];

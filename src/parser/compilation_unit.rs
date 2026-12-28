@@ -124,6 +124,7 @@ fn package(input: Input<'_>) -> Result<(Option<Package>, Carried, Input<'_>), Fa
                 rest,
             ))
         }
+        (TokenKind::Eof, _) => Ok((None, Carried::Nothing, after)),
         (_, TokenKind::Punct(Punct::At)) => Ok((None, Carried::Annotations, input)),
         (_, _) => Ok((None, Carried::Nothing, input)),
     }
@@ -439,8 +440,36 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 193] = [
+        let cases: [Case; 209] = [
             ("", Ok("(CompilationUnit)")),
+            ("@A", Ok("(CompilationUnit)")),
+            ("@A\n", Ok("(CompilationUnit)")),
+            ("@A(b = 1)", Ok("(CompilationUnit)")),
+            ("@A @B", Ok("(CompilationUnit)")),
+            ("@A public", Ok("(CompilationUnit)")),
+            ("@sealed", Ok("(CompilationUnit)")),
+            ("@X(new B() { })", Ok("(CompilationUnit)")),
+            ("@X(new B() { void f() { } })", Ok("(CompilationUnit)")),
+            ("@X(new B() { int x; })", Ok("(CompilationUnit)")),
+            (
+                "@X(new B() { void f() { int x; } })",
+                Ok("(CompilationUnit)"),
+            ),
+            ("public", Err((6, "reached end of file while parsing"))),
+            (
+                "package a; @A",
+                Err((13, "reached end of file while parsing")),
+            ),
+            (
+                "import a.B; @A",
+                Err((14, "reached end of file while parsing")),
+            ),
+            ("; @A", Err((4, "reached end of file while parsing"))),
+            ("@A sealed", Err((3, "reached end of file while parsing"))),
+            (
+                "@A @interface",
+                Err((13, "reached end of file while parsing")),
+            ),
             (
                 "package a;",
                 Ok("(CompilationUnit (PackageDecl (Modifiers) (QualifiedName)))"),
