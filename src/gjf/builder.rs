@@ -335,7 +335,7 @@ impl<'a> Builder<'a> {
                                 continue;
                             }
                             TokKind::Token(..) | TokKind::Space => continue,
-                            TokKind::Comment(kind, _) => kind,
+                            TokKind::Comment(kind, _) | TokKind::UnreadComment(kind) => kind,
                         };
                         let slash_slash = match comment {
                             CommentKind::Line | CommentKind::MarkdownDoc => true,
@@ -382,7 +382,9 @@ impl<'a> Builder<'a> {
                         (false, false) => {}
                     }
                     for tok in &token.after {
-                        let TokKind::Comment(comment, _) = tok.kind else {
+                        let (TokKind::Comment(comment, _) | TokKind::UnreadComment(comment)) =
+                            tok.kind
+                        else {
                             continue;
                         };
                         let slash_slash = match comment {
@@ -412,7 +414,7 @@ impl<'a> Builder<'a> {
                     for tok in &token.before {
                         match tok.kind {
                             TokKind::Newline => newlines += 1,
-                            TokKind::Comment(..) => {
+                            TokKind::Comment(..) | TokKind::UnreadComment(_) => {
                                 newlines = 0;
                                 last_was_comment = true;
                             }

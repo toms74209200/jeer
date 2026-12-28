@@ -154,7 +154,12 @@ pub fn reorder_modifiers(
     tokens: &[Token],
     cleaned: &str,
 ) -> Result<String, Unformatted> {
-    let comment = |tok: &&input::Tok| matches!(tok.kind, input::TokKind::Comment(..));
+    let comment = |tok: &&input::Tok| {
+        matches!(
+            tok.kind,
+            input::TokKind::Comment(..) | input::TokKind::UnreadComment(_)
+        )
+    };
     let (toks, _, _) = input::toks(source, tokens);
     let expected = || toks.iter().filter(comment).map(|tok| tok.text);
     let modified = || {

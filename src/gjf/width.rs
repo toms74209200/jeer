@@ -8,6 +8,9 @@ pub fn extent(text: &str) -> Extent {
     let bytes = text.as_bytes();
     let line_break = |byte: &u8| matches!(byte, b'\n' | b'\r');
     let units = |line: &str| -> usize { line.chars().map(char::len_utf16).sum() };
+    if bytes.iter().all(|byte| matches!(byte, b' '..=b'~')) {
+        return Extent::Line(text.len());
+    }
     match bytes.iter().position(line_break) {
         None => Extent::Line(units(text)),
         Some(index) => {

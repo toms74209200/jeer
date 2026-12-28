@@ -38,7 +38,7 @@ fn class(tok: Option<&Tok>) -> Class {
         )
     }) {
         Some((TokKind::Newline, _, _)) => Class::Newline,
-        Some((TokKind::Comment(..), _, true)) => Class::LineComment,
+        Some((TokKind::Comment(..) | TokKind::UnreadComment(_), _, true)) => Class::LineComment,
         Some((_, Some(' ' | '\t' | '\u{c}'), _)) => Class::Space,
         Some((_, Some(c), _)) if identifier::class(c) == CharClass::Start => Class::Identifier,
         Some(_) | None => Class::Other,

@@ -309,23 +309,23 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
         regions,
     } = visitor.builder.build()?;
     let documented: Vec<(usize, String)> = input
-        .tokens
+        .toks
         .iter()
-        .chain([&input.eof])
-        .flat_map(|token| token.before.iter().chain(&token.after))
+        .filter(|tok| {
+            matches!(
+                tok.kind,
+                TokKind::Comment(CommentKind::Doc | CommentKind::MarkdownDoc, _)
+                    | TokKind::UnreadComment(CommentKind::Doc)
+            )
+        })
         .filter_map(|tok| {
-            let documented = match tok.kind {
-                TokKind::Comment(CommentKind::Doc, _) => {
-                    javadoc::text::classic_comment_text(tok.text).ok_or_else(|| {
-                        let line = tok.text.lines().next().unwrap_or_default();
-                        format!("Missing */: {line} (...)")
-                    })
-                }
-                TokKind::Comment(CommentKind::MarkdownDoc, _) => {
-                    let line = visitor.lines_without_slashes.get(&tok.position)?;
-                    Err(format!("Line does not contain ///: {line} (...)"))
-                }
-                _ => return None,
+            let documented = match visitor.lines_without_slashes.get(&tok.position) {
+                Some(line) => Err(format!("Line does not contain ///: {line} (...)")),
+                None if tok.text.starts_with("///") => return None,
+                None => javadoc::text::classic_comment_text(tok.text).ok_or_else(|| {
+                    let line = tok.text.lines().next().unwrap_or_default();
+                    format!("Missing */: {line} (...)")
+                }),
             };
             Some(match documented {
                 Ok(text) => Ok((tok.position, text)),
