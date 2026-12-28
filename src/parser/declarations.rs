@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
@@ -422,23 +423,21 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
     match head {
         Head::Constructor(shape) => {
             let (name, after) = Any.run(typed)?;
-            let spelled = |lexeme: Lexeme| {
-                typed
-                    .scan
-                    .scanned
-                    .text
-                    .decoded(lexeme.token.start, lexeme.token.end)
-            };
+            let scanned = typed.scan.scanned;
             match (context, annotations.first()) {
                 (
                     TypeContext::Record(class) | TypeContext::Class(Some(class)),
                     Some(annotation),
-                ) if spelled(class) == spelled(name) => Fail(
-                    Message::IllegalStartOfType,
-                    Rule::Earlier(annotation.at.at),
-                    PhantomData,
-                )
-                .run(typed),
+                ) if Spelling(class.token, scanned)
+                    == &*Cow::from(Spelling(name.token, scanned)) =>
+                {
+                    Fail(
+                        Message::IllegalStartOfType,
+                        Rule::Earlier(annotation.at.at),
+                        PhantomData,
+                    )
+                    .run(typed)
+                }
                 (_, _) => {
                     let modifiers = Modifiers {
                         modifiers: modifiers

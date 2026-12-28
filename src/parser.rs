@@ -3065,6 +3065,21 @@ import a.B;"#,
                 9,
                 "enum constant expected here",
             ),
+            (
+                "class A\u{ad} { <T> @X A(int x) { } }",
+                16,
+                "illegal start of type",
+            ),
+            (
+                "class A { <T> @X A\u{ad}(int x) { } }",
+                14,
+                "illegal start of type",
+            ),
+            (
+                "record \\u0052(int x) { <T> @X R { } }",
+                27,
+                "illegal start of type",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
