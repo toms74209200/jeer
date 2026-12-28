@@ -4140,6 +4140,22 @@ mod tests {
                     "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-without-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-without-name/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-without-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-without-name-after-comment/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let parsed = Parsed::try_from(input.to_owned()).ok();
@@ -7404,6 +7420,24 @@ mod tests {
                     "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/expected.error"
                 ),
             ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-without-name/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-without-name/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-without-name-after-comment/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-lambda-parameter-without-name-after-comment/expected.error"
+                ),
+            ),
         ];
         for (profile, input, error) in cases {
             let line = profile.pipeline()(input)
@@ -8107,6 +8141,89 @@ mod tests {
             });
 
             assert_eq!(formatted, Some(Ok(expected.to_owned())), "{input}");
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_lambda_parameter_without_a_name_then_returns_the_oracle_rejection()
+    {
+        let unnamed = "expected token: ','; generated <error> instead";
+        let cases = [
+            ("class A { Object o = (, b) -> 1; }", (1, 22), unnamed),
+            ("class A { Object o = ( , b, c) -> 1; }", (1, 22), unnamed),
+            ("class A { Object o = (, _) -> 1; }", (1, 22), unnamed),
+            ("class A { Object o = (a, , b) -> 1; }", (1, 22), unnamed),
+            ("class A { Object o = (a, , , b) -> 1; }", (1, 22), unnamed),
+            (
+                "class A { Object o = (a, /* c */, b) -> 1; }",
+                (1, 22),
+                unnamed,
+            ),
+            ("class A { Object o = f((, b) -> { }); }", (1, 24), unnamed),
+            (
+                "class A { Object o = b ? (, a) -> 1 : c; }",
+                (1, 26),
+                unnamed,
+            ),
+            ("class A { Object o = (B) (, a) -> 1; }", (1, 26), unnamed),
+            (
+                "class A { void f() { return (, a) -> 1; } }",
+                (1, 29),
+                unnamed,
+            ),
+            ("enum E { X((, a) -> 1) }", (1, 12), unnamed),
+            (
+                "class A { Object o = (a, ) -> 1; }",
+                (1, 24),
+                "')' expected",
+            ),
+            (
+                "class A { Object o = (a, , ) -> 1; }",
+                (1, 24),
+                "')' expected",
+            ),
+            (
+                "class A { Object o = (,) -> 1; }",
+                (1, 23),
+                "illegal start of type",
+            ),
+            (
+                "class A { Object o = (a, b) -> (c, , d) -> 1; }",
+                (1, 32),
+                unnamed,
+            ),
+            (
+                "class A { int @X [] c @Z [], d; Object o = (, b) -> 1; }",
+                (1, 16),
+                "expected token: 'Z'; generated X instead",
+            ),
+            (
+                "class A { Object o = (, b) -> 1; int @X [] c @Z [], d; }",
+                (1, 22),
+                unnamed,
+            ),
+            (
+                "class A { Object o = (, b) -> 1; int y }",
+                (1, 39),
+                "';' expected",
+            ),
+            (
+                "import a.B; class A { ; ; Object o = (, b) -> 1; }",
+                (1, 33),
+                unnamed,
+            ),
+        ];
+        for (input, (line, column), message) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                formatted,
+                Err(Located {
+                    line_column: Some(LineColumn { line, column }),
+                    message: message.to_owned(),
+                }),
+                "{input}"
+            );
         }
     }
 
