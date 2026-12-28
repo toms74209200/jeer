@@ -34,6 +34,14 @@ In the profile gjf both refuse, and jeer reports the kind that its parser gave t
 | `seal<AD>ed class A permits B { }` | 1:1 expected token: 'seal<AD>ed'; generated class instead | 1:1 class, interface, annotation type, enum, record, method or field expected |
 | `mod<AD>ule m { }` | Index -1 out of bounds for length 1 (...) | 1:1 class, interface, annotation type, enum, record, method or field expected |
 
+The constructor of an enum is told from a constant by the name of the enum. The constructors of classes and records with such a name are read as the oracle reads them. Measured with the profile gjf:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `enum E { B; E<AD>(int x) { } }` | accepted | 1:13 enum constant not expected here |
+| `enum E<AD> { B; E(int x) { } }` | 1:1 expected token: 'E<AD>'; generated E instead | 1:14 enum constant not expected here |
+| `enum E { B; \u0045(int x) { } }` | 1:13 expected token: 'u'; generated ( instead | 1:13 enum constant not expected here |
+
 The names that the parser prints into a message keep the character as well. javac prints the name of the tree:
 
 | source | oracle | jeer |
