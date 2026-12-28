@@ -24,6 +24,9 @@ Measured with the profile gjf. `^Z` stands for U+001A, `<AD>` for U+00AD, `<FEFF
 | `class A { void f() { if<AD> (true) g(); } }` | 1:22 expected token: 'if<AD>'; generated if instead | accepted |
 | `import java.util.List; pub<AD>lic class A { }` | 1:24 expected token: 'pub<AD>lic'; generated class instead | accepted |
 | `imp<AD>ort b.B; import a.A; class C { A a; B b; }` | 1:1 expected token: 'imp<AD>ort'; generated import instead | accepted |
+| `import sta<AD>tic a.B.c;` | 1:1 expected token: 'sta<AD>tic'; generated static instead | accepted |
+| `import sta<AD>tic a.B.c; class A { int x = c; }` | 1:1 expected token: 'sta<AD>tic'; generated static instead | 1:1 Expected ; after import |
+| `import a.B; import sta<AD>tic a.B.c; class A { int x = c; B b; }` | 1:13 expected token: 'sta<AD>tic'; generated static instead | 1:1 Expected ; after import |
 | `pack<AD>age p; import b.B; class D { }` | java.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 1 | accepted |
 | `rec<AD>ord R() { }` | 1:1 expected token: 'rec<AD>ord'; generated record instead | accepted |
 | `class A { void f() { va<AD>r x = 1; } }` | 1:11 expected token: 'va<AD>r'; generated x instead | accepted |
