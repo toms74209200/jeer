@@ -1,11 +1,26 @@
 use std::borrow::Cow;
 
+use crate::lexer::identifier::{self, CharClass};
 use crate::lexer::unicode_escapes::Translated;
 
 pub fn decoded<'s>(text: &'s str, position: usize, translated: &Translated) -> Cow<'s, str> {
     match text.as_bytes().contains(&b'\\') {
         true => Cow::Owned(translated.decoded(position, position + text.len())),
         false => Cow::Borrowed(text),
+    }
+}
+
+pub fn name<'s>(text: &'s str, position: usize, translated: &Translated) -> Cow<'s, str> {
+    match text
+        .bytes()
+        .all(|byte| matches!(byte, b'_'..=b'z' | b'$'..=b'Z'))
+    {
+        true => Cow::Borrowed(text),
+        false => Cow::Owned(
+            translated
+                .decoded(position, position + text.len())
+                .replace(|c| identifier::class(c) == CharClass::Ignorable, ""),
+        ),
     }
 }
 
@@ -39,6 +54,44 @@ mod tests {
                 decoded
                     .as_ref()
                     .map(|decoded| (&**decoded, matches!(decoded, Cow::Borrowed(_)))),
+                Ok((&*expected, matches!(expected, Cow::Borrowed(_)))),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_name_with_a_word_then_returns_it_decoded_without_its_ignorable_characters() {
+        let cases = [
+            ("int class;", 4, 9, Cow::Borrowed("class")),
+            ("a$Z_z09 x", 0, 7, Cow::Borrowed("a$Z_z09")),
+            ("int cl\\u0061ss;", 4, 14, Cow::Owned("class".to_owned())),
+            ("int cl\\u00adass;", 4, 15, Cow::Owned("class".to_owned())),
+            ("int cl\u{ad}ass;", 4, 11, Cow::Owned("class".to_owned())),
+            (
+                "int \\u0061\u{1a}\\ufeffb\u{200b};",
+                4,
+                21,
+                Cow::Owned("ab".to_owned()),
+            ),
+            ("x1\u{ad}2;", 0, 5, Cow::Owned("x12".to_owned())),
+            (
+                "\u{540d}\u{ad}\u{524d} x",
+                0,
+                8,
+                Cow::Owned("\u{540d}\u{524d}".to_owned()),
+            ),
+        ];
+        for (source, start, end, expected) in cases {
+            let translated = translate(source);
+
+            let name = translated
+                .as_ref()
+                .map(|translated| name(&source[start..end], start, translated));
+
+            assert_eq!(
+                name.as_ref()
+                    .map(|name| (&**name, matches!(name, Cow::Borrowed(_)))),
                 Ok((&*expected, matches!(expected, Cow::Borrowed(_)))),
                 "{source:?}"
             );

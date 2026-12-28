@@ -128,16 +128,15 @@ impl<'a> Visitor<'a> {
                 }
                 Ok(())
             }
-            TokenKind::Identifier
-            | TokenKind::Keyword(_)
-            | TokenKind::True
-            | TokenKind::False
-            | TokenKind::Null => self.builder.add(Op::Token {
-                text: &escapes::decoded(text, token.start, self.decoded),
+            TokenKind::Identifier | TokenKind::Keyword(_) => self.builder.add(Op::Token {
+                text: &escapes::name(text, token.start, self.decoded),
                 comments_indent,
                 trailing,
             }),
-            TokenKind::IntegerLiteral
+            TokenKind::True
+            | TokenKind::False
+            | TokenKind::Null
+            | TokenKind::IntegerLiteral
             | TokenKind::FloatingLiteral
             | TokenKind::CharLiteral
             | TokenKind::StringLiteral => self.builder.add(Op::Token {

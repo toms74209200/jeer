@@ -1,4 +1,5 @@
-use super::super::builder::{Op, Unformatted};
+use super::super::builder::{Op, Unformatted, rejected};
+use super::super::escapes;
 use super::annotations::AnnotationKind;
 use super::expressions::{Anonymous, Head, Link};
 use super::primaries::{AnnotatedType, Primary, TypeHead};
@@ -494,26 +495,33 @@ impl<'a> Visitor<'a> {
                     (Leader::Annotated(annotated), Some(_), _, _) => {
                         self.builder.add(Op::Sync(opening.start))?;
                         let decoded = self.decoded;
+                        let name = |token: &Token| {
+                            escapes::name(
+                                &self.source[token.start..token.end],
+                                token.start,
+                                decoded,
+                            )
+                        };
                         let select = annotated.class.iter().fold(
-                            decoded.decoded(annotated.name.start, annotated.name.end),
-                            |selected, (_, (annotations, name))| {
+                            name(annotated.name).into_owned(),
+                            |selected, (_, (annotations, segment))| {
                                 annotations.iter().fold(
                                     format!("{selected}."),
                                     |printed, annotation| {
                                         format!("{printed}{} ", Printing(annotation, decoded))
                                     },
-                                ) + &decoded.decoded(name.token.start, name.token.end)
+                                ) + &name(&segment.token)
                             },
                         );
-                        Err(Unformatted::Rejected {
-                            offset: self.builder.input_position,
-                            message: format!(
+                        Err(rejected(
+                            self.builder.input_position,
+                            format!(
                                 "java.lang.AssertionError: {} (...)",
                                 select
                                     .split_once('\n')
                                     .map_or(select.as_str(), |(line, _)| line)
                             ),
-                        })
+                        ))
                     }
                     (Leader::Annotated(annotated), None, _, _) => {
                         self.builder.add(Op::Sync(opening.start))?;

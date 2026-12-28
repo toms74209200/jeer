@@ -1,5 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::doc::{BreakMode, Indent};
+use super::super::escapes;
 use super::annotations::AnnotationKind;
 use super::declarations::Declaration;
 use super::ends::{named_end, type_end};
@@ -229,7 +230,33 @@ pub(super) struct Declared<'a> {
     pub(super) dimensions: &'a [Dimension],
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Var {
+    Written,
+    Unwritten,
+}
+
 impl<'a> Visitor<'a> {
+    pub(super) fn var(&self, name: Option<&Lexeme>) -> Var {
+        let peek = |skip: usize| {
+            let token = self.builder.input.tokens.get(self.builder.next + skip)?;
+            Some(token.tok.text)
+        };
+        let named = name.map(|Lexeme { token, .. }| {
+            escapes::name(
+                &self.source[token.start..token.end],
+                token.start,
+                self.decoded,
+            )
+        });
+        match (peek(0), named.as_deref(), peek(1)) {
+            (Some("var"), Some("var"), Some("var")) => Var::Written,
+            (Some("var"), Some("var"), _) => Var::Unwritten,
+            (Some("var"), _, _) => Var::Written,
+            _ => Var::Unwritten,
+        }
+    }
+
     pub(super) fn typed_declared(&mut self, declared: Declared<'a>) -> Result<(), Unformatted> {
         {
             let type_break = self.builder.tag();
@@ -252,42 +279,25 @@ impl<'a> Visitor<'a> {
                 }
                 None => Vec::new(),
             };
-            let named_var = declared
-                .name
-                .is_some_and(|name| &self.source[name.token.start..name.token.end] == "var");
-            let (typed, trailing) = match declared.ty {
-                Typing::Inferred => (None, declared.dimensions),
-                Typing::Split { ty, varargs } => {
+            let var = self.var(declared.name);
+            let (typed, trailing) = match (declared.ty, var) {
+                (Typing::Inferred, _) => (None, declared.dimensions),
+                (Typing::Split { ty, varargs }, _) => {
                     (Some((ty, Written::Split(varargs))), declared.dimensions)
                 }
-                Typing::Whole(ty) | Typing::Pattern(DeclaredTree::Kept(ty)) => {
+                (Typing::Whole(ty) | Typing::Pattern(DeclaredTree::Kept(ty)), _) => {
                     (Some((ty, Written::Whole)), declared.dimensions)
                 }
-                Typing::Pattern(DeclaredTree::Dropped(
-                    head @ DeclaredHead::Type(Type {
-                        base:
-                            Base {
-                                kind:
-                                    BaseKind::Class(ClassType {
-                                        arguments: None,
-                                        members,
-                                        ..
-                                    }),
-                                ..
-                            },
-                        dimensions,
-                    }),
-                )) if members.is_empty() && dimensions.is_empty() => (
+                (Typing::Pattern(DeclaredTree::Dropped(head)), Var::Written) => (
                     Some((DeclaredType::Selected(head), Written::Whole)),
                     declared.dimensions,
                 ),
-                Typing::Pattern(DeclaredTree::Dropped(head)) if !named_var => (
-                    Some((DeclaredType::Selected(head), Written::Whole)),
-                    declared.dimensions,
-                ),
-                Typing::Pattern(DeclaredTree::Dropped(
-                    DeclaredHead::Type(dropped) | DeclaredHead::Tested { ty: dropped, .. },
-                )) => {
+                (
+                    Typing::Pattern(DeclaredTree::Dropped(
+                        DeclaredHead::Type(dropped) | DeclaredHead::Tested { ty: dropped, .. },
+                    )),
+                    Var::Unwritten,
+                ) => {
                     let leading = match &dropped.base.kind {
                         BaseKind::Class(ClassType {
                             arguments: None,
@@ -313,40 +323,14 @@ impl<'a> Visitor<'a> {
             if !annotations.is_empty() {
                 self.builder.add(FILL_SPACE)?;
             }
-            match typed {
-                None => {}
-                Some((
-                    DeclaredType::Selected(DeclaredHead::Type(Type {
-                        base:
-                            Base {
-                                annotations,
-                                kind:
-                                    BaseKind::Class(ClassType {
-                                        name:
-                                            TypeName {
-                                                lexeme,
-                                                kind: NameKind::Var,
-                                            },
-                                        arguments,
-                                        members,
-                                    }),
-                            },
-                        dimensions,
-                    })),
-                    _,
-                )) if annotations.is_empty()
-                    && (!named_var
-                        || arguments.is_none() && members.is_empty() && dimensions.is_empty()) =>
-                {
-                    self.token(&lexeme.token, ZERO, None)?;
-                }
-                Some((
-                    DeclaredType::Selected(DeclaredHead::Tested {
-                        ty:
-                            Type {
+            match (typed, var) {
+                (None, _) => {}
+                (
+                    Some((
+                        DeclaredType::Selected(
+                            DeclaredHead::Type(Type {
                                 base:
                                     Base {
-                                        annotations,
                                         kind:
                                             BaseKind::Class(ClassType {
                                                 name:
@@ -356,36 +340,87 @@ impl<'a> Visitor<'a> {
                                                     },
                                                 ..
                                             }),
+                                        ..
+                                    },
+                                ..
+                            })
+                            | DeclaredHead::Tested {
+                                ty:
+                                    Type {
+                                        base:
+                                            Base {
+                                                kind:
+                                                    BaseKind::Class(ClassType {
+                                                        name:
+                                                            TypeName {
+                                                                lexeme,
+                                                                kind: NameKind::Var,
+                                                            },
+                                                        ..
+                                                    }),
+                                                ..
+                                            },
+                                        ..
                                     },
                                 ..
                             },
-                        ..
-                    }),
-                    _,
-                )) if annotations.is_empty() && !named_var => {
-                    self.token(&lexeme.token, ZERO, None)?;
-                }
-                Some((ty, Written::Whole) | (ty @ DeclaredType::Referenced { .. }, _)) => {
+                        ),
+                        _,
+                    )),
+                    Var::Written,
+                ) => self.token(&lexeme.token, ZERO, None)?,
+                (
+                    Some((
+                        DeclaredType::Selected(DeclaredHead::Type(Type {
+                            base:
+                                Base {
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    kind: NameKind::Var,
+                                                    ..
+                                                },
+                                            arguments: None,
+                                            members,
+                                        }),
+                                    ..
+                                },
+                            dimensions,
+                        })),
+                        _,
+                    )),
+                    Var::Unwritten,
+                ) if members.is_empty()
+                    && dimensions.is_empty()
+                    && declared.dimensions.is_empty() => {}
+                (Some((ty, Written::Whole) | (ty @ DeclaredType::Referenced { .. }, _)), _) => {
                     self.typed_type_or_void(ty)?;
                 }
-                Some((
-                    DeclaredType::Selected(DeclaredHead::Type(typed)),
-                    Written::Split(varargs),
-                )) => {
+                (
+                    Some((
+                        DeclaredType::Selected(DeclaredHead::Type(typed)),
+                        Written::Split(varargs),
+                    )),
+                    _,
+                ) => {
                     self.typed_base(&typed.base)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.typed_dimensions(&typed.dimensions)?;
                     self.declared_varargs(varargs)?;
                     self.builder.add(CLOSE)?;
                 }
-                Some((
-                    DeclaredType::Selected(DeclaredHead::Tested {
-                        ty: tested,
-                        arguments,
-                        rest,
-                    }),
-                    Written::Split(varargs),
-                )) => {
+                (
+                    Some((
+                        DeclaredType::Selected(DeclaredHead::Tested {
+                            ty: tested,
+                            arguments,
+                            rest,
+                        }),
+                        Written::Split(varargs),
+                    )),
+                    _,
+                ) => {
                     self.typed_selected_type(Vec::new(), tested, arguments, &rest.selected)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.typed_dimensions(rest.bracketed.iter().flat_map(|bracketed| {
@@ -394,7 +429,7 @@ impl<'a> Visitor<'a> {
                     self.declared_varargs(varargs)?;
                     self.builder.add(CLOSE)?;
                 }
-                Some((void @ DeclaredType::Void { .. }, Written::Split(varargs))) => {
+                (Some((void @ DeclaredType::Void { .. }, Written::Split(varargs))), _) => {
                     self.typed_type_or_void(void)?;
                     self.builder.add(OPEN_PLUS_FOUR)?;
                     self.declared_varargs(varargs)?;
