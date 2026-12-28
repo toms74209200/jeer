@@ -16,6 +16,8 @@ use crate::parser::types::{
     Base, BaseKind, ClassType, Dimension, NameKind, Type, TypeArguments, TypeName, TypeOrVoid,
 };
 
+const UNNAMED: &str = "<error>";
+
 #[derive(Clone, Copy)]
 pub(super) enum DeclaredHead<'a> {
     Type(&'a Type),
@@ -450,10 +452,14 @@ impl<'a> Visitor<'a> {
                 Box::new(PLUS_FOUR),
                 Box::new(ZERO),
             )))?;
-            declared
-                .name
-                .iter()
-                .try_for_each(|name| self.token(&name.token, ZERO, None))?;
+            match declared.name {
+                Some(name) => self.token(&name.token, ZERO, None)?,
+                None => self.builder.add(Op::Token {
+                    text: UNNAMED,
+                    comments_indent: ZERO,
+                    trailing: None,
+                })?,
+            }
             self.typed_dimensions(trailing)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
