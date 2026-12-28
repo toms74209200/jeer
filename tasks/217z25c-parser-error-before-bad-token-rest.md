@@ -44,7 +44,7 @@ Errors of the parser that differ from the oracle without a bad token, and so in 
 | `_ x; class A { }` | 1:1 underscore not allowed here | 1:1 class, interface, annotation type, enum, record, method or field expected |
 | `assert x;` | 1:1 as of release 1.4, 'assert' is a keyword, and may not be used as an identifier | 1:1 statements not expected outside of methods and initializers |
 
-By the message jeer gives, the largest such classes in the generated sources are a keyword as the name of a member, which is task 217z36, and the formatter's "did not generate token "@"" where jeer reports the end of the file, which is task 217z33b.
+By the message jeer gives, the largest such classes in the generated sources are a keyword as the name of a member, which is task 217z36, and the formatter's "did not generate token "@"" where jeer reported the end of the file, which task 217z33b has corrected.
 
 ## Done when
 - Every row of the first table is reported as the oracle does, pinned by small tests, or the reason it cannot be known is written down
