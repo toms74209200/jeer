@@ -4095,6 +4095,22 @@ mod tests {
                     "../tests/fixtures/gjf/reject-cleanup-malformed-literal-with-comment/expected.error"
                 ),
             ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration/expected.error"
+                ),
+            ),
+            (
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/expected.error"
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let parsed = Parsed::try_from(input.to_owned()).ok();
@@ -7313,6 +7329,24 @@ mod tests {
                 ),
                 include_str!(
                     "../tests/fixtures/gjf/reject-cleanup-joined-markdown-comments/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration/expected.error"
+                ),
+            ),
+            (
+                crate::pipeline::Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/input.java"
+                ),
+                include_str!(
+                    "../tests/fixtures/gjf/reject-annotations-without-declaration-after-dropped-semicolon/expected.error"
                 ),
             ),
         ];
