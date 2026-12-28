@@ -329,13 +329,13 @@ impl<'a> Builder<'a> {
                     let mut space = false;
                     let mut last_comment = None;
                     for tok in &token.before {
-                        let comment = match tok.kind {
-                            TokKind::Newline => {
+                        let comment = match (tok.kind, tok.comment()) {
+                            (TokKind::Newline, _) => {
                                 newlines += 1;
                                 continue;
                             }
-                            TokKind::Token(..) | TokKind::Space => continue,
-                            TokKind::Comment(kind, _) => kind,
+                            (_, None) => continue,
+                            (_, Some(comment)) => comment,
                         };
                         let slash_slash = match comment {
                             CommentKind::Line | CommentKind::MarkdownDoc => true,
@@ -382,7 +382,7 @@ impl<'a> Builder<'a> {
                         (false, false) => {}
                     }
                     for tok in &token.after {
-                        let TokKind::Comment(comment, _) = tok.kind else {
+                        let Some(comment) = tok.comment() else {
                             continue;
                         };
                         let slash_slash = match comment {
@@ -410,13 +410,13 @@ impl<'a> Builder<'a> {
                     let mut newlines = 0;
                     let mut last_was_comment = false;
                     for tok in &token.before {
-                        match tok.kind {
-                            TokKind::Newline => newlines += 1,
-                            TokKind::Comment(..) => {
+                        match (tok.kind, tok.comment()) {
+                            (TokKind::Newline, _) => newlines += 1,
+                            (_, Some(_)) => {
                                 newlines = 0;
                                 last_was_comment = true;
                             }
-                            TokKind::Token(..) | TokKind::Space => {}
+                            (_, None) => {}
                         }
                         if last_was_comment && newlines > 0 {
                             before.push(Event::Break(forced(Indent::Const(0))));

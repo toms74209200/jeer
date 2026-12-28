@@ -21,7 +21,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use builder::{Builder, Op, Unformatted};
-use input::{CommentKind, Input, TokKind};
+use input::{CommentKind, Input};
 use ordered::{Ordered, order_imports};
 use output::{JavaOutput, Lines, Pending};
 use partial::Formatted;
@@ -290,21 +290,6 @@ fn format(parse: Parse) -> Result<Stepped, Refused> {
 }
 
 fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>, Unformatted> {
-    let documented: Vec<(usize, String)> = input
-        .tokens
-        .iter()
-        .chain([&input.eof])
-        .flat_map(|token| token.before.iter().chain(&token.after))
-        .filter(|tok| matches!(tok.kind, TokKind::Comment(CommentKind::Doc, _)))
-        .map(|tok| (tok.position, javadoc::text::classic_comment_text(tok.text)))
-        .collect();
-    let javadocs: HashMap<usize, Vec<javadoc::lexer::Token>> = documented
-        .iter()
-        .filter_map(|(position, text)| {
-            javadoc::lexer::lex(text, javadoc::lexer::Flavor::Classic)
-                .map(|tokens| (*position, tokens))
-        })
-        .collect();
     let mut visitor = Visitor {
         builder: Builder::from(&input),
         source: &parsed.text,
@@ -322,7 +307,44 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
         blank_lines,
         regions,
     } = visitor.builder.build()?;
-    let markdown = visitor.markdown_positions;
+    let documented: Vec<(usize, String)> = input
+        .toks
+        .iter()
+        .filter_map(|tok| match tok.comment()? {
+            CommentKind::Doc => {
+                let text = javadoc::text::classic_comment_text(tok.text).ok_or_else(|| {
+                    let line = tok.text.lines().next().unwrap_or_default();
+                    format!("Missing */: {line} (...)")
+                });
+                Some(text.map(|text| (tok.position, text)))
+            }
+            CommentKind::MarkdownDoc => match visitor.markdown_positions.get(&tok.position)? {
+                Ok(_) => None,
+                Err(visitor::WithoutSlashes(line)) => {
+                    Some(Err(format!("Line does not contain ///: {line} (...)")))
+                }
+            },
+            CommentKind::Line | CommentKind::Block => None,
+        })
+        .collect::<Result<_, _>>()
+        .map_err(|message| {
+            Unformatted::RejectedAt(Located {
+                line_column: None,
+                message,
+            })
+        })?;
+    let javadocs: HashMap<usize, Vec<javadoc::lexer::Token>> = documented
+        .iter()
+        .filter_map(|(position, text)| {
+            javadoc::lexer::lex(text, javadoc::lexer::Flavor::Classic)
+                .map(|tokens| (*position, tokens))
+        })
+        .collect();
+    let markdown: HashMap<usize, visitor::Marked> = visitor
+        .markdown_positions
+        .into_iter()
+        .filter_map(|(position, marked)| marked.ok().map(|marked| (position, marked)))
+        .collect();
     let rewrite = |text: &str, position: usize, max_width: usize, column: usize| {
         let formatted = javadocs.get(&position).map(|tokens| {
             javadoc::writer::render(tokens, javadoc::lexer::Flavor::Classic, column, max_width)
@@ -8147,6 +8169,200 @@ mod tests {
                 )),
                 Some((Some((line, column)), message.to_owned())),
                 "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_text_between_tokens_or_behind_the_last_then_returns_what_the_oracle_does()
+     {
+        let cases = [
+            ("class A { }\n\\u001a", Ok("class A {}\n\\u001a\n")),
+            (
+                "class A { }\n\\u001a class B { }",
+                Ok("class A {}\n\\u001a class B { }\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n/** <p>c */",
+                Ok("class A {}\n\u{1a}\n/** c */\n"),
+            ),
+            (
+                "class A { }\n \u{1a}\n/** @deprecated */",
+                Ok("class A {}\n \u{1a}\n/**\n   * @deprecated\n   */\n"),
+            ),
+            (
+                "class A { }\n \u{1a}\n// c\n/** @deprecated */",
+                Ok("class A {}\n \u{1a}\n// c\n/**\n * @deprecated\n */\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n/** c */ class B { }",
+                Err((None, "Missing */: /** c */ class B { } (...)")),
+            ),
+            (
+                "class A { }\n\u{1a}\n/** c\n */",
+                Err((None, "Missing */: /** c (...)")),
+            ),
+            (
+                "class A { }\u{1a};",
+                Err((Some((1, 13)), "did not generate token \"\u{1a}\"")),
+            ),
+            (
+                ";\u{1a} a;",
+                Err((Some((1, 4)), "did not generate token \"\u{1a}\"")),
+            ),
+            ("class A { } \\u001a", Ok("class A {}\n")),
+            (
+                "class A { }\u{1a}",
+                Err((Some((1, 13)), "did not generate token \"\u{1a}\"")),
+            ),
+            (
+                "class A { }\n\u{1a}\n/**/x",
+                Err((None, "Missing */: /**/x (...)")),
+            ),
+            (
+                "class A { }\n\u{1a}\n/**\u{e9}",
+                Ok("class A {}\n\u{1a}\n/**\u{e9}\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n/** c */ ",
+                Err((None, "Missing */: /** c */  (...)")),
+            ),
+            (
+                "class A { }\n\u{1a}\n/** c */\n/** d",
+                Err((None, "Missing */: /** d (...)")),
+            ),
+            (
+                "class A { }\n\u{1a}\n/***/",
+                Ok("class A {}\n\u{1a}\n/***/\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n/*** <p>c",
+                Ok("class A {}\n\u{1a}\n/*** <p>c\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n /** <p>c",
+                Ok("class A {}\n\u{1a}\n /** <p>c\n"),
+            ),
+            (
+                "class A { }\n\u{1a} /** <p>c",
+                Ok("class A {}\n\u{1a} /** <p>c\n"),
+            ),
+            ("class A { }\n\u{1a}\n//c", Ok("class A {}\n\u{1a}\n// c\n")),
+            (
+                "class A { }\n\u{1a}\n///  <p>c",
+                Ok("class A {}\n\u{1a}\n///  <p>c\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n/*c=*/",
+                Ok("class A {}\n\u{1a}\n/* c= */\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n/* c",
+                Ok("class A {}\n\u{1a}\n/* c\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n\"\"\"",
+                Ok("class A {}\n\u{1a}\n\"\"\"\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n/** a */\n\n\n// b\n\nc\n\n/* d\n\ne",
+                Ok("class A {}\n\u{1a}\n/** a */\n// b\nc\n/* d\ne\n"),
+            ),
+            (
+                "class A { }\r\n\u{1a}\r\n/** <p>c */\r\n",
+                Ok("class A {}\n\u{1a}\n/** c */\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n\\u001a\n\\u002f** c",
+                Ok("class A {}\n\u{1a}\n\\u001a\n\\u002f** c\n"),
+            ),
+            (
+                "class A { }\n\u{1a}\n// long text long text long text long text long text long text long text long text long text long text",
+                Ok(
+                    "class A {}\n\u{1a}\n// long text long text long text long text long text long text long text long text long text long\n // text\n",
+                ),
+            ),
+            (
+                "class A { }\n\u{1a}\n/** long text long text long text long text long text long text long text long text long text long text */",
+                Ok(
+                    "class A {}\n\u{1a}\n/**\n  * long text long text long text long text long text long text long text long text long text long\n  * text\n  */\n",
+                ),
+            ),
+            ("class A { int\n\\u0020x; }", Ok("class A {\n  int x;\n}\n")),
+            ("class A { int \\u000ax; }", Ok("class A {\n  int x;\n}\n")),
+            (
+                "class A { int\\u0020x; }",
+                Err((Some((1, 11)), "expected token: '\\'; generated x instead")),
+            ),
+            (
+                "class A { }\\u001a;",
+                Err((Some((1, 18)), "did not generate token \"\\\"")),
+            ),
+            (
+                "class A { }\u{1a}\n ; a;\n;",
+                Err((Some((2, 3)), "did not generate token \"\u{1a}\"")),
+            ),
+            (
+                "class A { };\\u000a\u{1a};",
+                Err((Some((1, 19)), "did not generate token \"\\\"")),
+            ),
+            (
+                "class A { }\n;\u{1a}\n// c",
+                Err((None, "error: cleanups modified comments")),
+            ),
+            (
+                "import a.B;\n\u{1a}\n/** c",
+                Err((None, "Missing */: /** c (...)")),
+            ),
+            (
+                "package p;\u{1a};",
+                Err((Some((1, 12)), "did not generate token \"\u{1a}\"")),
+            ),
+            (
+                "class A { }\n/** c *\\u002f",
+                Err((None, "Missing */: /** c *\\u002f (...)")),
+            ),
+            (
+                "/** c\n *\\u002f\nclass A { }",
+                Err((None, "Missing */: /** c (...)")),
+            ),
+            (
+                "class A { }\n/\\u002f c",
+                Err((Some((2, 10)), "did not generate token \"/\"")),
+            ),
+            (
+                "class A {\n/// a\n/\\u002f/ b\nint x; }",
+                Err((None, "Line does not contain ///: /\\u002f/ b (...)")),
+            ),
+            (
+                "class A { int x;\n/// a\n/\\u002f/ b\n}",
+                Ok("class A {\n  int x;\n  /// a\n  /\\u002f/ b\n}\n"),
+            ),
+            (
+                "class A {\n/// a\n/\\u002f/ b\nint x; /\\u002a*/ }",
+                Err((Some((4, 1)), "expected token: '/'; generated } instead")),
+            ),
+            (
+                "class A {\n/** c *\\u002f\n/// a\n/\\u002f/ b\nint x; }",
+                Err((None, "Missing */: /** c *\\u002f (...)")),
+            ),
+            (
+                "class A {\n/// a\n/\\u002f/ b\nint x; /** c *\\u002f\n}",
+                Err((None, "Line does not contain ///: /\\u002f/ b (...)")),
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(place, message)| Located {
+                        line_column: place.map(|(line, column)| LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{input:?}"
             );
         }
     }

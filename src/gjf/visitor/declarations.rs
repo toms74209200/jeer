@@ -12,7 +12,7 @@ use super::types::{ANNOTATION, annotated_start, base_start};
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
     OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor,
-    ZERO,
+    WithoutSlashes, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::blocks::{
@@ -559,7 +559,14 @@ impl<'a> Visitor<'a> {
             });
         match javadoc.map(|tok| (tok.kind, tok.position, tok.text)) {
             Some((TokKind::Comment(CommentKind::MarkdownDoc, _), position, comment)) => {
-                let text = crate::gjf::javadoc::text::markdown_comment_text(comment);
+                let text = match crate::gjf::javadoc::text::markdown_comment_text(comment) {
+                    Ok(text) => text,
+                    Err(line) => {
+                        let line = WithoutSlashes(line.to_owned());
+                        self.markdown_positions.insert(position, Err(line));
+                        return Ok(());
+                    }
+                };
                 let marked = match crate::gjf::javadoc::markdown::parse(&text)
                     .ok_or(Unformatted::Deferred)?
                 {
@@ -572,12 +579,12 @@ impl<'a> Visitor<'a> {
                         }));
                     }
                 };
-                self.markdown_positions.insert(position, marked);
+                self.markdown_positions.insert(position, Ok(marked));
                 Ok(())
             }
             Some((TokKind::Comment(CommentKind::Line, _), position, _)) => {
                 self.markdown_positions
-                    .insert(position, Marked::LineComment);
+                    .insert(position, Ok(Marked::LineComment));
                 Ok(())
             }
             Some(_) | None => Ok(()),
