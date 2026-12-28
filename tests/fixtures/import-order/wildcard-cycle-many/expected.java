@@ -1,0 +1,22 @@
+import a.$B;
+import a.$B.*;
+import a.$C.*;
+import a.$D;
+import a.$D.*;
+import a.$E;
+import a.$E.*;
+import a.$F;
+import a.$F.*;
+import a.$G;
+import a.$G.*;
+import a.$H.*;
+import a.$J.*;
+import a.$L.*;
+import a.$M;
+import a.$N;
+import a.$O;
+import a.$O.*;
+import a.$P.*;
+import a.$Q.*;
+import a.*;
+class C { }
