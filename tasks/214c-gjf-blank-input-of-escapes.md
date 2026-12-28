@@ -8,3 +8,4 @@ One kind of input without an ordinary token still differs from GJF:
 ## Done when
 - Such input, alone, with ordinary white space around it and after a token or a comment, gives the oracle's output or is rejected as it does
 - Oracle fixtures of our own in the gjf table cover the inputs above, and small tests check each arm
+- Oracle fixtures in the gjf table also cover a newline with U+001A behind it, and a space with U+001A behind it, as the whole input. jeer writes both as the oracle does, but only a small test pins them
