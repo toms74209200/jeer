@@ -132,8 +132,8 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
     }
     if !text.ends_with('\n') {
         out.pop().ok_or_else(|| Rejection {
-            position: Position::Offset(0),
-            message: "import order failed".to_owned(),
+            position: Position::Placed(None),
+            message: "String index out of range: -1 (...)".to_owned(),
         })?;
     }
     Ok(out)
@@ -618,6 +618,49 @@ class A {}
             let sorted = apply(text);
 
             assert_eq!(sorted, Ok(expected.to_owned()), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_apply_with_nothing_but_white_space_behind_the_last_line_then_returns_no_text_or_refuses()
+     {
+        let refused = Err("String index out of range: -1 (...)");
+        let cases = [
+            (" ", refused),
+            ("  ", refused),
+            ("\t", refused),
+            (" \n ", refused),
+            ("\n\n\t", refused),
+            ("\u{3000}", refused),
+            ("\u{1c}", refused),
+            (" \u{2028}", refused),
+            ("\u{2028}", refused),
+            (" \n", Ok("")),
+            ("\u{2028}\n", Ok("")),
+            ("\u{85}", Ok("")),
+            ("\u{85} ", Ok("")),
+            (" \u{85}", Ok(" ")),
+            ("\u{a0}", Ok("\u{a0}")),
+            ("class A { }\n ", Ok("class A { }")),
+            ("class A { }\u{85}", Ok("class A { }")),
+            ("class A { }\u{2028}", Ok("class A { }")),
+            ("import a.A;\u{85}", Ok("import a.A;\u{85}")),
+            (
+                "import b.B;\nimport a.A;\u{2028}",
+                Ok("import a.A;\nimport b.B;"),
+            ),
+        ];
+        for (text, expected) in cases {
+            let sorted = apply(text);
+
+            assert_eq!(
+                sorted,
+                expected.map(str::to_owned).map_err(|message| Rejection {
+                    position: Position::Placed(None),
+                    message: message.to_owned(),
+                }),
+                "{text:?}"
+            );
         }
     }
 
