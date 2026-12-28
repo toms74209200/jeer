@@ -1206,6 +1206,77 @@ mod tests {
     }
 
     #[test]
+    fn when_format_with_the_end_character_in_front_of_a_token_then_returns_what_the_oracle_does() {
+        let ended = "reached end of file while parsing";
+        let missed = "did not generate token \"\u{1a}\"";
+        let gjf = [
+            ("class A { }\n\u{1a}", Ok("class A {}\n\u{1a}\n")),
+            ("class A { }\n\u{1a}\n", Ok("class A {}\n\u{1a}\n")),
+            ("class A { }\r\n\u{1a}\r\n", Ok("class A {}\n\u{1a}\n")),
+            ("class A { } \u{1a} class B { }", Ok("class A {}\n")),
+            ("class A { } \u{1a} #", Ok("class A {}\n")),
+            ("class A { } \u{1a}", Ok("class A {}\n")),
+            ("class A { } \\u001a", Ok("class A {}\n")),
+            ("class A { } \u{1a} \\u12", Ok("class A {}\n")),
+            (
+                "class A { }\n\n  \u{1a} x  \n\n y\n",
+                Ok("class A {}\n  \u{1a} x\n y\n"),
+            ),
+            (
+                "class A { } \u{1a}\nclass B { }\n",
+                Ok("class A {}\n\nclass B {}\n"),
+            ),
+            ("class A { \u{1a} }", Err((1, 10, ended))),
+            ("class A { int x = 1\u{1a}; }", Err((1, 20, ended))),
+            ("class A { }\u{1a}", Err((1, 13, missed))),
+            ("class A { }\u{1a} class B { }", Err((1, 25, missed))),
+            ("class A { } /* c */\u{1a}", Err((1, 21, missed))),
+            ("\u{1a}class A { }", Err((1, 13, missed))),
+            (" \u{1a}", Ok(" \u{1a} \u{1a}\n")),
+            ("\n\u{1a}", Ok("\n\u{1a}\n")),
+        ];
+        let unused_imports = [
+            ("class A { }\n\u{1a}\n", Ok("class A { }\n\u{1a}\n")),
+            (
+                "class A { } \u{1a} class B { }",
+                Ok("class A { } \u{1a} class B { }"),
+            ),
+            ("class A { } \u{1a} #", Ok("class A { } \u{1a} #")),
+            (
+                "class A { }\u{1a} class B { }",
+                Ok("class A { }\u{1a} class B { }"),
+            ),
+            ("\u{1a}class A { }", Ok("\u{1a}class A { }")),
+            (
+                "import a.B;\nclass A { }\n\u{1a} B b;",
+                Ok("class A { }\n\u{1a} B b;"),
+            ),
+            ("class A { \u{1a} }", Err((1, 10, ended))),
+            ("class A { int x = 1\u{1a}; }", Err((1, 20, ended))),
+        ];
+        let cases = gjf
+            .map(|case| (Profile::Gjf, case))
+            .into_iter()
+            .chain(unused_imports.map(|case| (Profile::UnusedImports, case)));
+        for (profile, (source, expected)) in cases {
+            let message = format!("{profile:?} {source:?}");
+
+            let formatted = profile.pipeline()(source);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(line, column, message)| Located {
+                        line_column: Some(LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{message}",
+            );
+        }
+    }
+
+    #[test]
     fn when_from_str_with_a_name_then_returns_its_profile_or_an_error() {
         let cases = [
             ("whitespace", Ok(Profile::Whitespace)),

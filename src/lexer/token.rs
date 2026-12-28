@@ -93,7 +93,8 @@ impl TokenKind {
             | TokenKind::Newline
             | TokenKind::LineComment
             | TokenKind::BlockComment
-            | TokenKind::JavadocComment => TokenClass::Trivia,
+            | TokenKind::JavadocComment
+            | TokenKind::Eof => TokenClass::Trivia,
             TokenKind::Identifier
             | TokenKind::Keyword(_)
             | TokenKind::True
@@ -104,8 +105,7 @@ impl TokenKind {
             | TokenKind::CharLiteral
             | TokenKind::StringLiteral
             | TokenKind::TextBlock
-            | TokenKind::Punct(_)
-            | TokenKind::Eof => TokenClass::Significant,
+            | TokenKind::Punct(_) => TokenClass::Significant,
         }
     }
 
