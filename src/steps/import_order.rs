@@ -22,26 +22,15 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
                 | '\u{3000}'
         )
     };
-    let mut lines: Vec<&str> = Vec::new();
-    let mut rest = text;
-    while rest.chars().any(|c| !java_whitespace(c)) {
-        let end = rest
-            .char_indices()
-            .find(|&(_, c)| matches!(c, '\n' | '\u{2028}' | '\u{2029}' | '\u{85}'))
-            .map(|(i, c)| (i, i + c.len_utf8()));
-        match end {
-            Some((line_end, next)) => {
-                lines.push(&rest[..line_end]);
-                rest = &rest[next..];
-            }
-            None => {
-                lines.push(rest);
-                rest = "";
-            }
-        }
-    }
+    let line_end = |c: char| matches!(c, '\n' | '\u{2028}' | '\u{2029}' | '\u{85}');
+    let lines: Vec<&str> = text
+        .rfind(|c| !java_whitespace(c))
+        .map_or_else(Vec::new, |last| {
+            let end = text[last..].find(line_end).map_or(text.len(), |i| last + i);
+            text[..end].split(line_end).collect()
+        });
 
-    let mut imports: Vec<&str> = Vec::new();
+    let mut names: Vec<&str> = Vec::new();
     let mut first = 0;
     let mut last = 0;
     let mut in_comment = false;
@@ -64,8 +53,8 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
             }
             last = index + 1;
             let name = rest.find(';').map_or(rest, |end| &rest[..end]);
-            if !in_comment && !imports.contains(&name) {
-                imports.push(name);
+            if !in_comment {
+                names.push(name);
             }
         }
         let scope = line.find('{').map(|brace| line[..brace].contains("//"));
@@ -73,6 +62,14 @@ pub fn apply(text: &str) -> Result<String, Rejection> {
             break;
         }
     }
+
+    let imports: Vec<&str> = {
+        let mut places: Vec<(&str, usize)> = names.into_iter().zip(0..).collect();
+        places.sort_unstable();
+        places.dedup_by_key(|&mut (name, _)| name);
+        places.sort_unstable_by_key(|&(_, place)| place);
+        places.into_iter().map(|(name, _)| name).collect()
+    };
 
     let compare = |a: &&str, b: &&str| {
         let (wild_a, wild_b) = (a.find('*'), b.find('*'));
@@ -442,6 +439,20 @@ class A {}
                 ),
             ),
             (
+                r#"import a.A;
+import b.B;
+import a.A;
+class A {}
+"#,
+                Some(
+                    r#"import a.A;
+import b.B;
+import a.A;
+class A {}
+"#,
+                ),
+            ),
+            (
                 r#"import java.util.Map.Entry;
 import java.util.Map;
 import java.util.AbstractMap.SimpleEntry;
@@ -641,8 +652,11 @@ class A {}
             (" \u{85}", Ok(" ")),
             ("\u{a0}", Ok("\u{a0}")),
             ("class A { }\n ", Ok("class A { }")),
+            ("class A { }  ", Ok("class A { }  ")),
+            ("class A { }  \n\n", Ok("class A { }  \n")),
             ("class A { }\u{85}", Ok("class A { }")),
             ("class A { }\u{2028}", Ok("class A { }")),
+            ("class A { }\u{2029}", Ok("class A { }")),
             ("import a.A;\u{85}", Ok("import a.A;\u{85}")),
             (
                 "import b.B;\nimport a.A;\u{2028}",
@@ -672,6 +686,7 @@ class A {}
             ("a.$B,a.$C.*,a.*", Ok("a.$B,a.$C.*,a.*")),
             ("a.$C.*,a.*,a.$B", Ok("a.$C.*,a.*,a.$B")),
             ("a.$C.*,a.$B,a.*", Ok("a.*,a.$B,a.$C.*")),
+            ("a.$B,a.*,a.$C.*,a.$B", Ok("a.$C.*,a.*,a.$B")),
             (
                 "a.*,a.$O.*,a.$H.*,a.$N,a.$Q.*,a.$M,a.$J.*,a.$E,a.$D,a.$L.*,a.$C.*,a.$O,a.$G.*,a.$F,a.$F.*,a.$P.*,a.$G,a.$B.*,a.$B,a.$E.*,a.$D.*",
                 Ok(
