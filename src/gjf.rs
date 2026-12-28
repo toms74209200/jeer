@@ -8189,6 +8189,10 @@ mod tests {
                 Ok("class A {}\n \u{1a}\n/**\n   * @deprecated\n   */\n"),
             ),
             (
+                "class A { }\n \u{1a}\n// c\n/** @deprecated */",
+                Ok("class A {}\n \u{1a}\n// c\n/**\n * @deprecated\n */\n"),
+            ),
+            (
                 "class A { }\n\u{1a}\n/** c */ class B { }",
                 Err((None, "Missing */: /** c */ class B { } (...)")),
             ),
