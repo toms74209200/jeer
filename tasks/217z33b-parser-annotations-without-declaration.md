@@ -2,7 +2,7 @@
 
 Bounded context: `parser` (`package` in `src/parser/compilation_unit.rs`). Prerequisite: 217z33a, without which jeer would accept these files in the profiles of google-java-format.
 
-`JavacParser.parseCompilationUnit` (JDK 25) reads the modifiers of a possible package declaration first when the file starts with `@`, and its loop over the definitions does not start at the end of the file. So a file of modifiers with an annotation and nothing else is accepted, and the modifiers are in no tree. jeer's `package` returns to the first token when no `package` follows, so `items` reads the modifiers again and refuses the end of the file.
+`JavacParser.parseCompilationUnit` (JDK 25) reads the modifiers of a possible package declaration first when the file starts with `@`, and its loop over the definitions does not start at the end of the file. So a file of modifiers that starts with an annotation and holds nothing else is accepted, and the modifiers are in no tree. jeer's `package` returns to the first token when no `package` follows, so `items` reads the modifiers again and refuses the end of the file.
 
 Measured at master 20ed2bf4d with the profile gjf:
 

@@ -2,7 +2,7 @@
 
 Bounded context: `gjf` (`src/gjf.rs`, `src/gjf/cleanups/requested.rs`). Prerequisite: none.
 
-javac (JDK 25) accepts a file of modifiers with an annotation and nothing else, and leaves them out of its tree: the unit has no package, no import and no declaration, but the file has tokens. google-java-format refuses such a file. jeer's parser still refuses it itself, which task 217z33b ends. When only the parser is changed, jeer accepts `@A` and prints it back, so the formatter has to be ready first.
+javac (JDK 25) accepts a file of modifiers that starts with an annotation and holds nothing else, and leaves them out of its tree: the unit has no package, no import and no declaration, but the file has tokens. google-java-format refuses such a file. jeer's parser still refuses it itself, which task 217z33b ends. When only the parser is changed, jeer accepts `@A` and prints it back, so the formatter has to be ready first.
 
 What GJF does with a unit that has no declaration, in this order:
 
