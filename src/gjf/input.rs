@@ -50,6 +50,13 @@ impl Tok<'_> {
             TokKind::Space | TokKind::Newline | TokKind::UnreadComment(_) => None,
         }
     }
+
+    pub fn comment(&self) -> Option<CommentKind> {
+        match self.kind {
+            TokKind::Comment(kind, _) | TokKind::UnreadComment(kind) => Some(kind),
+            TokKind::Token(..) | TokKind::Space | TokKind::Newline => None,
+        }
+    }
 }
 
 impl<'s> Token<'s> {

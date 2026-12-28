@@ -154,14 +154,11 @@ pub fn reorder_modifiers(
     tokens: &[Token],
     cleaned: &str,
 ) -> Result<String, Unformatted> {
-    let comment = |tok: &&input::Tok| {
-        matches!(
-            tok.kind,
-            input::TokKind::Comment(..) | input::TokKind::UnreadComment(_)
-        )
-    };
     let (toks, _, _) = input::toks(source, tokens);
-    let expected = || toks.iter().filter(comment).map(|tok| tok.text);
+    let expected = || {
+        toks.iter()
+            .filter_map(|tok| tok.comment().map(|_| tok.text))
+    };
     let modified = || {
         Unformatted::RejectedAt(Located {
             line_column: None,
@@ -176,7 +173,10 @@ pub fn reorder_modifiers(
         },
     })?;
     let input = input::build(cleaned, &lexed.tokens);
-    let actual = input.toks.iter().filter(comment).map(|tok| tok.text);
+    let actual = input
+        .toks
+        .iter()
+        .filter_map(|tok| tok.comment().map(|_| tok.text));
     match expected().eq(actual) {
         true => Ok(in_jls_order(cleaned, &input)),
         false => Err(modified()),

@@ -21,7 +21,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use builder::{Builder, Op, Unformatted};
-use input::{CommentKind, Input, TokKind};
+use input::{CommentKind, Input};
 use ordered::{Ordered, order_imports};
 use output::{JavaOutput, Lines, Pending};
 use partial::Formatted;
@@ -313,9 +313,8 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
         .iter()
         .filter(|tok| {
             matches!(
-                tok.kind,
-                TokKind::Comment(CommentKind::Doc | CommentKind::MarkdownDoc, _)
-                    | TokKind::UnreadComment(CommentKind::Doc)
+                tok.comment(),
+                Some(CommentKind::Doc | CommentKind::MarkdownDoc)
             )
         })
         .filter_map(|tok| {
