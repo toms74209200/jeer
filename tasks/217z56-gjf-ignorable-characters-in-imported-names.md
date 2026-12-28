@@ -14,7 +14,7 @@ Measured with the profile unused-imports. `<AD>` stands for U+00AD:
 | `import a.B<AD>; class A { }` | removed | the same |
 | `import a.B; class A { /** {@link B<AD>} */ int x; }` | kept | removed |
 
-In the profile gjf the first two rows are refused by the comparison of the tokens (217z51), and the last one is accepted with the same difference.
+In the profile gjf the first two rows are refused by the comparison of the tokens, and the last one is accepted with the same difference.
 
 ## Done when
 - Every row is written as the oracle does, pinned by small tests and by an oracle fixture

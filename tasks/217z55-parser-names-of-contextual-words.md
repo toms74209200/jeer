@@ -1,6 +1,6 @@
 # Read a contextual word by its name
 
-Bounded context: `parser`. Prerequisite: 217z51, so that no word is accepted anew that google-java-format refuses.
+Bounded context: `parser`. Prerequisite: none.
 
 javac decides on `var`, `record`, `yield`, `sealed`, `non`, `permits`, `when`, `module` and the words of module directives by the name of the token. The name holds the character of a unicode escape and leaves out every character that `Character.isIdentifierIgnorable` accepts. jeer compares the source text of the token, so it takes such a word for any other name. The same holds for two names that are compared, such as a constructor and its class.
 
@@ -24,6 +24,22 @@ Measured with the profile unused-imports, where the formatter does not refuse th
 | `mod<AD>ule a { }` | accepted | 1:1 class, interface, annotation type, enum, record, method or field expected |
 | `module a { req<AD>uires b; }` | accepted | 1:12 module directive keyword or '}' expected |
 | `import mod<AD>ule a.b;` | accepted | 1:15 '.' expected |
+
+In the profile gjf both refuse, and jeer reports the kind that its parser gave to the word. The formatter already leaves the type out of a variable declared with `var`, as javac does, so the rows of `var` follow from the parser alone:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `class A { void f() { va<AD>r x = 1; } }` | 1:11 expected token: 'va<AD>r'; generated x instead | 1:22 expected token: 'va<AD>r'; generated var instead |
+| `class A { void f() { for (v\u0061r x : y) { } } }` | 1:27 expected token: 'v\u0061r'; generated x instead | 1:27 expected token: 'v\u0061r'; generated var instead |
+| `seal<AD>ed class A permits B { }` | 1:1 expected token: 'seal<AD>ed'; generated class instead | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `mod<AD>ule m { }` | Index -1 out of bounds for length 1 (...) | 1:1 class, interface, annotation type, enum, record, method or field expected |
+
+The names that the parser prints into a message keep the character as well. javac prints the name of the tree:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `class A { void f() { x = a instanceof @A B<T>[]::m<AD>; } }` | Unexpected type tree: B<T>[]::m (...) | Unexpected type tree: B<T>[]::m<AD> (...) |
+| `class A { void f() { a.@A(x<AD>) b(); } }` | 1:22 java.lang.AssertionError: a.@A(x) b (...) | 1:22 java.lang.AssertionError: a.@A(x<AD>) b (...) |
 
 ## Done when
 - Every row is reported as the oracle does, pinned by small tests
