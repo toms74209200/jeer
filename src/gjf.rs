@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::ops::Deref;
 use std::rc::Rc;
 
-use builder::{Builder, Unformatted};
+use builder::{Builder, Op, Unformatted};
 use input::{CommentKind, Input, TokKind};
 use ordered::{Ordered, order_imports};
 use output::{JavaOutput, Lines, Pending};
@@ -29,7 +29,7 @@ use visitor::Visitor;
 
 use crate::lexer::token::Token;
 use crate::parser::{self, Unit};
-use crate::pipeline::{Located, Position, Rejection};
+use crate::pipeline::{LineColumn, Located, Position, Rejection};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
@@ -230,13 +230,27 @@ fn reflow_strings(ordered: Stepped) -> Result<Stepped, Refused> {
 
 fn located_in(text: &str, unformatted: Unformatted) -> Refused {
     match unformatted {
-        Unformatted::Rejected { offset, message } => Refused::Rejected(Located::at(
-            text,
-            Rejection {
-                position: Position::Offset(offset),
-                message,
-            },
-        )),
+        Unformatted::Rejected { offset, message } => {
+            let lines = text
+                .strip_suffix("\r\n")
+                .or_else(|| text.strip_suffix(['\n', '\r']))
+                .unwrap_or(text);
+            let within = offset.min(lines.len());
+            let located = Located::at(
+                lines,
+                Rejection {
+                    position: Position::Offset(within),
+                    message,
+                },
+            );
+            Refused::Rejected(Located {
+                line_column: located.line_column.map(|place| LineColumn {
+                    column: place.column + (offset - within),
+                    ..place
+                }),
+                ..located
+            })
+        }
         Unformatted::Deferred => Refused::Deferred,
         Unformatted::RejectedAt(located) => Refused::Rejected(located),
     }
@@ -295,6 +309,7 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
         enclosing: visitor::Enclosing::Declaration,
     };
     visitor.compilation_unit(&parsed.unit.unit)?;
+    visitor.builder.add(Op::Sync(parsed.text.len()))?;
     let builder::Document {
         doc,
         blank_lines,
@@ -348,7 +363,6 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
 mod tests {
     use super::*;
     use crate::parser;
-    use crate::pipeline::LineColumn;
 
     #[test]
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
@@ -4794,6 +4808,53 @@ mod tests {
                     message: message.to_owned(),
                 })),
                 "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_format_with_tokens_that_the_unit_does_not_hold_then_returns_the_oracle_rejection() {
+        let missed = "did not generate token \"@\"";
+        let cases = [
+            ("@A", (1, 3), missed),
+            ("@A\n", (1, 4), missed),
+            ("@A\r\n", (1, 5), missed),
+            ("@A\r", (1, 4), missed),
+            ("@A\n\n", (2, 2), missed),
+            ("@A\n\r\n", (2, 3), missed),
+            ("@A\t\n", (1, 10), missed),
+            ("// c\n@A", (2, 3), missed),
+            ("@X(new B() {})", (1, 15), missed),
+            ("@X(new B() { int x; })", (1, 19), "';' expected"),
+            (
+                "@X(new B() { void f() { int x; } })",
+                (1, 30),
+                "';' expected",
+            ),
+            (
+                "@X(() -> { return; })",
+                (1, 18),
+                "illegal start of expression",
+            ),
+        ];
+        for (source, (line, column), message) in cases {
+            let refused = parser::parse("")
+                .ok()
+                .zip(crate::lexer::scan(source).ok())
+                .map(|(unit, lexed)| Parsed {
+                    text: source.to_owned(),
+                    unit,
+                    tokens: lexed.tokens,
+                })
+                .and_then(|parsed| format(Parse::ImportsUnread(Rc::new(parsed))).err());
+
+            assert_eq!(
+                refused,
+                Some(Refused::Rejected(Located {
+                    line_column: Some(LineColumn { line, column }),
+                    message: message.to_owned(),
+                })),
+                "{source:?}"
             );
         }
     }
