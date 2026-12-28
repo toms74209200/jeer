@@ -29,7 +29,6 @@ enum Imported<'a> {
     Single(Cow<'a, str>),
 }
 
-#[derive(Debug, PartialEq, Eq)]
 enum Name<'a> {
     Written { text: &'a str, start: usize },
     Decoded(String),
