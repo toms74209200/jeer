@@ -1219,57 +1219,50 @@ impl<'a> Visitor<'a> {
         directive: &'a Directive,
         previous: Option<&'a str>,
     ) -> Result<&'a str, Unformatted> {
-        type Ahead<'l> =
-            std::iter::Chain<std::slice::Iter<'l, Lexeme>, std::option::IntoIter<&'l Lexeme>>;
         type Listed<'l> = Option<(&'l Lexeme, &'l QualifiedName, &'l [(Lexeme, QualifiedName)])>;
-        let (word, ahead, name, listed, semicolon): (_, Ahead<'a>, _, Listed<'a>, _) =
-            match directive {
-                Directive::Requires {
-                    word,
-                    modifiers,
-                    name,
-                    semicolon,
-                } => (
-                    word,
-                    modifiers.iter().chain(Some(&name.first)),
-                    name,
-                    None,
-                    semicolon,
-                ),
-                Directive::Exports {
-                    word,
-                    name,
-                    targets,
-                    semicolon,
-                } => (
-                    word,
-                    [].iter().chain(None),
-                    name,
-                    targets
-                        .as_ref()
-                        .map(|targets| (&targets.to, &targets.first, targets.rest.as_slice())),
-                    semicolon,
-                ),
-                Directive::Provides {
-                    word,
-                    name,
-                    with,
-                    first,
-                    rest,
-                    semicolon,
-                } => (
-                    word,
-                    [].iter().chain(None),
-                    name,
-                    Some((with, first, rest)),
-                    semicolon,
-                ),
-                Directive::Uses {
-                    word,
-                    name,
-                    semicolon,
-                } => (word, [].iter().chain(None), name, None, semicolon),
-            };
+        let (word, modifiers, peeked, name, listed, semicolon): (
+            _,
+            &'a [Lexeme],
+            _,
+            _,
+            Listed<'a>,
+            _,
+        ) = match directive {
+            Directive::Requires {
+                word,
+                modifiers,
+                name,
+                semicolon,
+            } => (word, modifiers, Some(&name.first), name, None, semicolon),
+            Directive::Exports {
+                word,
+                name,
+                targets,
+                semicolon,
+            } => (
+                word,
+                &[],
+                None,
+                name,
+                targets
+                    .as_ref()
+                    .map(|targets| (&targets.to, &targets.first, targets.rest.as_slice())),
+                semicolon,
+            ),
+            Directive::Provides {
+                word,
+                name,
+                with,
+                first,
+                rest,
+                semicolon,
+            } => (word, &[], None, name, Some((with, first, rest)), semicolon),
+            Directive::Uses {
+                word,
+                name,
+                semicolon,
+            } => (word, &[], None, name, None, semicolon),
+        };
         let source: &'a str = self.source;
         let kind = &source[word.token.start..word.token.end];
         let blank = match previous {
@@ -1281,7 +1274,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(FORCED)?;
         self.token(&word.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        for Lexeme { token, .. } in ahead {
+        for Lexeme { token, .. } in modifiers.iter().chain(peeked) {
             let ("static" | "transitive") = &self.source[token.start..token.end] else {
                 break;
             };
