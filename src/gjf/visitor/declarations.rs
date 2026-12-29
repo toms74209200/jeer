@@ -2234,8 +2234,9 @@ impl<'a> Visitor<'a> {
         self.token(&catch.open.token, ZERO, None)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.builder.add(Op::Fence)?;
-        match catch.rest.split_last() {
-            None => {
+        match (catch.rest.split_last(), catch.dimensions.as_slice()) {
+            (None, _) | (Some(_), [_, ..]) => {
+                let first = catch.first.as_ref().into();
                 self.builder.add(FILL)?;
                 self.builder.add(OPEN_ZERO)?;
                 self.builder.add(Op::Sync(start))?;
@@ -2245,16 +2246,19 @@ impl<'a> Visitor<'a> {
                         &catch.modifiers.modifiers,
                         field_annotation_direction(&catch.modifiers.modifiers),
                     )),
-                    ty: Typing::Split {
-                        ty: catch.first.as_ref().into(),
-                        varargs: None,
+                    ty: match catch.rest.as_slice() {
+                        [] => Typing::Split {
+                            ty: first,
+                            varargs: None,
+                        },
+                        [_, ..] => Typing::Union(first),
                     },
                     name: Some(&catch.name),
                     dimensions: &catch.dimensions,
                 })?;
                 self.builder.add(CLOSE)?;
             }
-            Some(((last_bar, last_type), middle)) => {
+            (Some(((last_bar, last_type), middle)), []) => {
                 self.builder.add(OPEN_ZERO)?;
                 self.builder.add(OPEN_ZERO)?;
                 self.builder.add(Op::Sync(start))?;

@@ -10441,6 +10441,310 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_brackets_in_a_catch_parameter_then_returns_the_oracle_answer() {
+        let cases = [
+            (
+                "class A { void f() { try { } catch (E | F b[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (final E | F b[][]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F b @X []) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E b[]) { } } }",
+                Ok("class A {\n  void f() {\n    try {\n    } catch (E b[]) {\n    }\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F b) { } } }",
+                Ok("class A {\n  void f() {\n    try {\n    } catch (E | F b) {\n    }\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try { } catch (E b @X []) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try {\n    } catch (E b @X []) {\n    }\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try { } catch (E @Y [] b @X []) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try {\n    } catch (E @Y [] b @X []) {\n    }\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try { } catch (E [] b) { } } }",
+                Ok("class A {\n  void f() {\n    try {\n    } catch (E[] b) {\n    }\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try { } catch (E [] | F b) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try {\n    } catch (E[] | F b) {\n    }\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try { } catch (E [] | F b[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F [] b) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try {\n    } catch (E | F[] b) {\n    }\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F [] b[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F | G b[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F | G b) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try {\n    } catch (E | F | G b) {\n    }\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try { } catch (@X E | F b[]) { } } }",
+                Err((
+                    Some((1, 38)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (final @X E | F b[]) { } } }",
+                Err((
+                    Some((1, 44)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (@X final @Y(1) E | F b[]) { } } }",
+                Err((
+                    Some((1, 49)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F b /* c */ []) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F b[ /* c */ ]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (/* c */ E | F b[]) { } } }",
+                Err((
+                    Some((1, 45)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E |\n F b // c\n []) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E c) { } catch (F | G b[]) { } } }",
+                Err((
+                    Some((1, 53)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | H c[]) { } catch (F | G b[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { int @X x; } catch (E | F b[]) { } } }",
+                Err((Some((1, 32)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F b[]) { } } void g() { try (int x @X [] = y) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (int x @X [] = y) { } } void g() { try { } catch (E | F b[]) { } } }",
+                Err((
+                    Some((1, 27)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { try { } catch (E | F b[]) { } } finally { } } }",
+                Err((
+                    Some((1, 43)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E b) { try { } catch (E | F b[]) { } } } }",
+                Err((
+                    Some((1, 59)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { Runnable r = () -> { try { } catch (E | F b[]) { } }; }",
+                Err((
+                    Some((1, 47)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { { try { } catch (E | F b[]) { } } }",
+                Err((
+                    Some((1, 28)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { static { try { } catch (E | F b[]) { } } }",
+                Err((
+                    Some((1, 35)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "void f() { try { } catch (E | F b[]) { } }",
+                Err((
+                    Some((1, 27)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (var | F b[]) { } } }",
+                Err((Some((1, 37)), "'var' is not allowed here")),
+            ),
+            (
+                "class A { void f() { try { } catch (@X var | F b[]) { } } }",
+                Err((Some((1, 40)), "'var' is not allowed here")),
+            ),
+            (
+                "class A { void f() { try { } catch (var | F var[]) { } } }",
+                Err((Some((1, 37)), "'var' is not allowed here")),
+            ),
+            (
+                "class A { void f() { try { } catch (var.x | F b[]) { } } }",
+                Err((Some((1, 37)), "expected token: '.'; generated b instead")),
+            ),
+            (
+                "class A { void f() { try { } catch (E | var b[]) { } } }",
+                Err((Some((1, 41)), "'var' is not allowed here")),
+            ),
+            (
+                "class A { void f() { try { } catch (var | F b) { } } }",
+                Err((Some((1, 37)), "'var' is not allowed here")),
+            ),
+            (
+                "class A { void f() { try { } catch (var b[]) { } } }",
+                Err((Some((1, 37)), "'var' is not allowed here")),
+            ),
+            (
+                "class A { void f() { try { } catch (void | F b[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F _[]) { } } }",
+                Err((
+                    Some((1, 43)),
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F this[]) { } } }",
+                Err((
+                    Some((1, 43)),
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E | F b[] c) { } } }",
+                Err((Some((1, 46)), "')' expected")),
+            ),
+            (
+                "class A { void f() { try { } catch (a.@X E | F b[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E<F> | F b[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (var.x | F var[]) { } } }",
+                Err((
+                    Some((1, 37)),
+                    "java.lang.IllegalStateException: expected manual descent into union types (...)",
+                )),
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input).map_err(|rejection| {
+                (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message,
+                )
+            });
+
+            assert_eq!(
+                answer
+                    .as_ref()
+                    .map(|output| output.as_ref())
+                    .map_err(|(at, message)| (*at, message.as_str())),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_word_the_oracle_writes_from_the_source_then_returns_its_output() {
         let cases = [
             (
