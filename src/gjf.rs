@@ -10310,6 +10310,137 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_brackets_behind_a_variable_name_then_returns_the_oracle_answer() {
+        let cases = [
+            (
+                "class A { void f() { try (A x @D [] = y) { } } }",
+                Err((
+                    Some((1, 27)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (final A x @D [] = y) { } } }",
+                Err((
+                    Some((1, 33)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (A @B [] x @D [] = y) { } } }",
+                Err((
+                    Some((1, 30)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (A x [] @D [] = y) { } } }",
+                Err((
+                    Some((1, 27)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (A x @D [] [] = y) { } } }",
+                Err((
+                    Some((1, 27)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (A x @D [] = y; A z = y) { } } }",
+                Err((
+                    Some((1, 27)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (A x = y; A z @D [] = y) { } } }",
+                Err((
+                    Some((1, 36)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (A @B [] @C [] x @D [] @E [] = y) { } } }",
+                Err((
+                    Some((1, 36)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (a.b.C x @D [] = y) { } } }",
+                Err((
+                    Some((1, 27)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (A<B> x @D [] = y) { } } }",
+                Err((
+                    Some((1, 29)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (var x @D [] = y) { } } }",
+                Err((Some((1, 22)), "expected token: '@'; generated = instead")),
+            ),
+            (
+                "class A { void f() { try (A x [] = y) { } } }",
+                Ok("class A {\n  void f() {\n    try (A x[] = y) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A @B [] x = y) { } } }",
+                Ok("class A {\n  void f() {\n    try (A @B [] x = y) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A @B [] x [] = y) { } } }",
+                Ok("class A {\n  void f() {\n    try (A @B [] x[] = y) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { A x @D [] = y; } }",
+                Ok("class A {\n  void f() {\n    A x @D [] = y;\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { for (A x @D [] : y) { } } }",
+                Ok("class A {\n  void f() {\n    for (A x @D [] : y) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { for (A x @D [] = y; ; ) { } } }",
+                Ok("class A {\n  void f() {\n    for (A x @D [] = y; ; ) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try { } catch (A x @D []) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try {\n    } catch (A x @D []) {\n    }\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { for (var a @X [] = y; ; ) { } } }",
+                Err((Some((1, 22)), "expected token: '@'; generated = instead")),
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input).map_err(|rejection| {
+                (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message,
+                )
+            });
+
+            assert_eq!(
+                answer
+                    .as_ref()
+                    .map(|output| output.as_ref())
+                    .map_err(|(at, message)| (*at, message.as_str())),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_word_the_oracle_writes_from_the_source_then_returns_its_output() {
         let cases = [
             (
