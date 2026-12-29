@@ -734,17 +734,79 @@ impl Grammar for ForUpdateGrammar {
     }
 }
 
-fn resource_variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, Resource> {
-    let variable_type = VariableType::from(&ty);
-    let (declarator, rest) = resource(variable_type, input)?;
-    Ok((
-        Resource::Variable(Box::new(LocalVariable {
-            modifiers,
-            ty,
-            declarators: LocalDeclarators::Bare(declarator),
-        })),
-        rest,
-    ))
+enum ResourceStart {
+    Variable(Modifiers, Box<TypeOrVoid>),
+    Whole(Resource),
+}
+
+#[inline(never)]
+fn resource_start(input: Input<'_>) -> Ran<'_, ResourceStart> {
+    let refused = |at: usize| Failure {
+        reason: Reason::Failed(Proposition {
+            message: Message::ResourceNeedsVariable,
+            rule: Rule::Earlier(at),
+            at: input.pos,
+            severed: input.severed,
+        }),
+        committed: true,
+    };
+    match input.current().map(|lexeme| lexeme.token.kind) {
+        Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
+            let (modifiers, after) = OptFinalGrammar.run(input)?;
+            let (ty, rest) = INFERRED_TYPE_OR_VOID.run(after)?;
+            Ok((
+                ResourceStart::Variable(Modifiers::Read(modifiers), Box::new(ty)),
+                rest,
+            ))
+        }
+        _ => match Classify.run(input)?.0 {
+            Decision::Type => {
+                let (ty, rest) = TYPE.run(input)?;
+                match (Peek(LAX_IDENTIFIER).run(rest), ty) {
+                    (Ok(_), ty) => Ok((
+                        ResourceStart::Variable(Modifiers::Absent, Box::new(TypeOrVoid::Type(ty))),
+                        rest,
+                    )),
+                    (
+                        Err(_),
+                        Type {
+                            base:
+                                Base {
+                                    kind: BaseKind::Class(class),
+                                    ..
+                                },
+                            dimensions,
+                        },
+                    ) if dimensions.is_empty()
+                        && matches!(
+                            class.members.last(),
+                            Some(Member { arguments: None, annotations, .. }) if annotations.is_empty()
+                        ) =>
+                    {
+                        Ok((ResourceStart::Whole(Resource::Type(Box::new(class))), rest))
+                    }
+                    (Err(_), ty) => Err(refused(type_position(&ty))),
+                }
+            }
+            Decision::Label | Decision::Select | Decision::Expression => {
+                let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
+                match assigned.root() {
+                    Root::Node(
+                        NodeKind::Name
+                        | NodeKind::FieldAccess
+                        | NodeKind::This
+                        | NodeKind::ClassLiteral,
+                    ) => Ok((
+                        ResourceStart::Whole(Resource::Expression(Box::new(assigned))),
+                        rest,
+                    )),
+                    Root::Unary(_) | Root::Node(_) => {
+                        Err(refused(term_position(&Tree::from(assigned), input.pos)))
+                    }
+                }
+            }
+        },
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -754,64 +816,19 @@ impl Grammar for ResourceGrammar {
     type Output = Resource;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Resource> {
-        let refused = |at: usize| Failure {
-            reason: Reason::Failed(Proposition {
-                message: Message::ResourceNeedsVariable,
-                rule: Rule::Earlier(at),
-                at: input.pos,
-                severed: input.severed,
-            }),
-            committed: true,
-        };
-        match input.current().map(|lexeme| lexeme.token.kind) {
-            Some(TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::At)) => {
-                let (modifiers, after) = OptFinalGrammar.run(input)?;
-                let (ty, rest) = INFERRED_TYPE_OR_VOID.run(after)?;
-                resource_variable(Modifiers::Read(modifiers), ty, rest)
+        match resource_start(input)? {
+            (ResourceStart::Variable(modifiers, ty), after) => {
+                let (declarator, rest) = resource(VariableType::from(&*ty), after)?;
+                Ok((
+                    Resource::Variable(Box::new(LocalVariable {
+                        modifiers,
+                        ty: *ty,
+                        declarators: LocalDeclarators::Bare(declarator),
+                    })),
+                    rest,
+                ))
             }
-            _ => match Classify.run(input)?.0 {
-                Decision::Type => {
-                    let (ty, rest) = TYPE.run(input)?;
-                    match (Peek(LAX_IDENTIFIER).run(rest), ty) {
-                        (Ok(_), ty) => {
-                            resource_variable(Modifiers::Absent, TypeOrVoid::Type(ty), rest)
-                        }
-                        (
-                            Err(_),
-                            Type {
-                                base:
-                                    Base {
-                                        kind: BaseKind::Class(class),
-                                        ..
-                                    },
-                                dimensions,
-                            },
-                        ) if dimensions.is_empty()
-                            && matches!(
-                                class.members.last(),
-                                Some(Member { arguments: None, annotations, .. }) if annotations.is_empty()
-                            ) =>
-                        {
-                            Ok((Resource::Type(Box::new(class)), rest))
-                        }
-                        (Err(_), ty) => Err(refused(type_position(&ty))),
-                    }
-                }
-                Decision::Label | Decision::Select | Decision::Expression => {
-                    let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
-                    match assigned.root() {
-                        Root::Node(
-                            NodeKind::Name
-                            | NodeKind::FieldAccess
-                            | NodeKind::This
-                            | NodeKind::ClassLiteral,
-                        ) => Ok((Resource::Expression(Box::new(assigned)), rest)),
-                        Root::Unary(_) | Root::Node(_) => {
-                            Err(refused(term_position(&Tree::from(assigned), input.pos)))
-                        }
-                    }
-                }
-            },
+            (ResourceStart::Whole(resource), rest) => Ok((resource, rest)),
         }
     }
 }
