@@ -11,6 +11,7 @@ use super::operators::{
 use super::parens::{Grouping, RIGHT_PAREN};
 use super::recovered::{IdentLoop, RecoveredQualident, Recovering, Tail};
 use super::selectors::CallGrammar;
+use super::spelling::Spelling;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
@@ -163,7 +164,7 @@ impl Grammar for InvalidYield {
             called.current().map(|lexeme| lexeme.token.kind),
         ) {
             (Some((name, TokenKind::Identifier)), Some(TokenKind::Punct(Punct::LParen)))
-                if &input.scan.scanned.source[name.token.start..name.token.end] == "yield" =>
+                if Spelling(name.token, input.scan.scanned) == "yield" =>
             {
                 Ok(((), CallGrammar(super::operators::Expression).run(called)?.1))
             }

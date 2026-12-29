@@ -28,6 +28,7 @@ use crate::parser::selectors::{
     Call, Dotted, End, Head, Index, Invoked, Qualident, Qualified, Reference, Rest, Segment,
     Select, SuperSuffix,
 };
+use crate::parser::spelling;
 use crate::parser::types::{
     Argument as TypeArgument, ArgumentType, Base, BaseKind, ClassType, CreatorArguments, Dimension,
     Member, NameKind, Type, TypeArguments, TypeName, TypeOrVoid,
@@ -124,7 +125,11 @@ fn term(term: &Term, decoded: &Translated) -> String {
         ),
         Term::Logged(tail) => String::from(Tailed("(ERROR)".to_owned(), tail, decoded)),
         Term::Qualified(qualified, tail) => {
-            let name = decoded.decoded(qualified.name.token.start, qualified.name.token.end);
+            let name = spelling::name(
+                qualified.name.token.start,
+                qualified.name.token.end,
+                decoded,
+            );
             let printed = match qualified.segments.split_last() {
                 None => name,
                 Some((last, segments)) => format!(
@@ -170,7 +175,7 @@ fn term(term: &Term, decoded: &Translated) -> String {
 fn named(named: &Named, decoded: &Translated) -> String {
     match named {
         Named::Erroneous => "<error>".to_owned(),
-        Named::Spelled(name) => decoded.decoded(name.token.start, name.token.end),
+        Named::Spelled(name) => spelling::name(name.token.start, name.token.end, decoded),
     }
 }
 
@@ -280,7 +285,7 @@ fn valued(
 fn annotation(annotation: &Annotation, decoded: &Translated) -> String {
     let annotation_type = std::iter::once(&annotation.name.first)
         .chain(annotation.name.rest.iter().map(|(_, id)| id))
-        .map(|id| decoded.decoded(id.token.start, id.token.end))
+        .map(|id| spelling::name(id.token.start, id.token.end, decoded))
         .collect::<Vec<String>>()
         .join(".");
     match Argued::from(annotation) {
@@ -297,7 +302,7 @@ fn annotation(annotation: &Annotation, decoded: &Translated) -> String {
                 .map(|argument| match argument {
                     Argument::Pair { name, value, .. } => format!(
                         "{} = {}",
-                        decoded.decoded(name.token.start, name.token.end),
+                        spelling::name(name.token.start, name.token.end, decoded),
                         element_value(value, decoded)
                     ),
                     Argument::Value(value) => element_value(value, decoded),
@@ -435,7 +440,7 @@ fn target(target: &Target, decoded: &Translated) -> String {
             "{}{} {}",
             modified(&test.modifiers, "\n", decoded),
             tested_type(&test.ty, decoded),
-            decoded.decoded(name.token.start, name.token.end)
+            spelling::name(name.token.start, name.token.end, decoded)
         ),
         Target::Record(test, components) => format!(
             "{}{}",
@@ -554,7 +559,7 @@ fn modified(modifiers: &Modifiers, separator: &str, decoded: &Translated) -> Str
                 annotations,
                 format!(
                     "{flags}{} ",
-                    decoded.decoded(keyword.token.start, keyword.token.end)
+                    spelling::name(keyword.token.start, keyword.token.end, decoded)
                 ),
             ),
         },
@@ -598,7 +603,7 @@ fn pattern(pattern: &Pattern, decoded: &Translated) -> String {
     };
     match pattern {
         Pattern::Any { underscore } => {
-            decoded.decoded(underscore.token.start, underscore.token.end)
+            spelling::name(underscore.token.start, underscore.token.end, decoded)
         }
         Pattern::Binding {
             modifiers,
@@ -609,7 +614,7 @@ fn pattern(pattern: &Pattern, decoded: &Translated) -> String {
             "{}{} {}",
             modified(modifiers, "\n", decoded),
             type_rest(declared(ty), rest, decoded),
-            decoded.decoded(name.token.start, name.token.end)
+            spelling::name(name.token.start, name.token.end, decoded)
         ),
         Pattern::Record {
             modifiers: _,
@@ -625,11 +630,11 @@ fn pattern(pattern: &Pattern, decoded: &Translated) -> String {
 }
 
 fn fielded(name: &Lexeme, fields: &[(Lexeme, Lexeme)], decoded: &Translated) -> String {
-    let name = decoded.decoded(name.token.start, name.token.end);
+    let name = spelling::name(name.token.start, name.token.end, decoded);
     fields.iter().fold(name, |printed, (_, field)| {
         format!(
             "{printed}.{}",
-            decoded.decoded(field.token.start, field.token.end)
+            spelling::name(field.token.start, field.token.end, decoded)
         )
     })
 }
@@ -645,7 +650,7 @@ fn membered(
             argued(
                 format!(
                     "{printed}.{}",
-                    decoded.decoded(name.token.start, name.token.end)
+                    spelling::name(name.token.start, name.token.end, decoded)
                 ),
                 arguments.as_ref(),
                 decoded,
@@ -665,10 +670,12 @@ fn qualident(
     let selected = segments
         .iter()
         .fold(printed, |printed, (_, segment)| match segment {
-            Segment::Field(field) | Segment::Typed(_, field) => format!(
-                "{printed}.{}",
-                decoded.decoded(field.token.start, field.token.end)
-            ),
+            Segment::Field(field) | Segment::Typed(_, field) => {
+                format!(
+                    "{printed}.{}",
+                    spelling::name(field.token.start, field.token.end, decoded)
+                )
+            }
         });
     match end {
         None => selected,
@@ -682,21 +689,23 @@ fn qualident(
                 format!(
                     "{selected}.{}{}",
                     explicit(arguments.as_ref(), decoded),
-                    decoded.decoded(name.token.start, name.token.end)
+                    spelling::name(name.token.start, name.token.end, decoded)
                 ),
                 call,
                 assigned,
                 decoded,
             ),
-            Qualified::This(this) | Qualified::Class(this) => format!(
-                "{selected}.{}",
-                decoded.decoded(this.token.start, this.token.end)
-            ),
+            Qualified::This(this) | Qualified::Class(this) => {
+                format!(
+                    "{selected}.{}",
+                    spelling::name(this.token.start, this.token.end, decoded)
+                )
+            }
             Qualified::Created(inner) => created(selected, inner, decoded),
             Qualified::Super(keyword, suffix) => supered(
                 format!(
                     "{selected}.{}",
-                    decoded.decoded(keyword.token.start, keyword.token.end)
+                    spelling::name(keyword.token.start, keyword.token.end, decoded)
                 ),
                 suffix,
                 decoded,
@@ -725,15 +734,15 @@ fn head(head: &Head, decoded: &Translated) -> String {
             TokenKind::CharLiteral => format!("'{}'", quoted(literal, decoded)),
             _ => format!("\"{}\"", quoted(literal, decoded)),
         },
-        Head::This(this, None) => decoded.decoded(this.token.start, this.token.end),
+        Head::This(this, None) => spelling::name(this.token.start, this.token.end, decoded),
         Head::This(this, Some(call)) => applied(
-            decoded.decoded(this.token.start, this.token.end),
+            spelling::name(this.token.start, this.token.end, decoded),
             call,
             assigned,
             decoded,
         ),
         Head::Super(keyword, suffix) => supered(
-            decoded.decoded(keyword.token.start, keyword.token.end),
+            spelling::name(keyword.token.start, keyword.token.end, decoded),
             suffix,
             decoded,
         ),
@@ -750,7 +759,7 @@ fn head(head: &Head, decoded: &Translated) -> String {
             format!(
                 "{}{}",
                 explicit(Some(arguments), decoded),
-                decoded.decoded(keyword.token.start, keyword.token.end)
+                spelling::name(keyword.token.start, keyword.token.end, decoded)
             ),
             call,
             assigned,
@@ -767,7 +776,7 @@ fn lambda(lambda: &Lambda, decoded: &Translated) -> String {
         None => "<error>".to_owned(),
         Some(name) => match name.token.kind {
             TokenKind::Keyword(Keyword::Underscore) => String::new(),
-            _ => decoded.decoded(name.token.start, name.token.end),
+            _ => spelling::name(name.token.start, name.token.end, decoded),
         },
     };
     let parameters = match parameters {
@@ -808,7 +817,7 @@ enum Placed<'a> {
 }
 
 fn qualifier<'a>(qualifier: &'a Qualifier, decoded: &Translated) -> Placed<'a> {
-    let spelled = |lexeme: &Lexeme| decoded.decoded(lexeme.token.start, lexeme.token.end);
+    let spelled = |lexeme: &Lexeme| spelling::name(lexeme.token.start, lexeme.token.end, decoded);
     match qualifier {
         Qualifier::Names { name, fields } => match fields.split_last() {
             None => Placed::Other(spelled(name)),
@@ -989,7 +998,7 @@ fn rested<'a>(head: Placed<'a>, rest: &[Rest], decoded: &Translated) -> Placed<'
             match last {
                 Rest::Dotted(_, Dotted::Select(Select::Field(name))) => Placed::Select(
                     selected(printed, before, decoded),
-                    decoded.decoded(name.token.start, name.token.end),
+                    spelling::name(name.token.start, name.token.end, decoded),
                 ),
                 _ => Placed::Other(selected(printed, rest, decoded)),
             }
@@ -1032,12 +1041,12 @@ fn operand(operand: &Operand, decoded: &Translated) -> String {
                 rest,
             } = annotated.as_ref();
             let classed = class.iter().fold(
-                decoded.decoded(name.token.start, name.token.end),
+                spelling::name(name.token.start, name.token.end, decoded),
                 |printed, (_, (annotations, name))| {
                     format!(
                         "{printed}.{}{}",
                         self::annotated(annotations, decoded),
-                        decoded.decoded(name.token.start, name.token.end)
+                        spelling::name(name.token.start, name.token.end, decoded)
                     )
                 },
             );
@@ -1083,7 +1092,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> String {
             } => selected(
                 format!(
                     "{}{}.class",
-                    decoded.decoded(keyword.token.start, keyword.token.end),
+                    spelling::name(keyword.token.start, keyword.token.end, decoded),
                     "[]".repeat(dimensions.len())
                 ),
                 rest,
@@ -1092,7 +1101,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> String {
             BasicTerm::Void { keyword, rest, .. } => selected(
                 format!(
                     "{}.class",
-                    decoded.decoded(keyword.token.start, keyword.token.end)
+                    spelling::name(keyword.token.start, keyword.token.end, decoded)
                 ),
                 rest,
                 decoded,
@@ -1105,7 +1114,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> String {
             } => selected(
                 format!(
                     "{}{}",
-                    decoded.decoded(keyword.token.start, keyword.token.end),
+                    spelling::name(keyword.token.start, keyword.token.end, decoded),
                     bracketed(dimensions, decoded)
                 ),
                 rest,
@@ -1116,7 +1125,7 @@ fn operand(operand: &Operand, decoded: &Translated) -> String {
             let names::Named { name, read, rest } = named.as_ref();
             let printed = match read {
                 Read::Qualified(Qualident { segments, end }) => qualident(
-                    decoded.decoded(name.token.start, name.token.end),
+                    spelling::name(name.token.start, name.token.end, decoded),
                     segments,
                     end.as_ref(),
                     decoded,
@@ -1234,7 +1243,7 @@ fn declaration(parameter: &Explicit, decoded: &Translated) -> String {
         (Some(name), Some(_)) if name.token.kind == TokenKind::Keyword(Keyword::Underscore) => {
             String::new()
         }
-        (Some(name), _) => decoded.decoded(name.token.start, name.token.end),
+        (Some(name), _) => spelling::name(name.token.start, name.token.end, decoded),
     };
     match varargs {
         Some((annotations, _)) => {
@@ -1263,7 +1272,7 @@ fn cast_type(ty: &TypeOrVoid, decoded: &Translated) -> String {
         } => format!(
             "{}{}",
             annotated(annotations, decoded),
-            decoded.decoded(keyword.token.start, keyword.token.end)
+            spelling::name(keyword.token.start, keyword.token.end, decoded)
         ),
         TypeOrVoid::Type(ty) => typed(ty, decoded),
     }
@@ -1279,7 +1288,7 @@ fn typed(ty: &Type, decoded: &Translated) -> String {
         annotated(annotations, decoded),
         match kind {
             BaseKind::Primitive(keyword) => {
-                decoded.decoded(keyword.token.start, keyword.token.end)
+                spelling::name(keyword.token.start, keyword.token.end, decoded)
             }
             BaseKind::Class(ClassType {
                 name,
@@ -1287,7 +1296,7 @@ fn typed(ty: &Type, decoded: &Translated) -> String {
                 members,
             }) => members.iter().fold(
                 argued(
-                    decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+                    spelling::name(name.lexeme.token.start, name.lexeme.token.end, decoded),
                     arguments.as_ref(),
                     decoded,
                 ),
@@ -1302,7 +1311,7 @@ fn typed(ty: &Type, decoded: &Translated) -> String {
                         format!(
                             "{printed}.{}{}",
                             annotated(annotations, decoded),
-                            decoded.decoded(name.token.start, name.token.end)
+                            spelling::name(name.token.start, name.token.end, decoded)
                         ),
                         arguments.as_ref(),
                         decoded,
@@ -1335,7 +1344,7 @@ fn argued(printed: String, arguments: Option<&TypeArguments>, decoded: &Translat
                             None => String::new(),
                             Some((keyword, ty)) => format!(
                                 " {} {}",
-                                decoded.decoded(keyword.token.start, keyword.token.end),
+                                spelling::name(keyword.token.start, keyword.token.end, decoded),
                                 argument_type(ty, decoded)
                             ),
                         }
@@ -1370,7 +1379,7 @@ fn type_rest(printed: String, rest: &TypeRest, decoded: &Translated) -> String {
                 format!(
                     "{printed}.{}{}",
                     annotated(type_annotations, decoded),
-                    decoded.decoded(name.token.start, name.token.end)
+                    spelling::name(name.token.start, name.token.end, decoded)
                 ),
                 arguments.as_ref(),
                 decoded,
@@ -1430,7 +1439,7 @@ fn selected(printed: String, rest: &[Rest], decoded: &Translated) -> String {
             applied(
                 format!(
                     "{printed}.{}",
-                    decoded.decoded(keyword.token.start, keyword.token.end)
+                    spelling::name(keyword.token.start, keyword.token.end, decoded)
                 ),
                 call,
                 assigned,
@@ -1449,7 +1458,7 @@ fn chosen(printed: String, select: &Select, decoded: &Translated) -> String {
     match select {
         Select::Field(name) => format!(
             "{printed}.{}",
-            decoded.decoded(name.token.start, name.token.end)
+            spelling::name(name.token.start, name.token.end, decoded)
         ),
         Select::Invoked(Invoked {
             arguments,
@@ -1459,7 +1468,7 @@ fn chosen(printed: String, select: &Select, decoded: &Translated) -> String {
             format!(
                 "{printed}.{}{}",
                 explicit(arguments.as_ref(), decoded),
-                decoded.decoded(name.token.start, name.token.end)
+                spelling::name(name.token.start, name.token.end, decoded)
             ),
             call,
             assigned,
@@ -1483,7 +1492,7 @@ fn referenced(printed: String, reference: &Reference, decoded: &Translated) -> S
     format!(
         "{printed}::{}{}",
         explicit(arguments.as_ref(), decoded),
-        decoded.decoded(name.token.start, name.token.end)
+        spelling::name(name.token.start, name.token.end, decoded)
     )
 }
 
@@ -1521,10 +1530,10 @@ fn created(printed: String, inner: &Inner, decoded: &Translated) -> String {
     let created = applied(
         format!(
             "{printed}.{} {}{}{}{}",
-            decoded.decoded(new.token.start, new.token.end),
+            spelling::name(new.token.start, new.token.end, decoded),
             explicit(arguments.as_ref(), decoded),
             annotated(annotations, decoded),
-            decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+            spelling::name(name.lexeme.token.start, name.lexeme.token.end, decoded),
             match listed {
                 None => String::new(),
                 Some(CreatorArguments::Diamond { .. }) => "<>".to_owned(),
@@ -1612,7 +1621,8 @@ fn based(base: &Base<CreatorArguments>, decoded: &Translated) -> String {
         "{}{}",
         annotated(annotations, decoded),
         match kind {
-            BaseKind::Primitive(keyword) => decoded.decoded(keyword.token.start, keyword.token.end),
+            BaseKind::Primitive(keyword) =>
+                spelling::name(keyword.token.start, keyword.token.end, decoded),
             BaseKind::Class(class) => class_created(class, decoded),
         }
     )
@@ -1648,7 +1658,7 @@ fn class_created(class: &ClassType<CreatorArguments>, decoded: &Translated) -> S
     };
     members.iter().fold(
         diamond(
-            decoded.decoded(name.lexeme.token.start, name.lexeme.token.end),
+            spelling::name(name.lexeme.token.start, name.lexeme.token.end, decoded),
             arguments.as_ref(),
         ),
         |printed,
@@ -1662,7 +1672,7 @@ fn class_created(class: &ClassType<CreatorArguments>, decoded: &Translated) -> S
                 format!(
                     "{printed}.{}{}",
                     annotated(annotations, decoded),
-                    decoded.decoded(name.token.start, name.token.end)
+                    spelling::name(name.token.start, name.token.end, decoded)
                 ),
                 arguments.as_ref(),
             )
@@ -1722,7 +1732,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn when_display_printing_with_each_annotation_then_returns_gjf_s_text() {
+    fn when_display_printing_with_each_annotation_then_returns_gjf_s_text_without_dropped_characters()
+     {
         let cases: [(&str, &str); 78] = [
             (
                 r#"@A({(int @B []) x, (int @B [] @C []) x, (int[] @B []) x, (String @B @C []) x, (@B int @C []) x})"#,
@@ -1996,21 +2007,35 @@ mod tests {
             (r#"@A(x.<T>y.class)"#, r#"@A(x.y.class)"#),
             (r#"@A((, y) -> 1)"#, r#"@A((<error>,y)->1)"#),
         ];
-        for (source, expected) in cases {
-            let (scanned, _) = Scanned::new(source).expect("the source lexes");
-            let input = Input {
-                scan: Parser::from(&scanned).scan,
-                pos: 0,
-                severed: None,
-                overflow: Overflow::Failing,
-            };
-            let Ok((annotation, _)) = AnnotationGrammar.run(input) else {
-                panic!("the annotation reads: {source}");
-            };
+        for (plain, expected) in cases {
+            let (words, _) = Scanned::new(plain).expect(plain);
+            let dropped = words
+                .tokens
+                .iter()
+                .flat_map(|token| {
+                    let behind = match token.kind {
+                        TokenKind::Identifier | TokenKind::Keyword(_) => "\u{ad}",
+                        _ => "",
+                    };
+                    [&plain[token.start..token.end], behind]
+                })
+                .collect::<String>();
+            for source in [plain, &dropped] {
+                let (scanned, _) = Scanned::new(source).expect("the source lexes");
+                let input = Input {
+                    scan: Parser::from(&scanned).scan,
+                    pos: 0,
+                    severed: None,
+                    overflow: Overflow::Failing,
+                };
+                let Ok((annotation, _)) = AnnotationGrammar.run(input) else {
+                    panic!("the annotation reads: {source}");
+                };
 
-            let printed = Printing(&annotation, &scanned.text).to_string();
+                let printed = Printing(&annotation, &scanned.text).to_string();
 
-            assert_eq!(printed, expected, "{source}");
+                assert_eq!(printed, expected, "{source}");
+            }
         }
     }
 
@@ -2021,6 +2046,8 @@ mod tests {
             ("a.b.@B @C(1) c.d", "a.b.@B @C(1) c.d"),
             ("a.@B b.@C c.d(x).e", "a.@B b.@C c.d(x).e"),
             ("a.@B c[0]++", "a.@B c[0]++"),
+            ("a.@B(x\u{ad}) c", "a.@B(x) c"),
+            ("a\u{ad}.@\\u0042 c\\u00ad.d\u{1a}", "a.@B c.d"),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");

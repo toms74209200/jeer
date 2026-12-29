@@ -1,5 +1,7 @@
 use super::literals::Overflow;
+use super::spelling::Spelling;
 use super::{Asked, Diagnostic, ParseError, Scan};
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
@@ -406,7 +408,7 @@ impl Scan<'_> {
             (_, Message::WrongReceiver) => "wrong receiver parameter name".to_owned(),
             (_, Message::InvalidCompactConstructor(record)) => format!(
                 "invalid compact constructor in record {} (...)",
-                &self.scanned.source[record.token.start..record.token.end]
+                Cow::from(Spelling(record.token, self.scanned))
             ),
             (_, Message::IntegerTooLarge) => "integer number too large".to_owned(),
             (_, Message::IllegalBinaryDigit) => {
@@ -555,11 +557,10 @@ impl Grammar for Word {
     type Output = Lexeme;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
-        let spelled =
-            |lexeme: &Lexeme| &input.scan.scanned.source[lexeme.token.start..lexeme.token.end];
         match input.current() {
             Some(lexeme)
-                if lexeme.token.kind == TokenKind::Identifier && spelled(&lexeme) == self.0 =>
+                if lexeme.token.kind == TokenKind::Identifier
+                    && Spelling(lexeme.token, input.scan.scanned) == self.0 =>
             {
                 Ok((
                     lexeme,

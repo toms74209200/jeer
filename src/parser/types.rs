@@ -9,6 +9,7 @@ use super::grammar::{
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar, SWITCH};
 use super::projection::Construct;
+use super::spelling::Spelling;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -404,8 +405,8 @@ impl Grammar for SimpleName {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, TypeName> {
         let (name, rest) = Name.run(input)?;
-        let spelled = &input.scan.scanned.source[name.token.start..name.token.end];
-        let kind = match RESTRICTED_TYPE_NAMES.iter().find(|word| **word == spelled) {
+        let spelled = Spelling(name.token, input.scan.scanned);
+        let kind = match RESTRICTED_TYPE_NAMES.iter().find(|word| spelled == **word) {
             Some(&"var") => NameKind::Var,
             Some(word) => NameKind::Restricted(word),
             None => NameKind::Plain,

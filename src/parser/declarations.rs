@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
@@ -14,6 +15,7 @@ use super::modifiers::{
 };
 use super::operators::{Assigned, Expression};
 use super::projection::{Construct, Piece, Selecting, Tree, project};
+use super::spelling::Spelling;
 use super::syntax::NodeKind;
 use super::type_declarations::{
     TypeDeclaration, TypeDeclarationGrammar, TypeParameters, TypeParametersGrammar,
@@ -292,20 +294,22 @@ impl Grammar for MemberGrammar {
             }
             _ => None,
         };
-        let start = match (kind_at(input, 0), view.kind(0), view.text(0), leading) {
-            (TokenKind::Punct(Punct::Semicolon), _, _, _) => Start::Empty,
+        let scanned = view.scan.scanned;
+        let start = match (kind_at(input, 0), view.kind(0), leading) {
+            (TokenKind::Punct(Punct::Semicolon), _, _) => Start::Empty,
             (
                 _,
                 TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
                 | TokenKind::Punct(Punct::At),
                 _,
-                _,
             ) => Start::Type,
-            (_, TokenKind::Identifier, "record", _) => match view.kind(1) {
-                TokenKind::Identifier => Start::Type,
-                _ => Start::Declared,
-            },
-            (_, TokenKind::Punct(Punct::LBrace), _, Some(leading)) => Start::Initializer(leading),
+            (_, TokenKind::Identifier, _)
+                if matches!(view.token(0), Some(word) if Spelling(word, scanned) == "record")
+                    && view.kind(1) == TokenKind::Identifier =>
+            {
+                Start::Type
+            }
+            (_, TokenKind::Punct(Punct::LBrace), Some(leading)) => Start::Initializer(leading),
             (
                 _,
                 TokenKind::Keyword(
@@ -322,9 +326,8 @@ impl Grammar for MemberGrammar {
                     | Keyword::Throw,
                 ),
                 _,
-                _,
             ) => Start::Statement,
-            (_, _, _, _) => Start::Declared,
+            (_, _, _) => Start::Declared,
         };
         match start {
             Start::Empty => Map(SEMICOLON, Member::Empty).run(input),
@@ -420,23 +423,21 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
     match head {
         Head::Constructor(shape) => {
             let (name, after) = Any.run(typed)?;
-            let spelled = |lexeme: Lexeme| {
-                typed
-                    .scan
-                    .scanned
-                    .text
-                    .decoded(lexeme.token.start, lexeme.token.end)
-            };
+            let scanned = typed.scan.scanned;
             match (context, annotations.first()) {
                 (
                     TypeContext::Record(class) | TypeContext::Class(Some(class)),
                     Some(annotation),
-                ) if spelled(class) == spelled(name) => Fail(
-                    Message::IllegalStartOfType,
-                    Rule::Earlier(annotation.at.at),
-                    PhantomData,
-                )
-                .run(typed),
+                ) if Spelling(class.token, scanned)
+                    == &*Cow::from(Spelling(name.token, scanned)) =>
+                {
+                    Fail(
+                        Message::IllegalStartOfType,
+                        Rule::Earlier(annotation.at.at),
+                        PhantomData,
+                    )
+                    .run(typed)
+                }
                 (_, _) => {
                     let modifiers = Modifiers {
                         modifiers: modifiers
