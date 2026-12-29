@@ -3,8 +3,9 @@ use super::control::{Simple, SimpleStatement};
 use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Failure, Grammar, Here, IDENT_OR_UNDERSCORE,
-    IDENTIFIER, Input, Is, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf,
-    Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
+    IDENTIFIER, Input, Is, LEADING_NAME, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message,
+    Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule,
+    SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, OptFinalGrammar, Sealed, sealed_modifier};
@@ -284,7 +285,7 @@ impl Grammar for Classify {
             |((), segment)| segment,
         ));
         let named = Map(
-            Seq(Name, Seq(segments, after)),
+            Seq(LEADING_NAME, Seq(segments, after)),
             |(_, (segments, decision)): (Lexeme, (Vec<Segment>, Decision))| match (
                 segments.is_empty(),
                 decision,

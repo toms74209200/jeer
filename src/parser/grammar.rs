@@ -45,8 +45,35 @@ impl<P: Grammar> Grammar for Pushing<P> {
         Ok((
             (output, rest.scan.pushed),
             Input {
-                scan: input.scan,
+                scan: Scan {
+                    pushback: input.scan.pushback,
+                    pushed: input.scan.pushed,
+                    ..rest.scan
+                },
                 ..rest
+            },
+        ))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ThisIdent {
+    Allowed,
+    Refused,
+}
+
+impl Grammar for ThisIdent {
+    type Output = ();
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
+        Ok((
+            (),
+            Input {
+                scan: Scan {
+                    this: *self,
+                    ..input.scan
+                },
+                ..input
             },
         ))
     }
@@ -594,6 +621,48 @@ impl Grammar for Expect {
     }
 }
 
+#[cold]
+#[inline(never)]
+fn unidentified<'a>(this: ThisIdent, input: &Input<'a>) -> Ran<'a, Lexeme> {
+    let refused = |message| Fail(message, Rule::Current, PhantomData).run(*input);
+    match (input.current().map(|lexeme| lexeme.token.kind), this) {
+        (Some(TokenKind::Keyword(Keyword::This)), ThisIdent::Allowed) => Any.run(*input),
+        (Some(TokenKind::Keyword(Keyword::This)), ThisIdent::Refused) => refused(Message::ThisName),
+        (Some(TokenKind::Keyword(Keyword::Underscore)), _) => refused(Message::UnderscoreName),
+        (Some(TokenKind::Keyword(Keyword::Assert)), _) => refused(Message::AssertName),
+        (Some(TokenKind::Keyword(Keyword::Enum)), _) => refused(Message::EnumName),
+        (Some(_) | None, _) => Fail(
+            Message::Expected(Accept::Identifier),
+            Rule::PreviousEnd,
+            PhantomData,
+        )
+        .run(*input),
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Ident(ThisIdent);
+
+impl Grammar for Ident {
+    type Output = Lexeme;
+    type Failure = Failure;
+    #[inline(always)]
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
+        match input.current() {
+            Some(lexeme) if lexeme.token.kind == TokenKind::Identifier => Ok((
+                lexeme,
+                Input {
+                    pos: input.pos + 1,
+                    ..input
+                },
+            )),
+            Some(_) | None => unidentified(self.0, &input),
+        }
+    }
+}
+
+pub(super) const LEADING_NAME: Ident = Ident(ThisIdent::Refused);
+
 #[derive(Clone, Copy)]
 pub(super) struct Name;
 
@@ -601,40 +670,7 @@ impl Grammar for Name {
     type Output = Lexeme;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
-        let refused = |message: Message, rule: Rule| Failure {
-            reason: Reason::Failed(Proposition {
-                message,
-                rule,
-                at: input.pos,
-                severed: input.severed,
-            }),
-            committed: false,
-        };
-        match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
-            Some((lexeme, TokenKind::Identifier)) => Ok((
-                lexeme,
-                Input {
-                    pos: input.pos + 1,
-                    ..input
-                },
-            )),
-            Some((_, TokenKind::Keyword(Keyword::Underscore))) => {
-                Err(refused(Message::UnderscoreName, Rule::Current))
-            }
-            Some((_, TokenKind::Keyword(Keyword::Assert))) => {
-                Err(refused(Message::AssertName, Rule::Current))
-            }
-            Some((_, TokenKind::Keyword(Keyword::Enum))) => {
-                Err(refused(Message::EnumName, Rule::Current))
-            }
-            Some((_, TokenKind::Keyword(Keyword::This))) => {
-                Err(refused(Message::ThisName, Rule::Current))
-            }
-            Some(_) | None => Err(refused(
-                Message::Expected(Accept::Identifier),
-                Rule::PreviousEnd,
-            )),
-        }
+        Ident(input.scan.this).run(input)
     }
 }
 
@@ -1112,7 +1148,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("|")
         };
-        let cases: [Case; 69] = [
+        let cases: [Case; 72] = [
             (
                 "_",
                 &|i| Underscore.run(i).map(|(o, r)| (text("_", o), r.pos)),
@@ -1214,6 +1250,36 @@ mod tests {
                 &|i| {
                     Name.run(i)
                         .map(|(o, r)| (text("this", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((0, super::super::RECEIVER_THIS)),
+            ),
+            (
+                "this",
+                &|i| {
+                    Seq(ThisIdent::Allowed, Name)
+                        .run(i)
+                        .map(|(((), o), r)| (text("this", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Ok(("this", 1)),
+            ),
+            (
+                "this",
+                &|i| {
+                    Seq(ThisIdent::Allowed, Seq(ThisIdent::Refused, Name))
+                        .run(i)
+                        .map(|(((), ((), o)), r)| (text("this", o), r.pos))
+                        .map_err(Into::into)
+                },
+                Err((0, super::super::RECEIVER_THIS)),
+            ),
+            (
+                "this",
+                &|i| {
+                    Seq(ThisIdent::Allowed, LEADING_NAME)
+                        .run(i)
+                        .map(|(((), o), r)| (text("this", o), r.pos))
                         .map_err(Into::into)
                 },
                 Err((0, super::super::RECEIVER_THIS)),

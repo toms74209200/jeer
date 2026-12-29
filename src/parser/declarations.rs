@@ -6,7 +6,7 @@ use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
     Accept, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input, Is,
     Lexeme, Many, Map, Message, Name, OneOf, Opt, Proposition, Pushing, Ran, Reason, Rule,
-    SEMICOLON, Seq,
+    SEMICOLON, Seq, ThisIdent,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{
@@ -234,8 +234,6 @@ enum Shape {
     Formals,
     Compact,
 }
-
-const THIS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::This)]);
 
 const THROWS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Throws)]);
 
@@ -519,12 +517,13 @@ impl Grammar for MemberName {
     type Output = Lexeme;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
-        match kind_at(input, 0) {
-            TokenKind::Identifier => Any.run(input),
-            TokenKind::Keyword(Keyword::Underscore) => {
+        match (kind_at(input, 0), input.scan.this) {
+            (TokenKind::Identifier, _)
+            | (TokenKind::Keyword(Keyword::This), ThisIdent::Allowed) => Any.run(input),
+            (TokenKind::Keyword(Keyword::Underscore), _) => {
                 Fail(Message::UnderscoreName, Rule::Current, PhantomData).run(input)
             }
-            _ => Fail(
+            (_, _) => Fail(
                 Message::Expected(Accept::Identifier),
                 Rule::PreviousEnd,
                 PhantomData,
@@ -628,7 +627,9 @@ impl Grammar for FormalParametersGrammar {
         let (parameters, after) = match kind_at(after, 0) {
             TokenKind::Punct(Punct::RParen) => (None, after),
             _ => {
-                let ((first, ellipsis), after) = ParameterGrammar(FirstName).run(after)?;
+                let ((), after) = ThisIdent::Allowed.run(after)?;
+                let ((first, ellipsis), after) = ParameterGrammar(NameOrReceiver).run(after)?;
+                let ((), after) = ThisIdent::Refused.run(after)?;
                 let (rest, after) = parameters(ellipsis, Vec::new(), after)?;
                 (Some((first, rest)), after)
             }
@@ -668,10 +669,7 @@ fn parameters(
         )
         .run(input),
         (TokenKind::Punct(Punct::Comma), None) => {
-            let later = ParameterGrammar(Map(
-                VariableName(Message::ExpectedCommaParenOrBracket),
-                Identified::Variable,
-            ));
+            let later = ParameterGrammar(|_| Map(VariableName, Identified::Variable));
             let ((comma, (parameter, ellipsis)), rest) = Seq(COMMA, later).run(input)?;
             read.push((comma, parameter));
             parameters(ellipsis, read, rest)
@@ -681,7 +679,7 @@ fn parameters(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct VariableName(pub(super) Message);
+pub(super) struct VariableName;
 
 impl Grammar for VariableName {
     type Output = Lexeme;
@@ -690,29 +688,32 @@ impl Grammar for VariableName {
         let ((name, fields), rest) = Seq(Name, Many(Seq(DOT, Name))).run(input)?;
         match fields.as_slice() {
             [] => Ok((name, rest)),
-            [_, ..] => Fail(self.0, Rule::PreviousEnd, PhantomData).run(rest),
+            [_, ..] => Fail(
+                Message::ExpectedCommaParenOrBracket,
+                Rule::PreviousEnd,
+                PhantomData,
+            )
+            .run(rest),
         }
     }
 }
 
-enum Identified {
+pub(super) enum Identified {
     Variable(Lexeme),
     Receiver {
         qualifier: Vec<(Lexeme, Lexeme)>,
         this: Lexeme,
     },
-    Field,
 }
 
 #[derive(Clone, Copy)]
-struct FirstName;
+pub(super) struct NameOrReceiver(pub(super) Option<Lexeme>);
 
-impl Grammar for FirstName {
+impl Grammar for NameOrReceiver {
     type Output = Identified;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Identified> {
-        let name = Alt(THIS, Name);
-        let ((first, fields), rest) = Seq(name, Many(Seq(DOT, name))).run(input)?;
+        let ((first, fields), rest) = Seq(Name, Many(Seq(DOT, Name))).run(input)?;
         let (qualifier, last) = fields.into_iter().fold(
             (Vec::new(), first),
             |(mut qualifier, name), (dot, field)| {
@@ -720,22 +721,39 @@ impl Grammar for FirstName {
                 (qualifier, field)
             },
         );
-        let named = match (last.token.kind, qualifier.as_slice()) {
-            (TokenKind::Keyword(Keyword::This), _) => Identified::Receiver {
-                qualifier,
-                this: last,
-            },
-            (_, []) => Identified::Variable(last),
-            (_, [_, ..]) => Identified::Field,
-        };
-        Ok((named, rest))
+        let refused = |message| Fail(message, Rule::Current, PhantomData).run(rest);
+        match (
+            last.token.kind,
+            qualifier.as_slice(),
+            self.0,
+            input.scan.this,
+            kind_at(rest, 0),
+        ) {
+            (TokenKind::Identifier, [], _, _, _) => Ok((Identified::Variable(last), rest)),
+            (_, _, Some(_), _, _) => refused(Message::VarargsReceiver),
+            (_, _, None, ThisIdent::Allowed, TokenKind::Punct(Punct::LBracket)) => {
+                refused(Message::ArrayReceiver)
+            }
+            (TokenKind::Identifier, _, None, ThisIdent::Allowed, _) => {
+                refused(Message::WrongReceiver)
+            }
+            (_, _, None, _, _) => Ok((
+                Identified::Receiver {
+                    qualifier,
+                    this: last,
+                },
+                rest,
+            )),
+        }
     }
 }
 
 #[derive(Clone, Copy)]
 struct ParameterGrammar<N>(N);
 
-impl<N: Grammar<Output = Identified, Failure = Failure>> Grammar for ParameterGrammar<N> {
+impl<N: Fn(Option<Lexeme>) -> G, G: Grammar<Output = Identified, Failure = Failure>> Grammar
+    for ParameterGrammar<N>
+{
     type Output = (Parameter, Option<Lexeme>);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Parameter, Option<Lexeme>)> {
@@ -751,7 +769,7 @@ impl<N: Grammar<Output = Identified, Failure = Failure>> Grammar for ParameterGr
             ),
             after,
         ) = ParameterTypeGrammar.run(after)?;
-        let (named, after) = self.0.run(after)?;
+        let (named, after) = self.0(ellipsis).run(after)?;
         match (named, ellipsis, kind_at(after, 0)) {
             (Identified::Variable(_), Some(_), TokenKind::Punct(Punct::LBracket)) => {
                 Fail(Message::VarargsLegacyArray, Rule::Current, PhantomData).run(after)
@@ -774,15 +792,7 @@ impl<N: Grammar<Output = Identified, Failure = Failure>> Grammar for ParameterGr
                     rest,
                 ))
             }
-            (Identified::Receiver { .. } | Identified::Field, Some(_), _) => {
-                Fail(Message::VarargsReceiver, Rule::Current, PhantomData).run(after)
-            }
-            (
-                Identified::Receiver { .. } | Identified::Field,
-                None,
-                TokenKind::Punct(Punct::LBracket),
-            ) => Fail(Message::ArrayReceiver, Rule::Current, PhantomData).run(after),
-            (Identified::Receiver { qualifier, this }, None, _) => Ok((
+            (Identified::Receiver { qualifier, this }, _, _) => Ok((
                 (
                     Parameter::Receiver {
                         modifiers,
@@ -795,9 +805,6 @@ impl<N: Grammar<Output = Identified, Failure = Failure>> Grammar for ParameterGr
                 ),
                 after,
             )),
-            (Identified::Field, None, _) => {
-                Fail(Message::WrongReceiver, Rule::Current, PhantomData).run(after)
-            }
         }
     }
 }
@@ -1347,8 +1354,8 @@ impl From<LocalDeclarators> for Vec<Piece> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FirstName, FormalParametersGrammar, ParameterGrammar, VarargsAnnotations};
-    use crate::parser::grammar::{Grammar, Input, Lexeme};
+    use super::{FormalParametersGrammar, NameOrReceiver, ParameterGrammar, VarargsAnnotations};
+    use crate::parser::grammar::{Grammar, Input, Lexeme, Seq, ThisIdent};
     use crate::parser::literals::Overflow;
     use crate::parser::projection::Piece;
     use crate::parser::{Diagnostic, ParseError};
@@ -2065,6 +2072,372 @@ mod tests {
     }
 
     #[test]
+    fn when_parse_with_a_name_around_the_first_formal_parameter_then_returns_javac_s_result() {
+        let cases: [(&str, Option<(usize, &str)>); 86] = [
+            (
+                "class A { void f(A<@X((int a) -> 1) B> this) { } }",
+                Some((
+                    39,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void f(A.@X((int a) -> 1) B this) { } }",
+                Some((
+                    38,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            ("class A { void f(A.@X((a) -> 1) B this) { } }", None),
+            (
+                "class A { void f(@X((, b) -> 1) int c) { } }",
+                Some((21, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X((a, , b) -> 1) int c, int d) { } }",
+                Some((23, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X(() -> (, b) -> 1) int c) { } }",
+                Some((27, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(final @X((, b) -> 1) int c) { } }",
+                Some((27, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(A<@Y((, b) -> 1) B> c) { } }",
+                Some((23, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(int @Y((, b) -> 1) [] c) { } }",
+                Some((25, "<identifier> expected")),
+            ),
+            (
+                "class A { A(@X((, b) -> 1) int c) { } }",
+                Some((16, "<identifier> expected")),
+            ),
+            (
+                "interface A { void f(@X((, b) -> 1) A... c); }",
+                Some((25, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X(new B() { int e = (, b) -> 1; }) int c) { } }",
+                Some((39, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X((, b) -> 1) A this, int d) { } }",
+                Some((21, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X((a, this) -> 1) int c) { } }",
+                Some((24, "<identifier> expected")),
+            ),
+            ("class A { void f(int c, @X((, b) -> 1) int d) { } }", None),
+            (
+                "class A { void f(@X(new B() { void g(int d) { } int e = (, b) -> 1; }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X((int c) -> (, b) -> 1) int d) { } }",
+                None,
+            ),
+            ("record A(@X((, b) -> 1) int c) { }", None),
+            ("class A { Object o = (@X((, b) -> 1) int c) -> 1; }", None),
+            (
+                "class A { void f(@X((this, b) -> 1) int c) { } }",
+                Some((25, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(new B() { void g() { } int e = (, b) -> 1; }) int c) { } }",
+                Some((52, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X(() -> (, b) -> 1) int c) { } int d = (, b) -> 1; }",
+                Some((27, "<identifier> expected")),
+            ),
+            ("class A { void f(int c) { } int d = (, b) -> 1; }", None),
+            (
+                "class A { void f(@X(new B() { int d() default 1; int this; }) int c) { } }",
+                None,
+            ),
+            ("class A { void f(@X((a, _) -> 1) int c) { } }", None),
+            (
+                "class A { void f(@X((a, _[]) -> 1) int c) { } }",
+                Some((22, "')' expected")),
+            ),
+            (
+                "class A { void f(@X((a, assert) -> 1) int c) { } }",
+                Some((
+                    24,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { void f(@X((a, 1) -> 1) int c) { } }",
+                Some((23, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X((a, b.c) -> 1) int c) { } }",
+                Some((24, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X((a, b.this) -> 1) int c) { } }",
+                Some((24, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X((a, this.b) -> 1) int c) { } }",
+                Some((24, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X((a, this",
+                Some((24, "reached end of file while parsing")),
+            ),
+            (
+                "class A { Object o = (a, b.c",
+                Some((25, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(@X((a @Y, b) -> 1) int c) { } }",
+                Some((23, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(@X(new B() { int a, this; }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(new B() { void this() { } int this() { } }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(int a, @X(this::this) int c) { } }",
+                Some((
+                    33,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            ("class A { void f(@X(this::this) int c) { } }", None),
+            ("class A { void f(@X(this.this()) int c) { } }", None),
+            ("class A { void f(@X(this.this) int c) { } }", None),
+            ("class A { void f(@X(super.<B>this()) int c) { } }", None),
+            (
+                "class A { void f(@X(a.<B>this()) int c) { } }",
+                Some((25, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(@X(a.this()) int c) { } }",
+                Some((26, "')' expected")),
+            ),
+            ("class A { void f(@X(a().this) int c) { } }", None),
+            (
+                "class A { void f(@X(this = 1) int c) { } }",
+                Some((24, "')' expected")),
+            ),
+            ("class A { void f(@X(new a.this()) int c) { } }", None),
+            ("class A { void f(@X(a.new this()) int c) { } }", None),
+            ("class A { void f(@a.this int c) { } }", None),
+            ("class A { void f(a.this c) { } }", None),
+            (
+                "class A { void f(this c) { } }",
+                Some((17, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<this> c) { } }",
+                Some((19, "illegal start of type")),
+            ),
+            (
+                "class A { void f(a.b.this) { } }",
+                Some((25, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X(new B() { class this<this> { } }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(new B() { enum E { this } }) int c) { } }",
+                Some((39, "enum constant expected here")),
+            ),
+            (
+                "class A { void f(@X(new B() { void g() throws this { } }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(a instanceof A(B this)) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(a instanceof A this) int c) { } }",
+                Some((34, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { this a; }) int c) { } }",
+                Some((28, "not a statement")),
+            ),
+            (
+                "class A { void f(@X(() -> { a.this b; }) int c) { } }",
+                Some((29, "not a statement")),
+            ),
+            (
+                "class A { void f(@X(() -> { this.@Y() b.c(); }) int c) { } }",
+                Some((33, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { final A this = 1; }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(() -> { try (final A this = b) { } }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E this) { } }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E this @Y []) { } }) int c) { } }",
+                Some((49, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (final E this @Y [] []) { } }) int c) { } }",
+                Some((55, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E | F this @Y []) { } }) int c) { } }",
+                Some((53, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E a @Y []) { } }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E this[]) { } }) int c) { } }",
+                Some((
+                    49,
+                    "legacy array notation not allowed on receiver parameter",
+                )),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E a.b) { } }) int c) { } }",
+                Some((48, "wrong receiver parameter name")),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E a.b[]) { } }) int c) { } }",
+                Some((
+                    48,
+                    "legacy array notation not allowed on receiver parameter",
+                )),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E a.this[]) { } }) int c) { } }",
+                Some((
+                    51,
+                    "legacy array notation not allowed on receiver parameter",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E this) { } } }",
+                Some((
+                    38,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try { } catch (E a.b[]) { } } }",
+                Some((41, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { a.@Y((int q) -> 1) b.c().this(); }) int c) { } }",
+                Some((
+                    53,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void f(@X(() -> { a.@Y((q) -> 1) b.c().this(); }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X((int a) -> 1) A this) { } }",
+                Some((
+                    36,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void f(@X((int a) -> 1) A... this) { } }",
+                Some((
+                    39,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            ("class A { void f(@X((int a) -> 1) A b.c) { } }", None),
+            (
+                "class A { void f(@X((int a) -> 1) A b.c[]) { } }",
+                Some((39, "',', ')', or '[' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> 1) A b.c) { } }",
+                Some((34, "wrong receiver parameter name")),
+            ),
+            ("class A { void f(@X(() -> 1) A this) { } }", None),
+            ("class A { void f(@X((a, b) -> 1) A this) { } }", None),
+            (
+                "class A { void f(@X(new B() { void g(A this) { } }) A this) { } }",
+                Some((
+                    54,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void f(@X(new B() { void g() { } }) A this) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(new B() { record R(int a) { } }) A this) { } }",
+                Some((
+                    55,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void f(@X(new B() { record R() { } }) A this) { } }",
+                None,
+            ),
+        ];
+        for (source, refused) in cases {
+            let result = crate::parser::parse(source).map(|_| ());
+
+            assert_eq!(
+                result,
+                refused.map_or(Ok(()), |(offset, message)| {
+                    Err(ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    }))
+                }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_member_named_this_outside_the_first_formal_parameter_then_returns_an_error()
+     {
+        let cases = [
+            "class A { int this; }",
+            "class A { void this() { } }",
+            "class A { void f(int c) { } int this; }",
+            "class A { void f(int b, @X(new B() { int this; }) int c) { } }",
+            "class A { void f(@X((int a) -> { new B() { int this; }; }) int c) { } }",
+        ];
+        for source in cases {
+            let result = crate::parser::parse(source).map(|_| ());
+
+            assert!(matches!(result, Err(ParseError::Diagnostic(_))), "{source}");
+        }
+    }
+
+    #[test]
     fn when_first_parameter_with_each_name_then_returns_a_variable_or_a_receiver_with_its_qualifier()
      {
         let cases = [
@@ -2078,6 +2451,10 @@ mod tests {
                 "A this.b.this",
                 ("receiver", vec!["this", ".", "b", "."], "this"),
             ),
+            (
+                "@X((int a) -> 1) A b.c.d",
+                ("receiver", vec!["b", ".", "c", "."], "d"),
+            ),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -2088,7 +2465,9 @@ mod tests {
                 overflow: Overflow::Failing,
             };
 
-            let Ok(((parameter, _), _)) = ParameterGrammar(FirstName).run(input) else {
+            let Ok((((), (parameter, _)), _)) =
+                Seq(ThisIdent::Allowed, ParameterGrammar(NameOrReceiver)).run(input)
+            else {
                 panic!("the parameter reads: {source}");
             };
 
@@ -2206,8 +2585,8 @@ mod tests {
                 overflow: Overflow::Failing,
             };
 
-            let Ok(((super::Parameter::Formal { dimensions, .. }, ellipsis), _)) =
-                ParameterGrammar(FirstName).run(input)
+            let Ok((((), (super::Parameter::Formal { dimensions, .. }, ellipsis)), _)) =
+                Seq(ThisIdent::Allowed, ParameterGrammar(NameOrReceiver)).run(input)
             else {
                 panic!("the parameter reads as a formal parameter: {source}");
             };
@@ -2268,8 +2647,8 @@ mod tests {
                 overflow: Overflow::Failing,
             };
 
-            let Ok(((super::Parameter::Formal { annotations, .. }, _), _)) =
-                ParameterGrammar(FirstName).run(input)
+            let Ok((((), (super::Parameter::Formal { annotations, .. }, _)), _)) =
+                Seq(ThisIdent::Allowed, ParameterGrammar(NameOrReceiver)).run(input)
             else {
                 panic!("the parameter reads as a formal parameter: {source}");
             };

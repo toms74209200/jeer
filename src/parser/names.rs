@@ -2,9 +2,9 @@ use std::marker::PhantomData;
 
 use super::Parser;
 use super::grammar::{
-    AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
-    Reason, Route, Rule, Seq,
+    AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEADING_NAME,
+    LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition,
+    RIGHT_BRACKET, Ran, Reason, Route, Rule, Seq,
 };
 use super::operators::Mode;
 use super::selectors::{
@@ -357,7 +357,8 @@ impl Grammar for NameTerm {
     type Output = Named;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Named> {
-        let ((name, Qualident { segments, end }), rest) = Seq(Name, Qualify(self.0)).run(input)?;
+        let ((name, Qualident { segments, end }), rest) =
+            Seq(LEADING_NAME, Qualify(self.0)).run(input)?;
         if segments.is_empty()
             && let Some(End::Call(_)) = &end
             && Spelling(name.token, input.scan.scanned) == "yield"

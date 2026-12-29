@@ -1,8 +1,9 @@
 use std::marker::PhantomData;
 
+use super::Scan;
 use super::grammar::{
-    AT, Ahead, Alt, Cut, DOT, Fail, Failure, Grammar, Here, IDENTIFIER, Input, Lexeme, Many, Map,
-    Message, Miss, Name, Opt, Peek, Ran, Route, Rule, Seq,
+    AT, Ahead, Alt, Cut, DOT, Fail, Failure, Grammar, Here, IDENTIFIER, Input, LEADING_NAME,
+    Lexeme, Many, Map, Message, Miss, Name, Opt, Peek, Ran, Route, Rule, Seq,
 };
 use super::lambdas::Lambda;
 use super::modifiers::{Annotation, AnnotationGrammar};
@@ -350,8 +351,8 @@ impl Grammar for AnnotatedHead {
             true => Miss::Failed(failure),
             false => Miss::Declined,
         };
-        let ((name, mut class), _): ((Lexeme, Vec<Ended>), _) = Seq(
-            Name,
+        let ((name, mut class), read): ((Lexeme, Vec<Ended>), _) = Seq(
+            LEADING_NAME,
             Many(Map(
                 Seq(
                     Peek(Ahead(DOT, Alt(AT, IDENTIFIER))),
@@ -376,6 +377,10 @@ impl Grammar for AnnotatedHead {
         };
         let (qualident, after) = Qualify(self.0)
             .run(Input {
+                scan: Scan {
+                    this: read.scan.this,
+                    ..input.scan
+                },
                 pos,
                 severed,
                 ..input

@@ -6,7 +6,7 @@ use super::deprecation::Deprecation;
 use super::grammar::{
     Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input,
     Is, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, Pushing, Ran,
-    Reason, Refuse, Rule, Seq, Underscore,
+    Reason, Refuse, Rule, Seq, ThisIdent, Underscore,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Modified, Modifiers, OptFinalGrammar};
@@ -140,7 +140,7 @@ const NO_ANNOTATIONS: NoAnnotationsGrammar = Refusing(
     Message::IllegalStartOfExpression,
 );
 
-type QualifiedName = (Position, (Lexeme, Vec<(Lexeme, Lexeme)>));
+type QualifiedName = (Position, ((Lexeme, Vec<(Lexeme, Lexeme)>), Position));
 
 #[derive(Clone, Copy)]
 struct ImplicitName;
@@ -149,34 +149,35 @@ impl Grammar for ImplicitName {
     type Output = Option<Lexeme>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
-        Alt(
-            Map(Underscore, Some),
-            Alt(
-                Map(
-                    Seq(
-                        Peek(LAX),
-                        Cut(Check(
-                            Seq(Here, Seq(Name, Many(Seq(DOT, Name)))),
-                            |(at, (name, rest)): QualifiedName| match rest.is_empty() {
-                                true => Ok(Some(name)),
-                                false => Err(Failure {
-                                    reason: Reason::Failed(Proposition {
-                                        message: Message::Expected(Accept::Identifier),
-                                        rule: Rule::Current,
-                                        at: at.0,
-                                        severed: at.1,
-                                    }),
-                                    committed: true,
-                                }),
-                            },
-                        )),
-                    ),
-                    |((), name)| name,
+        let name = Cut(Check(
+            Seq(Here, Seq(Seq(Name, Many(Seq(DOT, Name))), Here)),
+            |((at, _), ((name, rest), (behind, split))): QualifiedName| match (
+                name.token.kind,
+                rest.as_slice(),
+            ) {
+                (TokenKind::Keyword(Keyword::This), _) | (_, [_, ..]) => Err(Failure {
+                    reason: Reason::Failed(Proposition {
+                        message: Message::Expected(Accept::Identifier),
+                        rule: Rule::Earlier(at),
+                        at: behind,
+                        severed: split,
+                    }),
+                    committed: true,
+                }),
+                (_, []) => Ok(Some(name)),
+            },
+        ));
+        match input.scan.this {
+            ThisIdent::Allowed => Alt(Map(Underscore, Some), name).run(input),
+            ThisIdent::Refused => Alt(
+                Map(Underscore, Some),
+                Alt(
+                    Map(Seq(Peek(LAX), name), |((), name)| name),
+                    Map(Here, |_| None),
                 ),
-                Map(Here, |_| None),
-            ),
-        )
-        .run(input)
+            )
+            .run(input),
+        }
     }
 }
 
@@ -225,7 +226,7 @@ impl Grammar for ParameterName {
     type Output = Option<Lexeme>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
-        let name = VariableName(Message::ExpectedCommaParenOrBracket);
+        let name = VariableName;
         match self.0 {
             Requirement::Required => Alt(Map(Underscore, Some), Map(name, Some)).run(input),
             Requirement::Optional => Alt(
@@ -403,7 +404,10 @@ impl Grammar for ExplicitParameters {
             Seq(
                 Opt(Seq(
                     Not(TokenKind::Punct(Punct::RParen)),
-                    Cut(Seq(ExplicitParameter, Many(Seq(COMMA, ExplicitParameter)))),
+                    Cut(Seq(
+                        ThisIdent::Refused,
+                        Seq(ExplicitParameter, Many(Seq(COMMA, ExplicitParameter))),
+                    )),
                 )),
                 Alt(
                     RIGHT_PAREN,
@@ -417,7 +421,10 @@ impl Grammar for ExplicitParameters {
         )
         .run(input)
         .map(|((open, (listed, close)), rest)| {
-            ((open, (listed.map(|((), listed)| listed), close)), rest)
+            (
+                (open, (listed.map(|((), ((), listed))| listed), close)),
+                rest,
+            )
         })?;
         let (classified, listed) = match listed {
             None => (Classified::Empty, None),

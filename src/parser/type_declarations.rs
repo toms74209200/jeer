@@ -10,7 +10,7 @@ use super::deprecation::Deprecation;
 use super::grammar::{
     AT, Accept, Ahead, Alt, Any, COMMA, Fail, Failure, Grammar, IDENTIFIER, Input, Is, LEFT_BRACE,
     Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, RECORD_COMPONENT_MODIFIERS,
-    RIGHT_BRACE, Ran, Reason, Refuse, Rule, Seq, Word,
+    RIGHT_BRACE, Ran, Reason, Refuse, Rule, Seq, ThisIdent, Word,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Flag, Flagged, Modifiers, ModifiersGrammar};
@@ -768,6 +768,7 @@ impl Grammar for RecordHeaderGrammar {
         {
             TokenKind::Punct(Punct::RParen) => (None, after),
             _ => {
+                let ((), after) = ThisIdent::Refused.run(after)?;
                 let (first, after) = ComponentGrammar.run(after)?;
                 let (rest, after) = components(first.ellipsis, Vec::new(), after)?;
                 (Some((first, rest)), after)
@@ -865,7 +866,7 @@ impl Grammar for ComponentGrammar {
             None => Message::ComponentLegacyArray,
         };
         let ((name, (_, dimensions)), rest) = Seq(
-            VariableName(Message::ExpectedCommaParenOrBracket),
+            VariableName,
             Seq(
                 Opt(Refuse::<()>(
                     TokenKind::Punct(Punct::LBracket),
