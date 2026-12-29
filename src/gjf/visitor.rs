@@ -80,13 +80,13 @@ pub struct Visitor<'a> {
     pub type_annotations: std::collections::HashSet<String>,
     pub markdown_positions: std::collections::HashMap<usize, Result<Marked, Thrown>>,
     pub enclosing: Enclosing,
+    pub utf16: &'a super::utf16::Utf16<'a>,
 }
 
 pub enum Thrown {
     Unclosed(String),
     WithoutSlashes(String),
     Unverified,
-    NotPorted,
 }
 
 impl From<&Thrown> for Unformatted {
@@ -95,7 +95,6 @@ impl From<&Thrown> for Unformatted {
             Thrown::Unclosed(line) => format!("Missing */: {line} (...)"),
             Thrown::WithoutSlashes(line) => format!("Line does not contain ///: {line} (...)"),
             Thrown::Unverified => "com.google.common.base.VerifyException (...)".to_owned(),
-            Thrown::NotPorted => return Unformatted::Deferred,
         };
         Unformatted::RejectedAt(crate::pipeline::Located {
             line_column: None,

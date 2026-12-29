@@ -110,6 +110,7 @@ impl Formatted<'_> {
 #[cfg(test)]
 mod tests {
     use super::Located;
+    use crate::gjf::utf16::Utf16;
     use crate::gjf::{Parsed, format_cleaned, input};
 
     #[test]
@@ -199,7 +200,12 @@ mod tests {
         for (source, ranges, expected) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
             let formatted = parsed.as_ref().and_then(|parsed| {
-                format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+                format_cleaned(
+                    parsed,
+                    input::build(&parsed.text, &parsed.tokens),
+                    &Utf16::default(),
+                )
+                .ok()
             });
 
             let replacements =
@@ -328,7 +334,12 @@ mod tests {
         for (source, ranges, expected) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
             let formatted = parsed.as_ref().and_then(|parsed| {
-                format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+                format_cleaned(
+                    parsed,
+                    input::build(&parsed.text, &parsed.tokens),
+                    &Utf16::default(),
+                )
+                .ok()
             });
 
             let replacements =
@@ -356,7 +367,12 @@ mod tests {
         for (source, range, (replaced, text)) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
             let formatted = parsed.as_ref().and_then(|parsed| {
-                format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+                format_cleaned(
+                    parsed,
+                    input::build(&parsed.text, &parsed.tokens),
+                    &Utf16::default(),
+                )
+                .ok()
             });
 
             let replacements =
@@ -381,7 +397,12 @@ mod tests {
         for (source, endpoint) in cases {
             let parsed = Parsed::try_from(source.to_owned()).ok();
             let formatted = parsed.as_ref().and_then(|parsed| {
-                format_cleaned(parsed, input::build(&parsed.text, &parsed.tokens)).ok()
+                format_cleaned(
+                    parsed,
+                    input::build(&parsed.text, &parsed.tokens),
+                    &Utf16::default(),
+                )
+                .ok()
             });
 
             let replacements = formatted.map(|formatted| {
