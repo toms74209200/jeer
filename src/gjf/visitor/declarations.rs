@@ -5,6 +5,7 @@ use super::super::input::{CommentKind, TokKind};
 use super::super::output::BlankLine;
 use super::annotations::{AnnotationKind, Valued, valued};
 use super::declared::{Declared, DeclaredHead, DeclaredType, Typing, Var};
+use super::ends::annotation_end;
 use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
 use super::statements::Collapse;
@@ -643,9 +644,65 @@ impl<'a> Visitor<'a> {
         direction: Direction,
         tag: Option<super::super::doc::BreakTag>,
     ) -> Result<Vec<&'a Annotation>, Unformatted> {
-        let (declaration, annotations) = self.split_modifiers(typed);
-        self.declaration_modifiers(declaration, direction, tag)?;
-        Ok(annotations)
+        enum Taken {
+            Sealed,
+            Non,
+        }
+        let input = self.builder.input;
+        let words = typed.iter().filter_map(|modifier| match modifier {
+            Modifier::Keyword(Lexeme { token, .. }) => {
+                Some((token, &self.source[token.start..token.end]))
+            }
+            Modifier::Annotation(_) => None,
+        });
+        let taken_for_modifier = typed
+            .last()
+            .filter(|_| {
+                words.clone().any(|(_, word)| word == "sealed")
+                    && words
+                        .clone()
+                        .all(|(token, word)| escapes::name(word, token.start, self.decoded) == word)
+            })
+            .and_then(|last| {
+                let end = match last {
+                    Modifier::Keyword(keyword) => keyword.token.end,
+                    Modifier::Annotation(annotation) => annotation_end(annotation).end,
+                };
+                let behind = input
+                    .tokens
+                    .partition_point(|token| token.tok.position < end);
+                input.tokens.get(behind)
+            })
+            .map(|token| token.tok.text)
+            .and_then(|text| match text {
+                "sealed" => Some(Taken::Sealed),
+                "non" if words.clone().any(|(_, word)| word == "-") => Some(Taken::Non),
+                _ => None,
+            });
+        let Some(taken) = taken_for_modifier else {
+            let (declaration, annotations) = self.split_modifiers(typed);
+            self.declaration_modifiers(declaration, direction, tag)?;
+            return Ok(annotations);
+        };
+        self.declaration_modifiers(typed, direction, tag)?;
+        let word = |text| Op::Token {
+            text,
+            comments_indent: ZERO,
+            trailing: None,
+        };
+        match taken {
+            Taken::Sealed => {
+                self.builder.add(word("sealed"))?;
+                Ok(Vec::new())
+            }
+            Taken::Non => {
+                self.builder.add(word("non"))?;
+                Err(rejected(
+                    self.builder.input_position,
+                    "java.util.NoSuchElementException (...)".to_owned(),
+                ))
+            }
+        }
     }
 
     fn declaration_modifiers(
