@@ -35,17 +35,13 @@ impl PartialEq<&str> for Spelling<'_> {
         match next {
             None => written.len() == held.len(),
             Some(b'!'..=b'[' | b']'..=b'~') => false,
-            Some(_) => names(token.start, token.end, &scanned.text, held),
+            Some(_) => name(token.start, token.end, &scanned.text) == *held,
         }
     }
 }
 
+#[cold]
 #[inline(never)]
-fn names(start: usize, end: usize, text: &Translated, held: &str) -> bool {
-    let name = name(start, end, text);
-    name == held
-}
-
 pub(super) fn name(start: usize, end: usize, text: &Translated) -> String {
     let mut name = text.decoded(start, end);
     name.retain(|c| identifier::class(c) != CharClass::Ignorable);
