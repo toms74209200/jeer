@@ -9570,8 +9570,7 @@ mod tests {
     }
 
     #[test]
-    fn when_gjf_pipeline_with_a_required_module_name_that_starts_with_transitive_then_returns_the_oracle_rejection()
-     {
+    fn when_gjf_pipeline_with_requires_words_the_oracle_refuses_then_returns_its_rejection() {
         let cases = [
             (
                 "module a { requires transitive; }",
