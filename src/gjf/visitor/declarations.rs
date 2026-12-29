@@ -1402,7 +1402,26 @@ impl<'a> Visitor<'a> {
             if index > 0 {
                 self.builder.add(SPACE_BREAK)?;
             }
-            let formal: Formal<'a> = parameter.into();
+            let formal = match (index, parameter.into()) {
+                (
+                    1..,
+                    Formal {
+                        modifiers,
+                        ty,
+                        named: Named::Receiver(_, name),
+                    },
+                ) => Formal {
+                    modifiers,
+                    ty,
+                    named: Named::Name {
+                        start: declared_start(modifiers, ty),
+                        varargs: None,
+                        name,
+                        dimensions: &[],
+                    },
+                },
+                (_, formal) => formal,
+            };
             if let Named::Name { start, .. } = formal.named {
                 self.builder.add(Op::Sync(start.start))?;
             }

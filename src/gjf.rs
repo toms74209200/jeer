@@ -392,6 +392,9 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
 mod tests {
     use super::*;
     use crate::parser;
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Member, Parameter};
+    use crate::parser::type_declarations::Form;
 
     #[test]
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
@@ -5026,6 +5029,81 @@ mod tests {
                 rejection.err(),
                 Some((Some(line), message.to_owned())),
                 "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_format_cleaned_with_a_receiver_behind_the_first_parameter_then_returns_the_rejection_of_its_last_name()
+     {
+        let cases = [
+            ("A b.c", (34, "expected token: 'b'; generated c instead")),
+            (
+                "A b.c, int d",
+                (34, "expected token: 'b'; generated c instead"),
+            ),
+            ("A b.c.d", (34, "expected token: 'b'; generated d instead")),
+            ("A b.b", (34, "expected token: '.'; generated ) instead")),
+            ("A[] b.c", (34, "expected token: 'b'; generated c instead")),
+            (
+                "A @B [] b.c",
+                (37, "expected token: 'b'; generated c instead"),
+            ),
+            (
+                "final A b.c",
+                (40, "expected token: 'b'; generated c instead"),
+            ),
+            ("@B A b.c", (37, "expected token: 'b'; generated c instead")),
+            ("int b.c", (34, "expected token: 'b'; generated c instead")),
+            (
+                "a.D<E> b.c",
+                (38, "expected token: 'b'; generated c instead"),
+            ),
+            ("void b.c", (34, "expected token: 'b'; generated c instead")),
+        ];
+        for (later, (offset, message)) in cases {
+            let text = format!("class A {{ void f(int aaaaaaaaaaa, {later}) {{ }} }}");
+            let first = format!("class A {{ void f(@X((int a) -> 1) {later}) {{ }} }}");
+            let named = format!(
+                "class A {{ void f(int aaaaaaaaaaa, {}) {{ }} }}",
+                later.replace('.', "x")
+            );
+            let [mut unit, mut receiving] =
+                [named, first].map(|source| parser::parse(&source).expect("the source parses"));
+            let [Some((_, rest)), Some((receiver, _))] = [&mut unit, &mut receiving].map(|unit| {
+                let [Item::Declaration(declaration)] = unit.unit.items.as_mut_slice() else {
+                    panic!("{later}");
+                };
+                let Form::Class { body, .. } = &mut declaration.form else {
+                    panic!("{later}");
+                };
+                let [Member::Method(method)] = body.members.as_mut_slice() else {
+                    panic!("{later}");
+                };
+                method.formals.parameters.as_mut()
+            }) else {
+                panic!("{later}");
+            };
+            let Parameter::Receiver { modifiers, .. } = receiver else {
+                panic!("{later}");
+            };
+            modifiers.modifiers.remove(0);
+            rest[0].1 = receiver.clone();
+            let parsed = Parsed {
+                tokens: crate::lexer::scan(&text).expect("the source scans").tokens,
+                text,
+                unit,
+            };
+
+            let formatted = format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens));
+
+            assert_eq!(
+                formatted.err(),
+                Some(Unformatted::Rejected {
+                    offset,
+                    message: message.to_owned()
+                }),
+                "{later}"
             );
         }
     }
