@@ -866,7 +866,7 @@ impl Grammar for ComponentGrammar {
             None => Message::ComponentLegacyArray,
         };
         let ((name, (_, dimensions)), rest) = Seq(
-            VariableName(Message::ExpectedCommaParenOrBracket),
+            VariableName,
             Seq(
                 Opt(Refuse::<()>(
                     TokenKind::Punct(Punct::LBracket),

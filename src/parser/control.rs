@@ -223,13 +223,19 @@ impl Grammar for ParExpression {
 struct CatchName;
 
 impl Grammar for CatchName {
-    type Output = Lexeme;
+    type Output = (Lexeme, Vec<Dimension>);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
-        let (named, rest) = NameOrReceiver(None).run(input)?;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Vec<Dimension>)> {
+        let variable = Map(Underscore, Identified::Variable);
+        let (named, rest) = Alt(variable, NameOrReceiver(None)).run(input)?;
         match named {
-            Identified::Variable(name) => Ok((name, rest)),
-            Identified::Receiver { qualifier, this } if qualifier.is_empty() => Ok((this, rest)),
+            Identified::Variable(name) => {
+                let (dimensions, rest) = DIMENSIONS.run(rest)?;
+                Ok(((name, dimensions), rest))
+            }
+            Identified::Receiver { qualifier, this } if qualifier.is_empty() => {
+                Ok(((this, Vec::new()), rest))
+            }
             Identified::Receiver { .. } => Fail(
                 Message::Expected(Accept::RightParen),
                 Rule::PreviousEnd,
@@ -261,11 +267,8 @@ impl Grammar for CatchClause {
             ),
         )
         .run(input)?;
-        let ((name, (dimensions, (close, body))), remaining) = Cut(Seq(
-            Alt(Underscore, CatchName),
-            Seq(DIMENSIONS, Seq(RIGHT_PAREN, BlockGrammar)),
-        ))
-        .run(after)?;
+        let (((name, dimensions), (close, body)), remaining) =
+            Cut(Seq(CatchName, Seq(RIGHT_PAREN, BlockGrammar))).run(after)?;
         Ok((
             Catch {
                 keyword,

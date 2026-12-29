@@ -226,7 +226,7 @@ impl Grammar for ParameterName {
     type Output = Option<Lexeme>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
-        let name = VariableName(Message::ExpectedCommaParenOrBracket);
+        let name = VariableName;
         match self.0 {
             Requirement::Required => Alt(Map(Underscore, Some), Map(name, Some)).run(input),
             Requirement::Optional => Alt(

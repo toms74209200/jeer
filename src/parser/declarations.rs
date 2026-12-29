@@ -669,12 +669,7 @@ fn parameters(
         )
         .run(input),
         (TokenKind::Punct(Punct::Comma), None) => {
-            let later = ParameterGrammar(|_| {
-                Map(
-                    VariableName(Message::ExpectedCommaParenOrBracket),
-                    Identified::Variable,
-                )
-            });
+            let later = ParameterGrammar(|_| Map(VariableName, Identified::Variable));
             let ((comma, (parameter, ellipsis)), rest) = Seq(COMMA, later).run(input)?;
             read.push((comma, parameter));
             parameters(ellipsis, read, rest)
@@ -684,7 +679,7 @@ fn parameters(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct VariableName(pub(super) Message);
+pub(super) struct VariableName;
 
 impl Grammar for VariableName {
     type Output = Lexeme;
@@ -693,7 +688,12 @@ impl Grammar for VariableName {
         let ((name, fields), rest) = Seq(Name, Many(Seq(DOT, Name))).run(input)?;
         match fields.as_slice() {
             [] => Ok((name, rest)),
-            [_, ..] => Fail(self.0, Rule::PreviousEnd, PhantomData).run(rest),
+            [_, ..] => Fail(
+                Message::ExpectedCommaParenOrBracket,
+                Rule::PreviousEnd,
+                PhantomData,
+            )
+            .run(rest),
         }
     }
 }
@@ -2073,7 +2073,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_name_around_the_first_formal_parameter_then_returns_javac_s_result() {
-        let cases: [(&str, Option<(usize, &str)>); 82] = [
+        let cases: [(&str, Option<(usize, &str)>); 86] = [
             (
                 "class A { void f(A<@X((int a) -> 1) B> this) { } }",
                 Some((
@@ -2291,6 +2291,22 @@ mod tests {
             ),
             (
                 "class A { void f(@X(() -> { try { } catch (E this) { } }) int c) { } }",
+                None,
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E this @Y []) { } }) int c) { } }",
+                Some((49, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (final E this @Y [] []) { } }) int c) { } }",
+                Some((55, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E | F this @Y []) { } }) int c) { } }",
+                Some((53, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E a @Y []) { } }) int c) { } }",
                 None,
             ),
             (
