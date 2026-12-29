@@ -1028,6 +1028,16 @@ mod tests {
                 )
                 .to_owned()),
             ),
+            (
+                Profile::Gjf,
+                include_str!(
+                    "../tests/fixtures/gjf/javadoc-markdown-fence-info-backslash-lone-surrogate/input.java"
+                ),
+                Ok(include_str!(
+                    "../tests/fixtures/gjf/javadoc-markdown-fence-info-backslash-lone-surrogate/expected.java"
+                )
+                .to_owned()),
+            ),
         ];
         for (profile, source, expected) in cases {
             let formatted = profile.pipeline()(source)
