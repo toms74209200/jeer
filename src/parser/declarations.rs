@@ -4,8 +4,8 @@ use std::marker::PhantomData;
 use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
-    Accept, Alt, Any, COMMA, Cut, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input, Is,
-    Lexeme, Many, Map, Message, Name, OneOf, Opt, Proposition, Pushing, Ran, Reason, Rule,
+    Accept, Alt, Any, Attempt, COMMA, Cut, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input,
+    Is, Lexeme, Many, Map, Message, Name, OneOf, Opt, Proposition, Pushing, Ran, Reason, Rule,
     SEMICOLON, Seq, ThisIdent,
 };
 use super::instanceof::TypeRest;
@@ -22,8 +22,8 @@ use super::type_declarations::{
 };
 use super::types::{
     ANNOTATIONS, ArgumentType, Base, BaseKind, ClassType, DIMENSIONS, DeclaratorShape, Dimension,
-    Dimensions, NameKind, PushedSelection, THROWN_TYPE, Type, TypeOrVoid, UNRESTRICTED_SELECTION,
-    UNRESTRICTED_TYPE, Unbracketed, Unrestricted, shape,
+    Dimensions, NameKind, PushedSelection, THROWN_TYPE, Type, TypeOrVoid, UNRESTRICTED_NAME,
+    UNRESTRICTED_SELECTION, UNRESTRICTED_TYPE, Unbracketed, Unrestricted, shape,
 };
 use super::{Parser, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -233,6 +233,7 @@ enum Head {
 enum Shape {
     Formals,
     Compact,
+    Throwing(Lexeme),
 }
 
 const THROWS: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Throws)]);
@@ -407,12 +408,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
                 Head::Constructor(Shape::Compact)
             }
             (TokenKind::Keyword(Keyword::Throws), TypeContext::Record(record), None) => {
-                return Fail(
-                    Message::InvalidCompactConstructor(record),
-                    Rule::Earlier(typed.pos + 1),
-                    PhantomData,
-                )
-                .run(typed);
+                Head::Constructor(Shape::Throwing(record))
             }
             (_, _, _) => Head::Typed,
         },
@@ -420,7 +416,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
     };
     match head {
         Head::Constructor(shape) => {
-            let (name, after) = Any.run(typed)?;
+            let (name, after) = ConstructorName.run(typed)?;
             let scanned = typed.scan.scanned;
             match (context, annotations.first()) {
                 (
@@ -465,6 +461,12 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
                                 rest,
                             ))
                         }
+                        Shape::Throwing(record) => Fail(
+                            Message::InvalidCompactConstructor(record),
+                            Rule::Earlier(after.pos),
+                            PhantomData,
+                        )
+                        .run(typed),
                     }
                 }
             }
@@ -506,6 +508,20 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
                 )
                 .run(named),
             }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ConstructorName;
+
+impl Grammar for ConstructorName {
+    type Output = Lexeme;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
+        match input.scan.attempt {
+            Attempt::Only => Map(UNRESTRICTED_NAME, |Unrestricted(name)| name).run(input),
+            Attempt::Speculated => Any.run(input),
         }
     }
 }
@@ -2783,6 +2799,151 @@ mod tests {
                 })),
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_constructor_named_like_a_restricted_type_then_returns_javac_s_error() {
+        let cases = [
+            ("class A { var() { } }", 10, "'var' is not allowed here"),
+            ("class A { yield() { } }", 10, "'yield' is not allowed here"),
+            (
+                "class A { record() { } }",
+                10,
+                "'record' is not allowed here",
+            ),
+            (
+                "class A { sealed(int x) { } }",
+                10,
+                "'sealed' is not allowed here",
+            ),
+            (
+                "class A { permits() { } }",
+                10,
+                "'permits' is not allowed here",
+            ),
+            (
+                "class A { va\u{ad}r() { } }",
+                10,
+                "'var' is not allowed here",
+            ),
+            (
+                "class A { \\u0079ield() { } }",
+                10,
+                "'yield' is not allowed here",
+            ),
+            (
+                "class A { @X yield() { } }",
+                13,
+                "'yield' is not allowed here",
+            ),
+            (
+                "class A { <T> @X var() { } }",
+                17,
+                "'var' is not allowed here",
+            ),
+            (
+                "class A { Object o = new B() { var() { } }; }",
+                31,
+                "'var' is not allowed here",
+            ),
+            (
+                "record R(int x) { var { } }",
+                18,
+                "'var' is not allowed here",
+            ),
+            (
+                "record R(int x) { record throws T { } }",
+                18,
+                "'record' is not allowed here",
+            ),
+            ("interface A { var(); }", 14, "'var' is not allowed here"),
+            ("class A { var(#", 10, "'var' is not allowed here"),
+            (
+                "class A { void f() { class B { var() { } } } }",
+                31,
+                "'var' is not allowed here",
+            ),
+            (
+                "int f() { class B { var() { } } } class C { var() { } }",
+                44,
+                "'var' is not allowed here",
+            ),
+            (
+                "@X(new B() { var() { } }) void f() { }",
+                13,
+                "'var' is not allowed here",
+            ),
+            (
+                "enum E { B; var() { } }",
+                12,
+                "enum constant not expected here",
+            ),
+            (
+                "void f() { record R(int x) { record throws T { } } }",
+                36,
+                "invalid compact constructor in record R (...)",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = crate::parser::parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_constructor_name_javac_does_not_refuse_then_returns_its_tree() {
+        let cases = [
+            (
+                "class A { module() { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters) (Block)))))",
+            ),
+            (
+                "class A { record R() { } }",
+                "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (RecordDecl (Modifiers) (RecordHeader) (ClassBody)))))",
+            ),
+            (
+                "var() { }",
+                "(CompilationUnit (ConstructorDecl (Modifiers) (FormalParameters) (Block)))",
+            ),
+            (
+                "<@X(new B() { var() { } }) T> void f() { }",
+                "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers (Annotation (QualifiedName) (AnnotationArguments (NewClass (ClassType) (Arguments) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters) (Block))))))))) (VoidType) (FormalParameters) (Block)))",
+            ),
+            (
+                "A<@X(new B() { var() { } }) B> x;",
+                "(CompilationUnit (FieldDecl (Modifiers) (ClassType (TypeArguments (ClassType (Annotation (QualifiedName) (AnnotationArguments (NewClass (ClassType) (Arguments) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters) (Block))))))))) (VariableDeclarator)))",
+            ),
+            (
+                "@X yield() { }",
+                "(CompilationUnit (ConstructorDecl (Modifiers (Annotation (QualifiedName))) (FormalParameters) (Block)))",
+            ),
+            (
+                "void f() { class B { var() { } } }",
+                "(CompilationUnit (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalClassDecl (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters) (Block))))))))",
+            ),
+            (
+                "void f() { record R(int x) { var { } } }",
+                "(CompilationUnit (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalClassDecl (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (PrimitiveType))) (ClassBody (CompactConstructorDecl (Modifiers) (Block))))))))",
+            ),
+            (
+                "Object o = new B() { sealed() { } };",
+                "(CompilationUnit (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (NewClass (ClassType) (Arguments) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters) (Block)))))))",
+            ),
+        ];
+        for (source, expected) in cases {
+            let tree = crate::parser::parse(source)
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string());
+
+            assert_eq!(tree.as_deref(), Ok(expected), "{source}");
         }
     }
 }

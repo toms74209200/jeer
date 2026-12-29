@@ -79,6 +79,12 @@ impl Grammar for ThisIdent {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Attempt {
+    Only,
+    Speculated,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Lexeme {
     pub(crate) token: Token,

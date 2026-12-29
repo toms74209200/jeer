@@ -1230,6 +1230,19 @@ pub(super) const UNRESTRICTED_TYPE_OR_VOID: UnrestrictedGrammar<
     TypeOrVoid,
 > = Refused(type_or_void!(Unselected(Here)), UNRESTRICTED);
 
+pub(super) const UNRESTRICTED_NAME: UnrestrictedGrammar<SimpleName, TypeName, Lexeme> =
+    Refused(SimpleName, |TypeName { lexeme, kind }| {
+        let refused = |word: &'static str| RestrictedName {
+            word,
+            at: lexeme.at,
+        };
+        match kind {
+            NameKind::Plain => Ok(Unrestricted(lexeme)),
+            NameKind::Var => Err(refused("var")),
+            NameKind::Restricted(word) => Err(refused(word)),
+        }
+    });
+
 pub(super) type InferredGrammar<G, T> = Refused<G, fn(T) -> Result<T, RestrictedName>>;
 
 pub(super) const INFERRED_TYPE_OR_VOID: InferredGrammar<
