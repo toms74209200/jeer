@@ -390,10 +390,11 @@ impl<'a> Visitor<'a> {
                                 },
                             dimensions,
                         })),
-                        _,
+                        Written::Split(varargs),
                     )),
                     Var::Unwritten,
-                ) if members.is_empty()
+                ) if varargs.is_none()
+                    && members.is_empty()
                     && dimensions.is_empty()
                     && declared.dimensions.is_empty() => {}
                 (Some((ty, Written::Whole) | (ty @ DeclaredType::Referenced { .. }, _)), _) => {

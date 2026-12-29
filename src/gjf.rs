@@ -8883,6 +8883,56 @@ mod tests {
                 ),
             ),
             (
+                "class A { Object o = (v\\u0061r @B ... x) -> 1; }",
+                (
+                    Some((1, 23)),
+                    "expected token: 'v\\u0061r'; generated var instead",
+                ),
+            ),
+            (
+                "class A { Object o = (va\u{ad}r @B ... x) -> 1; }",
+                (
+                    Some((1, 23)),
+                    "expected token: 'va\u{ad}r'; generated var instead",
+                ),
+            ),
+            (
+                "class A { Object o = (v\\u0061r @B ... var) -> 1; }",
+                (
+                    Some((1, 23)),
+                    "expected token: 'v\\u0061r'; generated var instead",
+                ),
+            ),
+            (
+                "class A { Object o = (var @B ... v\\u0061r) -> 1; }",
+                (
+                    Some((1, 28)),
+                    "expected token: 'v\\u0061r'; generated var instead",
+                ),
+            ),
+            (
+                "class A { Object o = (var @B ... va\u{ad}r) -> 1; }",
+                (
+                    Some((1, 28)),
+                    "expected token: 'va\u{ad}r'; generated var instead",
+                ),
+            ),
+            (
+                "class A { Object o = (var @B ... x) -> 1; }",
+                (Some((1, 22)), "expected token: '@'; generated x instead"),
+            ),
+            (
+                "class A { Object o = (var @B ... _) -> 1; }",
+                (Some((1, 22)), "expected token: '@'; generated _ instead"),
+            ),
+            (
+                "class A { Object o = (v\\u0061r x) -> 1; }",
+                (
+                    Some((1, 22)),
+                    "expected token: 'v\\u0061r'; generated x instead",
+                ),
+            ),
+            (
                 "class A { Object o = (var va\u{ad}r) -> 1; }",
                 (
                     Some((1, 22)),
@@ -9618,6 +9668,30 @@ mod tests {
             (
                 "class A { Object o = (var.B var) -> 1; }",
                 "class A {\n  Object o = (var.B var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (var @B ... var) -> 1; }",
+                "class A {\n  Object o = (var @B ... var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (int y, var @B ... var) -> 1; }",
+                "class A {\n  Object o = (int y, var @B ... var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (final var @B ... var) -> 1; }",
+                "class A {\n  Object o = (final var @B ... var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (@C var @B ... var) -> 1; }",
+                "class A {\n  Object o = (@C var @B ... var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (var @B @C ... var) -> 1; }",
+                "class A {\n  Object o = (var @B @C ... var) -> 1;\n}\n",
+            ),
+            (
+                "class A { Object o = (var[] @B ... var) -> 1; }",
+                "class A {\n  Object o = (var[] @B ... var) -> 1;\n}\n",
             ),
             (
                 "class A { Object o = (var<C> var) -> 1; }",
