@@ -691,7 +691,8 @@ mod tests {
             ("`a \u{2028}b`\n<pre>\n@param a", Refused::Unverified),
         ];
         for (text, expected) in cases {
-            let parsed = super::super::markdown::parse(text).and_then(Result::ok);
+            let utf16 = crate::gjf::utf16::Utf16::default();
+            let parsed = super::super::markdown::parse(text, &utf16).ok();
 
             let lexed = parsed.map(|positions| lex(text, Flavor::Markdown(&positions)).err());
 

@@ -1,5 +1,7 @@
 use super::entity_table;
 use super::lexer::{Kind, Token};
+use crate::gjf::utf16::Utf16;
+use crate::pipeline::Text;
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -17,11 +19,6 @@ impl std::ops::Index<usize> for Positions {
 pub enum Refused {
     Unsupported,
     UnverifiedMarker,
-}
-
-enum Stop {
-    NotPorted,
-    Refused(Refused),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -406,40 +403,6 @@ const PASS: fn(&[u16]) -> Vec<u16> = |units| {
     [decoded, unescape(&pending)].concat()
 };
 
-const SPOTLESS_RUNS: usize = 10;
-
-fn fence_info(info: &str, character: char) -> Result<String, Stop> {
-    let first = PASS(&info.encode_utf16().collect::<Vec<u16>>());
-    let ends_line = |units: &[u16]| units.iter().any(|unit| [0x0A, 0x0D].contains(unit));
-    let backtick = |units: &[u16]| character == '`' && units.contains(&0x60);
-    let passes: Vec<Vec<u16>> = std::iter::successors(Some(first), |units| {
-        let next = PASS(units);
-        (!ends_line(units) && !backtick(units) && next != *units).then_some(next)
-    })
-    .collect();
-    let last = &passes[passes.len() - 1];
-    let lone = passes
-        .iter()
-        .any(|units| char::decode_utf16(units.iter().copied()).any(|unit| unit.is_err()));
-    let written = match lone {
-        true => last,
-        false => &passes[0],
-    };
-    let escaped = written.iter().enumerate().any(|(at, &unit)| {
-        unit == 0x5C
-            && char::decode_utf16(written[at + 1..].iter().copied())
-                .next()
-                .is_some_and(|next| next.is_err())
-    });
-    let later = (lone && passes.len() >= SPOTLESS_RUNS) || escaped;
-    match later {
-        true => Err(Stop::NotPorted),
-        false => Ok(char::decode_utf16(written.iter().copied())
-            .map(|unit| unit.unwrap_or('?'))
-            .collect()),
-    }
-}
-
 fn definition(state: Definition, rest: &str) -> Definition {
     let failed = (Definition::Paragraph, "");
     let (next, rest) = match (state, rest.is_empty()) {
@@ -693,6 +656,7 @@ struct Parser<'a> {
     text: &'a str,
     input: &'a str,
     replaced: &'a [usize],
+    utf16: &'a Utf16<'a>,
     infos: Vec<String>,
     open: Vec<Open>,
     events: Vec<(usize, Token<'static>)>,
@@ -872,7 +836,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn add_source_spans(&mut self) -> Result<(), Stop> {
+    fn add_source_spans(&mut self) -> Result<(), Refused> {
         let (offset, index, length) = (self.offset, self.cursor.index, self.line.len());
         let text = self.text;
         let opened = self.open.iter_mut().skip(1).filter_map(|open| {
@@ -940,7 +904,7 @@ impl<'a> Parser<'a> {
                         Token::from((Kind::ListItemOpen, rest[..marker + space].to_owned()));
                     match (marker, AT_END(&rest[marker..]) || space > 0) {
                         (0, _) | (_, false) => {
-                            return Err(Stop::Refused(Refused::UnverifiedMarker));
+                            return Err(Refused::UnverifiedMarker);
                         }
                         (_, true) => self.events.push((at, token)),
                     }
@@ -952,7 +916,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn add_line(&mut self) -> Result<(), Stop> {
+    fn add_line(&mut self) -> Result<(), Refused> {
         let content = &self.line[self.cursor.index..];
         let span = (
             self.offset + self.cursor.index,
@@ -968,7 +932,7 @@ impl<'a> Parser<'a> {
                 ..
             }) => {
                 *state = match definition(*state, content) {
-                    Definition::Found => return Err(Stop::Refused(Refused::Unsupported)),
+                    Definition::Found => return Err(Refused::Unsupported),
                     next => next,
                 };
                 lines.push(span);
@@ -1057,7 +1021,7 @@ impl<'a> Parser<'a> {
         matched: Block,
         next: Cursor,
         indent: usize,
-    ) -> Result<Option<Start>, Stop> {
+    ) -> Result<Option<Start>, Refused> {
         let content = &self.line[next.index..];
         let run = |marker: char| content.len() - content.trim_start_matches(marker).len();
         let spaced = |rest: &str| rest.chars().next().is_none_or(|c| c == ' ' || c == '\t');
@@ -1112,7 +1076,7 @@ impl<'a> Parser<'a> {
             _ if table => Ok(Some(Start::Table)),
             true => match active {
                 Some(Block::Paragraph { .. }) => Ok(None),
-                _ => Err(Stop::Refused(Refused::Unsupported)),
+                _ => Err(Refused::Unsupported),
             },
             false if content.starts_with('>') => {
                 let spaced = content[1..].starts_with([' ', '\t']);
@@ -1124,9 +1088,10 @@ impl<'a> Parser<'a> {
             false if (1..=6).contains(&hashes) && spaced(&content[hashes..]) => {
                 Ok(Some(Start::Heading(self.offset + next.index + hashes)))
             }
-            false if paragraph && underline => Err(Stop::Refused(Refused::Unsupported)),
+            false if paragraph && underline => Err(Refused::Unsupported),
             false if let Some((character, length, info)) = fence => {
-                let info = fence_info(info, character)?;
+                let read = self.utf16.read(info);
+                let info = self.utf16.shown(&Text::from(PASS(&read.units())));
                 Ok(Some(Start::Fence(
                     Block::Fence {
                         character,
@@ -1140,7 +1105,7 @@ impl<'a> Parser<'a> {
                 )))
             }
             false if let Some(ending) = html => Ok(Some(Start::Html(ending))),
-            false if thematic => Err(Stop::Refused(Refused::Unsupported)),
+            false if thematic => Err(Refused::Unsupported),
             false => Ok(self.list(matched, paragraph, next, indent)),
         }
     }
@@ -1279,7 +1244,7 @@ impl<'a> Parser<'a> {
         self.continued(matches + 1)
     }
 
-    fn starts(&mut self, matched: Block, opened: Opened) -> Result<Outcome, Stop> {
+    fn starts(&mut self, matched: Block, opened: Opened) -> Result<Outcome, Refused> {
         let last = self.cursor.index;
         let space = self.space();
         let start = match (matched, space) {
@@ -1377,7 +1342,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_line(&mut self, line: &'a str, offset: usize) -> Result<(), Stop> {
+    fn parse_line(&mut self, line: &'a str, offset: usize) -> Result<(), Refused> {
         self.line = line;
         self.offset = offset;
         self.cursor = Cursor {
@@ -1509,7 +1474,7 @@ fn separator(rest: &str, pipes: usize, valid: bool, columns: usize) -> Option<us
     }
 }
 
-pub fn parse(text: &str) -> Option<Result<Positions, Refused>> {
+pub fn parse(text: &str, utf16: &Utf16) -> Result<Positions, Refused> {
     let prepared = text.replace('\0', "\u{FFFD}");
     let replaced: Vec<usize> = text
         .match_indices('\0')
@@ -1520,6 +1485,7 @@ pub fn parse(text: &str) -> Option<Result<Positions, Refused>> {
         text: &prepared,
         input: text,
         replaced: &replaced,
+        utf16,
         infos: Vec::new(),
         open: vec![Open {
             block: Block::Document,
@@ -1543,9 +1509,9 @@ pub fn parse(text: &str) -> Option<Result<Positions, Refused>> {
         *start += line.len();
         Some((at, line.strip_suffix('\n').unwrap_or(line)))
     });
-    let parsed = lines
+    lines
         .map(|(offset, line)| parser.parse_line(line, offset))
-        .collect::<Result<Vec<()>, Stop>>()
+        .collect::<Result<Vec<()>, Refused>>()
         .map(|_| {
             parser.close(parser.open.len());
             let closing = |token: &Token| {
@@ -1572,12 +1538,7 @@ pub fn parse(text: &str) -> Option<Result<Positions, Refused>> {
                     positions
                 },
             ))
-        });
-    match parsed {
-        Err(Stop::NotPorted) => None,
-        Ok(positions) => Some(Ok(positions)),
-        Err(Stop::Refused(refused)) => Some(Err(refused)),
-    }
+        })
 }
 
 #[cfg(test)]
@@ -1641,7 +1602,7 @@ mod tests {
             ),
         ];
         for (text, expected) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(
                 expected
@@ -1649,7 +1610,7 @@ mod tests {
                     .map(|&(position, kind)| (position, vec![Token::from((kind, ""))]))
                     .collect(),
             );
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -1668,9 +1629,9 @@ mod tests {
             "___",
         ];
         for text in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
-            assert_eq!(positions, Some(Err(Refused::Unsupported)), "{text:?}");
+            assert_eq!(positions, Err(Refused::Unsupported), "{text:?}");
         }
     }
 
@@ -1680,10 +1641,10 @@ mod tests {
             for opening in ["<pre", "<div", "</p", "<a>", "<a> "] {
                 let text = format!("{opening}{separator}\n- a");
 
-                let positions = parse(&text);
+                let positions = parse(&text, &Utf16::default());
 
                 let expected = Positions(HashMap::new());
-                assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+                assert_eq!(positions, Ok(expected), "{text:?}");
             }
         }
     }
@@ -1699,7 +1660,7 @@ mod tests {
         for opening in cases {
             let text = format!("{opening}\n- a");
 
-            let positions = parse(&text);
+            let positions = parse(&text, &Utf16::default());
 
             let (end, item) = (opening.len(), opening.len() + 1);
             let expected = Positions(HashMap::from([
@@ -1720,18 +1681,7 @@ mod tests {
                     ],
                 ),
             ]));
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
-        }
-    }
-
-    #[test]
-    fn when_parse_with_a_construct_not_ported_yet_then_returns_none() {
-        let ten_runs = format!("```a&#xDE00;&{}b", "amp;".repeat(10));
-        let cases = ["```a&#92;&#xDE00;b", ten_runs.as_str()];
-        for text in cases {
-            let positions = parse(text);
-
-            assert_eq!(positions, None, "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -1744,9 +1694,9 @@ mod tests {
             "10.  a\n     \t- 1.x",
         ];
         for text in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
-            assert_eq!(positions, Some(Err(Refused::UnverifiedMarker)), "{text:?}");
+            assert_eq!(positions, Err(Refused::UnverifiedMarker), "{text:?}");
         }
     }
 
@@ -1773,9 +1723,9 @@ mod tests {
             "[a]: <b> \"t\"",
         ];
         for text in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
-            assert_eq!(positions, Some(Err(Refused::Unsupported)), "{text:?}");
+            assert_eq!(positions, Err(Refused::Unsupported), "{text:?}");
         }
     }
 
@@ -1805,7 +1755,7 @@ mod tests {
             deeper.as_str(),
         ];
         for text in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(
                 [
@@ -1815,7 +1765,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             );
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -1915,10 +1865,10 @@ mod tests {
             ),
         ];
         for (text, expected) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(expected.into_iter().collect());
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -2037,10 +1987,10 @@ mod tests {
             ),
         ];
         for (text, expected) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(expected.into_iter().collect());
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -2071,10 +2021,10 @@ mod tests {
             ),
         ];
         for (text, expected) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(expected.into_iter().collect());
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -2107,18 +2057,6 @@ mod tests {
                 )],
             ),
             (
-                "~~~a&#96;&#xDE00;&amp;amp;b",
-                vec![(
-                    0,
-                    vec![
-                        token(Kind::MarkdownFencedCodeBlock, "~~~a&#96;&#xDE00;&amp;amp;b"),
-                        token(Kind::FenceStart, "~~~a`?&b"),
-                        token(Kind::FenceLiteral, ""),
-                        token(Kind::FenceEnd, "~~~"),
-                    ],
-                )],
-            ),
-            (
                 " ~~~\n  y",
                 vec![(
                     1,
@@ -2132,10 +2070,10 @@ mod tests {
             ),
         ];
         for (text, expected) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(expected.into_iter().collect());
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -2157,10 +2095,10 @@ mod tests {
             ),
         ];
         for (text, expected) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(expected.into_iter().collect());
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -2222,7 +2160,7 @@ mod tests {
             ("> <div>\na", quoted.to_vec()),
         ];
         for (text, expected) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(expected.iter().fold(
                 HashMap::new(),
@@ -2234,7 +2172,7 @@ mod tests {
                     positions
                 },
             ));
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -2290,7 +2228,7 @@ mod tests {
             ("[a](<b\n`c>)`", Some((7, 11))),
         ];
         for (text, span) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let tick = |kind: Kind| Token::from((kind, "`"));
             let edges = [
@@ -2313,7 +2251,7 @@ mod tests {
                     positions
                 },
             ));
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -2402,10 +2340,10 @@ mod tests {
             ),
         ];
         for (text, expected) in cases {
-            let positions = parse(text);
+            let positions = parse(text, &Utf16::default());
 
             let expected = Positions(expected.into_iter().collect());
-            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            assert_eq!(positions, Ok(expected), "{text:?}");
         }
     }
 
@@ -2413,14 +2351,13 @@ mod tests {
     fn when_parse_with_a_null_character_in_a_link_label_then_returns_unsupported() {
         let text = "[\0]: b";
 
-        let positions = parse(text);
+        let positions = parse(text, &Utf16::default());
 
-        assert_eq!(positions, Some(Err(Refused::Unsupported)));
+        assert_eq!(positions, Err(Refused::Unsupported));
     }
 
     #[test]
     fn when_parse_with_a_fence_info_holding_escapes_or_entities_then_returns_it_decoded() {
-        let nine_runs = format!("a&#xDE00;&{}b", "amp;".repeat(9));
         let cases = [
             ("a&amp;b", "a&b"),
             ("a&AMP;b", "a&b"),
@@ -2441,33 +2378,28 @@ mod tests {
             ("a&#65b", "a&#65b"),
             ("a&#xD83D;&#xDE00;b", "a\u{1F600}b"),
             ("a&#xDE00;b", "a?b"),
-            ("a&#xD83D;&amp;#xDE00;b", "a\u{1F600}b"),
-            ("a&amp;#xDE00;b", "a?b"),
-            ("a&amp;amp;#xDE00;b", "a?b"),
-            ("a&amp;#xD83D;&amp;amp;#xDE00;b", "a\u{1F600}b"),
-            ("&#xDE00;&amp;#32;", "?"),
-            ("&amp;#32;&#xDE00;", "?"),
-            (nine_runs.as_str(), "a?&b"),
+            ("a&#xD83D;&amp;#xDE00;b", "a?&#xDE00;b"),
+            ("a&amp;#xDE00;b", "a&#xDE00;b"),
+            ("a&amp;amp;#xDE00;b", "a&amp;#xDE00;b"),
+            ("&#xDE00;&amp;#32;", "?&#32;"),
+            ("&#32;&#xDE00;&#32;", " ? "),
             ("a&#10;int y; //&amp;#xDE00;", "a\nint y; //&#xDE00;"),
-            ("a&#xDE00;&amp;NewLine;b", "a?\nb"),
-            ("a&#xDE00;&amp;#13;b", "a?\rb"),
-            ("a&amp;NewLine;&#xDE00;b", "a\n?b"),
+            ("a&#xDE00;&amp;NewLine;b", "a?&NewLine;b"),
             ("a&frac12;b", "a\u{BD}b"),
             ("a\\&amp;b", "a&amp;b"),
             ("a\\\\&amp;b", "a\\&b"),
             ("a\\qb", "a\\qb"),
             ("a\\", "a\\"),
+            ("a&#92;&#xDE00;b", "a\\?b"),
             ("a&#96;b", "a`b"),
             ("a&amp;#96;b", "a&#96;b"),
             ("a &#96;a &#x2028;b&#96;", "a `a \u{2028}b`"),
             ("a&#96;&#xDE00;&amp;amp;b", "a`?&amp;b"),
-            ("a&amp;#96;&#xDE00;&amp;amp;b", "a`?&b"),
-            ("a&#xDE00;&amp;amp;#96;b", "a?`b"),
         ];
         for (info, decoded) in cases {
             let text = format!("```{info}");
 
-            let positions = parse(&text);
+            let positions = parse(&text, &Utf16::default());
 
             let token = |kind: Kind, value: &str| Token::from((kind, value.to_owned()));
             let expected = Positions(
@@ -2483,7 +2415,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             );
-            assert_eq!(positions, Some(Ok(expected)), "{info:?}");
+            assert_eq!(positions, Ok(expected), "{info:?}");
         }
     }
 }

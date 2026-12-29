@@ -572,13 +572,12 @@ impl<'a> Visitor<'a> {
             Some((CommentKind::MarkdownDoc, position, comment)) => {
                 let marked = match crate::gjf::javadoc::text::markdown_comment_text(comment) {
                     Err(line) => Err(Thrown::WithoutSlashes(line.to_owned())),
-                    Ok(text) => match crate::gjf::javadoc::markdown::parse(&text) {
-                        None => Err(Thrown::NotPorted),
-                        Some(Ok(positions)) => Ok(Marked::Javadoc { text, positions }),
-                        Some(Err(crate::gjf::javadoc::markdown::Refused::Unsupported)) => {
+                    Ok(text) => match crate::gjf::javadoc::markdown::parse(&text, self.utf16) {
+                        Ok(positions) => Ok(Marked::Javadoc { text, positions }),
+                        Err(crate::gjf::javadoc::markdown::Refused::Unsupported) => {
                             Ok(Marked::Unsupported)
                         }
-                        Some(Err(crate::gjf::javadoc::markdown::Refused::UnverifiedMarker)) => {
+                        Err(crate::gjf::javadoc::markdown::Refused::UnverifiedMarker) => {
                             Err(Thrown::Unverified)
                         }
                     },
