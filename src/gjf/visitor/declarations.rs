@@ -1,4 +1,4 @@
-use super::super::builder::{Op, Unformatted};
+use super::super::builder::{Op, Unformatted, rejected};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::escapes;
 use super::super::input::{CommentKind, TokKind};
@@ -708,6 +708,20 @@ impl<'a> Visitor<'a> {
                 Modifier::Keyword(Lexeme { token, .. }) => {
                     let text = &self.source[token.start..token.end];
                     if escapes::name(text, token.start, self.decoded) != text {
+                        if let Some(Modifier::Keyword(previous)) = previous
+                            && previous.token.end == token.start
+                        {
+                            let message = items
+                                .iter()
+                                .flat_map(|item| self.split_modifiers(std::slice::from_ref(item)).0)
+                                .filter_map(ANNOTATION)
+                                .find(|annotation| annotation.at.token.start > token.start)
+                                .map_or(
+                                    "java.util.NoSuchElementException (...)",
+                                    |_| "java.lang.UnsupportedOperationException: ANNOTATION (...)",
+                                );
+                            return Err(rejected(self.builder.input_position, message.to_owned()));
+                        }
                         return items
                             .iter()
                             .filter_map(ANNOTATION)

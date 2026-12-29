@@ -9323,6 +9323,111 @@ mod tests {
                 ),
             ),
             (
+                "non-sealed\u{ad} class A { }",
+                (Some((1, 1)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "non-seal\u{ad}ed class A { }",
+                (Some((1, 1)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "non-seal\\u0065d class A { }",
+                (Some((1, 1)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "non-sealed\u{ad} interface A { }",
+                (Some((1, 1)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "non-sealed\u{ad} abstract class A { }",
+                (Some((1, 1)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "public non-sealed\u{ad} class A { }",
+                (Some((1, 1)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "public @X non-sealed\u{ad} class A { }",
+                (Some((1, 9)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "class A { non-sealed\u{ad} class B { } }",
+                (Some((1, 11)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "class A { non\\u002dsealed class B { } }",
+                (Some((1, 11)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "non\\u002dsealed class A { }",
+                (Some((1, 1)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; non-sealed\u{ad} @Nullable class A { }",
+                (Some((1, 43)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; non-sealed\u{ad} @Nullable public class A { }",
+                (Some((1, 43)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; non-sealed\u{ad} @X @Nullable class A { }",
+                (
+                    Some((1, 43)),
+                    "java.lang.UnsupportedOperationException: ANNOTATION (...)",
+                ),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; non-sealed\u{ad} @Nullable @X class A { }",
+                (
+                    Some((1, 43)),
+                    "java.lang.UnsupportedOperationException: ANNOTATION (...)",
+                ),
+            ),
+            (
+                "@X non-sealed\u{ad} class A { }",
+                (Some((1, 2)), "java.util.NoSuchElementException (...)"),
+            ),
+            (
+                "non-sealed\u{ad} @X class A { }",
+                (
+                    Some((1, 1)),
+                    "java.lang.UnsupportedOperationException: ANNOTATION (...)",
+                ),
+            ),
+            (
+                "non\\u002dsealed @X class A { }",
+                (
+                    Some((1, 1)),
+                    "java.lang.UnsupportedOperationException: ANNOTATION (...)",
+                ),
+            ),
+            (
+                "non-sealed\u{ad} public @X class A { }",
+                (
+                    Some((1, 1)),
+                    "java.lang.UnsupportedOperationException: ANNOTATION (...)",
+                ),
+            ),
+            (
+                "non\u{ad}-sealed class A { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'non\u{ad}'; generated class instead",
+                ),
+            ),
+            (
+                "non\u{ad}-sealed\u{ad} @X class A { }",
+                (Some((1, 14)), "did not generate token \"non\u{ad}\""),
+            ),
+            (
+                "non-sealed class A\u{ad} { }",
+                (
+                    Some((1, 1)),
+                    "expected token: 'A\u{ad}'; generated A instead",
+                ),
+            ),
+            (
                 "@A pri\u{ad}vate @B public class A { }",
                 (Some((1, 13)), "did not generate token \"pri\u{ad}vate\""),
             ),
