@@ -1,6 +1,5 @@
 use std::marker::PhantomData;
 
-use super::Scan;
 use super::grammar::{
     AT, Ahead, Alt, Cut, DOT, Fail, Failure, Grammar, Here, IDENTIFIER, Input, LEADING_NAME,
     Lexeme, Many, Map, Message, Miss, Name, Opt, Peek, Ran, Route, Rule, Seq,
@@ -377,10 +376,7 @@ impl Grammar for AnnotatedHead {
         };
         let (qualident, after) = Qualify(self.0)
             .run(Input {
-                scan: Scan {
-                    this: read.scan.this,
-                    ..input.scan
-                },
+                scan: read.scan,
                 pos,
                 severed,
                 ..input

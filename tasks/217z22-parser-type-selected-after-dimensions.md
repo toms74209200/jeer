@@ -34,6 +34,15 @@ A dot after a primitive type or after dimensions:
 | `class A { void f() { try { } catch (int.x y) { } } }` | 1:40: <identifier> expected |
 | `int.x f() { }` | 1:1: class, interface, annotation type, enum, record, method or field expected |
 
+Measured at the head of 217z63, the same in the profile unused-imports:
+
+| source | jeer |
+| --- | --- |
+| `class A<Q extends int.x> { }` | 1:22: > expected |
+| `class A { <Q extends int.x> void f() { } }` | 1:25: > expected |
+| `class A { <Q extends int.@X x> void f() { } }` | 1:25: > expected |
+| `class A { <Q extends A & int.x> void f() { } }` | 1:29: > expected |
+
 Type arguments after dimensions:
 
 | source | jeer |

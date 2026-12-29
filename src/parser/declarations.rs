@@ -30,8 +30,6 @@ use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(super) const VARARGS_NOT_LAST: &str = "varargs parameter must be the last parameter";
 
-const ELLIPSIS: OneOf = OneOf(&[TokenKind::Punct(Punct::Ellipsis)]);
-
 pub(super) enum VariableType {
     Explicit,
     Var(usize),
@@ -521,7 +519,7 @@ impl Grammar for ConstructorName {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
         match input.scan.attempt {
             Attempt::Only => Map(UNRESTRICTED_NAME, |Unrestricted(name)| name).run(input),
-            Attempt::Speculated => Any.run(input),
+            Attempt::Trial | Attempt::Speculated => Any.run(input),
         }
     }
 }
@@ -862,20 +860,11 @@ pub(super) fn varargs<'a>(
     in_type: Option<usize>,
     after: Input<'a>,
 ) -> Ran<'a, Option<(VarargsAnnotations, Lexeme)>> {
-    let ty = match ty {
-        TypeOrVoid::Void { .. } => {
-            return Map(Opt(ELLIPSIS), |ellipsis: Option<Lexeme>| {
-                ellipsis.map(|ellipsis| (VarargsAnnotations::Written(Vec::new()), ellipsis))
-            })
-            .run(after);
-        }
-        TypeOrVoid::Type(ty) => ty,
-    };
     match (kind_at(after, 0), unbracketed, in_type) {
         (TokenKind::Punct(Punct::Ellipsis), None, Some(at))
             if !matches!(
                 ty,
-                Type {
+                TypeOrVoid::Type(Type {
                     base: Base {
                         kind: BaseKind::Class(ClassType {
                             arguments: None,
@@ -885,7 +874,7 @@ pub(super) fn varargs<'a>(
                         ..
                     },
                     dimensions,
-                } if dimensions.is_empty()
+                }) if dimensions.is_empty()
                     && members.iter().all(|member| member.arguments.is_none())
             ) =>
         {
@@ -3136,6 +3125,868 @@ mod tests {
                         })
                     }),
                 "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_parameter_list_in_the_type_of_a_parameter_then_returns_javac_s_answer() {
+        let cases: [Case; 142] = [
+            (
+                "class A { void f(A @X((int a) -> 1) ... c) { } }",
+                Err((19, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B> @X((int a) -> 1) ... c) { } }",
+                Err((22, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int b, int @X((int a) -> 1) ... c) { } }",
+                Err((28, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int b, int @X((int a, int c) -> 1) @Y ... c) { } }",
+                Err((28, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B> @X(new B() { void g(int a) { } }) ... c) { } }",
+                Err((22, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { record R(int a) { } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A.@X((int a) -> 1) B @Y ... c) { } }",
+                Err((38, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<@X((int a) -> 1) B> @Y ... c) { } }",
+                Err((39, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) [] @Y ... c) { } }",
+                Err((41, "illegal start of type")),
+            ),
+            (
+                "record A(int @X((int a) -> 1) ... c) { }",
+                Err((13, "illegal start of type")),
+            ),
+            (
+                "class A { Object o = (int @X((int a) -> 1) ... c) -> 1; }",
+                Err((26, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { void g(int a) { } }) @Y() ... c, int d) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) ... c",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(@X((int a) -> 1) A @Y ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<B> @X(new B() { void g() { } }) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> 1) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X((a, d) -> 1) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @Q(@X((int a) -> 1)) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { B(int a) { } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { void g(B this) { } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { void g(B this, int a) { } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { void g() { try { } catch (E e) { } } }) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X((var a) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((final int a) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int... a) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((a) -> 1) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(a -> 1) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { class C { C(int a) { } } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(() -> { record R() { } }) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { record R(int a) { } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(() -> { int g; }) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { for (int i : j) { } }) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { try (A r = s) { } }) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(o instanceof R(int a)) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { switch (o) { case R(int a) -> { } } }) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(x = 1, y = (int a) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({(int a) -> 1, 2}) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new int[]{1}) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(new B() { interface I { void g(int a); } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { enum E { Y; void g(int a) { } } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { @interface I { int g(); } }) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(new B() { <T> void g(T a) { } }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { Object o = (int a) -> 1; }) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((B b @Y []) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((B @Y ... b) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((B @Y [] b) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) @Y ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @Y @X((int a) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @Y @X((int a) -> 1) @Z ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B> @Y @X((int a) -> 1) ... c) { } }",
+                Err((22, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A.B @Y @X((int a) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(a.b.C<D>.E @X((int a) -> 1) ... c) { } }",
+                Err((28, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B>.@X((int a) -> 1) C ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<B>.@X((int a) -> 1) C @Y ... c) { } }",
+                Err((41, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A.@X((int a) -> 1) B ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<@X((int a) -> 1) B> ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<@X((int a) -> 1) B> c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<? extends @X((int a) -> 1) B> @Y ... c) { } }",
+                Err((49, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B @X((int a) -> 1) []> @Y ... c) { } }",
+                Err((42, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int[] @X((int a) -> 1) ... c) { } }",
+                Err((23, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @Y [] @X((int a) -> 1) ... c) { } }",
+                Err((27, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) [] ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A @X((int a) -> 1) [] @Y ... c) { } }",
+                Err((39, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A @X((int a) -> 1) [] @Y [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A[] @X((int a) -> 1) [] @Y ... c) { } }",
+                Err((41, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A @X((int a) -> 1) c) { } }",
+                Err((19, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A @Y c) { } }",
+                Err((19, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @Y c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(var @X((int a) -> 1) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(var[] @X((int a) -> 1) ... c) { } }",
+                Err((23, "illegal start of type")),
+            ),
+            (
+                "class A { void f(record @X((int a) -> 1) ... c) { } }",
+                Err((24, "illegal start of type")),
+            ),
+            (
+                "class A { void f(record[] @X((int a) -> 1) ... c) { } }",
+                Err((26, "illegal start of type")),
+            ),
+            (
+                "class A { void f(yield[] @X((int a) -> 1) c) { } }",
+                Err((25, "illegal start of type")),
+            ),
+            (
+                "class A { void f(void @X((int a) -> 1) ... c) { } }",
+                Err((21, "<identifier> expected")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) this) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A @X((int a) -> 1) this) { } }",
+                Err((19, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A @X((int a) -> 1) ... this) { } }",
+                Err((19, "illegal start of type")),
+            ),
+            (
+                "class A { void f(@X((int a) -> 1) A this) { } }",
+                Err((
+                    36,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void f(int.x @X((int a) -> 1) ... c) { } }",
+                Err((23, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int[].x @X((int a) -> 1) ... c) { } }",
+                Err((25, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A @X((int a) -> 1) .B ... c) { } }",
+                Err((19, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B> @X((int a) -> 1) .C ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<B> @X((int a) -> 1) .C @Y ... c) { } }",
+                Err((42, "illegal start of type")),
+            ),
+            (
+                "class A { void f(@X((int a) -> 1) final A @Y ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(final @X((int a) -> 1) A<B> @Y ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A @Y ... c, int d) { } }",
+                Err((26, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "class A { void f(A @X((int a) -> 1) ... c, int d) { } }",
+                Err((19, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @Y ... c, int @X((int a) -> 1) ... d) { } }",
+                Err((28, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) b, int @Y ... d) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(@X((int a) -> 1) int b, int @Y ... d) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<B @Y> ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B @Y> c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { A(int @X((int a) -> 1) ... c) { } }",
+                Err((16, "illegal start of type")),
+            ),
+            (
+                "interface A { void f(int @X((int a) -> 1) ... c); }",
+                Err((25, "illegal start of type")),
+            ),
+            (
+                "record A(A @X((int a) -> 1) ... c) { }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "record A(int b, A @X((int a) -> 1) ... c) { }",
+                Err((18, "illegal start of type")),
+            ),
+            (
+                "record A(int @X((int a) -> 1) c) { }",
+                Err((13, "illegal start of type")),
+            ),
+            (
+                "class A { Object o = (A<B> @X((int a) -> 1) ... c) -> 1; }",
+                Err((27, "illegal start of type")),
+            ),
+            (
+                "class A { Object o = (int b, A<B> @X((int a) -> 1) ... c) -> 1; }",
+                Err((34, "illegal start of type")),
+            ),
+            (
+                "class A { Object o = (A @X((int a) -> 1) ... c) -> 1; }",
+                Err((24, "illegal start of type")),
+            ),
+            (
+                "class A { Object o = (var @X((int a) -> 1) ... c) -> 1; }",
+                Err((26, "illegal start of type")),
+            ),
+            (
+                "class A { Object o = (var[] @X((int a) -> 1) ... c) -> 1; }",
+                Err((28, "illegal start of type")),
+            ),
+            (
+                "class A { Object o = (A @X((int a) -> 1) c) -> 1; }",
+                Err((24, "illegal start of expression")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { }",
+                Err((11, "illegal start of type")),
+            ),
+            ("void f(int @X((a) -> 1) ... c) { }", Ok("accepted")),
+            (
+                "void main() { f((int @X((int a) -> 1) ... c) -> 1); }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(int @X((int a) -> 1) c); }",
+                Err((41, "illegal start of type")),
+            ),
+            ("class A { int @X((int a) -> 1) [] c; }", Ok("accepted")),
+            (
+                "class A { void f() { int @X((int a) -> 1) [] c; } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { Object o = (int @X((int @Y((int b) -> 1) ... a) -> 1) ... c) -> 1; }",
+                Err((34, "illegal start of type")),
+            ),
+            (
+                "class A { <T extends B @X((int a) -> 1)> void f(int c) { } }",
+                Err((23, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int",
+                Err((20, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(int @X((int",
+                Err((28, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(int @X((int a)",
+                Err((31, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(int @X((int a) ->",
+                Err((34, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1)",
+                Err((21, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) @Y",
+                Err((21, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) @Y ...",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int a) -> 1) @Y ... c",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B>",
+                Err((21, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<B> @X((int",
+                Err((29, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<B> @X((int a)",
+                Err((32, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<B> @X((int a) ->",
+                Err((35, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<B> @X((int a) -> 1)",
+                Err((22, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<B> @X((int a) -> 1) ...",
+                Err((22, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B> @X((int a) -> 1) ... c",
+                Err((22, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A.@X((int",
+                Err((26, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A.@X((int a)",
+                Err((29, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A.@X((int a) ->",
+                Err((32, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A.@X((int a) -> 1)",
+                Err((35, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A.@X((int a) -> 1) B",
+                Err((37, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A.@X((int a) -> 1) B @Y",
+                Err((38, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A.@X((int a) -> 1) B @Y ...",
+                Err((38, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A.@X((int a) -> 1) B @Y ... c",
+                Err((38, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int.x[] @X((int a) -> 1) ... c) { } }",
+                Err((25, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int.x[] @X((a) -> 1) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int.x @X((int a) -> 1) [] @Y ... c) { } }",
+                Err((43, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int.@X((int a) -> 1) x ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int.@X((int a) -> 1) x @Y ... c) { } }",
+                Err((40, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int.@X((int a) -> 1) x[] @Y ... c) { } }",
+                Err((42, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int.@X((int a) -> 1) x[] @Y [] ... c) { } }",
+                Ok("accepted"),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source).map(|_| "accepted");
+
+            assert_eq!(
+                result,
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_annotations_of_a_creator_in_the_type_of_a_parameter_then_returns_javac_s_answer()
+     {
+        let cases: [Case; 64] = [
+            (
+                "class A { void f(int @X(new int[] @Y {1}) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(new int[] @Y {1}) c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<@X(new int[] @Y {1}) B> ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<@X(new int[] @Y {1}) B> c) { } }",
+                Err((32, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<@X(new int[] @Y((int a) -> 1) {1}) B> ... c) { } }",
+                Err((32, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(new int[] @Y((int a) -> 1) {1}) ... c) { } }",
+                Err((34, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(new int[] @Y((a) -> 1) {1}) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (int a) -> 1}) ... c) { } }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (int... a) -> 1}) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (int[] a) -> 1}) ... c) { } }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (B... a) -> 1}) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (int @Z ... a) -> 1}) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (void a) -> 1}) ... c) { } }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (void... a) -> 1}) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (@Z int a) -> 1}) ... c) { } }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, new B() { void g() { } }}) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, new B() { void g(int a) { } }}) ... c) { } }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, new B() { void g(int... a) { } }}) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, new B() { void g(B this) { } }}) ... c) { } }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, new B() { record R(int... a) { } }}) ... c) { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({(int a) -> 1, new int[] @Y {1}}) ... c) { } }",
+                Err((49, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X({(a) -> 1, new int[] @Y {1}}) ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<@X({new int[] @Y {1}, (int a) -> 1}) B> c) { } }",
+                Err((33, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<@X({new int[] @Y {1}, (int... a) -> 1}) B> c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<@X({new int[] @Y {1}, (int... a) -> 1}) B> ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(A<@X({new int[] @Y {1}, (int... a) -> 1}) B> @Z ... c) { } }",
+                Err((62, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<@X({new int[] @Y {1}, (a) -> 1}) B> c) { } }",
+                Err((33, "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<@X({(int a) -> 1, new int[] @Y {1}}) B> c) { } }",
+                Err((47, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(A<@X({(int a) -> new int[] @Y {1}}) B> ... c) { } }",
+                Err((44, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(A<@X({(int a) -> new int[] @Y {1}}) B> c) { } }",
+                Err((44, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(A<@X((@Q(new int[] @Y {1}) int a) -> 1) B> ... c) { } }",
+                Err((36, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((@Q(new int[] @Y {1}) int a) -> 1) ... c) { } }",
+                Err((38, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((@Q(new int[] @Y {1}) int... a) -> 1) [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X((@Q(new int[] @Y {1}) int a, int b) -> 1) [] c) { } }",
+                Err((38, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int b, @Q(new int[] @Y {1}) int a) -> 1) [] c) { } }",
+                Err((45, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (int... a) -> 1}) [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (int... a) -> 1}) [] ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (int... a) -> 1, 2}) [] ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(new B() { void g() { a.@Z(new int[] @Y {1}) C x; } }) [] c) { } }",
+                Err((60, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(new B() { void g() { a.@Z((int b) -> 1) C x; Object o = new int[] @Y {1}; } }) [] c) { } }",
+                Err((90, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(new B() { a.@Z((int b) -> 1) C x; Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((79, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(new B() { @Z((int b) -> 1) C x; Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((77, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(() -> { @Z((int b) -> 1) C x; Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((75, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(() -> { a.@Z((int b) -> 1) C x; Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((77, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(() -> { C @Z((int b) -> 1) [] x; Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((78, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(() -> { boolean p = q instanceof final @Z((int b) -> 1) C x; Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((106, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(() -> { boolean p = q instanceof C @Z((int b) -> 1) [] x; Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((103, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X((void a) -> 1) [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X((void... a) -> 1) [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (void a) -> 1}) [] c) { } }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (void... a) -> 1}) [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (A a) -> 1}) [] c) { } }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (A... a) -> 1}) [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (A.B... a) -> 1}) [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X({new int[] @Y {1}, (A<B>... a) -> 1}) [] c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { a.@Z((int b) -> 1) C.d(new int[] @Y {1}); }) [] c) { } }",
+                Err((65, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(() -> { a.@Z(new int[] @Y {1}) C.d(1); }) [] c) { } }",
+                Err((47, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(() -> { a.@Z(new int[] @Y {1}) C.d(1); }) [] ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { a.@Z((int b) -> 1) C.d(); Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((79, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(() -> { a.@Z(new int[] @Y {1}) C.d(); Object o = 1; }) [] c) { } }",
+                Err((47, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(() -> { a.@Z(new int[] @Y {1}) C.d(); Object o = 1; }) [] ... c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { for (a.@Z((int b) -> 1) C.d(); ; ) { } Object o = new int[] @Y {1}; }) [] c) { } }",
+                Err((92, "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(() -> { for (a.@Z(new int[] @Y {1}) C.d(); ; ) { } Object o = 1; }) [] c) { } }",
+                Err((52, "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(() -> { for (a.@Z(new int[] @Y {1}) C.d(); ; ) { } Object o = 1; }) [] ... c) { } }",
+                Ok("accepted"),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source).map(|_| "accepted");
+
+            assert_eq!(
+                result,
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
             );
         }
     }
