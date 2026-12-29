@@ -9029,6 +9029,97 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_a_markdown_comment_without_a_declaration_then_returns_the_oracle_answer()
+     {
+        let cases = [
+            ("/// a  b\n", Ok("/// a b\n")),
+            ("///a  b\n", Ok("/// a b\n")),
+            ("/// x\n/// y\n", Ok("/// x y\n")),
+            ("///x\n///y\n", Ok("/// x y\n")),
+            ("/// a  b\nclass A {}", Ok("/// a b\nclass A {}\n")),
+            ("class A {}\n/// a  b\n", Ok("class A {}\n/// a  b\n")),
+            ("\u{c}/// x\n\u{c}/// y\n", Ok("\u{c}/// x y\n")),
+            ("/// a  b\n\n/// c  d\n", Ok("/// a  b\n\n/// c d\n")),
+            ("// c\n/// a  b", Ok("// c\n/// a b\n")),
+            ("/* c */\n/// a  b", Ok("/* c */\n/// a b\n")),
+            ("/** c  d */\n/// a  b", Ok("/** c d */\n/// a b\n")),
+            ("/// a  b\n// c", Ok("/// a b\n// c\n")),
+            ("/// a  b\n/* c */", Ok("/// a b\n/* c */\n")),
+            (
+                "// c\n///  a\n/** b  c */",
+                Ok("// c\n///  a\n/** b c */\n"),
+            ),
+            ("// c\n////a  b", Ok("// c\n////a  b\n")),
+            ("//// a  b\n/// c  d\n", Ok("//// a  b\n/// c  d\n")),
+            ("/// c  d\n//// a  b\n", Ok("/// c d / a b\n")),
+            ("// c\n\u{1a}\n///a  b", Ok("// c\n\u{1a}\n/// a b\n")),
+            ("// c\n\u{1a}\n////a  b", Ok("// c\n\u{1a}\n////a  b\n")),
+            ("\n\u{1a}\n/// a  b\n", Ok("\n\u{1a}\n/// a  b\n")),
+            (
+                "// c\n\u{1a}\n/// a  b\n/** c  d */",
+                Ok("// c\n\u{1a}\n/// a  b\n/** c d */\n"),
+            ),
+            ("/// a  b\n\u{1a}\n", Ok("/// a b\n\u{1a}\n")),
+            ("package p;\n/// a  b", Ok("package p;\n/// a  b\n")),
+            ("/// a  b\npackage p;", Ok("/// a b\npackage p;\n")),
+            ("import a.B;\n/// a  b\n", Ok("/// a b\n")),
+            ("/// a  b\nimport a.B;\n", Ok("/// a b\n")),
+            (";\n/// a  b\n", Ok("/// a b\n")),
+            ("module m {}\n/// a  b\n", Ok("module m {}\n/// a  b\n")),
+            ("/// a  b\nmodule m {}\n", Ok("/// a b\nmodule m {}\n")),
+            ("/// -\ta\n///   b  c\n", Ok("/// -\ta b c\n")),
+            ("/// # h  i\n/// a\n", Ok("/// # h i\n///\n/// a\n")),
+            (
+                "/// a\n/// @param x  y\n",
+                Ok("/// a\n///\n/// @param x y\n"),
+            ),
+            ("///\n///\n", Ok("///\n")),
+            ("/// a\r\n/// b\r\n", Ok("/// a b\n")),
+            (
+                "\n/// a\n\\u002f// b\n",
+                Err((None, "Line does not contain ///: \\u002f// b (...)")),
+            ),
+            (
+                "// c\n/// - a\n///  \t- b",
+                Err((None, "com.google.common.base.VerifyException (...)")),
+            ),
+            (
+                "\n/// a\n/\\u002f/ b\n",
+                Err((None, "Line does not contain ///: /\\u002f/ b (...)")),
+            ),
+            (
+                "/// a\n\\u002f// b",
+                Err((Some((2, 12)), "did not generate token \"\\\"")),
+            ),
+            ("/// - a\n///  \t- b", Ok("// / - a\n/// - b\n")),
+            (
+                "/* c */ /// - a\n///  \t- b",
+                Ok("/* c */ // / - a\n/// - b\n"),
+            ),
+            (
+                "/// - a\n///  \t- b\n",
+                Err((None, "com.google.common.base.VerifyException (...)")),
+            ),
+            ("/// a  b", Ok("// / a  b\n")),
+            ("/// x\n/// y", Ok("// / x\n/// y\n")),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                answer,
+                expected.map(str::to_owned).map_err(
+                    |(place, message): (Option<(usize, usize)>, &str)| Located {
+                        line_column: place.map(|(line, column)| LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }
+                ),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_word_not_spelled_as_its_name_then_returns_the_oracle_rejection() {
         let cases = [
             (

@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted, rejected};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::escapes;
-use super::super::input::{CommentKind, TokKind};
+use super::super::input::{CommentKind, Token as InputToken};
 use super::super::output::BlankLine;
 use super::annotations::{AnnotationKind, Valued, valued};
 use super::declared::{Declared, DeclaredHead, DeclaredType, Typing, Var};
@@ -386,8 +386,13 @@ fn unit_item(implicit: bool, item: &Item) -> Option<UnitItem<'_>> {
 
 impl<'a> Visitor<'a> {
     pub fn compilation_unit(&mut self, typed: &'a CompilationUnit) -> Result<(), Unformatted> {
-        if let Some(start) = unit_start(typed) {
-            self.markdown_javadoc(start);
+        match unit_start(typed) {
+            Some(start) => self.markdown_javadoc(start),
+            None => {
+                let eof = &self.builder.input.eof;
+                let (first, _) = eof.first();
+                self.markdown_comment(Some(eof).filter(|eof| first < eof.index));
+            }
         }
         let packaged = typed.package.iter().count();
         let implicit = typed
@@ -548,18 +553,23 @@ impl<'a> Visitor<'a> {
     fn markdown_javadoc(&mut self, start: &Token) {
         let tokens = &self.builder.input.tokens;
         let index = tokens.partition_point(|token| token.tok.position < start.start);
-        let javadoc = tokens
-            .get(index)
-            .filter(|token| token.tok.position == start.start)
-            .and_then(|token| {
-                token
-                    .before
-                    .iter()
-                    .rev()
-                    .find(|tok| tok.text.starts_with("/**") || tok.text.starts_with("///"))
-            });
-        match javadoc.map(|tok| (tok.kind, tok.position, tok.text)) {
-            Some((TokKind::Comment(CommentKind::MarkdownDoc, _), position, comment)) => {
+        self.markdown_comment(
+            tokens
+                .get(index)
+                .filter(|token| token.tok.position == start.start),
+        );
+    }
+
+    fn markdown_comment(&mut self, commented: Option<&InputToken>) {
+        let javadoc = commented.and_then(|token| {
+            token
+                .before
+                .iter()
+                .rev()
+                .find(|tok| tok.text.starts_with("/**") || tok.text.starts_with("///"))
+        });
+        match javadoc.and_then(|tok| Some((tok.comment()?, tok.position, tok.text))) {
+            Some((CommentKind::MarkdownDoc, position, comment)) => {
                 let marked = match crate::gjf::javadoc::text::markdown_comment_text(comment) {
                     Err(line) => Err(Thrown::WithoutSlashes(line.to_owned())),
                     Ok(text) => match crate::gjf::javadoc::markdown::parse(&text) {
@@ -575,11 +585,11 @@ impl<'a> Visitor<'a> {
                 };
                 self.markdown_positions.insert(position, marked);
             }
-            Some((TokKind::Comment(CommentKind::Line, _), position, _)) => {
+            Some((CommentKind::Line, position, _)) => {
                 self.markdown_positions
                     .insert(position, Ok(Marked::LineComment));
             }
-            Some(_) | None => {}
+            Some((CommentKind::Doc | CommentKind::Block, _, _)) | None => {}
         }
     }
 
