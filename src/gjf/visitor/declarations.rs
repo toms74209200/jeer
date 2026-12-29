@@ -465,10 +465,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn package(&mut self, package: &'a Package) -> Result<(), Unformatted> {
-        for modifier in &package.modifiers.modifiers {
-            let Modifier::Annotation(annotation) = modifier else {
-                return Err(Unformatted::Deferred);
-            };
+        for annotation in package.modifiers.modifiers.iter().filter_map(ANNOTATION) {
             self.builder.add(FORCED)?;
             self.typed_annotation(annotation, AnnotationKind::Declaration)?;
         }
