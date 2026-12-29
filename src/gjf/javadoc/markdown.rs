@@ -1139,23 +1139,17 @@ impl<'a> Parser<'a> {
             }
             false if let Some(ending) = html => Ok(Some(Start::Html(ending))),
             false if thematic => Err(Stop::Refused(Refused::Unsupported)),
-            false => self.list(matched, paragraph, next, indent),
+            false => Ok(self.list(matched, paragraph, next, indent)),
         }
     }
 
-    fn list(
-        &self,
-        matched: Block,
-        paragraph: bool,
-        next: Cursor,
-        indent: usize,
-    ) -> Result<Option<Start>, Stop> {
+    fn list(&self, matched: Block, paragraph: bool, next: Cursor, indent: usize) -> Option<Start> {
         let content = &self.line[next.index..];
         let digits = content.len()
             - content
                 .trim_start_matches(|c: char| c.is_ascii_digit())
                 .len();
-        let Some((marker, ordered)) = (match content.chars().next() {
+        let (marker, ordered) = (match content.chars().next() {
             Some(c @ ('-' | '+' | '*')) => Some((c, None)),
             _ if (1..=9).contains(&digits) => content[digits..]
                 .chars()
@@ -1163,9 +1157,7 @@ impl<'a> Parser<'a> {
                 .filter(|c| ".)".contains(*c))
                 .map(|c| (c, Some(&content[..digits]))),
             _ => None,
-        }) else {
-            return Ok(None);
-        };
+        })?;
         let after = ordered.map_or(1, |number| number.len() + 1);
         let marked = Cursor {
             index: next.index + after,
@@ -1186,14 +1178,10 @@ impl<'a> Parser<'a> {
             content: content_column - self.cursor.column,
         };
         let continues = matches!(matched, Block::List { marker: open } if open == marker);
-        match (valid && interrupts, ordered, rest.starts_with('\t')) {
-            (false, _, _) => Ok(None),
-            (true, None, true) => Err(Stop::NotPorted),
-            (true, _, _) => Ok(Some(match continues {
-                true => Start::Blocks(vec![item], content_column),
-                false => Start::Blocks(vec![Block::List { marker }, item], content_column),
-            })),
-        }
+        (valid && interrupts).then(|| match continues {
+            true => Start::Blocks(vec![item], content_column),
+            false => Start::Blocks(vec![Block::List { marker }, item], content_column),
+        })
     }
 
     fn continued(&mut self, matches: usize) -> Matched {
@@ -1668,6 +1656,7 @@ mod tests {
         let cases = [
             "    a",
             " \ta",
+            "-\t\ta",
             "a\n\n    b",
             "# h\n    b",
             "a\n===",
@@ -1686,12 +1675,7 @@ mod tests {
     #[test]
     fn when_parse_with_a_construct_not_ported_yet_then_returns_none() {
         let ten_runs = format!("```a&#xDE00;&{}b", "amp;".repeat(10));
-        let cases = [
-            "`a \u{2028}b`",
-            "```a&#92;&#xDE00;b",
-            ten_runs.as_str(),
-            "-\ta",
-        ];
+        let cases = ["`a \u{2028}b`", "```a&#92;&#xDE00;b", ten_runs.as_str()];
         for text in cases {
             let positions = parse(text);
 
@@ -1930,6 +1914,71 @@ mod tests {
                     ),
                     (
                         1,
+                        vec![token(Kind::ListItemClose, ""), token(Kind::ListClose, "")],
+                    ),
+                ],
+            ),
+            (
+                "-\ta",
+                vec![
+                    (
+                        0,
+                        vec![token(Kind::ListOpen, ""), token(Kind::ListItemOpen, "-\t")],
+                    ),
+                    (
+                        3,
+                        vec![token(Kind::ListItemClose, ""), token(Kind::ListClose, "")],
+                    ),
+                ],
+            ),
+            (
+                "a\n*\tb",
+                vec![
+                    (0, vec![token(Kind::ParagraphOpen, "")]),
+                    (1, vec![token(Kind::ParagraphClose, "")]),
+                    (
+                        2,
+                        vec![token(Kind::ListOpen, ""), token(Kind::ListItemOpen, "*\t")],
+                    ),
+                    (
+                        5,
+                        vec![token(Kind::ListItemClose, ""), token(Kind::ListClose, "")],
+                    ),
+                ],
+            ),
+            (
+                "-\ta\n    -\tb",
+                vec![
+                    (
+                        0,
+                        vec![token(Kind::ListOpen, ""), token(Kind::ListItemOpen, "-\t")],
+                    ),
+                    (
+                        8,
+                        vec![token(Kind::ListOpen, ""), token(Kind::ListItemOpen, "-\t")],
+                    ),
+                    (
+                        11,
+                        vec![
+                            token(Kind::ListItemClose, ""),
+                            token(Kind::ListClose, ""),
+                            token(Kind::ListItemClose, ""),
+                            token(Kind::ListClose, ""),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                "- a\n-\tb",
+                vec![
+                    (
+                        0,
+                        vec![token(Kind::ListOpen, ""), token(Kind::ListItemOpen, "- ")],
+                    ),
+                    (3, vec![token(Kind::ListItemClose, "")]),
+                    (4, vec![token(Kind::ListItemOpen, "-\t")]),
+                    (
+                        7,
                         vec![token(Kind::ListItemClose, ""), token(Kind::ListClose, "")],
                     ),
                 ],
