@@ -392,9 +392,6 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
 mod tests {
     use super::*;
     use crate::parser;
-    use crate::parser::compilation_unit::Item;
-    use crate::parser::declarations::{Member, Parameter};
-    use crate::parser::type_declarations::Form;
 
     #[test]
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
@@ -5034,77 +5031,220 @@ mod tests {
     }
 
     #[test]
-    fn when_format_cleaned_with_a_receiver_behind_the_first_parameter_then_returns_the_rejection_of_its_last_name()
+    fn when_pipelines_with_a_qualified_name_of_a_later_parameter_then_returns_the_rejection_of_gjf_alone()
      {
         let cases = [
-            ("A b.c", (34, "expected token: 'b'; generated c instead")),
             (
-                "A b.c, int d",
-                (34, "expected token: 'b'; generated c instead"),
-            ),
-            ("A b.c.d", (34, "expected token: 'b'; generated d instead")),
-            ("A b.b", (34, "expected token: '.'; generated ) instead")),
-            ("A[] b.c", (34, "expected token: 'b'; generated c instead")),
-            (
-                "A @B [] b.c",
-                (37, "expected token: 'b'; generated c instead"),
+                "class A { void f(int a, A b.c) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
             ),
             (
-                "final A b.c",
-                (40, "expected token: 'b'; generated c instead"),
+                "class A { void f(int a, A b.c, int d) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
             ),
-            ("@B A b.c", (37, "expected token: 'b'; generated c instead")),
-            ("int b.c", (34, "expected token: 'b'; generated c instead")),
             (
-                "a.D<E> b.c",
-                (38, "expected token: 'b'; generated c instead"),
+                "class A { void f(int a, A b /* c */ . c) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
             ),
-            ("void b.c", (34, "expected token: 'b'; generated c instead")),
+            (
+                "class A { A(int a, A b.c) { } }",
+                20,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "import x.b; class A { void f(int a, A b.c) { } }",
+                37,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A a.b.c) { } }",
+                25,
+                "expected token: 'a'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A b.b) { } }",
+                25,
+                "expected token: '.'; generated ) instead",
+            ),
+            (
+                "class A { void f(int a, A b // c\n.c) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A b. /* c */ c) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A \\u0062.c) { } }",
+                25,
+                "expected token: '\\'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A b\\u002ec) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A b.\\u0062) { } }",
+                25,
+                "expected token: '.'; generated ) instead",
+            ),
+            (
+                "class A { void f(int a, A[] b.c) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A @X [] b.c) { } }",
+                28,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, final A b.c) { } }",
+                31,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, @X A b.c) { } }",
+                28,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, int b.c) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, void b.c) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, a.D<E> b.c) { } }",
+                29,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, int b, A b.c) { } }",
+                32,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A b.c, A d.e) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, A b.c, A... d) { } }",
+                25,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { int f(int a, A b.c) { } }",
+                24,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { <T> void f(int a, A b.c) { } }",
+                29,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { A f(int a, A b.c)[] { } }",
+                22,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "interface A { void f(int a, A b.c); }",
+                29,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "@interface A { int f(int a, A b.c); }",
+                29,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "enum A { B { void f(int a, A b.c) { } } }",
+                28,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "record A(int z) { void f(int a, A b.c) { } }",
+                33,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "record A(int z) { A(int a, A b.c) { } }",
+                28,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "void f(int a, A b.c) { }",
+                15,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(A this, A b.c) { } }",
+                26,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { class C { C(A A.this, A b.c) { } } }",
+                33,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(@X((int a) -> 1) A b.c, A d.e) { } }",
+                42,
+                "expected token: 'd'; generated e instead",
+            ),
+            (
+                "class A { void f(int a, @X((int a) -> 1) A b.c) { } }",
+                42,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(@X(new C() { void g(int a, A b.c) { } }) int d) { } }",
+                45,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, @X(new C() { void g(int c, A b.c) { } }) A d.e) { } }",
+                52,
+                "expected token: 'b'; generated c instead",
+            ),
+            (
+                "class A { void f(int a, @X(new C() { void g() { } }) A b.c) { } }",
+                54,
+                "expected token: 'b'; generated c instead",
+            ),
         ];
-        for (later, (offset, message)) in cases {
-            let text = format!("class A {{ void f(int aaaaaaaaaaa, {later}) {{ }} }}");
-            let first = format!("class A {{ void f(@X((int a) -> 1) {later}) {{ }} }}");
-            let named = format!(
-                "class A {{ void f(int aaaaaaaaaaa, {}) {{ }} }}",
-                later.replace('.', "x")
-            );
-            let [mut unit, mut receiving] =
-                [named, first].map(|source| parser::parse(&source).expect("the source parses"));
-            let [Some((_, rest)), Some((receiver, _))] = [&mut unit, &mut receiving].map(|unit| {
-                let [Item::Declaration(declaration)] = unit.unit.items.as_mut_slice() else {
-                    panic!("{later}");
-                };
-                let Form::Class { body, .. } = &mut declaration.form else {
-                    panic!("{later}");
-                };
-                let [Member::Method(method)] = body.members.as_mut_slice() else {
-                    panic!("{later}");
-                };
-                method.formals.parameters.as_mut()
-            }) else {
-                panic!("{later}");
-            };
-            let Parameter::Receiver { modifiers, .. } = receiver else {
-                panic!("{later}");
-            };
-            modifiers.modifiers.remove(0);
-            rest[0].1 = receiver.clone();
-            let parsed = Parsed {
-                tokens: crate::lexer::scan(&text).expect("the source scans").tokens,
-                text,
-                unit,
-            };
-
-            let formatted = format_cleaned(&parsed, input::build(&parsed.text, &parsed.tokens));
+        for (source, column, message) in cases {
+            let [formatted, cleaned] = [
+                crate::pipeline::Profile::Gjf,
+                crate::pipeline::Profile::UnusedImports,
+            ]
+            .map(|profile| {
+                profile.pipeline()(source).map_err(|rejection| {
+                    (
+                        rejection.line_column.map(|at| (at.line, at.column)),
+                        rejection.message,
+                    )
+                })
+            });
 
             assert_eq!(
                 formatted.err(),
-                Some(Unformatted::Rejected {
-                    offset,
-                    message: message.to_owned()
-                }),
-                "{later}"
+                Some((Some((1, column)), message.to_owned())),
+                "{source}"
             );
+            assert_eq!(cleaned.ok().as_deref(), Some(source), "{source}");
         }
     }
 
