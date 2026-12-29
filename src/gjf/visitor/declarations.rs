@@ -644,6 +644,10 @@ impl<'a> Visitor<'a> {
         direction: Direction,
         tag: Option<super::super::doc::BreakTag>,
     ) -> Result<Vec<&'a Annotation>, Unformatted> {
+        enum Taken {
+            Sealed,
+            Non,
+        }
         let input = self.builder.input;
         let words = typed.iter().filter_map(|modifier| match modifier {
             Modifier::Keyword(Lexeme { token, .. }) => {
@@ -670,28 +674,34 @@ impl<'a> Visitor<'a> {
                 input.tokens.get(behind)
             })
             .map(|token| token.tok.text)
-            .filter(|&text| match text {
-                "sealed" => true,
-                "non" => words.clone().any(|(_, word)| word == "-"),
-                _ => false,
+            .and_then(|text| match text {
+                "sealed" => Some(Taken::Sealed),
+                "non" if words.clone().any(|(_, word)| word == "-") => Some(Taken::Non),
+                _ => None,
             });
-        let Some(name) = taken_for_modifier else {
+        let Some(taken) = taken_for_modifier else {
             let (declaration, annotations) = self.split_modifiers(typed);
             self.declaration_modifiers(declaration, direction, tag)?;
             return Ok(annotations);
         };
         self.declaration_modifiers(typed, direction, tag)?;
-        self.builder.add(Op::Token {
-            text: name,
+        let word = |text| Op::Token {
+            text,
             comments_indent: ZERO,
             trailing: None,
-        })?;
-        match name {
-            "non" => Err(rejected(
-                self.builder.input_position,
-                "java.util.NoSuchElementException (...)".to_owned(),
-            )),
-            _ => Ok(Vec::new()),
+        };
+        match taken {
+            Taken::Sealed => {
+                self.builder.add(word("sealed"))?;
+                Ok(Vec::new())
+            }
+            Taken::Non => {
+                self.builder.add(word("non"))?;
+                Err(rejected(
+                    self.builder.input_position,
+                    "java.util.NoSuchElementException (...)".to_owned(),
+                ))
+            }
         }
     }
 
