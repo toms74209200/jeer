@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted, rejected};
 use super::super::doc::{BreakMode, HeaderMark, Indent};
 use super::super::escapes;
-use super::super::input::{CommentKind, TokKind};
+use super::super::input::{CommentKind, Token as InputToken};
 use super::super::output::BlankLine;
 use super::annotations::{AnnotationKind, Valued, valued};
 use super::declared::{Declared, DeclaredHead, DeclaredType, Typing, Var};
@@ -12,8 +12,8 @@ use super::statements::Collapse;
 use super::types::{ANNOTATION, annotated_start, base_start};
 use super::{
     BREAK, CLOSE, Direction, FILL, FILL_SPACE, FORCED, MINUS_FOUR, MINUS_TWO, Marked,
-    OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Visitor,
-    WithoutSlashes, ZERO,
+    OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO, PLUS_FOUR, PLUS_TWO, SPACE, SPACE_BREAK, Thrown,
+    Visitor, ZERO,
 };
 use crate::lexer::token::{Punct, Token, TokenKind};
 use crate::parser::blocks::{
@@ -386,9 +386,14 @@ fn unit_item(implicit: bool, item: &Item) -> Option<UnitItem<'_>> {
 
 impl<'a> Visitor<'a> {
     pub fn compilation_unit(&mut self, typed: &'a CompilationUnit) -> Result<(), Unformatted> {
-        unit_start(typed)
-            .map(|start| self.markdown_javadoc(start))
-            .transpose()?;
+        match unit_start(typed) {
+            Some(start) => self.markdown_javadoc(start),
+            None => {
+                let eof = &self.builder.input.eof;
+                let (first, _) = eof.first();
+                self.markdown_comment(Some(eof).filter(|eof| first < eof.index));
+            }
+        }
         let packaged = typed.package.iter().count();
         let implicit = typed
             .items
@@ -437,7 +442,7 @@ impl<'a> Visitor<'a> {
                         &module.modifiers.modifiers,
                         None,
                         &module.keyword.token,
-                    ))?;
+                    ));
                     for annotation in module.modifiers.modifiers.iter().filter_map(ANNOTATION) {
                         self.typed_annotation(annotation, AnnotationKind::Declaration)?;
                         self.builder.add(FORCED)?;
@@ -545,50 +550,46 @@ impl<'a> Visitor<'a> {
         self.token(&semicolon.token, ZERO, None)
     }
 
-    fn markdown_javadoc(&mut self, start: &Token) -> Result<(), Unformatted> {
+    fn markdown_javadoc(&mut self, start: &Token) {
         let tokens = &self.builder.input.tokens;
         let index = tokens.partition_point(|token| token.tok.position < start.start);
-        let javadoc = tokens
-            .get(index)
-            .filter(|token| token.tok.position == start.start)
-            .and_then(|token| {
-                token
-                    .before
-                    .iter()
-                    .rev()
-                    .find(|tok| tok.text.starts_with("/**") || tok.text.starts_with("///"))
-            });
-        match javadoc.map(|tok| (tok.kind, tok.position, tok.text)) {
-            Some((TokKind::Comment(CommentKind::MarkdownDoc, _), position, comment)) => {
-                let text = match crate::gjf::javadoc::text::markdown_comment_text(comment) {
-                    Ok(text) => text,
-                    Err(line) => {
-                        let line = WithoutSlashes(line.to_owned());
-                        self.markdown_positions.insert(position, Err(line));
-                        return Ok(());
-                    }
+        self.markdown_comment(
+            tokens
+                .get(index)
+                .filter(|token| token.tok.position == start.start),
+        );
+    }
+
+    fn markdown_comment(&mut self, commented: Option<&InputToken>) {
+        let javadoc = commented.and_then(|token| {
+            token
+                .before
+                .iter()
+                .rev()
+                .find(|tok| tok.text.starts_with("/**") || tok.text.starts_with("///"))
+        });
+        match javadoc.and_then(|tok| Some((tok.comment()?, tok.position, tok.text))) {
+            Some((CommentKind::MarkdownDoc, position, comment)) => {
+                let marked = match crate::gjf::javadoc::text::markdown_comment_text(comment) {
+                    Err(line) => Err(Thrown::WithoutSlashes(line.to_owned())),
+                    Ok(text) => match crate::gjf::javadoc::markdown::parse(&text) {
+                        None => Err(Thrown::NotPorted),
+                        Some(Ok(positions)) => Ok(Marked::Javadoc { text, positions }),
+                        Some(Err(crate::gjf::javadoc::markdown::Refused::Unsupported)) => {
+                            Ok(Marked::Unsupported)
+                        }
+                        Some(Err(crate::gjf::javadoc::markdown::Refused::UnverifiedMarker)) => {
+                            Err(Thrown::UnverifiedMarker)
+                        }
+                    },
                 };
-                let marked = match crate::gjf::javadoc::markdown::parse(&text)
-                    .ok_or(Unformatted::Deferred)?
-                {
-                    Ok(positions) => Marked::Javadoc { text, positions },
-                    Err(crate::gjf::javadoc::markdown::Refused::Unsupported) => Marked::Unsupported,
-                    Err(crate::gjf::javadoc::markdown::Refused::UnverifiedMarker) => {
-                        return Err(Unformatted::RejectedAt(crate::pipeline::Located {
-                            line_column: None,
-                            message: "com.google.common.base.VerifyException (...)".to_owned(),
-                        }));
-                    }
-                };
-                self.markdown_positions.insert(position, Ok(marked));
-                Ok(())
+                self.markdown_positions.insert(position, marked);
             }
-            Some((TokKind::Comment(CommentKind::Line, _), position, _)) => {
+            Some((CommentKind::Line, position, _)) => {
                 self.markdown_positions
                     .insert(position, Ok(Marked::LineComment));
-                Ok(())
             }
-            Some(_) | None => Ok(()),
+            Some((CommentKind::Doc | CommentKind::Block, _, _)) | None => {}
         }
     }
 
@@ -803,7 +804,7 @@ impl<'a> Visitor<'a> {
 
     fn type_declaration(&mut self, typed: &'a TypeDeclaration) -> Result<(), Unformatted> {
         let start = type_declaration_start(typed);
-        self.markdown_javadoc(start)?;
+        self.markdown_javadoc(start);
         self.builder.add(Op::Sync(start.start))?;
         match &typed.form {
             Form::Interface {
@@ -1028,7 +1029,7 @@ impl<'a> Visitor<'a> {
     }
 
     fn typed_enum_constant(&mut self, constant: &'a EnumConstant) -> Result<(), Unformatted> {
-        self.markdown_javadoc(annotated_start(&constant.annotations, &constant.name))?;
+        self.markdown_javadoc(annotated_start(&constant.annotations, &constant.name));
         for annotation in &constant.annotations {
             self.typed_annotation(annotation, AnnotationKind::Declaration)?;
             self.builder.add(FORCED)?;
@@ -1242,7 +1243,7 @@ impl<'a> Visitor<'a> {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
                     let start = headed_start(modifiers, parameters, &name.token);
                     self.builder.add(Op::Sync(start.start))?;
-                    self.markdown_javadoc(start)?;
+                    self.markdown_javadoc(start);
                     self.typed_compact(modifiers, parameters, block)?;
                     Ok(Some(gets_blank))
                 }
@@ -1587,7 +1588,7 @@ impl<'a> Visitor<'a> {
                 &field.modifiers.modifiers,
                 None,
                 base_start(&field.ty.base),
-            ))?;
+            ));
         }
         let direction = field_annotation_direction(&field.modifiers.modifiers);
         match fragments.as_slice() {
@@ -2912,7 +2913,7 @@ impl<'a> Visitor<'a> {
 
     fn typed_method(&mut self, method: &'a Method, appended: Appended) -> Result<(), Unformatted> {
         let start = method_start(&method.modifiers.modifiers, method);
-        self.markdown_javadoc(start)?;
+        self.markdown_javadoc(start);
         self.builder.add(Op::Sync(start.start))?;
         let returned = match &method.returns {
             Returns::Constructor => None,
