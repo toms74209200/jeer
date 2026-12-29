@@ -1018,11 +1018,11 @@ pub(super) fn resource(variable_type: VariableType, input: Input<'_>) -> Ran<'_,
                 PhantomData,
             ),
         ),
-        Expression,
+        VariableInitializerGrammar,
     )
     .run(after)?;
     let declarator = Declarator {
-        initializer: Some((assign, Initializer::Expression(Box::new(value)))),
+        initializer: Some((assign, value)),
         ..named
     };
     typed(&declarator, variable_type, (rest.pos, rest.severed))?;
@@ -2944,6 +2944,199 @@ mod tests {
                 .map(|unit| crate::parser::syntax::Node::from(&unit).to_string());
 
             assert_eq!(tree.as_deref(), Ok(expected), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_value_of_a_resource_then_returns_its_tree_or_javac_s_error() {
+        let cases = [
+            (
+                "class A { void f() { try (A x [] = { }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (Dimension) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension)) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x = { }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (var x = { }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (final A [] x = { }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension)) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { }; ) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension)) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { 1, 2 }; B y = z) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension)) (ArrayInitializer (Literal) (Literal))) (Resource (Modifiers) (ClassType) (Name))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x @D [] = { }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (Dimension (Annotation (QualifiedName))) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [][] x = { { 1 }, { }, { 2, 3 } }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension) (Dimension)) (ArrayInitializer (ArrayInitializer (Literal)) (ArrayInitializer) (ArrayInitializer (Literal) (Literal))))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { 1, }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension)) (ArrayInitializer (Literal)))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { , }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension)) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { /* a */ 1, // b\n 2 /* c */ }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension)) (ArrayInitializer (Literal) (Literal)))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { // b\n }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ArrayType (ClassType) (Dimension)) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x = { ) { } } }",
+                Err((34, "illegal start of expression")),
+            ),
+            (
+                "class A { void f() { try (A x = { 1 2 }) { } } }",
+                Err((35, "'}' expected")),
+            ),
+            (
+                "class A { void f() { try (A x = } ) { } } }",
+                Err((32, "illegal start of expression")),
+            ),
+            (
+                "class A { void f() { try (A x = ) { } } }",
+                Err((32, "illegal start of expression")),
+            ),
+            (
+                "class A { void f() { try (A x = { }.a) { } } }",
+                Err((35, "')' expected")),
+            ),
+            (
+                "class A { void f() { try (A x = { } { }) { } } }",
+                Err((35, "')' expected")),
+            ),
+            (
+                "class A { void f() { try (A x = { 1 }, y = z) { } } }",
+                Err((37, "')' expected")),
+            ),
+            (
+                "class A { void f() { try (A x = {",
+                Err((33, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f() { try (A x = () -> { }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (Lambda (LambdaParameters) (Block)))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x = a ? b : c) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (Conditional (Name) (Name) (Name)))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x = a ? { } : c) { } } }",
+                Err((36, "illegal start of expression")),
+            ),
+            (
+                "class A { void f() { try (x = { }) { } } }",
+                Err((30, "illegal start of expression")),
+            ),
+            (
+                "class A { void f() { try (var x [] = { }) { } } }",
+                Err((26, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { void f() { try (var [] x = { }) { } } }",
+                Err((26, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { void f() { try (final var x [] = { }) { } } }",
+                Err((32, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { void f() { try (yield x = { }) { } } }",
+                Err((26, "'yield' is not allowed here")),
+            ),
+            (
+                "class A { void f() { try (A _ = { }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (ArrayInitializer))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x { }) { } } }",
+                Err((30, "= expected")),
+            ),
+            (
+                "class A { void f() { try (A x = y = { }) { } } }",
+                Err((36, "illegal start of expression")),
+            ),
+            (
+                "class A { void f() { try (A x = { (var y) -> { }, new A[] { 1 } }) { } } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (TryStmt (ResourceSpecification (Resource (Modifiers) (ClassType) (ArrayInitializer (Lambda (LambdaParameters (FormalParameter (Modifiers) (ClassType))) (Block)) (NewArray (ArrayType (ClassType) (Dimension)) (ArrayInitializer (Literal)))))) (Block)))))))",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x = { 1; 2 }) { } } }",
+                Err((35, "'}' expected")),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source)
+                .map(|unit| crate::parser::syntax::Node::from(&unit).to_string());
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
+                "{source:?}"
+            );
         }
     }
 }
