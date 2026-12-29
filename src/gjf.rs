@@ -11036,4 +11036,148 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_value_of_a_resource_then_returns_the_oracle_answer() {
+        let cases = [
+            (
+                "class A { void f() { try (A x [] = { }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A x[] = {}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A [] x = { }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A[] x = {}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A x = { }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A x = {}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (var x = { }) { } } }",
+                Ok("class A {\n  void f() {\n    try (var x = {}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (final A [] x = { }) { } } }",
+                Ok("class A {\n  void f() {\n    try (final A[] x = {}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A [] x = { }; ) { } } }",
+                Ok("class A {\n  void f() {\n    try (A[] x = {}; ) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A [] x = { 1, 2 }; B y = z) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try (A[] x = {1, 2};\n        B y = z) {}\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x @D [] = { }) { } } }",
+                Err((
+                    Some((1, 27)),
+                    "com.google.common.base.VerifyException (...)",
+                )),
+            ),
+            (
+                "class A { void f() { try (A [][] x = { { 1 }, { }, { 2, 3 } }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A[][] x = {{1}, {}, {2, 3}}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A [] x = { 1, }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A[] x = {\n      1,\n    }) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A [] x = { , }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A[] x = {,}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A [] x = { /* a */ 1, // b\n 2 /* c */ }) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try (A[] x = {\n      /* a */\n      1, // b\n      2 /* c */\n    }) {}\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { // b\n }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A[] x = { // b\n    }) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A [] x = { aaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, dddddddd }) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try (A[] x = {\n      aaaaaaaaaaaaaaaaaaaaaaaaaaaa,\n      bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,\n      cccccccccccccccccccccccc,\n      dddddddd\n    }) {}\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try (A [] x = { aaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc, dddddddd, }; B y = { 1 }) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try (A[] x = {\n          aaaaaaaaaaaaaaaaaaaaaaaaaaaa,\n          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,\n          cccccccccccccccccccccccc,\n          dddddddd,\n        };\n        B y = {1}) {}\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() { try (A x = () -> { }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A x = () -> {}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A x = a ? b : c) { } } }",
+                Ok("class A {\n  void f() {\n    try (A x = a ? b : c) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A _ = { }) { } } }",
+                Ok("class A {\n  void f() {\n    try (A _ = {}) {}\n  }\n}\n"),
+            ),
+            (
+                "class A { void f() { try (A x = { (var y) -> { }, new A[] { 1 } }) { } } }",
+                Ok(
+                    "class A {\n  void f() {\n    try (A x = {(var y) -> {}, new A[] {1}}) {}\n  }\n}\n",
+                ),
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input).map_err(|rejection| {
+                (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message,
+                )
+            });
+
+            assert_eq!(
+                answer
+                    .as_ref()
+                    .map(|output| output.as_ref())
+                    .map_err(|(at, message)| (*at, message.as_str())),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_unused_imports_pipeline_with_an_array_initializer_of_a_resource_then_returns_the_oracle_answer()
+     {
+        let cases = [
+            (
+                "import a.B;\nclass A { void f() { try (A [] x = { }) { } } }",
+                "class A { void f() { try (A [] x = { }) { } } }",
+            ),
+            (
+                "import a.B;\nclass A { void f() { try (A [] x = { new B() }) { } } }",
+                "import a.B;\nclass A { void f() { try (A [] x = { new B() }) { } } }",
+            ),
+            (
+                "import a.B;\nclass A { void f() { try (A [] x = { { B.c }, y }) { } } }",
+                "import a.B;\nclass A { void f() { try (A [] x = { { B.c }, y }) { } } }",
+            ),
+            (
+                "import a.B;\nclass A { void f() { try (A x @B [] = { }) { } } }",
+                "import a.B;\nclass A { void f() { try (A x @B [] = { }) { } } }",
+            ),
+            (
+                "import a.B;\nclass A { void f() { try (var x = { }; B y = { 1 }) { } } }",
+                "import a.B;\nclass A { void f() { try (var x = { }; B y = { 1 }) { } } }",
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::UnusedImports.pipeline()(input);
+
+            assert_eq!(answer.as_deref().ok(), Some(expected), "{input:?}");
+        }
+    }
 }
