@@ -97,6 +97,7 @@ struct Scan<'a> {
     pushback: grammar::PushBack,
     pushed: Option<usize>,
     this: grammar::ThisIdent,
+    attempt: grammar::Attempt,
 }
 
 struct Parser<'a> {
@@ -210,6 +211,7 @@ impl<'a> From<&'a Scanned> for Parser<'a> {
                 pushback: grammar::PushBack::Refused,
                 pushed: None,
                 this: grammar::ThisIdent::Refused,
+                attempt: grammar::Attempt::Only,
             },
             pos: 0,
             raw: 0,

@@ -2,10 +2,9 @@ use super::blocks::BlockStatementGrammar;
 use super::declarations::{Member, MemberGrammar};
 use std::marker::PhantomData;
 
-use super::TypeContext;
 use super::grammar::{
-    Ahead, Any, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek, Ran, Reason,
-    Rule, Word,
+    Ahead, Any, Attempt, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek,
+    Ran, Reason, Rule, Word,
 };
 use super::modifiers::{Modifiers, ModifiersGrammar, RecoveredAnnotations};
 use super::projection::{Construct, Piece, Tree, project};
@@ -13,6 +12,7 @@ use super::syntax::NodeKind;
 use super::type_declarations::{RecoveredTypeParameters, TypeDeclaration, TypeDeclarationGrammar};
 use super::types::TYPE;
 use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
+use super::{Scan, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
@@ -255,15 +255,26 @@ fn definition<'a>(
             rest
         }
         Start::Member => {
-            let (member, rest) =
-                MemberGrammar(TypeContext::TopLevel)
-                    .run(input)
-                    .map_err(|failure| Failure {
-                        committed: failure.committed,
-                        reason: Reason::ReadPast(input.scan.error(failure)),
-                    })?;
+            let (member, rest) = MemberGrammar(TypeContext::TopLevel)
+                .run(Input {
+                    scan: Scan {
+                        attempt: Attempt::Speculated,
+                        ..input.scan
+                    },
+                    ..input
+                })
+                .map_err(|failure| Failure {
+                    committed: failure.committed,
+                    reason: Reason::ReadPast(input.scan.error(failure)),
+                })?;
             read.push(Item::Member(Box::new(member)));
-            rest
+            Input {
+                scan: Scan {
+                    attempt: input.scan.attempt,
+                    ..rest.scan
+                },
+                ..rest
+            }
         }
         Start::Statement => {
             BlockStatementGrammar.run(declared)?;
@@ -338,6 +349,13 @@ enum Parameters {
 }
 
 fn speculated(input: Input<'_>) -> Result<Start, Failure> {
+    let input = Input {
+        scan: Scan {
+            attempt: Attempt::Speculated,
+            ..input.scan
+        },
+        ..input
+    };
     let kind = |at: Input<'_>, ahead: usize| {
         at.scan
             .scanned
