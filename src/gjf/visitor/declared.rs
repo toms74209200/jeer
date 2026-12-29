@@ -1,4 +1,4 @@
-use super::super::builder::{Op, Unformatted};
+use super::super::builder::{Op, Unformatted, rejected};
 use super::super::doc::{BreakMode, Indent};
 use super::super::escapes;
 use super::annotations::AnnotationKind;
@@ -215,6 +215,7 @@ pub(super) enum Typing<'a> {
         varargs: Varargs<'a>,
     },
     Whole(DeclaredType<'a>),
+    Union(DeclaredType<'a>),
     Pattern(DeclaredTree<'a>),
 }
 
@@ -222,6 +223,7 @@ pub(super) enum Typing<'a> {
 enum Written<'a> {
     Split(Varargs<'a>),
     Whole,
+    Union,
 }
 
 pub(super) struct Declared<'a> {
@@ -290,6 +292,7 @@ impl<'a> Visitor<'a> {
                 (Typing::Whole(ty) | Typing::Pattern(DeclaredTree::Kept(ty)), _) => {
                     (Some((ty, Written::Whole)), declared.dimensions)
                 }
+                (Typing::Union(first), _) => (Some((first, Written::Union)), declared.dimensions),
                 (Typing::Pattern(DeclaredTree::Dropped(head)), Var::Written) => (
                     Some((DeclaredType::Selected(head), Written::Whole)),
                     declared.dimensions,
@@ -371,6 +374,13 @@ impl<'a> Visitor<'a> {
                     )),
                     Var::Written,
                 ) => self.token(&lexeme.token, ZERO, None)?,
+                (Some((_, Written::Union)), _) => {
+                    return Err(rejected(
+                        self.builder.input_position,
+                        "java.lang.IllegalStateException: expected manual descent into union types (...)"
+                            .to_owned(),
+                    ));
+                }
                 (
                     Some((
                         DeclaredType::Selected(DeclaredHead::Type(Type {
