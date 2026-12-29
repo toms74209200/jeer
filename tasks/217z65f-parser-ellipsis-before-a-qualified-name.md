@@ -10,12 +10,12 @@ The oracle with unused-imports accepts every source but the marked ones, for whi
 
 | source | oracle, gjf | jeer |
 | --- | --- | --- |
-| `class A { void f(@X((int a) -> 1) A... b.c) { } }` | accepted | 1:43 varargs notation not allowed on receiver parameter |
-| `class A { void f(@X((int a) -> 1) A... b.b) { } }` | accepted | 1:43 varargs notation not allowed on receiver parameter |
-| `class A { void f(@X((int a) -> 1) A[]... b.c) { } }` | accepted | 1:45 varargs notation not allowed on receiver parameter |
-| `class A { void f(@X((int a) -> 1) A @Y ... b.c) { } }` | accepted | 1:47 varargs notation not allowed on receiver parameter |
+| `class A { void f(@X((int a) -> 1) A... b.c) { } }` | accepted | 1:43 ',', ')', or '[' expected |
+| `class A { void f(@X((int a) -> 1) A... b.b) { } }` | accepted | 1:43 ',', ')', or '[' expected |
+| `class A { void f(@X((int a) -> 1) A[]... b.c) { } }` | accepted | 1:45 ',', ')', or '[' expected |
+| `class A { void f(@X((int a) -> 1) A @Y ... b.c) { } }` | accepted | 1:47 ',', ')', or '[' expected |
 | `class A { void f(int a, A... b.c) { } }` | 1:25 expected token: 'b'; generated c instead | 1:33 ',', ')', or '[' expected |
-| `class A { void f(@X((int a) -> 1) A... b.c, int d) { } }` (marked) | 1:40 varargs parameter must be the last parameter | 1:43 varargs notation not allowed on receiver parameter |
+| `class A { void f(@X((int a) -> 1) A... b.c, int d) { } }` (marked) | 1:40 varargs parameter must be the last parameter | 1:43 ',', ')', or '[' expected |
 | `class A { void f(int a, A... b.c, int d) { } }` (marked) | 1:30 varargs parameter must be the last parameter | 1:33 ',', ')', or '[' expected |
 | `class A { void f(A... b.c) { } }` (marked) | 1:26 varargs notation not allowed on receiver parameter | the same |
 
