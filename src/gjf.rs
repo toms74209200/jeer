@@ -9317,6 +9317,376 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_an_escape_of_white_space_then_returns_what_the_oracle_does() {
+        let escapes = ["\\u000a", "\\u0020", "\\u000c", "\\u0009", "\\u000d"];
+        let cases = [
+            ("ESC", Err((Some((1, 7)), "did not generate token \"\\\""))),
+            (
+                "ESCESC",
+                Err((Some((1, 13)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC ESC",
+                Err((Some((1, 14)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\nESC",
+                Err((Some((2, 7)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\n\nESC",
+                Err((Some((3, 7)), "did not generate token \"\\\"")),
+            ),
+            (" ESC", Ok(" ESC ESC\n")),
+            ("\nESC", Ok("\nESC\n")),
+            ("  ESC\n", Ok("  ESC\n")),
+            ("ESC ", Err((Some((1, 8)), "did not generate token \"\\\""))),
+            (
+                "ESC\n",
+                Err((Some((1, 8)), "did not generate token \"\\\"")),
+            ),
+            (" ESC ", Ok(" ESC ESC\n")),
+            ("\nESC\n", Ok("\nESC\n")),
+            ("// c\nESC", Ok("// c\nESC\n")),
+            (
+                "ESC// c",
+                Err((Some((1, 11)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC // c",
+                Err((Some((1, 12)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\n// c",
+                Err((Some((2, 5)), "did not generate token \"\\\"")),
+            ),
+            ("// c\nESC\n// c", Ok("// c\nESC\n\n// c\n")),
+            (
+                "/* c */ESC",
+                Err((Some((1, 14)), "did not generate token \"\\\"")),
+            ),
+            ("/* c */ ESC", Ok("/* c */ ESC\n")),
+            ("/* c */\nESC", Ok("/* c */\nESC\n")),
+            (
+                "ESC/* c */",
+                Err((Some((1, 14)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC /* c */",
+                Err((Some((1, 15)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\n/* c */",
+                Err((Some((2, 8)), "did not generate token \"\\\"")),
+            ),
+            ("/* c */\nESC\n/* c */", Ok("/* c */\nESC\n\n/* c */\n")),
+            (
+                "/** c */ESC",
+                Err((Some((1, 15)), "did not generate token \"\\\"")),
+            ),
+            ("/** c */ ESC", Ok("/** c */ ESC\n")),
+            ("/** c */\nESC", Ok("/** c */\nESC\n")),
+            (
+                "ESC/** c */",
+                Err((Some((1, 15)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC /** c */",
+                Err((Some((1, 16)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\n/** c */",
+                Err((Some((2, 9)), "did not generate token \"\\\"")),
+            ),
+            ("/** c */\nESC\n/** c */", Ok("/** c */\nESC\n\n/** c */\n")),
+            ("/// c\nESC", Ok("/// c\nESC\n")),
+            (
+                "ESC/// c",
+                Err((Some((1, 12)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC /// c",
+                Err((Some((1, 13)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\n/// c",
+                Err((Some((2, 6)), "did not generate token \"\\\"")),
+            ),
+            ("/// c\nESC\n/// c", Ok("/// c\nESC\n\n/// c\n")),
+            (
+                "class A { }ESC",
+                Err((Some((1, 18)), "did not generate token \"\\\"")),
+            ),
+            ("class A { } ESC", Ok("class A {}\n")),
+            ("class A { }\nESC", Ok("class A {}\nESC\n")),
+            (
+                "ESCclass A { }",
+                Err((Some((1, 7)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC class A { }",
+                Err((Some((1, 8)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\nclass A { }",
+                Err((Some((2, 1)), "did not generate token \"\\\"")),
+            ),
+            (
+                "class A { }\nESC\nclass A { }",
+                Ok("class A {}\n\nclass A {}\n"),
+            ),
+            (
+                "package p;ESC",
+                Err((Some((1, 17)), "did not generate token \"\\\"")),
+            ),
+            ("package p; ESC", Ok("package p;\n")),
+            ("package p;\nESC", Ok("package p;\nESC\n")),
+            (
+                "ESCpackage p;",
+                Err((None, "Index -1 out of bounds for length 1 (...)")),
+            ),
+            (
+                "ESC package p;",
+                Err((None, "Index -1 out of bounds for length 1 (...)")),
+            ),
+            (
+                "ESC\npackage p;",
+                Err((None, "Index -1 out of bounds for length 2 (...)")),
+            ),
+            (
+                "package p;\nESC\npackage p;",
+                Err((Some((3, 1)), "class, interface, enum, or record expected")),
+            ),
+            (
+                "import a.A;ESC",
+                Err((Some((1, 18)), "did not generate token \"\\\"")),
+            ),
+            ("import a.A; ESC", Ok("\n")),
+            (
+                "import a.A;\nESC",
+                Err((Some((1, 8)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESCimport a.A;",
+                Err((Some((1, 7)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC import a.A;",
+                Err((Some((1, 8)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\nimport a.A;",
+                Err((Some((2, 1)), "did not generate token \"\\\"")),
+            ),
+            ("import a.A;\nESC\nimport a.A;", Ok("\n")),
+            (";ESC", Err((Some((1, 7)), "did not generate token \"\\\""))),
+            (
+                "; ESC",
+                Err((Some((1, 7)), "did not generate token \"\\\"")),
+            ),
+            (
+                ";\nESC",
+                Err((Some((1, 7)), "did not generate token \"\\\"")),
+            ),
+            ("ESC;", Err((Some((1, 7)), "did not generate token \"\\\""))),
+            (
+                "ESC ;",
+                Err((Some((1, 7)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\n;",
+                Err((Some((1, 8)), "did not generate token \"\\\"")),
+            ),
+            (
+                ";\nESC\n;",
+                Err((Some((1, 8)), "did not generate token \"\\\"")),
+            ),
+            (
+                "class A {ESC}",
+                Err((Some((1, 1)), "expected token: '\\'; generated } instead")),
+            ),
+            ("class A { ESC }", Ok("class A {}\n")),
+            (
+                "classESCA { }",
+                Err((Some((1, 1)), "expected token: '\\'; generated A instead")),
+            ),
+            (
+                "\u{1a}ESC",
+                Err((Some((1, 8)), "did not generate token \"\u{1a}\"")),
+            ),
+            (
+                "ESC\u{1a}",
+                Err((Some((1, 8)), "did not generate token \"\\\"")),
+            ),
+            (
+                "ESC\n\u{1a}",
+                Err((Some((2, 2)), "did not generate token \"\\\"")),
+            ),
+            ("\nESC\u{1a}", Ok("\nESC\u{1a}\n")),
+            (
+                "ESC\\u001a",
+                Err((Some((1, 13)), "did not generate token \"\\\"")),
+            ),
+            (
+                "\\u001aESC",
+                Err((Some((1, 13)), "did not generate token \"\\\"")),
+            ),
+            (
+                "class A { }ESC\u{1a}",
+                Err((Some((1, 19)), "did not generate token \"\\\"")),
+            ),
+            (
+                "class A { }\u{1a}ESC",
+                Err((Some((1, 19)), "did not generate token \"\u{1a}\"")),
+            ),
+            ("class A { }\nESC\u{1a}", Ok("class A {}\nESC\u{1a}\n")),
+        ];
+        for ((input, expected), escape) in cases
+            .into_iter()
+            .flat_map(|case| escapes.map(|escape| (case, escape)))
+        {
+            let input = input.replace("ESC", escape);
+
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(&input);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(|output| output.replace("ESC", escape))
+                    .map_err(|(place, message)| Located {
+                        line_column: place.map(|(line, column)| LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_blank_text_or_an_end_character_then_returns_what_the_oracle_does() {
+        let cases = [
+            (
+                "// c\\u000a",
+                Err((Some((1, 11)), "did not generate token \"\\\"")),
+            ),
+            ("// c\\u0020", Ok("// c\\u0020\n")),
+            ("// c\\u000c", Ok("// c\\u000c\n")),
+            ("// c\\u0009", Ok("// c\\u0009\n")),
+            (
+                "// c\\u000d",
+                Err((Some((1, 11)), "did not generate token \"\\\"")),
+            ),
+            (
+                "// c \\u000a",
+                Err((Some((1, 12)), "did not generate token \"\\\"")),
+            ),
+            ("// c \\u0020", Ok("// c \\u0020\n")),
+            ("// c \\u000c", Ok("// c \\u000c\n")),
+            ("// c \\u0009", Ok("// c \\u0009\n")),
+            (
+                "// c \\u000d",
+                Err((Some((1, 12)), "did not generate token \"\\\"")),
+            ),
+            (
+                "/// c\\u000a",
+                Err((Some((1, 12)), "did not generate token \"\\\"")),
+            ),
+            ("/// c\\u0020", Ok("// / c\\u0020\n")),
+            ("/// c\\u000c", Ok("// / c\\u000c\n")),
+            ("/// c\\u0009", Ok("// / c\\u0009\n")),
+            (
+                "/// c\\u000d",
+                Err((Some((1, 12)), "did not generate token \"\\\"")),
+            ),
+            (
+                "/// c \\u000a",
+                Err((Some((1, 13)), "did not generate token \"\\\"")),
+            ),
+            ("/// c \\u0020", Ok("// / c \\u0020\n")),
+            ("/// c \\u000c", Ok("// / c \\u000c\n")),
+            ("/// c \\u0009", Ok("// / c \\u0009\n")),
+            (
+                "/// c \\u000d",
+                Err((Some((1, 13)), "did not generate token \"\\\"")),
+            ),
+            (
+                "\\uu0020",
+                Err((Some((1, 8)), "did not generate token \"\\\"")),
+            ),
+            (
+                "\\uu0020 ",
+                Err((Some((1, 9)), "did not generate token \"\\\"")),
+            ),
+            (" \\uu0020", Ok(" \\uu0020 \\uu0020\n")),
+            (
+                "\\u0020\\u000a",
+                Err((Some((1, 13)), "did not generate token \"\\\"")),
+            ),
+            (
+                "\\u000d\\u000a",
+                Err((Some((1, 13)), "did not generate token \"\\\"")),
+            ),
+            (
+                "\\u000a\n\\u000c",
+                Err((Some((2, 7)), "did not generate token \"\\\"")),
+            ),
+            ("", Ok("\n")),
+            (" ", Ok("\n")),
+            ("\n", Ok("\n")),
+            ("\n\n", Ok("\n")),
+            (" \n", Ok("\n")),
+            ("\r\n", Ok("\n")),
+            ("\t", Ok("\n")),
+            ("\u{c}", Ok("\n")),
+            (
+                "\u{1a}",
+                Err((Some((1, 2)), "did not generate token \"\u{1a}\"")),
+            ),
+            (
+                "\u{1a}\u{1a}",
+                Err((Some((1, 3)), "did not generate token \"\u{1a}\"")),
+            ),
+            (
+                "\u{1a} ",
+                Err((Some((1, 3)), "did not generate token \"\u{1a}\"")),
+            ),
+            (
+                "\u{1a}\n",
+                Err((Some((1, 3)), "did not generate token \"\u{1a}\"")),
+            ),
+            (" \u{1a}", Ok(" \u{1a} \u{1a}\n")),
+            ("\n\u{1a}", Ok("\n\u{1a}\n")),
+            (
+                "\\u001a",
+                Err((Some((1, 7)), "did not generate token \"\\\"")),
+            ),
+            (" \\u001a", Ok(" \\u001a \\u001a\n")),
+            ("\n\\u001a", Ok("\n\\u001a\n")),
+            (
+                "class A { }\\u001a",
+                Err((Some((1, 18)), "did not generate token \"\\\"")),
+            ),
+            ("class A { }\n\u{1a}", Ok("class A {}\n\u{1a}\n")),
+            ("// c\u{1a}", Ok("// c\n")),
+            ("// c\n\u{1a}", Ok("// c\n\u{1a}\n")),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(place, message)| Located {
+                        line_column: place.map(|(line, column)| LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_comments_that_javadoc_formatter_refuses_then_returns_the_rejection_of_the_first()
      {
         let cases = [
