@@ -9102,6 +9102,11 @@ mod tests {
             ),
             ("/// a  b", Ok("// / a  b\n")),
             ("/// x\n/// y", Ok("// / x\n/// y\n")),
+            ("\n\u{1a}\n/// >\t- b\n", Ok("\n\u{1a}\n/// >\t- b\n")),
+            (
+                "// c\n\u{1a}\n/// >\t- b\n",
+                Err((None, "com.google.common.base.VerifyException (...)")),
+            ),
         ];
         for (input, expected) in cases {
             let answer = crate::pipeline::Profile::Gjf.pipeline()(input);
