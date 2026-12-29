@@ -1233,6 +1233,63 @@ mod tests {
     }
 
     #[test]
+    fn when_parse_with_a_crash_around_the_first_formal_parameter_then_returns_javac_s_tree_of_it() {
+        let cases = [
+            (
+                "class A { void f(@X(a instanceof @A B<T>[]::this) int c) { } }",
+                "B<T>[]::this",
+            ),
+            (
+                "class A { void f(@X(a instanceof @A B<T>[]::m + x[0].this()) int c) { } }",
+                "B<T>[]::m + x[0].this()",
+            ),
+            (
+                "class A { void f(@X(a instanceof @A B<T>[]::m + x.super.this) int c) { } }",
+                "B<T>[]::m + x.super.this",
+            ),
+            (
+                "class A { void f(@X(a instanceof @A B<T>[]::m.n((d) -> 1) + x[0].this()) int c) { } }",
+                "B<T>[]::m.n((d)->1) + x[0].this()",
+            ),
+            (
+                "class A { void f(@X(a instanceof @A B<T>[]::m.n((int d) -> 1) + x[0].this()) int c) { } }",
+                "B<T>[]::m.n((int d)->1) + x[0].<error>()",
+            ),
+            (
+                "class A { void f(@X(a instanceof @A B<T>[]::m + n((int d) -> 1)[0].this()) int c) { } }",
+                "B<T>[]::m + n((int d)->1)[0].<error>()",
+            ),
+            (
+                "class A { void f(int b, @X(a instanceof @A B<T>[]::m + x[0].this()) int c) { } }",
+                "B<T>[]::m + x[0].<error>()",
+            ),
+            (
+                "class A { void f(@X(a instanceof @A B<T>[]::m.this().assert()) int c) { } }",
+                "B<T>[]::m.this().<error>()",
+            ),
+            (
+                "class A { void f(@X(a instanceof @A B<T>[]::m + x.this.assert) int c) { } }",
+                "B<T>[]::m + x.this.<error>",
+            ),
+            (
+                "class A { void f(int b, @X(a instanceof @A B<T>[]::m[0].this().assert()) int c) { } }",
+                "B<T>[]::m[0].<error>().<error>()",
+            ),
+        ];
+        for (source, tree) in cases {
+            let result = crate::parser::parse(source).map(|_| ());
+
+            assert_eq!(
+                result,
+                Err(ParseError::Unplaced(format!(
+                    "Unexpected type tree: {tree} (...)"
+                ))),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_expression_with_an_annotated_type_test_ending_in_a_method_reference_then_returns_javac_s_crash()
      {
         let cases = [

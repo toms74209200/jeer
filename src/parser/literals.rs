@@ -438,6 +438,7 @@ impl<G: Grammar> Grammar for LoggingOverflow<G> {
                     scan: Scan {
                         pushback: rest.scan.pushback,
                         pushed: rest.scan.pushed,
+                        this: rest.scan.this,
                         ..input.scan
                     },
                     pos: rest.pos,

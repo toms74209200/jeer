@@ -1,7 +1,7 @@
 use super::continued::{Expression, ExpressionGrammar};
 use super::grammar::{
     DOT, Fails, Failure, Grammar, Input, LEFT_BRACKET, Lexeme, Many, Miss, Opt, RIGHT_BRACKET, Ran,
-    Seq,
+    Seq, ThisIdent,
 };
 use super::instanceof::Referenced;
 use super::operators::{Mode, POSTFIX};
@@ -105,15 +105,24 @@ fn identified(input: Input<'_>) -> (Named, Input<'_>) {
         pos: input.pos + 1,
         ..input
     };
-    match input.current().map(|lexeme| (lexeme, lexeme.token.kind)) {
-        Some((
-            lexeme,
-            TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Class),
-        )) => (Named::Spelled(lexeme), next),
-        Some((_, TokenKind::Keyword(Keyword::This | Keyword::Assert | Keyword::Enum))) => {
+    match (
+        input.current().map(|lexeme| (lexeme, lexeme.token.kind)),
+        input.scan.this,
+    ) {
+        (
+            Some((
+                lexeme,
+                TokenKind::Identifier | TokenKind::Keyword(Keyword::Underscore | Keyword::Class),
+            )),
+            _,
+        )
+        | (Some((lexeme, TokenKind::Keyword(Keyword::This))), ThisIdent::Allowed) => {
+            (Named::Spelled(lexeme), next)
+        }
+        (Some((_, TokenKind::Keyword(Keyword::This | Keyword::Assert | Keyword::Enum))), _) => {
             (Named::Erroneous, next)
         }
-        Some(_) | None => (Named::Erroneous, input),
+        (Some(_) | None, _) => (Named::Erroneous, input),
     }
 }
 

@@ -8212,6 +8212,37 @@ mod tests {
                 (1, 33),
                 unnamed,
             ),
+            (
+                "class A { void f(int c, @X((, b) -> 1) int d) { } }",
+                (1, 28),
+                unnamed,
+            ),
+            (
+                "class A { void f(@X(new B() { void g(int d) { } int e = (, b) -> 1; }) int c) { } }",
+                (1, 57),
+                unnamed,
+            ),
+            (
+                "class A { void f(@X((int c) -> (, b) -> 1) int d) { } }",
+                (1, 32),
+                unnamed,
+            ),
+            ("record A(@X((, b) -> 1) int c) { }", (1, 13), unnamed),
+            (
+                "class A { Object o = (@X((, b) -> 1) int c) -> 1; }",
+                (1, 26),
+                unnamed,
+            ),
+            (
+                "class A { void f(@X((, b) -> 1) int c) { } }",
+                (1, 22),
+                "<identifier> expected",
+            ),
+            (
+                "class A { void f(@X((a, this) -> 1) int c) { } }",
+                (1, 25),
+                "<identifier> expected",
+            ),
         ];
         for (input, (line, column), message) in cases {
             let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);

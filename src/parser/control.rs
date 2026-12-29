@@ -4,7 +4,7 @@ use super::blocks::{
     Block, BlockGrammar, Embedded, EmbeddedStatement, ForInit, ForInitGrammar, ForStart, ForUpdate,
     ForUpdateGrammar, LAX_IDENTIFIER, LocalVariable, Resource, ResourceGrammar,
 };
-use super::declarations::VariableName;
+use super::declarations::{Identified, NameOrReceiver};
 use super::grammar::{
     Accept, Ahead, Alt, Any, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message,
     Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Underscore,
@@ -220,6 +220,27 @@ impl Grammar for ParExpression {
 }
 
 #[derive(Clone, Copy)]
+struct CatchName;
+
+impl Grammar for CatchName {
+    type Output = Lexeme;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
+        let (named, rest) = NameOrReceiver(None).run(input)?;
+        match named {
+            Identified::Variable(name) => Ok((name, rest)),
+            Identified::Receiver { qualifier, this } if qualifier.is_empty() => Ok((this, rest)),
+            Identified::Receiver { .. } => Fail(
+                Message::Expected(Accept::RightParen),
+                Rule::PreviousEnd,
+                PhantomData,
+            )
+            .run(rest),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct CatchClause;
 
 impl Grammar for CatchClause {
@@ -241,10 +262,7 @@ impl Grammar for CatchClause {
         )
         .run(input)?;
         let ((name, (dimensions, (close, body))), remaining) = Cut(Seq(
-            Alt(
-                Underscore,
-                VariableName(Message::Expected(Accept::RightParen)),
-            ),
+            Alt(Underscore, CatchName),
             Seq(DIMENSIONS, Seq(RIGHT_PAREN, BlockGrammar)),
         ))
         .run(after)?;
