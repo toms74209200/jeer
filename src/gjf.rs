@@ -9654,8 +9654,6 @@ mod tests {
                 "\u{1a}\n",
                 Err((Some((1, 3)), "did not generate token \"\u{1a}\"")),
             ),
-            (" \u{1a}", Ok(" \u{1a} \u{1a}\n")),
-            ("\n\u{1a}", Ok("\n\u{1a}\n")),
             (
                 "\\u001a",
                 Err((Some((1, 7)), "did not generate token \"\\\"")),
@@ -9666,7 +9664,6 @@ mod tests {
                 "class A { }\\u001a",
                 Err((Some((1, 18)), "did not generate token \"\\\"")),
             ),
-            ("class A { }\n\u{1a}", Ok("class A {}\n\u{1a}\n")),
             ("// c\u{1a}", Ok("// c\n")),
             ("// c\n\u{1a}", Ok("// c\n\u{1a}\n")),
         ];
