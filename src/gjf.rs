@@ -9933,6 +9933,383 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_a_name_the_oracle_may_take_for_a_modifier_then_returns_its_answer() {
+        let cases = [
+            (
+                "sealed sealed() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed sealed(int x) { }",
+                Err((Some((1, 1)), "expected token: 'int'; generated ( instead")),
+            ),
+            (
+                "sealed sealed(A this) { }",
+                Err((Some((1, 1)), "expected token: 'A'; generated ( instead")),
+            ),
+            (
+                "sealed sealed(A this, int y) { }",
+                Err((Some((1, 1)), "expected token: 'A'; generated ( instead")),
+            ),
+            ("sealed() { }", Ok("sealed() {}\n")),
+            ("public sealed() { }", Ok("public sealed() {}\n")),
+            ("static sealed(int x) { }", Ok("static sealed(int x) {}\n")),
+            ("public int sealed() { }", Ok("public int sealed() {}\n")),
+            (
+                "sealed sealed();",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed sealed() throws E { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed sealed.B x;",
+                Err((
+                    Some((1, 8)),
+                    "expected token: '.'; generated sealed instead",
+                )),
+            ),
+            (
+                "sealed public sealed() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed public sealed(int x) { }",
+                Err((Some((1, 1)), "expected token: 'int'; generated ( instead")),
+            ),
+            (
+                "sealed static sealed() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed final int sealed = 1;",
+                Ok("sealed final int sealed = 1;\n"),
+            ),
+            (
+                "public sealed sealed() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "@X sealed sealed() { }",
+                Err((Some((1, 2)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed @X sealed() { }",
+                Err((Some((1, 9)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed @X public sealed() { }",
+                Err((Some((1, 9)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed public @X sealed() { }",
+                Err((Some((1, 16)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "@X @Y sealed public sealed() { }",
+                Err((Some((1, 5)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed public <T> sealed() { }",
+                Ok("public sealed<T> sealed() {}\n"),
+            ),
+            ("sealed <T> sealed() { }", Ok("sealed<T> sealed() {}\n")),
+            (
+                "sealed /* c */ sealed() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed // c\n sealed() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed\n\nsealed() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "/** d */ sealed sealed() { }",
+                Err((Some((1, 10)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed sealed /* c */ () { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed sealed(@X int x) { }",
+                Err((Some((1, 1)), "expected token: '@'; generated ( instead")),
+            ),
+            (
+                "sealed sealed(final int x) { }",
+                Err((Some((1, 1)), "expected token: 'final'; generated ( instead")),
+            ),
+            (
+                "sealed sealed(int x, int y) { }",
+                Err((Some((1, 1)), "expected token: 'int'; generated ( instead")),
+            ),
+            (
+                "sealed sealed() { } void main() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed sealed() { } class A { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "int x; sealed sealed() { }",
+                Err((Some((1, 8)), "expected token: ')'; generated ( instead")),
+            ),
+            ("non() { }", Ok("non() {}\n")),
+            (
+                "non-sealed static @X non x;",
+                Err((Some((1, 20)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "record non(int x) { non-sealed public @X non { } }",
+                Err((Some((1, 40)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed final non x; }",
+                Err((Some((1, 1)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { public non-sealed final non x; }",
+                Err((Some((1, 1)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { @X non-sealed final non x; }",
+                Err((Some((1, 12)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed final @X non x; }",
+                Err((Some((1, 29)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed @X final non x; }",
+                Err((Some((1, 23)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed @X non x; }",
+                Err((Some((1, 23)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed @Nullable non x; }",
+                Err((Some((1, 23)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed @X() non x; }",
+                Err((Some((1, 23)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed @X non() { } }",
+                Err((Some((1, 23)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { sealed @X non x; }",
+                Ok("class A {\n  sealed @X non x;\n}\n"),
+            ),
+            (
+                "class A { sealed @X int sealed; }",
+                Ok("class A {\n  sealed @X int sealed;\n}\n"),
+            ),
+            (
+                "class A { sealed @Nullable int x; }",
+                Ok("class A {\n  sealed @Nullable int x;\n}\n"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { non-sealed @Nullable non x; }",
+                Err((Some((1, 65)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { non-sealed @Nullable non f() { } }",
+                Err((Some((1, 65)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { non-sealed @Nullable non x, y; }",
+                Err((Some((1, 65)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { non-sealed @Nullable int x; }",
+                Ok(
+                    "import org.jspecify.annotations.Nullable;\n\nclass A {\n  non-sealed @Nullable int x;\n}\n",
+                ),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { non-sealed @X @Nullable non x; }",
+                Err((Some((1, 68)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { non-sealed @Nullable @X non x; }",
+                Err((Some((1, 75)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { non-sealed @Nullable <T> non f() { } }",
+                Ok(
+                    "import org.jspecify.annotations.Nullable;\n\nclass A {\n  non-sealed @Nullable <T> non f() {}\n}\n",
+                ),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; sealed @Nullable sealed() { }",
+                Err((Some((1, 51)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; sealed @Nullable sealed(int x) { }",
+                Err((Some((1, 51)), "expected token: 'int'; generated ( instead")),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; sealed public @Nullable sealed() { }",
+                Err((Some((1, 58)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; sealed @Nullable B() { }",
+                Ok("import org.jspecify.annotations.Nullable;\n\nsealed\n@Nullable\nB() {}\n"),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; @Nullable sealed sealed() { }",
+                Err((Some((1, 44)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "class A { void f() { final non x; } }",
+                Ok("class A {\n  void f() {\n    final non x;\n  }\n}\n"),
+            ),
+            (
+                "class A { void f(final non x) { } }",
+                Ok("class A {\n  void f(final non x) {}\n}\n"),
+            ),
+            (
+                "class A { final non x; }",
+                Ok("class A {\n  final non x;\n}\n"),
+            ),
+            (
+                "class A { Object o = new B() { non-sealed final non x; }; }",
+                Err((Some((1, 26)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed final non /* c */ x; }",
+                Err((Some((1, 1)), "java.util.NoSuchElementException (...)")),
+            ),
+            ("non-sealed class non { }", Ok("non-sealed class non {}\n")),
+            (
+                "sealed seal\u{ad}ed() { }",
+                Ok("sealed seal\u{ad}ed() {}\n"),
+            ),
+            (
+                "sealed public seal\u{ad}ed() { }",
+                Ok("public sealed seal\u{ad}ed() {}\n"),
+            ),
+            (
+                "sealed pub\u{ad}lic sealed() { }",
+                Err((Some((1, 1)), "expected token: ')'; generated ( instead")),
+            ),
+            (
+                "sealed public seal\u{ad}ed(int x) { }",
+                Ok("public sealed seal\u{ad}ed(int x) {}\n"),
+            ),
+            (
+                "sealed s\\u0065aled() { }",
+                Ok("sealed s\\u0065aled() {}\n"),
+            ),
+            (
+                "sealed B() { }",
+                Err((Some((1, 1)), "'sealed' is not allowed here")),
+            ),
+            (
+                "class A { sealed sealed() { } }",
+                Err((Some((1, 18)), "'sealed' is not allowed here")),
+            ),
+            (
+                "non-sealed sealed() { }",
+                Err((
+                    Some((1, 8)),
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "sealed non-sealed() { }",
+                Err((
+                    Some((1, 8)),
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "sealed sealed sealed() { }",
+                Err((Some((1, 8)), "repeated modifier")),
+            ),
+            (
+                "class A { non-sealed fin\u{ad}al non x; }",
+                Err((Some((1, 29)), "did not generate token \"fin\u{ad}al\"")),
+            ),
+            (
+                "sealed s\\u0065aled(int x) { }",
+                Ok("sealed s\\u0065aled(int x) {}\n"),
+            ),
+            (
+                "s\\u0065aled sealed() { }",
+                Err((
+                    Some((1, 1)),
+                    "expected token: 'sealed'; generated ( instead",
+                )),
+            ),
+            (
+                "import org.jspecify.annotations.Nullable; class A { non-sealed fin\u{ad}al @Nullable non x; }",
+                Err((Some((1, 71)), "did not generate token \"fin\u{ad}al\"")),
+            ),
+            (
+                "class A { non-sealed final non non; }",
+                Err((Some((1, 1)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed @X sealed.B x; }",
+                Err((
+                    Some((1, 25)),
+                    "expected token: '.'; generated sealed instead",
+                )),
+            ),
+            (
+                "class A { sealed final sealed.B x; }",
+                Err((Some((1, 18)), "repeated modifier")),
+            ),
+            (
+                "class A { sealed final non x; }",
+                Ok("class A {\n  sealed final non x;\n}\n"),
+            ),
+            (
+                "class A { non-sealed @X(1) non x; }",
+                Err((Some((1, 25)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A { non-sealed final int non; }",
+                Ok("class A {\n  non-sealed final int non;\n}\n"),
+            ),
+            (
+                "class A { non-sealed @X(1)non x; }",
+                Err((Some((1, 25)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "sealed @X(1)sealed() { }",
+                Err((Some((1, 11)), "expected token: ')'; generated ( instead")),
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input).map_err(|rejection| {
+                (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message,
+                )
+            });
+
+            assert_eq!(
+                answer
+                    .as_ref()
+                    .map(|output| output.as_ref())
+                    .map_err(|(at, message)| (*at, message.as_str())),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_word_the_oracle_writes_from_the_source_then_returns_its_output() {
         let cases = [
             (
