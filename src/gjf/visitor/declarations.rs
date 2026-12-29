@@ -2646,8 +2646,15 @@ impl<'a> Visitor<'a> {
             (TypeOrVoid::Type(ty), [_, ..]) => {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.typed_base(&ty.base)?;
-                self.typed_dimensions(&ty.dimensions)?;
-                self.builder.add(CLOSE)
+                let mut dimensions = ty.dimensions.iter().chain(name_dimensions);
+                self.typed_dimensions(&mut dimensions)?;
+                match dimensions.any(|dimension| !dimension.annotations.is_empty()) {
+                    true => Err(rejected(
+                        self.builder.input_position,
+                        "com.google.common.base.VerifyException (...)".to_owned(),
+                    )),
+                    false => self.builder.add(CLOSE),
+                }
             }
             (ty, _) => self.typed_type_or_void(ty),
         }
