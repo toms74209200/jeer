@@ -579,7 +579,7 @@ impl<'a> Visitor<'a> {
                             Ok(Marked::Unsupported)
                         }
                         Some(Err(crate::gjf::javadoc::markdown::Refused::UnverifiedMarker)) => {
-                            Err(Thrown::UnverifiedMarker)
+                            Err(Thrown::Unverified)
                         }
                     },
                 };
