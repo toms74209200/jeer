@@ -7702,6 +7702,256 @@ mod tests {
     }
 
     #[test]
+    fn when_pipelines_with_a_bullet_followed_by_a_tab_then_returns_the_oracle_output() {
+        let cases = [
+            ("/// -\tab\nclass A {}", "/// -\tab\nclass A {}\n"),
+            (
+                "///   -\ta\n///   b\nclass A {}",
+                "/// -\ta b\nclass A {}\n",
+            ),
+            ("/// -\t\nclass A {}", "/// -\nclass A {}\n"),
+            ("/// > -\ta\nclass A {}", "/// >\n/// > -\ta\nclass A {}\n"),
+            (
+                "/// ```\n/// -\ta\n/// ```\nclass A {}",
+                "/// ```\n/// -\ta\n/// ```\nclass A {}\n",
+            ),
+            (
+                "/// p\n///\n///     -\ta\nclass A {}",
+                "/// p\n///\n///     -\ta\nclass A {}\n",
+            ),
+            (
+                "/// {@code\n/// -\ta}\nclass A {}",
+                "/// {@code\n/// -\ta}\nclass A {}\n",
+            ),
+            (
+                "/// -\ta|b\n/// -|-\nclass A {}",
+                "/// -\ta|b -|-\nclass A {}\n",
+            ),
+            ("/// -\t[a]: b\nclass A {}", "/// -\t[a]: b\nclass A {}\n"),
+            ("/// -\tabcdef\nclass A {}", "/// -\tabcdef\nclass A {}\n"),
+            (
+                "/// - x\n/// -\tabc\nclass A {}",
+                "/// - x\n/// -\tabc\nclass A {}\n",
+            ),
+            ("/// -\ta\n/// b\nclass A {}", "/// -\ta b\nclass A {}\n"),
+            (
+                "/// -\tab\n///   cd\nclass A {}",
+                "/// -\tab cd\nclass A {}\n",
+            ),
+            (
+                "/// -\tab\n/// \tcd\nclass A {}",
+                "/// -\tab cd\nclass A {}\n",
+            ),
+            (
+                "/// -\tab\n///\n///     cd\nclass A {}",
+                "/// -\tab\n///\n/// cd\nclass A {}\n",
+            ),
+            (
+                "class A { /// -\tabcd\n int x; }",
+                "class A {\n  /// -\tabcd\n  int x;\n}\n",
+            ),
+            (
+                "class A { void f( /// -\ta\n int x) {} }",
+                "class A {\n  void f(\n      /// -\ta\n      int x) {}\n}\n",
+            ),
+            (
+                "class A { void f() { /// -\ta\n int x; } }",
+                "class A {\n  void f() {\n    /// -\ta\n    int x;\n  }\n}\n",
+            ),
+            ("class A {}\n/// -\ta", "class A {}\n/// -\ta\n"),
+            ("class A {} /// -\ta", "class A {}\n/// -\ta\n"),
+            (
+                "/// -\ta\n/** b */\nclass A {}",
+                "/// -\ta\n/** b */\nclass A {}\n",
+            ),
+            ("/// -\ta  b\nclass A {}", "/// -\ta b\nclass A {}\n"),
+            (
+                "/// -\t\tabcd  e\nclass A {}",
+                "/// -\t\tabcd  e\nclass A {}\n",
+            ),
+            (
+                "/// -\t\t\tabcde  f\nclass A {}",
+                "/// -\t\t\tabcde  f\nclass A {}\n",
+            ),
+            (
+                "/// -\ta b\n///\n/// -\tc d\nclass A {}",
+                "/// -\ta b\n///\n/// -\tc d\nclass A {}\n",
+            ),
+            (
+                "/// > -\ta  b\nclass A {}",
+                "/// >\n/// > -\ta b\nclass A {}\n",
+            ),
+            (
+                "/// p  q\n/// -\tab  c\nclass A {}",
+                "/// p q\n/// -\tab c\nclass A {}\n",
+            ),
+            (
+                "/// ~~~\n/// -\ta  b\n/// ~~~\nclass A {}",
+                "/// ~~~\n/// -\ta  b\n/// ~~~\nclass A {}\n",
+            ),
+            (
+                "/// {@code\n/// -\tabc  d}\nclass A {}",
+                "/// {@code\n/// -\tabc d}\nclass A {}\n",
+            ),
+            (
+                "/// @param x y\n/// -\tab  c\nclass A {}",
+                "/// @param x y\n///   -\tab c\nclass A {}\n",
+            ),
+            (
+                "/// -\tab  c\n///   - d\nclass A {}",
+                "/// -\tab c\n/// - d\nclass A {}\n",
+            ),
+            (
+                "/// -\t-\tabc\nclass A {}",
+                "/// -\n\n/// -\tabc\nclass A {}\n",
+            ),
+            (
+                "/// *\tab  c\n/// +\tde  f\nclass A {}",
+                "/// *\tab c\n/// +\tde f\nclass A {}\n",
+            ),
+            (
+                "/// -\tab|cd\n/// -|-\nclass A {}",
+                "/// -\tab|cd -|-\nclass A {}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let output = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .map_err(|rejection| rejection.message);
+
+            assert_eq!(output, Ok(expected.to_owned()), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_pipelines_with_a_bullet_whose_output_javac_throws_on_then_returns_its_rejection_at_no_line()
+     {
+        let cases = [
+            (
+                "/// -\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                ";\n/// -\ta\n@X int x;",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/** c */ ;\n/// -\ta\nint x;",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                ";\n/// -\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// *\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// +\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\t\ta\nclass A {}",
+                "Range [8, 4) out of bounds for length 4 (...)",
+            ),
+            (
+                "/// -\t\t\ta\nclass A {}",
+                "Range [12, 5) out of bounds for length 5 (...)",
+            ),
+            (
+                "/// -\t  a\nclass A {}",
+                "Range [6, 5) out of bounds for length 5 (...)",
+            ),
+            (
+                "/// -\t\n///   a\nclass A {}",
+                "Range [5, 4) out of bounds for length 4 (...)",
+            ),
+            (
+                "/// -\ta\n/// -\tb\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\ta\n///   -\tb\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\ta\n/// \t-\tb\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\t-\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// p\n/// -\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// @param x\n/// -\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "///-\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// \t-\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "class A { /// -\ta\n int x; }",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "class A { void f() { /// -\ta\n class B {} } }",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// a\n/** b */\n/// -\ta\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\ta\n\n/// -\tb\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\ta\nimport a.B;\nclass A {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\ta\npackage a;",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\ta\nmodule m {}",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\ta\r\nclass A {}\r\n",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+            (
+                "/// -\tab\n///\n/// @serialField x B\nclass A {}",
+                r#"Cannot invoke "java.util.List.stream()" because "trees" is null (...)"#,
+            ),
+            (
+                "class A { /// -\tab\n\n /// -\tc\n int x; }",
+                "Range [4, 3) out of bounds for length 3 (...)",
+            ),
+        ];
+        for (input, message) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .map_err(|rejection| (rejection.line_column.map(|at| at.line), rejection.message));
+
+            assert_eq!(
+                rejection.err(),
+                Some((None, message.to_owned())),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_format_with_markdown_javadoc_then_returns_the_oracle_output() {
         let cases = [
             (
