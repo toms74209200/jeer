@@ -4315,6 +4315,10 @@ mod tests {
                 "import com.example.Ann;\n\n/** The app. */\n@Ann @Deprecated open module com.example.app {\n  requires static transitive java.sql;\n  requires java.base;\n  exports com.example.api to com.example.one, com.example.two;\n  provides com.example.Spi with com.example.A, com.example.B;\n  uses com.example.Spi;\n}\n",
                 "import com.example.Ann;\n\n/** The app. */\n@Ann\n@Deprecated\nopen module com.example.app {\n  requires static transitive java.sql;\n  requires java.base;\n\n  exports com.example.api to\n      com.example.one,\n      com.example.two;\n\n  provides com.example.Spi with\n      com.example.A,\n      com.example.B;\n\n  uses com.example.Spi;\n}\n",
             ),
+            (
+                "module transitive {\n  requires transitive b;\n  requires static transitive c.transitive;\n  requires transitive static d;\n  requires transitive /* c */ e;\n  requires transitiveb;\n  exports transitive;\n  opens transitive.a to transitive, b;\n  uses transitive;\n  provides transitive.B with transitive.C;\n}\n",
+                "module transitive {\n  requires transitive b;\n  requires static transitive c.transitive;\n  requires transitive static d;\n  requires transitive /* c */ e;\n  requires transitiveb;\n\n  exports transitive;\n\n  opens transitive.a to\n      transitive,\n      b;\n\n  uses transitive;\n\n  provides transitive.B with\n      transitive.C;\n}\n",
+            ),
             ("module m {}\n", "module m {}\n"),
         ];
         for (input, expected) in cases {
@@ -9549,6 +9553,265 @@ mod tests {
             (
                 "class A { fin\u{ad}al var.B @A [] x; }",
                 (Some((1, 18)), "did not generate token \"fin\u{ad}al\""),
+            ),
+        ];
+        for (input, (line_column, message)) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input).err();
+
+            assert_eq!(
+                rejection.map(|rejection| (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message
+                )),
+                Some((line_column, message.to_owned())),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_required_module_name_that_starts_with_transitive_then_returns_the_oracle_rejection()
+     {
+        let cases = [
+            (
+                "module a { requires transitive; }",
+                (
+                    Some((1, 21)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive.b; }",
+                (
+                    Some((1, 21)),
+                    "expected token: '.'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires static transitive; }",
+                (
+                    Some((1, 28)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive transitive; }",
+                (
+                    Some((1, 32)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive static transitive; }",
+                (
+                    Some((1, 39)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires static transitive.b; }",
+                (
+                    Some((1, 28)),
+                    "expected token: '.'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive transitive.b; }",
+                (
+                    Some((1, 32)),
+                    "expected token: '.'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires static transitive transitive; }",
+                (
+                    Some((1, 39)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive.transitive; }",
+                (
+                    Some((1, 21)),
+                    "expected token: '.'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive/* c */; }",
+                (
+                    Some((1, 21)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires /* c */ transitive; }",
+                (
+                    Some((1, 29)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires /* c */ static /* d */ transitive /* e */; }",
+                (
+                    Some((1, 44)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive /* c */ .b; }",
+                (
+                    Some((1, 21)),
+                    "expected token: '.'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive // c\n; }",
+                (
+                    Some((1, 21)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires static // c\n transitive.b.c; }",
+                (
+                    Some((2, 2)),
+                    "expected token: '.'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires trans\\u0069tive; }",
+                (
+                    Some((1, 21)),
+                    "expected token: 'trans\\u0069tive'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires trans\\u0069tive.b; }",
+                (
+                    Some((1, 21)),
+                    "expected token: 'trans\\u0069tive'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires static trans\\u0069tive; }",
+                (
+                    Some((1, 28)),
+                    "expected token: 'trans\\u0069tive'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive trans\\u0069tive; }",
+                (
+                    Some((1, 32)),
+                    "expected token: 'trans\\u0069tive'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires trans\\u0069tive transitive; }",
+                (Some((1, 37)), "did not generate token \"trans\\u0069tive\""),
+            ),
+            (
+                "module a { requires trans\\u0069tive b; }",
+                (Some((1, 37)), "did not generate token \"trans\\u0069tive\""),
+            ),
+            (
+                "module a { requires trans\\u0069tive static transitive; }",
+                (Some((1, 44)), "did not generate token \"trans\\u0069tive\""),
+            ),
+            (
+                "module a { requires trans\u{ad}itive; }",
+                (
+                    Some((1, 21)),
+                    "expected token: 'trans\u{ad}itive'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires trans\u{ad}itive.b; }",
+                (
+                    Some((1, 21)),
+                    "expected token: 'trans\u{ad}itive'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires static trans\u{ad}itive; }",
+                (
+                    Some((1, 28)),
+                    "expected token: 'trans\u{ad}itive'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive trans\u{ad}itive; }",
+                (
+                    Some((1, 32)),
+                    "expected token: 'trans\u{ad}itive'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires trans\u{ad}itive transitive; }",
+                (Some((1, 33)), "did not generate token \"trans\u{ad}itive\""),
+            ),
+            (
+                "module a { requires trans\u{ad}itive b; }",
+                (Some((1, 33)), "did not generate token \"trans\u{ad}itive\""),
+            ),
+            (
+                "module a { requires sta\\u0074ic transitive; }",
+                (Some((1, 33)), "did not generate token \"sta\\u0074ic\""),
+            ),
+            (
+                "module a { requires sta\\u0074ic transitive b; }",
+                (Some((1, 44)), "did not generate token \"sta\\u0074ic\""),
+            ),
+            (
+                "module a { requires sta\u{ad}tic transitive; }",
+                (Some((1, 29)), "did not generate token \"sta\u{ad}tic\""),
+            ),
+            (
+                "module a { requires sta\u{ad}tic b; }",
+                (Some((1, 29)), "did not generate token \"sta\u{ad}tic\""),
+            ),
+            (
+                "module a { requires transitive sta\\u0074ic b; }",
+                (Some((1, 44)), "did not generate token \"sta\\u0074ic\""),
+            ),
+            (
+                "module a { requires transitive sta\\u0074ic transitive; }",
+                (Some((1, 44)), "did not generate token \"sta\\u0074ic\""),
+            ),
+            (
+                "module a { requires transitive.trans\\u0069tive; }",
+                (
+                    Some((1, 21)),
+                    "expected token: '.'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires transitive.trans\u{ad}itive; }",
+                (
+                    Some((1, 21)),
+                    "expected token: '.'; generated transitive instead",
+                ),
+            ),
+            (
+                "module a { requires b; requires transitive; }",
+                (
+                    Some((1, 33)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "open module transitive { requires\n    transitive;\n}",
+                (
+                    Some((2, 5)),
+                    "expected token: ';'; generated transitive instead",
+                ),
+            ),
+            (
+                "import java.util.List; module a { exports a; requires transitive; }",
+                (
+                    Some((1, 55)),
+                    "expected token: ';'; generated transitive instead",
+                ),
             ),
         ];
         for (input, (line_column, message)) in cases {
