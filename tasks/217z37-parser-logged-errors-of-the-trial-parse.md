@@ -25,6 +25,15 @@ Measured with the profile gjf at the head of 217z34, the rows with `new C()` at 
 
 Of 60,000 sources generated for the modifiers of local declarations, 325 differ in a member at the top level with more than one error, most of them this way. The parser stops at its first error, so what javac reads behind it has to be recovered as javac does. Slice this task before the first change if that takes more than one branch. The same errors in front of a bad token are rows of 217z25c.
 
+Measured at the head of 217z63. A member that is refused is read once more with `Attempt::Trial`, in which a parameter in an annotation leaves the permission to push annotations back alone. Whatever error that read meets is reported, a syntax error of it too, since jeer does not tell apart which errors javac logs:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `void f(int @X((int a) -> 1) ... c` | 1:12 illegal start of type | 1:34 reached end of file while parsing |
+| `void f(int @X((int a) -> 1) ... c) { return }` | 1:12 illegal start of type | 1:45 illegal start of expression |
+| `void f(int @X(new int[] @Y {1}) [] c, int... d, int e) { }` | 1:46 varargs parameter must be the last parameter | 1:25 illegal start of type |
+| `void f(int @X((int a) -> 1) ... c, int d) { }` | 1:33 varargs parameter must be the last parameter | the same |
+
 Measured at the head of 217z28: of 80,000 sources generated for the bodies of anonymous classes and enum constants, 406 differ by a "not a statement" javac reports before another error, nearly all of them at the top level.
 
 ## Done when
