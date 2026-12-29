@@ -15,7 +15,7 @@ pub mod visitor;
 pub mod walk;
 mod width;
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
 use std::ops::Deref;
 use std::rc::Rc;
@@ -25,7 +25,7 @@ use input::{CommentKind, Input};
 use ordered::{Ordered, order_imports};
 use output::{JavaOutput, Lines, Pending};
 use partial::Formatted;
-use visitor::Visitor;
+use visitor::{Marked, Thrown, Visitor};
 
 use crate::lexer::token::Token;
 use crate::parser::{self, Unit};
@@ -307,61 +307,47 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
         blank_lines,
         regions,
     } = visitor.builder.build()?;
-    let documented: Vec<(usize, String)> = input
+    let documented: Vec<(usize, Result<String, Thrown>)> = input
         .toks
         .iter()
         .filter_map(|tok| match tok.comment()? {
             CommentKind::Doc => {
                 let text = javadoc::text::classic_comment_text(tok.text).ok_or_else(|| {
-                    let line = tok.text.lines().next().unwrap_or_default();
-                    format!("Missing */: {line} (...)")
+                    Thrown::Unclosed(tok.text.lines().next().unwrap_or_default().to_owned())
                 });
-                Some(text.map(|text| (tok.position, text)))
+                Some((tok.position, text))
             }
-            CommentKind::MarkdownDoc => match visitor.markdown_positions.get(&tok.position)? {
-                Ok(_) => None,
-                Err(visitor::WithoutSlashes(line)) => {
-                    Some(Err(format!("Line does not contain ///: {line} (...)")))
-                }
-            },
-            CommentKind::Line | CommentKind::Block => None,
+            CommentKind::MarkdownDoc | CommentKind::Line | CommentKind::Block => None,
         })
-        .collect::<Result<_, _>>()
-        .map_err(|message| {
-            Unformatted::RejectedAt(Located {
-                line_column: None,
-                message,
-            })
-        })?;
-    let javadocs: HashMap<usize, Vec<javadoc::lexer::Token>> = documented
+        .collect();
+    let javadocs: HashMap<usize, Result<Vec<javadoc::lexer::Token>, &Thrown>> = documented
         .iter()
         .filter_map(|(position, text)| {
-            javadoc::lexer::lex(text, javadoc::lexer::Flavor::Classic)
-                .map(|tokens| (*position, tokens))
+            let lexed = text
+                .as_ref()
+                .map(|text| javadoc::lexer::lex(text, javadoc::lexer::Flavor::Classic));
+            lexed.transpose().map(|tokens| (*position, tokens))
         })
         .collect();
-    let markdown: HashMap<usize, visitor::Marked> = visitor
-        .markdown_positions
-        .into_iter()
-        .filter_map(|(position, marked)| marked.ok().map(|marked| (position, marked)))
-        .collect();
+    let thrown = OnceCell::new();
     let rewrite = |text: &str, position: usize, max_width: usize, column: usize| {
-        let formatted = javadocs.get(&position).map(|tokens| {
-            javadoc::writer::render(tokens, javadoc::lexer::Flavor::Classic, column, max_width)
-        });
-        match markdown.get(&position) {
-            Some(visitor::Marked::Javadoc {
+        let throw = |error| {
+            thrown.get_or_init(|| error);
+            text.to_owned()
+        };
+        match visitor.markdown_positions.get(&position) {
+            Some(Ok(Marked::Javadoc {
                 text: comment,
                 positions,
-            }) => {
+            })) => {
                 let flavor = javadoc::lexer::Flavor::Markdown(positions);
                 javadoc::lexer::lex(comment, flavor).map_or_else(
                     || text.to_owned(),
                     |tokens| javadoc::writer::render(&tokens, flavor, column, max_width),
                 )
             }
-            Some(visitor::Marked::Unsupported) => text.to_owned(),
-            Some(visitor::Marked::LineComment) => text
+            Some(Ok(Marked::Unsupported)) => text.to_owned(),
+            Some(Ok(Marked::LineComment)) => text
                 .split('\n')
                 .map(|line| {
                     line.trim_matches(char::is_whitespace)
@@ -369,10 +355,22 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
                 })
                 .collect::<Vec<_>>()
                 .join(&format!("\n{}", " ".repeat(column))),
-            None => comments::rewrite(formatted.as_deref().unwrap_or(text), max_width, column),
+            Some(Err(error)) => throw(error),
+            None => match javadocs.get(&position) {
+                Some(Ok(tokens)) => {
+                    let flavor = javadoc::lexer::Flavor::Classic;
+                    let formatted = javadoc::writer::render(tokens, flavor, column, max_width);
+                    comments::rewrite(&formatted, max_width, column)
+                }
+                Some(Err(error)) => throw(error),
+                None => comments::rewrite(text, max_width, column),
+            },
         }
     };
     let layout = doc::solve(&doc, 100, &rewrite);
+    if let Some(error) = thrown.into_inner() {
+        return Err(Unformatted::from(error));
+    }
     let mut output = JavaOutput {
         input_lines: input.line_ranges.clone(),
         blank_lines,
@@ -8982,6 +8980,49 @@ mod tests {
                         line_column: place.map(|(line, column)| LineColumn { line, column }),
                         message: message.to_owned(),
                     }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_comments_that_javadoc_formatter_refuses_then_returns_the_rejection_of_the_first()
+     {
+        let cases = [
+            (
+                "class A {\n/// b\n\\u002f// c\nint x;\n/// - b\n///  \t- c\nint y;\n}",
+                (None, "Line does not contain ///: \\u002f// c (...)"),
+            ),
+            (
+                "class A {\n/// - b\n///  \t- c\nint x;\n/// b\n\\u002f// c\nint y;\n}",
+                (None, "com.google.common.base.VerifyException (...)"),
+            ),
+            (
+                "class A {\n/** a *\\u002f\nint x;\n/// - b\n///  \t- c\nint y;\n}",
+                (None, "Missing */: /** a *\\u002f (...)"),
+            ),
+            (
+                "class A {\n/// - b\n///  \t- c\nint x;\n/** a *\\u002f\nint y;\n}",
+                (None, "com.google.common.base.VerifyException (...)"),
+            ),
+            (
+                "class A {\n/** a *\\u002f\nint x;\n/// b\n\\u002f// c\nint y;\n}",
+                (None, "Missing */: /** a *\\u002f (...)"),
+            ),
+            (
+                "class A {\n/// - b\n///  \t- c\nint x; /\\u002a*/ }",
+                (Some((4, 1)), "expected token: '/'; generated } instead"),
+            ),
+        ];
+        for (input, (place, message)) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                answer,
+                Err(Located {
+                    line_column: place.map(|(line, column)| LineColumn { line, column }),
+                    message: message.to_owned(),
+                }),
                 "{input:?}"
             );
         }
