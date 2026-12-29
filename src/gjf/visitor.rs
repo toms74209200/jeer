@@ -85,7 +85,7 @@ pub struct Visitor<'a> {
 pub enum Thrown {
     Unclosed(String),
     WithoutSlashes(String),
-    UnverifiedMarker,
+    Unverified,
     NotPorted,
 }
 
@@ -94,7 +94,7 @@ impl From<&Thrown> for Unformatted {
         let message = match thrown {
             Thrown::Unclosed(line) => format!("Missing */: {line} (...)"),
             Thrown::WithoutSlashes(line) => format!("Line does not contain ///: {line} (...)"),
-            Thrown::UnverifiedMarker => "com.google.common.base.VerifyException (...)".to_owned(),
+            Thrown::Unverified => "com.google.common.base.VerifyException (...)".to_owned(),
             Thrown::NotPorted => return Unformatted::Deferred,
         };
         Unformatted::RejectedAt(crate::pipeline::Located {

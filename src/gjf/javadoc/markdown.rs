@@ -37,6 +37,8 @@ enum Definition {
 
 const WHITESPACE: [char; 6] = [' ', '\t', '\n', '\u{b}', '\u{c}', '\r'];
 
+const AT_END: fn(&str) -> bool = |rest| matches!(rest, "" | "\u{85}" | "\u{2028}" | "\u{2029}");
+
 const SKIP: fn(&str) -> &str = |text| text.trim_start_matches(WHITESPACE);
 
 const CLOSING: fn(char) -> char = |open| match open {
@@ -279,7 +281,7 @@ const BLOCK_NAMES: [&str; 62] = [
 fn html_block(content: &str) -> Option<HtmlStart> {
     let lower = content.to_ascii_lowercase();
     let inner = lower.strip_prefix('<')?;
-    let spaced = |rest: &str| rest.is_empty() || rest.starts_with(WHITESPACE);
+    let spaced = |rest: &str| AT_END(rest) || rest.starts_with(WHITESPACE);
     let named = |names: &[&str], rest: &str, ends: &dyn Fn(&str) -> bool| {
         names
             .iter()
@@ -324,7 +326,7 @@ fn html_block(content: &str) -> Option<HtmlStart> {
             HtmlStart::Interrupting(Ending::BlankLine),
         ),
         (
-            tag(content, UNQUOTED_IN_BLOCK).is_some_and(|rest| SKIP(rest).is_empty()),
+            tag(content, UNQUOTED_IN_BLOCK).is_some_and(|rest| AT_END(SKIP(rest))),
             HtmlStart::NotInterrupting,
         ),
     ];
@@ -936,7 +938,7 @@ impl<'a> Parser<'a> {
                         .map_or(0, char::len_utf8);
                     let token =
                         Token::from((Kind::ListItemOpen, rest[..marker + space].to_owned()));
-                    match (marker, after.is_none() || space > 0) {
+                    match (marker, AT_END(&rest[marker..]) || space > 0) {
                         (0, _) | (_, false) => {
                             return Err(Stop::Refused(Refused::UnverifiedMarker));
                         }
@@ -1571,10 +1573,10 @@ pub fn parse(text: &str) -> Option<Result<Positions, Refused>> {
                 },
             ))
         });
-    match (text.contains(['\u{85}', '\u{2028}', '\u{2029}']), parsed) {
-        (true, _) | (false, Err(Stop::NotPorted)) => None,
-        (false, Ok(positions)) => Some(Ok(positions)),
-        (false, Err(Stop::Refused(refused))) => Some(Err(refused)),
+    match parsed {
+        Err(Stop::NotPorted) => None,
+        Ok(positions) => Some(Ok(positions)),
+        Err(Stop::Refused(refused)) => Some(Err(refused)),
     }
 }
 
@@ -1673,9 +1675,59 @@ mod tests {
     }
 
     #[test]
+    fn when_parse_with_a_line_separator_at_the_end_of_an_html_opening_then_returns_no_list() {
+        for separator in ['\u{85}', '\u{2028}', '\u{2029}'] {
+            for opening in ["<pre", "<div", "</p", "<a>", "<a> "] {
+                let text = format!("{opening}{separator}\n- a");
+
+                let positions = parse(&text);
+
+                let expected = Positions(HashMap::new());
+                assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_line_separator_before_the_end_of_an_html_opening_then_returns_its_list() {
+        let cases = [
+            "<pre\u{2028}c",
+            "<div\u{2028}\u{85}",
+            "<a>\u{2029} ",
+            "<a\u{2028}>",
+        ];
+        for opening in cases {
+            let text = format!("{opening}\n- a");
+
+            let positions = parse(&text);
+
+            let (end, item) = (opening.len(), opening.len() + 1);
+            let expected = Positions(HashMap::from([
+                (0, vec![Token::from((Kind::ParagraphOpen, ""))]),
+                (end, vec![Token::from((Kind::ParagraphClose, ""))]),
+                (
+                    item,
+                    vec![
+                        Token::from((Kind::ListOpen, "")),
+                        Token::from((Kind::ListItemOpen, "- ")),
+                    ],
+                ),
+                (
+                    text.len(),
+                    vec![
+                        Token::from((Kind::ListItemClose, "")),
+                        Token::from((Kind::ListClose, "")),
+                    ],
+                ),
+            ]));
+            assert_eq!(positions, Some(Ok(expected)), "{text:?}");
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_construct_not_ported_yet_then_returns_none() {
         let ten_runs = format!("```a&#xDE00;&{}b", "amp;".repeat(10));
-        let cases = ["`a \u{2028}b`", "```a&#92;&#xDE00;b", ten_runs.as_str()];
+        let cases = ["```a&#92;&#xDE00;b", ten_runs.as_str()];
         for text in cases {
             let positions = parse(text);
 

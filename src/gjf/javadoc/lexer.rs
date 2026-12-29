@@ -86,6 +86,8 @@ const LETTER_OR_DIGIT: fn(char) -> bool = |c| {
             .is_ok()
 };
 
+const ANY: fn(char) -> bool = |c| !matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}');
+
 pub const SPACE: fn(char) -> bool = |c| matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r');
 
 #[derive(Debug, Clone, Copy)]
@@ -139,6 +141,12 @@ fn tag(rest: &str, opening: &str, names: &[&str]) -> Option<usize> {
     let tail = &after[name.len()..];
     let end = tail.find('>')?;
     (!tail.starts_with(WORD)).then_some(opening.len() + name.len() + end + 1)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    Unbalanced,
+    Unverified,
 }
 
 struct State<'a> {
@@ -228,7 +236,7 @@ impl<'a> State<'a> {
         }
     }
 
-    fn classify(&mut self, rest: &str) -> Option<(Kind, usize)> {
+    fn classify(&mut self, rest: &str) -> Result<(Kind, usize), Refused> {
         let preserve = self.stack.iter().any(PRESERVING);
         let either = |preserved: Kind, otherwise: Kind| match preserve {
             true => preserved,
@@ -237,7 +245,7 @@ impl<'a> State<'a> {
         let spaces = rest.len() - rest.trim_start_matches([' ', '\t']).len();
         if rest[spaces..].starts_with('\n') {
             self.since_newline = false;
-            return Some((either(Kind::ForcedNewline, Kind::Whitespace), spaces + 1));
+            return Ok((either(Kind::ForcedNewline, Kind::Whitespace), spaces + 1));
         }
         let marker = rest
             .strip_prefix('>')
@@ -248,15 +256,15 @@ impl<'a> State<'a> {
             self.stack.contains(&Context::BlockQuote),
             marker,
         ) {
-            return Some((Kind::BlockQuoteMarker, length));
+            return Ok((Kind::BlockQuoteMarker, length));
         }
         if spaces > 0 {
-            return Some((either(Kind::Literal, Kind::Whitespace), 1));
+            return Ok((either(Kind::Literal, Kind::Whitespace), 1));
         }
         if self.stack.contains(&Context::MarkdownCode) {
-            let first = rest.chars().next().map_or(0, char::len_utf8);
-            let word = rest[first..].trim_start_matches(|c| !" \t\n`".contains(c));
-            return Some((Kind::Literal, rest.len() - word.len()));
+            let after = rest.strip_prefix(ANY).ok_or(Refused::Unverified)?;
+            let word = after.trim_start_matches(|c| !" \t\n`".contains(c));
+            return Ok((Kind::Literal, rest.len() - word.len()));
         }
         let escape = match self.flavor {
             Flavor::Classic => None,
@@ -267,21 +275,22 @@ impl<'a> State<'a> {
                     false => tail
                         .chars()
                         .next()
-                        .filter(|c| !"\n\r\u{85}\u{2028}\u{2029}".contains(*c))
+                        .filter(|c| ANY(*c))
                         .map(|c| (Kind::Literal, 1 + c.len_utf8())),
                 }
             }),
         };
         if let Some((kind, length)) = escape {
             self.since_newline = kind == Kind::Literal;
-            return Some((kind, length));
+            return Ok((kind, length));
         }
         if let (false, Some(length)) = (self.since_newline, footer_tag(rest)) {
             self.since_newline = true;
             return self
                 .stack
                 .is_empty()
-                .then_some((Kind::FooterTagStart, length));
+                .then_some((Kind::FooterTagStart, length))
+                .ok_or(Refused::Unbalanced);
         }
         self.since_newline = true;
         let braces = self
@@ -303,11 +312,11 @@ impl<'a> State<'a> {
                 false => (Context::Snippet, Kind::SnippetBegin),
             };
             self.stack.push(context);
-            return Some((kind, "{@snippet".len()));
+            return Ok((kind, "{@snippet".len()));
         }
         if let Some(tail) = rest.strip_prefix("{@") {
             self.stack.push(Context::InlineTag);
-            return Some((
+            return Ok((
                 Kind::Literal,
                 2 + tail.len() - tail.trim_start_matches(WORD).len(),
             ));
@@ -316,7 +325,7 @@ impl<'a> State<'a> {
             if braces {
                 self.stack.push(Context::Brace);
             }
-            return Some((Kind::Literal, 1));
+            return Ok((Kind::Literal, 1));
         }
         if rest.starts_with('}') {
             let popped = self.stack.pop_if(|top| {
@@ -326,17 +335,17 @@ impl<'a> State<'a> {
                 Some(Context::Snippet) => Kind::SnippetEnd,
                 Some(_) | None => Kind::Literal,
             };
-            return Some((kind, 1));
+            return Ok((kind, 1));
         }
         if self
             .stack
             .iter()
             .any(|open| matches!(open, Context::InlineTag | Context::Snippet))
         {
-            return Some(literal);
+            return Ok(literal);
         }
         if !rest.starts_with('<') {
-            return Some(literal);
+            return Ok(literal);
         }
         let scoped = [
             ("pre", Context::Pre, Kind::PreOpen, Kind::PreClose),
@@ -346,7 +355,7 @@ impl<'a> State<'a> {
         for (name, context, open, close) in scoped {
             if let Some(length) = tag(rest, "<", &[name]) {
                 self.stack.push(context);
-                return Some((either(Kind::Literal, open), length));
+                return Ok((either(Kind::Literal, open), length));
             }
             if let Some(length) = tag(rest, "</", &[name]) {
                 if let Some(index) = self.stack.iter().rposition(|open| *open == context) {
@@ -356,11 +365,11 @@ impl<'a> State<'a> {
                     true => Kind::Literal,
                     false => close,
                 };
-                return Some((kind, length));
+                return Ok((kind, length));
             }
         }
         if preserve {
-            return Some(literal);
+            return Ok(literal);
         }
         let headers: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
         let plain: [(&str, &[&str], Kind); 11] = [
@@ -386,7 +395,7 @@ impl<'a> State<'a> {
             .strip_prefix("<!--")
             .and_then(|after| after.find("-->"))
             .map(|end| "<!--".len() + end + "-->".len());
-        plain
+        Ok(plain
             .iter()
             .find_map(|(opening, names, kind)| {
                 tag(rest, opening, names).map(|length| (*kind, length))
@@ -394,11 +403,11 @@ impl<'a> State<'a> {
             .or_else(|| moe("MOE:begin_intracomment_strip").map(|length| (Kind::MoeBegin, length)))
             .or_else(|| moe("MOE:end_intracomment_strip").map(|length| (Kind::MoeEnd, length)))
             .or_else(|| comment.map(|length| (Kind::HtmlComment, length)))
-            .or(Some(literal))
+            .unwrap_or(literal))
     }
 }
 
-pub fn lex<'a>(text: &'a str, flavor: Flavor<'a>) -> Option<Vec<Token<'a>>> {
+pub fn lex<'a>(text: &'a str, flavor: Flavor<'a>) -> Result<Vec<Token<'a>>, Refused> {
     let (begin, end) = match flavor {
         Flavor::Classic => ("/**", "*/"),
         Flavor::Markdown(_) => ("///", ""),
@@ -411,7 +420,8 @@ pub fn lex<'a>(text: &'a str, flavor: Flavor<'a>) -> Option<Vec<Token<'a>>> {
     };
     let mut rest = text;
     while !rest.is_empty() {
-        rest = &rest[state.insert(text, text.len() - rest.len())?..];
+        let inserted = state.insert(text, text.len() - rest.len());
+        rest = &rest[inserted.ok_or(Refused::Unbalanced)?..];
         if rest.is_empty() {
             break;
         }
@@ -419,9 +429,9 @@ pub fn lex<'a>(text: &'a str, flavor: Flavor<'a>) -> Option<Vec<Token<'a>>> {
         state.tokens.push(Token::from((kind, &rest[..length])));
         rest = &rest[length..];
     }
-    state.insert(text, text.len())?;
+    state.insert(text, text.len()).ok_or(Refused::Unbalanced)?;
     if !state.stack.is_empty() {
-        return None;
+        return Err(Refused::Unbalanced);
     }
     state.tokens.push(Token::from((Kind::EndJavadoc, end)));
     let joined = join_literals(state.tokens);
@@ -430,7 +440,7 @@ pub fn lex<'a>(text: &'a str, flavor: Flavor<'a>) -> Option<Vec<Token<'a>>> {
         Flavor::Markdown(_) => joined,
     };
     let linked = optionalize_after_links(paragraphs);
-    Some(deindent_pre_code(linked))
+    Ok(deindent_pre_code(linked))
 }
 
 type Tokens<'a> = std::iter::Peekable<std::vec::IntoIter<Token<'a>>>;
@@ -663,4 +673,29 @@ fn deindent_block<'a>(head: &Token<'a>, rest: &[Token<'a>]) -> Vec<Token<'a>> {
         .chain(shifted)
         .chain([closing])
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn when_lex_with_a_comment_google_java_format_does_not_lex_then_returns_its_refusal() {
+        let cases = [
+            ("{@code a", Refused::Unbalanced),
+            ("<pre>\n@param a", Refused::Unbalanced),
+            ("`a \u{85}b`", Refused::Unverified),
+            ("`a \u{2028}b`", Refused::Unverified),
+            ("`a \u{2029}b`", Refused::Unverified),
+            ("<pre>\n@param `a \u{2028}b`", Refused::Unbalanced),
+            ("`a \u{2028}b`\n<pre>\n@param a", Refused::Unverified),
+        ];
+        for (text, expected) in cases {
+            let parsed = super::super::markdown::parse(text).and_then(Result::ok);
+
+            let lexed = parsed.map(|positions| lex(text, Flavor::Markdown(&positions)).err());
+
+            assert_eq!(lexed, Some(Some(expected)), "{text:?}");
+        }
+    }
 }

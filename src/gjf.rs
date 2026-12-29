@@ -320,13 +320,16 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
             CommentKind::MarkdownDoc | CommentKind::Line | CommentKind::Block => None,
         })
         .collect();
-    let javadocs: HashMap<usize, Result<Vec<javadoc::lexer::Token>, &Thrown>> = documented
+    let javadocs: HashMap<
+        usize,
+        Result<Result<Vec<javadoc::lexer::Token>, javadoc::lexer::Refused>, &Thrown>,
+    > = documented
         .iter()
-        .filter_map(|(position, text)| {
+        .map(|(position, text)| {
             let lexed = text
                 .as_ref()
                 .map(|text| javadoc::lexer::lex(text, javadoc::lexer::Flavor::Classic));
-            lexed.transpose().map(|tokens| (*position, tokens))
+            (*position, lexed)
         })
         .collect();
     let thrown = OnceCell::new();
@@ -335,16 +338,19 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
             thrown.get_or_init(|| error);
             text.to_owned()
         };
+        let written = |lexed: &Result<Vec<javadoc::lexer::Token>, javadoc::lexer::Refused>,
+                       flavor: javadoc::lexer::Flavor| match lexed {
+            Ok(tokens) => javadoc::writer::render(tokens, flavor, column, max_width),
+            Err(javadoc::lexer::Refused::Unbalanced) => text.to_owned(),
+            Err(javadoc::lexer::Refused::Unverified) => throw(&Thrown::Unverified),
+        };
         match visitor.markdown_positions.get(&position) {
             Some(Ok(Marked::Javadoc {
                 text: comment,
                 positions,
             })) => {
                 let flavor = javadoc::lexer::Flavor::Markdown(positions);
-                javadoc::lexer::lex(comment, flavor).map_or_else(
-                    || text.to_owned(),
-                    |tokens| javadoc::writer::render(&tokens, flavor, column, max_width),
-                )
+                written(&javadoc::lexer::lex(comment, flavor), flavor)
             }
             Some(Ok(Marked::Unsupported)) => text.to_owned(),
             Some(Ok(Marked::LineComment)) => text
@@ -357,9 +363,8 @@ fn format_cleaned<'s>(parsed: &Parsed, input: Input<'s>) -> Result<Formatted<'s>
                 .join(&format!("\n{}", " ".repeat(column))),
             Some(Err(error)) => throw(error),
             None => match javadocs.get(&position) {
-                Some(Ok(tokens)) => {
-                    let flavor = javadoc::lexer::Flavor::Classic;
-                    let formatted = javadoc::writer::render(tokens, flavor, column, max_width);
+                Some(Ok(lexed)) => {
+                    let formatted = written(lexed, javadoc::lexer::Flavor::Classic);
                     comments::rewrite(&formatted, max_width, column)
                 }
                 Some(Err(error)) => throw(error),
@@ -5269,7 +5274,7 @@ mod tests {
 
     #[test]
     fn when_format_with_constructs_of_later_tasks_then_returns_deferred() {
-        let cases = ["/// `a \u{2028}b`\nclass A {}\n"];
+        let cases = ["/// ```a&#92;&#xDE00;b\n/// ```\nclass A {}\n"];
         for input in cases {
             let parsed = Parsed::try_from(input.to_owned()).ok();
 
@@ -7941,6 +7946,332 @@ mod tests {
             let rejection = crate::pipeline::Profile::Gjf.pipeline()(input)
                 .map_err(|rejection| (rejection.line_column.map(|at| at.line), rejection.message));
 
+            assert_eq!(
+                rejection.err(),
+                Some((None, message.to_owned())),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_pipelines_with_a_line_separator_in_a_markdown_comment_then_returns_the_oracle_output() {
+        let cases = [
+            (
+                "/// a  b\u{2028}\nclass A {}",
+                "/// a b\u{2028}\nclass A {}\n",
+            ),
+            (
+                "/// a  \u{2029}\nclass A {}",
+                "/// a \u{2029}\nclass A {}\n",
+            ),
+            ("/// \u{85}a  b\nclass A {}", "/// \u{85}a b\nclass A {}\n"),
+            ("/// \u{2028}\nclass A {}", "/// \u{2028}\nclass A {}\n"),
+            (
+                "/// a  \u{2028}  b\nclass A {}",
+                "/// a \u{2028} b\nclass A {}\n",
+            ),
+            (
+                "/// a  b\u{2028}c  d\nclass A {}",
+                "/// a b\u{2028}c d\nclass A {}\n",
+            ),
+            (
+                "/// `a  b\u{2028}`\nclass A {}",
+                "/// `a b\u{2028}`\nclass A {}\n",
+            ),
+            (
+                "/// `a  b\u{85}c`\nclass A {}",
+                "/// `a b\u{85}c`\nclass A {}\n",
+            ),
+            (
+                "/// `a\u{2029}  b`\nclass A {}",
+                "/// `a\u{2029} b`\nclass A {}\n",
+            ),
+            (
+                "/// a `b`\u{2028}`c  d`\nclass A {}",
+                "/// a `b`\u{2028}`c d`\nclass A {}\n",
+            ),
+            (
+                "/// ```\u{2028}\n/// a  \u{2028}\n/// ```\nclass A {}",
+                "/// ```\u{2028}\n/// a  \u{2028}\n/// ```\nclass A {}\n",
+            ),
+            (
+                "/// ``` j\u{85}\n/// a\n/// ```\nclass A {}",
+                "/// ```j\u{85}\n/// a\n/// ```\nclass A {}\n",
+            ),
+            (
+                "/// ```j\u{2029}\n/// \u{2029}a  b\n/// ```\nclass A {}",
+                "/// ```j\u{2029}\n/// \u{2029}a  b\n/// ```\nclass A {}\n",
+            ),
+            (
+                "/// ```\n/// a\n/// ```\u{2028}\n/// b  c\nclass A {}",
+                "/// ```\n/// a\n/// ```\u{2028}\n/// b  c\n/// ```\nclass A {}\n",
+            ),
+            (
+                "/// a  b\n///\n///     \u{2028}\nclass A {}",
+                "/// a  b\n///\n///     \u{2028}\nclass A {}\n",
+            ),
+            (
+                "/// a\n///\n///     b\u{2028}\nclass A {}",
+                "/// a\n///\n///     b\u{2028}\nclass A {}\n",
+            ),
+            (
+                "/// # a  b\u{2028}\n/// c\nclass A {}",
+                "/// # a b\u{2028}\n///\n/// c\nclass A {}\n",
+            ),
+            (
+                "/// #\u{2028} a  b\nclass A {}",
+                "/// #\u{2028} a b\nclass A {}\n",
+            ),
+            (
+                "/// - a  b\u{2028}\n/// - \u{2029}c\nclass A {}",
+                "/// - a b\u{2028}\n/// - \u{2029}c\nclass A {}\n",
+            ),
+            (
+                "/// -\u{2028} a  b\n/// - c\nclass A {}",
+                "/// -\u{2028} a b\n/// - c\nclass A {}\n",
+            ),
+            (
+                "/// 1. \u{85}  a\nclass A {}",
+                "/// 1. \u{85} a\nclass A {}\n",
+            ),
+            (
+                "/// > a  b\u{2028}\n/// > \u{2029}c\nclass A {}",
+                "/// > a b\u{2028} \u{2029}c\nclass A {}\n",
+            ),
+            (
+                "/// >\u{2028}  a\nclass A {}",
+                "/// > \u{2028} a\nclass A {}\n",
+            ),
+            (
+                "/// <pre\u{85}\n/// - a  b\nclass A {}",
+                "/// <pre\u{85} - a b\nclass A {}\n",
+            ),
+            (
+                "/// <pre\u{2028}\n/// - a  b\nclass A {}",
+                "/// <pre\u{2028} - a b\nclass A {}\n",
+            ),
+            (
+                "/// <pre\u{2029}\n/// - a  b\nclass A {}",
+                "/// <pre\u{2029} - a b\nclass A {}\n",
+            ),
+            (
+                "/// <pre\u{2028}c\n/// - a  b\nclass A {}",
+                "/// <pre\u{2028}c\n/// - a b\nclass A {}\n",
+            ),
+            (
+                "/// <div\u{85}\n/// - a  b\nclass A {}",
+                "/// <div\u{85} - a b\nclass A {}\n",
+            ),
+            (
+                "/// <div\u{2028}\n/// - a  b\nclass A {}",
+                "/// <div\u{2028} - a b\nclass A {}\n",
+            ),
+            (
+                "/// <div\u{2029}\n/// - a  b\nclass A {}",
+                "/// <div\u{2029} - a b\nclass A {}\n",
+            ),
+            (
+                "/// <div\u{2028}\u{2028}\n/// - a  b\nclass A {}",
+                "/// <div\u{2028}\u{2028}\n/// - a b\nclass A {}\n",
+            ),
+            (
+                "/// <a>\u{85}\n/// - b  c\nclass A {}",
+                "/// <a>\u{85} - b c\nclass A {}\n",
+            ),
+            (
+                "/// <a> \u{2028}\n/// - b  c\nclass A {}",
+                "/// <a> \u{2028} - b c\nclass A {}\n",
+            ),
+            (
+                "/// <a>\u{2029}\n/// - b  c\nclass A {}",
+                "/// <a>\u{2029} - b c\nclass A {}\n",
+            ),
+            (
+                "/// <a>\u{2028} \n/// - b  c\nclass A {}",
+                "/// <a>\u{2028} - b c\nclass A {}\n",
+            ),
+            (
+                "/// 10.  a\n///      \t- -\u{85}\nclass A {}",
+                "/// 10.  a - -\u{85}\nclass A {}\n",
+            ),
+            (
+                "/// 10.  a\n///      \t- -\u{2028}\nclass A {}",
+                "/// 10.  a - -\u{2028}\nclass A {}\n",
+            ),
+            (
+                "/// 10.  a\n///      \t- -\u{2029}\nclass A {}",
+                "/// 10.  a - -\u{2029}\nclass A {}\n",
+            ),
+            (
+                "/// <pre>\n/// \u{2028}  a  b\n/// </pre>\nclass A {}",
+                "/// <pre>\n/// \u{2028}  a  b\n/// </pre>\nclass A {}\n",
+            ),
+            (
+                "/// <!--\u{2028}a  b\u{2028}-->\n/// c\nclass A {}",
+                "/// <!--\u{2028}a  b\u{2028}-->\n///\n/// c\nclass A {}\n",
+            ),
+            (
+                "/// a <br\u{2028}> b\nclass A {}",
+                "/// a <br\u{2028}>\n/// b\nclass A {}\n",
+            ),
+            (
+                "/// {@code\u{2028}a  b}\nclass A {}",
+                "/// {@code\u{2028}a b}\nclass A {}\n",
+            ),
+            (
+                "/// {@link\u{2028}a  b}\nclass A {}",
+                "/// {@link\u{2028}a b}\nclass A {}\n",
+            ),
+            (
+                "/// @param\u{2028}x  a\nclass A {}",
+                "/// @param\u{2028}x a\nclass A {}\n",
+            ),
+            (
+                "/// a  b\n/// @return\u{2029}  c\nclass A {}",
+                "/// a b\n///\n/// @return\u{2029} c\nclass A {}\n",
+            ),
+            (
+                "/// @param <\u{2028}T>  a\nclass A {}",
+                "/// @param <\u{2028}T> a\nclass A {}\n",
+            ),
+            (
+                "/// [a\u{2028}  b](c\u{2028})\nclass A {}",
+                "/// [a\u{2028} b](c\u{2028})\nclass A {}\n",
+            ),
+            (
+                "/// [a]: b\u{2028}\n/// c  d\nclass A {}",
+                "/// [a]: b\u{2028}\n/// c  d\nclass A {}\n",
+            ),
+            (
+                "/// [a]: \u{2028} \"b\"\nclass A {}",
+                "/// [a]: \u{2028} \"b\"\nclass A {}\n",
+            ),
+            (
+                "/// a|b\u{2028}\n/// -|-\n/// c|\u{2029}d\nclass A {}",
+                "/// a|b\u{2028}\n/// -|-\n/// c|\u{2029}d\nclass A {}\n",
+            ),
+            (
+                "/// a|b\n/// -|-\u{2028}\n/// c|d\nclass A {}",
+                "/// a|b -|-\u{2028} c|d\nclass A {}\n",
+            ),
+            (
+                "/// \\\u{2028}a  b\nclass A {}",
+                "/// \\\u{2028}a b\nclass A {}\n",
+            ),
+            (
+                "/// a  b\\\u{2028}\n/// c\nclass A {}",
+                "/// a b\\\u{2028} c\nclass A {}\n",
+            ),
+            (
+                "/// a\\u2028  b\nclass A {}",
+                "/// a\\u2028 b\nclass A {}\n",
+            ),
+            (
+                "/// a&#x2028;  b\nclass A {}",
+                "/// a&#x2028; b\nclass A {}\n",
+            ),
+            (
+                "/// `&#x2028;a  b`\nclass A {}",
+                "/// `&#x2028;a b`\nclass A {}\n",
+            ),
+            (
+                "/// `\\u2028a  b`\nclass A {}",
+                "/// `\\u2028a b`\nclass A {}\n",
+            ),
+            (
+                "/// ```a&#x2028;b\n/// c\n/// ```\nclass A {}",
+                "/// ```a\u{2028}b\n/// c\n/// ```\nclass A {}\n",
+            ),
+            (
+                "/// x-\u{2028}\n/// y  z\nclass A {}",
+                "/// x-\u{2028} y z\nclass A {}\n",
+            ),
+            (
+                "/// {@code `\u{2028}  a\nclass A {}",
+                "/// {@code `\u{2028}  a\nclass A {}\n",
+            ),
+            (
+                "/// <pre>\n/// @param a `\u{2028}`\nclass A {}",
+                "/// <pre>\n/// @param a `\u{2028}`\nclass A {}\n",
+            ),
+            (
+                "class A {\n/// a  b\u{2028}\nint x;\n}",
+                "class A {\n  /// a b\u{2028}\n  int x;\n}\n",
+            ),
+            (
+                "class A { void f() {\n/// a  b\u{2028}\nint x; } }",
+                "class A {\n  void f() {\n    /// a  b\n    int x;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() {\n/// `\u{2028}  a`\nint x; } }",
+                "class A {\n  void f() {\n    /// `\u{2028}  a`\n    int x;\n  }\n}\n",
+            ),
+            (
+                "class A { void f() {\n/// `\u{2028}  a`\ng(); } }",
+                "class A {\n  void f() {\n    /// `\u{2028}  a`\n    g();\n  }\n}\n",
+            ),
+            ("/// a  b\u{2028}", "// / a  b\n"),
+            (
+                "class A {}\n/// `a  \u{2028}`",
+                "class A {}\n/// `a  \u{2028}`\n",
+            ),
+            (
+                "/// a  b\u{2028}\r\nclass A {}\r\n",
+                "/// a b\u{2028}\nclass A {}\n",
+            ),
+            (
+                "/// ``a `\u{2028}b``\nclass A {}",
+                "/// ``a `\u{2028}b``\nclass A {}\n",
+            ),
+            (
+                "/// <pre>`\u{2028}a`</pre>\nclass A {}",
+                "/// <pre>`\u{2028}a`</pre>\nclass A {}\n",
+            ),
+            ("/// `\u{2028}a`", "// / `\u{2028}a`\n"),
+            (
+                "class A {}\n/// `\u{2028}a`",
+                "class A {}\n/// `\u{2028}a`\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let output = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .map_err(|rejection| rejection.message);
+
+            assert_eq!(output, Ok(expected.to_owned()), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_pipelines_with_a_line_separator_at_a_word_of_a_code_span_then_returns_its_rejection_at_no_line()
+     {
+        let cases = [
+            "/// `\u{2028}`\nimport a.B;\nclass A {}",
+            "/// `\u{85}a`\nclass A {}",
+            "/// `\u{2028}a`\nclass A {}",
+            "/// `\u{2029}a`\nclass A {}",
+            "/// `a \u{85}b`\nclass A {}",
+            "/// `a \u{2028}b`\nclass A {}",
+            "/// `a \u{2029}b`\nclass A {}",
+            "/// `a \u{2028}`\nclass A {}",
+            "/// `a\n/// \u{2028}b`\nclass A {}",
+            "/// - `\u{2028}a`\nclass A {}",
+            "/// # `\u{2028}a`\nclass A {}",
+            "/// > `\u{2028}a`\nclass A {}",
+            "/// [`\u{2028}a`](b)\nclass A {}",
+            "/// {@code `\u{2028}a`}\nclass A {}",
+            "/// `a \u{2028}`\n/// <pre>\nclass A {}",
+            "/// ```a &#96;a &#x2028;b&#96;\n/// c\n/// ```\nclass A {}",
+            "class A {\n/// `\u{2028}a`\nint x;\n}",
+            "/// `\u{2028}a`\r\nclass A {}\r\n",
+            "/// `\u{2028}a`\npackage a;",
+            "/// `\u{2028}a`\n\n/// 10.  a\n///      \t- 1.x\nclass A {}",
+        ];
+        for input in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .map_err(|rejection| (rejection.line_column.map(|at| at.line), rejection.message));
+
+            let message = "com.google.common.base.VerifyException (...)";
             assert_eq!(
                 rejection.err(),
                 Some((None, message.to_owned())),
