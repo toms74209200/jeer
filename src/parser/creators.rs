@@ -224,7 +224,7 @@ fn brackets(mut read: Vec<Dimension>, input: Input<'_>) -> Ran<'_, Vec<Dimension
                 ),
             )
             .run(input)?;
-            match (pair, input.scan.pushback) {
+            match (pair, rest.scan.pushback) {
                 (Some((open, close)), _) => {
                     read.push(Dimension {
                         annotations,

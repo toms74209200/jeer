@@ -3,7 +3,8 @@ use std::marker::PhantomData;
 use super::continued::{Continued, ContinuedGrammar, Operated, OperatedGrammar};
 use super::grammar::{
     Accept, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Name, Opt, Proposition, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    Lexeme, Many, Map, Message, Name, Opt, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Rule,
+    Seq,
 };
 use super::literals::LoggingOverflow;
 use super::modifiers::{
@@ -126,6 +127,15 @@ impl TypeRestGrammar {
                             Seq(RIGHT_BRACKET, BracketsOpt)
                                 .run(inside)
                                 .map_err(commit)?;
+                        if let (Some(unbracketed), PushBack::Refused) =
+                            (&unbracketed, rest.scan.pushback)
+                        {
+                            return Err(refused(
+                                Message::IllegalStartOfType,
+                                Rule::Earlier(unbracketed.first.at.at),
+                                rest,
+                            ));
+                        }
                         Ok((
                             (
                                 TypeRest {
@@ -166,6 +176,15 @@ impl TypeRestGrammar {
                     arguments,
                 });
                 self.gather(selected, rest)
+            }
+            _ if let (Some(first), PushBack::Refused) =
+                (annotations.first(), after.scan.pushback) =>
+            {
+                Err(refused(
+                    Message::IllegalStartOfType,
+                    Rule::Earlier(first.at.at),
+                    after,
+                ))
             }
             _ => Ok((
                 (

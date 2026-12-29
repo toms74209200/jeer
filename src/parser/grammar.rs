@@ -34,10 +34,14 @@ impl<P: Grammar> Grammar for Pushing<P> {
     type Output = (P::Output, Option<usize>);
     type Failure = P::Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (P::Output, Option<usize>), P::Failure> {
+        let (kept, (pushback, pushed)) = match input.scan.attempt {
+            Attempt::Trial => (None, (input.scan.pushback, input.scan.pushed)),
+            Attempt::Only | Attempt::Speculated => (input.scan.pushed, (PushBack::Refused, None)),
+        };
         let (output, rest) = self.0.run(Input {
             scan: Scan {
                 pushback: PushBack::Permitted,
-                pushed: None,
+                pushed: kept,
                 ..input.scan
             },
             ..input
@@ -46,8 +50,8 @@ impl<P: Grammar> Grammar for Pushing<P> {
             (output, rest.scan.pushed),
             Input {
                 scan: Scan {
-                    pushback: input.scan.pushback,
-                    pushed: input.scan.pushed,
+                    pushback,
+                    pushed,
                     ..rest.scan
                 },
                 ..rest
@@ -82,6 +86,7 @@ impl Grammar for ThisIdent {
 #[derive(Clone, Copy)]
 pub(super) enum Attempt {
     Only,
+    Trial,
     Speculated,
 }
 

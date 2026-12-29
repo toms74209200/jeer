@@ -4,7 +4,8 @@ use super::declarations::{Compound, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
     IDENT_OR_UNDERSCORE, IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss,
-    Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq, Underscore,
+    Name, OneOf, Opt, Peek, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
+    Underscore,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar, SWITCH};
@@ -715,8 +716,7 @@ impl Grammar for PushedSelection {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Selection, Option<Unbracketed>)> {
         let ((ty, unbracketed), rest) = PUSHED_TYPE_OR_VOID.run(input)?;
         let next = rest.current().map(|lexeme| lexeme.token.kind);
-        if let (
-            Some(Unbracketed { first, .. }),
+        let pushback = match &ty {
             TypeOrVoid::Type(Type {
                 base:
                     Base {
@@ -724,11 +724,12 @@ impl Grammar for PushedSelection {
                         ..
                     },
                 dimensions,
-            }),
-        ) = (&unbracketed, &ty)
-            && dimensions.is_empty()
-            && next != Some(TokenKind::Punct(Punct::Ellipsis))
-        {
+            }) if dimensions.is_empty() && next != Some(TokenKind::Punct(Punct::Ellipsis)) => {
+                PushBack::Refused
+            }
+            _ => rest.scan.pushback,
+        };
+        if let (Some(Unbracketed { first, .. }), PushBack::Refused) = (&unbracketed, pushback) {
             return Cut(Fail(
                 Message::IllegalStartOfType,
                 Rule::Earlier(first.at.at),
@@ -1307,6 +1308,7 @@ impl From<Unrestricted<TypeOrVoid>> for Construct {
 #[cfg(test)]
 mod tests {
     use super::Dimensions;
+    use crate::parser::grammar::Pushing;
     use crate::parser::syntax::Element;
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
@@ -1715,8 +1717,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let (selection, unbracketed) =
-                parser.read(super::PushedSelection).expect("the type reads");
+            let ((selection, unbracketed), _) = parser
+                .read(Pushing(super::PushedSelection))
+                .expect("the type reads");
 
             let pushed = unbracketed
                 .into_iter()
@@ -1732,6 +1735,32 @@ mod tests {
                 super::Annotated::annotations(&super::ArgumentType::from(selection)).len();
             let read = (kind, selected, annotations, pushed);
             assert_eq!(read, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_pushed_selection_with_annotations_not_to_be_pushed_back_then_returns_javac_s_error() {
+        let cases = [
+            ("@A int @B ... x", 7),
+            ("a.b @A @B ... x", 4),
+            ("a.b[] @A ... x", 6),
+            ("a<b> @A ... x", 5),
+            ("int.b @A ... x", 6),
+        ];
+        for (source, offset) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser.read(super::PushedSelection).map(|_| "read");
+
+            assert_eq!(
+                result,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "illegal start of type".to_owned(),
+                })),
+                "{source}"
+            );
         }
     }
 

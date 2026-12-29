@@ -255,14 +255,17 @@ fn definition<'a>(
             rest
         }
         Start::Member => {
-            let (member, rest) = MemberGrammar(TypeContext::TopLevel)
-                .run(Input {
+            let member = |attempt: Attempt| {
+                MemberGrammar(TypeContext::TopLevel).run(Input {
                     scan: Scan {
-                        attempt: Attempt::Speculated,
+                        attempt,
                         ..input.scan
                     },
                     ..input
                 })
+            };
+            let (member, rest) = member(Attempt::Speculated)
+                .or_else(|refused| member(Attempt::Trial).and(Err(refused)))
                 .map_err(|failure| Failure {
                     committed: failure.committed,
                     reason: Reason::ReadPast(input.scan.error(failure)),
@@ -1337,6 +1340,120 @@ mod tests {
                         })
                     }),
                 "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_parameter_list_in_a_top_level_member_then_returns_javac_s_answer() {
+        let cases: [Case; 22] = [
+            (
+                "void f(int @X((int a) -> 1) ... c, int d) { }",
+                Err((32, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c[]) { }",
+                Err((
+                    33,
+                    "legacy array notation not allowed on variable-arity parameter",
+                )),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... _) { }",
+                Err((32, "underscore not allowed here")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... this) { }",
+                Err((
+                    32,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { x + 1; }",
+                Err((39, "not a statement")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { int 1; }",
+                Err((37, "not a statement")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c, b) { }",
+                Err((32, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { int x = 99999999999; }",
+                Err((45, "integer number too large")),
+            ),
+            (
+                "void f(int @X({new int[] @Y {1}, (int a) -> 1}) ... c, int e) { }",
+                Err((52, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "void f(int @X({(int a) -> 1, new int[] @Y {1}}) ... c, int e) { }",
+                Err((52, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "void f() { g((int @X((int a) -> 1) ... c) -> 1); x + 1; }",
+                Err((51, "not a statement")),
+            ),
+            (
+                "void f() { g((int @X((int a) -> 1) ... c) -> 1); }",
+                Err((18, "illegal start of type")),
+            ),
+            (
+                "int x = g((int @X((int a) -> 1) ... c) -> 1);",
+                Err((15, "illegal start of type")),
+            ),
+            (
+                "int x = g((int @X((int a) -> 1) ... c, int d) -> 1);",
+                Err((36, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "A(int @X((int a) -> 1) ... c, int d) { }",
+                Err((27, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "void f() { class B { var(int c) { } void f(int @X((int a) -> 1) ... c) { } } }",
+                Err((47, "illegal start of type")),
+            ),
+            (
+                "void f() { class var2 { var(int @X((int a) -> 1) ... c) { } } }",
+                Err((32, "illegal start of type")),
+            ),
+            (
+                "void f() { class B { void f(int @X((int a) -> 1) ... c, int d) { } } }",
+                Err((53, "varargs parameter must be the last parameter")),
+            ),
+            (
+                "void f(int @X({new int[] @Y {1}, (int a) -> 1}) [] c) { }",
+                Err((25, "illegal start of type")),
+            ),
+            (
+                "void f(int @X({new int[] @Y {1}, (int... a) -> 1}) [] c) { }",
+                Ok("accepted"),
+            ),
+            (
+                "void f(int @X(new int[] @Y {1}) [] c, int d) { }",
+                Err((24, "illegal start of type")),
+            ),
+            (
+                "void f(int @X({new int[] @Y {1}, (int a) -> 1}) [] c",
+                Err((25, "illegal start of type")),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source).map(|_| "accepted");
+
+            assert_eq!(
+                result,
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
             );
         }
     }
