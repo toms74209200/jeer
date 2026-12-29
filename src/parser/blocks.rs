@@ -2,10 +2,9 @@ use super::Parser;
 use super::control::{Simple, SimpleStatement};
 use super::declarations::{LocalDeclarators, Scope, VariableType, declarators, enhanced, resource};
 use super::grammar::{
-    AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Failure, Grammar, Here, IDENT_OR_UNDERSCORE,
-    IDENTIFIER, Input, Is, LEADING_NAME, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message,
-    Miss, Name, OneOf, Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule,
-    SEMICOLON, Seq, Word,
+    AT, Ahead, Alt, Any, COMMA, Cut, DOT, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, IDENTIFIER,
+    Input, LEADING_NAME, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf,
+    Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, OptFinalGrammar, Sealed, sealed_modifier};
@@ -600,37 +599,48 @@ impl Grammar for LocalStatement {
             {
                 class(input)
             }
-            (Sealing::Other, _) => match Classify.run(input)?.0 {
-                Decision::Type => {
-                    let (ty, rest) = TYPE.run(input)?;
-                    let tree = type_position(&ty);
-                    match Peek(LAX_IDENTIFIER).run(rest) {
-                        Ok(_) => variable(Modifiers::Absent, TypeOrVoid::Type(ty), rest),
-                        Err(_) => Err(Failure {
-                            reason: Reason::Failed(Proposition {
-                                message: Message::NotAStatement,
-                                rule: Rule::Earlier(tree),
-                                at: input.pos,
-                                severed: input.severed,
-                            }),
-                            committed: true,
-                        }),
+            (Sealing::Other, first) => {
+                let decision = match first {
+                    TokenKind::Keyword(Keyword::This)
+                        if parser.kind(1) == TokenKind::Punct(Punct::Colon) =>
+                    {
+                        Decision::Label
                     }
+                    _ => Classify.run(input)?.0,
+                };
+                match decision {
+                    Decision::Type => {
+                        let (ty, rest) = TYPE.run(input)?;
+                        let tree = type_position(&ty);
+                        match Peek(LAX_IDENTIFIER).run(rest) {
+                            Ok(_) => variable(Modifiers::Absent, TypeOrVoid::Type(ty), rest),
+                            Err(_) => Err(Failure {
+                                reason: Reason::Failed(Proposition {
+                                    message: Message::NotAStatement,
+                                    rule: Rule::Earlier(tree),
+                                    at: input.pos,
+                                    severed: input.severed,
+                                }),
+                                committed: true,
+                            }),
+                        }
+                    }
+                    Decision::Label => {
+                        let (label, rest) = Any.run(input)?;
+                        let (colon, rest) = Any.run(rest)?;
+                        let (statement, rest) = Embedded.run(rest)?;
+                        Ok((
+                            Statement::Executable(Executable::Labeled(Box::new(Labeled {
+                                label,
+                                colon,
+                                statement,
+                            }))),
+                            rest,
+                        ))
+                    }
+                    Decision::Select | Decision::Expression => ExpressionStatement.run(input),
                 }
-                Decision::Label => {
-                    let ((label, (colon, statement)), rest) =
-                        Seq(Name, Seq(Is(Accept::Colon), Embedded)).run(input)?;
-                    Ok((
-                        Statement::Executable(Executable::Labeled(Box::new(Labeled {
-                            label,
-                            colon,
-                            statement,
-                        }))),
-                        rest,
-                    ))
-                }
-                Decision::Select | Decision::Expression => ExpressionStatement.run(input),
-            },
+            }
         }
     }
 }
@@ -993,8 +1003,9 @@ impl Grammar for BlockGrammar {
 mod tests {
     use crate::parser::blocks::BlockGrammar;
     use crate::parser::projection::{Construct, project};
+    use crate::parser::syntax::Node;
     use crate::parser::{Diagnostic, ParseError};
-    use crate::parser::{Parser, Scanned};
+    use crate::parser::{Parser, Scanned, parse};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
@@ -1486,6 +1497,415 @@ mod tests {
             let result = parser
                 .read(BlockGrammar)
                 .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_block_with_this_before_a_colon_then_returns_a_labeled_statement_where_javac_reads_one()
+    {
+        let cases: [Case; 79] = [
+            (
+                "{ this: a(); }",
+                Ok("(Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))"),
+            ),
+            (
+                "{ this : a(); }",
+                Ok("(Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))"),
+            ),
+            (
+                "{ this: while (true) { break; } }",
+                Ok(
+                    "(Block (LabeledStmt (WhileStmt (Parenthesized (Literal)) (Block (BreakStmt)))))",
+                ),
+            ),
+            ("{ this: { } }", Ok("(Block (LabeledStmt (Block)))")),
+            (
+                "{ a: this: b(); }",
+                Ok(
+                    "(Block (LabeledStmt (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))",
+                ),
+            ),
+            (
+                "{ if (b) this: a(); }",
+                Ok(
+                    "(Block (IfStmt (Parenthesized (Name)) (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))",
+                ),
+            ),
+            (
+                "{ switch (a) { case 1: this: b(); } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (Literal)) (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))))",
+                ),
+            ),
+            (
+                "{ this: int a = 1; }",
+                Err((12, "variable declaration not allowed here")),
+            ),
+            (
+                "{ this: while (true) { break this; } }",
+                Err((28, "';' expected")),
+            ),
+            (
+                "{ this: while (true) { continue this; } }",
+                Err((31, "';' expected")),
+            ),
+            ("{ super: a(); }", Err((7, "'.' expected"))),
+            ("{ (this): a(); }", Err((2, "not a statement"))),
+            ("{ this.b: a(); }", Err((6, "not a statement"))),
+            (
+                "{ this /* c */ : a(); }",
+                Ok("(Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))"),
+            ),
+            (
+                "{ this // c\n : a(); }",
+                Ok("(Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))"),
+            ),
+            (
+                "{ /* c */ this: /* d */ a(); }",
+                Ok("(Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))"),
+            ),
+            ("{ this::m; }", Err((2, "not a statement"))),
+            ("{ this ? a : b; }", Err((7, "not a statement"))),
+            (
+                "{ switch (a) { case 1 -> this: b(); } }",
+                Err((
+                    25,
+                    "unexpected statement in case, expected is an expression, a block or a throw statement",
+                )),
+            ),
+            (
+                "{ switch (a) { default -> this: b(); } }",
+                Err((
+                    26,
+                    "unexpected statement in case, expected is an expression, a block or a throw statement",
+                )),
+            ),
+            (
+                "{ switch (a) { default: this: b(); } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel) (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))))",
+                ),
+            ),
+            (
+                "{ int x = switch (a) { default -> this: b(); }; }",
+                Err((38, "';' expected")),
+            ),
+            (
+                "{ Runnable r = () -> { this: a(); }; }",
+                Ok(
+                    "(Block (LocalVariableDecl (Modifiers) (ClassType) (VariableDeclarator (Lambda (LambdaParameters) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))))",
+                ),
+            ),
+            (
+                "{ this: class B { } }",
+                Err((8, "class, interface or enum declaration not allowed here")),
+            ),
+            (
+                "{ this: record B() { } }",
+                Err((8, "class, interface or enum declaration not allowed here")),
+            ),
+            (
+                "{ this: this: a(); }",
+                Ok(
+                    "(Block (LabeledStmt (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))",
+                ),
+            ),
+            (
+                "{ this: a: this: b(); }",
+                Ok(
+                    "(Block (LabeledStmt (LabeledStmt (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))",
+                ),
+            ),
+            ("{ this: ; }", Ok("(Block (LabeledStmt (EmptyStmt)))")),
+            ("{ this: this; }", Err((8, "not a statement"))),
+            ("{ this: a; }", Err((8, "not a statement"))),
+            (
+                "{ yield: a(); }",
+                Ok("(Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))"),
+            ),
+            ("{ _: a(); }", Err((2, "underscore not allowed here"))),
+            (
+                "{ record: a(); }",
+                Ok("(Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))"),
+            ),
+            ("{ assert: a(); }", Err((8, "illegal start of expression"))),
+            ("{ enum: a(); }", Err((6, "<identifier> expected"))),
+            (
+                "{ switch (a) { case this: a(); } }",
+                Ok(
+                    "(Block (SwitchStmt (Parenthesized (Name)) (SwitchBlock (SwitchGroup (SwitchLabel (This)) (ExpressionStmt (MethodCall (Name) (Arguments)))))))",
+                ),
+            ),
+            ("{ x ? this : a; }", Err((4, "not a statement"))),
+            (
+                "{ y = x ? this : a; }",
+                Ok(
+                    "(Block (ExpressionStmt (Assignment (Name) (Conditional (Name) (This) (Name)))))",
+                ),
+            ),
+            ("{ for (this: a) { } }", Err((7, "not a statement"))),
+            ("{ for (this : a; ; ) { } }", Err((7, "not a statement"))),
+            ("{ for (A this : a) { } }", Err((7, "not a statement"))),
+            (
+                "{ for (;;) this: a(); }",
+                Ok(
+                    "(Block (ForStmt (ForInit) (ForUpdate) (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))",
+                ),
+            ),
+            (
+                "{ do this: a(); while (b); }",
+                Ok(
+                    "(Block (DoStmt (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))) (Parenthesized (Name))))",
+                ),
+            ),
+            (
+                "{ if (a) this: b(); else this: c(); }",
+                Ok(
+                    "(Block (IfStmt (Parenthesized (Name)) (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))) (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))",
+                ),
+            ),
+            (
+                "{ while (a) this: b(); }",
+                Ok(
+                    "(Block (WhileStmt (Parenthesized (Name)) (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))",
+                ),
+            ),
+            ("{ this(): a(); }", Err((8, "';' expected"))),
+            ("{ this[0]: a(); }", Err((6, "not a statement"))),
+            ("{ A.this: a(); }", Err((3, "not a statement"))),
+            (
+                "{ this: this.a = 1; }",
+                Ok(
+                    "(Block (LabeledStmt (ExpressionStmt (Assignment (FieldAccess (This)) (Literal)))))",
+                ),
+            ),
+            ("{ this: }", Err((8, "illegal start of statement"))),
+            ("{ this }", Err((2, "not a statement"))),
+            ("{ this: a() }", Err((11, "';' expected"))),
+            ("{ this: if (a) }", Err((15, "illegal start of statement"))),
+            ("{ this a; }", Err((2, "not a statement"))),
+            ("{ this -> a; }", Err((2, "not a statement"))),
+            ("{ this: : a(); }", Err((8, "illegal start of expression"))),
+            ("{ this:: a(); }", Err((2, "not a statement"))),
+            ("{ @A this: a(); }", Err((5, "illegal start of type"))),
+            ("{ final this: a(); }", Err((8, "illegal start of type"))),
+            ("{ try (this : a) { } }", Err((11, "')' expected"))),
+            (
+                "{ assert this : a; }",
+                Ok("(Block (AssertStmt (This) (Name)))"),
+            ),
+            ("{ break this; }", Err((7, "';' expected"))),
+            ("{ continue this; }", Err((10, "';' expected"))),
+            (
+                "{ this: break _; }",
+                Err((14, "underscore not allowed here")),
+            ),
+            (
+                "{ this: case 1: a(); }",
+                Err((8, "illegal start of statement")),
+            ),
+            (
+                "{ new this: a(); }",
+                Err((
+                    6,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "{ this: yield 1; }",
+                Ok("(Block (LabeledStmt (YieldStmt (Literal))))"),
+            ),
+            (
+                "{ this: return; }",
+                Ok("(Block (LabeledStmt (ReturnStmt)))"),
+            ),
+            (
+                "{ this: @A int b; }",
+                Err((15, "variable declaration not allowed here")),
+            ),
+            (
+                "{ this: final int b = 1; }",
+                Err((18, "variable declaration not allowed here")),
+            ),
+            (
+                "{ this: sealed class B { } }",
+                Err((8, "sealed or non-sealed local classes are not allowed")),
+            ),
+            (
+                "{ this: switch (a) { } }",
+                Ok("(Block (LabeledStmt (SwitchStmt (Parenthesized (Name)) (SwitchBlock))))"),
+            ),
+            (
+                "{ this: try { } finally { this: a(); } }",
+                Ok(
+                    "(Block (LabeledStmt (TryStmt (Block) (FinallyClause (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))))",
+                ),
+            ),
+            (
+                "{ this: synchronized (this) { } }",
+                Ok("(Block (LabeledStmt (SynchronizedStmt (Parenthesized (This)) (Block))))"),
+            ),
+            (
+                "{ this: var a = 1; }",
+                Err((12, "variable declaration not allowed here")),
+            ),
+            (
+                "{ this: throw a; }",
+                Ok("(Block (LabeledStmt (ThrowStmt (Name))))"),
+            ),
+            (
+                "{ this: a b; }",
+                Err((10, "variable declaration not allowed here")),
+            ),
+            ("{ this++: a(); }", Err((8, "';' expected"))),
+            (
+                "{ this:\n\n  // c\n  a(); }",
+                Ok("(Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))"),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser
+                .read(BlockGrammar)
+                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_label_named_this_in_each_body_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 22] = [
+            (
+                "class A { A() { this: this(); } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters) (Block (LabeledStmt (ExpressionStmt (MethodCall (This) (Arguments)))))))))",
+                ),
+            ),
+            (
+                "class A { A() { this: a(); this(); } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (ConstructorDecl (Modifiers) (FormalParameters) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))) (ExpressionStmt (MethodCall (This) (Arguments))))))))",
+                ),
+            ),
+            (
+                "class A { { this: a(); } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))))",
+                ),
+            ),
+            (
+                "class A { static { this: a(); } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))))",
+                ),
+            ),
+            (
+                "class A { void f(@X(() -> { this: a(); }) int c) { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers (Annotation (QualifiedName) (AnnotationArguments (Lambda (LambdaParameters) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))))) (PrimitiveType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f(@X(() -> { this: while (true) { break this; } }) int c) { } }",
+                Err((54, "';' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { this: while (true) { continue this; } }) int c) { } }",
+                Err((57, "';' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { this::m; }) int c) { } }",
+                Err((28, "not a statement")),
+            ),
+            (
+                "class A { void f(@X(() -> { for (this: a) { } }) int c) { } }",
+                Err((33, "not a statement")),
+            ),
+            (
+                "class A { void f(@X(() -> { a: this: b(); }) int c) { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers (Annotation (QualifiedName) (AnnotationArguments (Lambda (LambdaParameters) (Block (LabeledStmt (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))))) (PrimitiveType))) (Block)))))",
+                ),
+            ),
+            (
+                "class A { void f(@X(() -> { this a; }) int c) { } }",
+                Err((28, "not a statement")),
+            ),
+            (
+                "class A { void f(int b, @X(() -> { this: a(); }) int c) { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters (FormalParameter (Modifiers) (PrimitiveType)) (FormalParameter (Modifiers (Annotation (QualifiedName) (AnnotationArguments (Lambda (LambdaParameters) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments))))))))) (PrimitiveType))) (Block)))))",
+                ),
+            ),
+            (
+                "void main() { this: a(); }",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))",
+                ),
+            ),
+            (
+                "record A() { A { this: a(); } }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (CompactConstructorDecl (Modifiers) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))))",
+                ),
+            ),
+            (
+                "enum A { B { void f() { this: a(); } } }",
+                Ok(
+                    "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (EnumConstant (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))))))",
+                ),
+            ),
+            (
+                "interface A { default void f() { this: a(); } }",
+                Ok(
+                    "(CompilationUnit (InterfaceDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LabeledStmt (ExpressionStmt (MethodCall (Name) (Arguments)))))))))",
+                ),
+            ),
+            ("class A { this: a(); }", Err((10, "illegal start of type"))),
+            ("class A { int x = this: a(); }", Err((22, "';' expected"))),
+            (
+                "class A { void f() { this:",
+                Err((26, "reached end of file while parsing")),
+            ),
+            ("class A { void f() { this", Err((21, "not a statement"))),
+            (
+                "class A { void f() { this: a(",
+                Err((29, "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f() { this: {",
+                Err((28, "reached end of file while parsing")),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = parse(source).map(|unit| Node::from(&unit).to_string());
 
             assert_eq!(
                 result,
