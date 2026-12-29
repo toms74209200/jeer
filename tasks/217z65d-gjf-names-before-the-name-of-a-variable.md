@@ -2,7 +2,7 @@
 
 Bounded context: `gjf`. Prerequisite: 217z65c.
 
-RemoveUnusedImports visits the name expression of a variable, so it keeps an import of the first name of a qualified one. `src/gjf/walk.rs` does this for `Parameter::Receiver` alone. After 217z65c `Catch`, `Component` and the explicit lambda parameter hold the names before their name, and the walk has to read the first of them. The parser accepts no such name until 217z65e, so small tests build the tree, as the test of a receiver behind the first parameter in `src/gjf.rs` does. The visitor needs no change: it writes the last name alone, as google-java-format does.
+RemoveUnusedImports visits the name expression of a variable, so it keeps an import of the first name of a qualified one. `src/gjf/walk.rs` does this for `Parameter::Receiver` alone. After 217z65c `Catch`, `Component` and the explicit lambda parameter hold the names before their name, and the walk has to read the first of them. The parser accepts no such name until 217z65e, so a small test parses a source with a plain name and puts the names before it into the tree. Commit 3796b8857 holds such a test in `src/gjf.rs`. The visitor needs no change: it writes the last name alone, as google-java-format does.
 
 | source | oracle, unused-imports | jeer |
 | --- | --- | --- |
