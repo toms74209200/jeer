@@ -7,7 +7,7 @@ use super::grammar::{
 use super::lambdas::Lambda;
 use super::modifiers::{Annotation, AnnotationGrammar};
 use super::names::{BasicTerm, LoopAnnotations, Named, Read, Typed};
-use super::operators::{Mode, Operand, Unary};
+use super::operators::{Mode, Operand, Term, Unary};
 use super::parens::Parenthesized;
 use super::projection::Tree;
 use super::selectors::{
@@ -255,22 +255,21 @@ fn tag(operand: Operand) -> Tag {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Monkeys(pub(super) Mode);
+pub(super) struct Monkeys;
 
 impl Grammar for Monkeys {
     type Output = Operand;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
         let ((), input) = Peek(AT).run(input)?;
-        let (((first, more), operand), rest) =
-            Seq(Seq(AnnotationGrammar, ANNOTATIONS), Unary(self.0))
-                .run(input)
-                .map_err(|failure| {
-                    Miss::Failed(Failure {
-                        committed: true,
-                        ..failure
-                    })
-                })?;
+        let (((first, more), operand), rest) = Seq(Seq(AnnotationGrammar, ANNOTATIONS), Unary)
+            .run(input)
+            .map_err(|failure| {
+                Miss::Failed(Failure {
+                    committed: true,
+                    ..failure
+                })
+            })?;
         let (message, rule) = match tag(operand) {
             Tag::Reference(split) => {
                 let (qualifier, reference) = *split;
@@ -304,15 +303,14 @@ impl Grammar for AnnotatedAfterArguments {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
         let ((), input) = Peek(AT).run(input)?;
-        let ((_, operand), rest) =
-            Seq(ANNOTATIONS, Unary(Mode::Lambdas))
-                .run(input)
-                .map_err(|failure| {
-                    Miss::Failed(Failure {
-                        committed: true,
-                        ..failure
-                    })
-                })?;
+        let ((_, operand), rest) = Term(Mode::Lambdas, Seq(ANNOTATIONS, Unary))
+            .run(input)
+            .map_err(|failure| {
+                Miss::Failed(Failure {
+                    committed: true,
+                    ..failure
+                })
+            })?;
         let (message, rule) = match tag(operand) {
             Tag::ClassSelect => (
                 Message::NoAnnotationsOnDotClass(Route::Logged),
@@ -340,7 +338,7 @@ pub(crate) struct AnnotatedName {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct AnnotatedHead(pub(super) Mode);
+pub(super) struct AnnotatedHead;
 
 impl Grammar for AnnotatedHead {
     type Output = AnnotatedName;
@@ -374,7 +372,7 @@ impl Grammar for AnnotatedHead {
                 ..failure
             })
         };
-        let (qualident, after) = Qualify(self.0)
+        let (qualident, after) = Qualify
             .run(Input {
                 scan: read.scan,
                 pos,
@@ -383,10 +381,10 @@ impl Grammar for AnnotatedHead {
             })
             .map_err(commit)?;
         let after = match &qualident.end {
-            None => Opt(LoopAnnotations(self.0)).run(after).map_err(commit)?.1,
+            None => Opt(LoopAnnotations).run(after).map_err(commit)?.1,
             Some(_) => after,
         };
-        let (rest_selectors, rest) = RestSelectors(self.0).run(after).map_err(commit)?;
+        let (rest_selectors, rest) = RestSelectors.run(after).map_err(commit)?;
         Ok((
             AnnotatedName {
                 name,
@@ -403,7 +401,7 @@ impl Grammar for AnnotatedHead {
 mod tests {
     use super::{AnnotatedReference, Qualifier, Selected, Unreferenced};
     use crate::parser::grammar::Lexeme;
-    use crate::parser::operators::{Assignment, Expression, Operand, STATEMENT_OPERAND, UNARY};
+    use crate::parser::operators::{Expression, Operand, STATEMENT, Unary};
     use crate::parser::projection::Tree;
     use crate::parser::selectors::Segment;
     use crate::parser::{Diagnostic, ParseError};
@@ -631,7 +629,7 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .read(Assignment(STATEMENT_OPERAND, UNARY))
+                .read(STATEMENT)
                 .map(|read| parser.weave(Tree::from(read)).to_string());
 
             assert_eq!(
@@ -678,7 +676,7 @@ mod tests {
                     .join(".")
             };
 
-            let described = match parser.read(UNARY) {
+            let described = match parser.read(Unary) {
                 Ok(Operand::Annotated(split)) => {
                     let AnnotatedReference {
                         annotations: (_, more),

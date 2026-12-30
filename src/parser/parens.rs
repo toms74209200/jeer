@@ -39,25 +39,18 @@ pub(crate) struct Parenthesized {
     pub(crate) close: Lexeme,
 }
 
-fn analyze(
-    parser: &Parser,
-    at: usize,
-    depth: isize,
-    typed: bool,
-    default: Parens,
-    mode: Mode,
-) -> Parens {
+fn analyze(parser: &Parser, at: usize, depth: isize, typed: bool, default: Parens) -> Parens {
     match parser.kind(at) {
-        TokenKind::Punct(Punct::Comma) => analyze(parser, at + 1, depth, true, default, mode),
+        TokenKind::Punct(Punct::Comma) => analyze(parser, at + 1, depth, true, default),
         TokenKind::Keyword(Keyword::Extends | Keyword::Super)
         | TokenKind::Punct(Punct::Dot | Punct::Amp) => {
-            analyze(parser, at + 1, depth, typed, default, mode)
+            analyze(parser, at + 1, depth, typed, default)
         }
         TokenKind::Punct(Punct::Question) => match parser.kind(at + 1) {
             TokenKind::Keyword(Keyword::Extends | Keyword::Super) => {
-                analyze(parser, at + 1, depth, true, default, mode)
+                analyze(parser, at + 1, depth, true, default)
             }
-            _ => analyze(parser, at + 1, depth, typed, default, mode),
+            _ => analyze(parser, at + 1, depth, typed, default),
         },
         TokenKind::Keyword(
             Keyword::Byte
@@ -75,12 +68,12 @@ fn analyze(
             | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum) => {
                 Parens::ExplicitLambda(Explicitly(()))
             }
-            _ => analyze(parser, at + 1, depth, typed, default, mode),
+            _ => analyze(parser, at + 1, depth, typed, default),
         },
         TokenKind::Punct(Punct::LParen) => match at {
             0 => match parser.kind(at + 1) {
                 TokenKind::Punct(Punct::RParen) => Parens::ExplicitLambda(Explicitly(())),
-                _ => analyze(parser, at + 1, depth, typed, default, mode),
+                _ => analyze(parser, at + 1, depth, typed, default),
             },
             _ => Parens::Parenthesized,
         },
@@ -126,22 +119,23 @@ fn analyze(
                     | TokenKind::Keyword(Keyword::Underscore | Keyword::Assert | Keyword::Enum),
                     _,
                 ) => Parens::ExplicitLambda(Explicitly(())),
-                (TokenKind::Punct(Punct::RParen), _) => match (parser.kind(at + 2), mode) {
-                    (TokenKind::Punct(Punct::Arrow), Mode::Lambdas) => {
-                        Parens::ImplicitLambda(Implicitly(()))
+                (TokenKind::Punct(Punct::RParen), _) => {
+                    match (parser.kind(at + 2), parser.scan.mode) {
+                        (TokenKind::Punct(Punct::Arrow), Mode::Lambdas) => {
+                            Parens::ImplicitLambda(Implicitly(()))
+                        }
+                        (TokenKind::Punct(Punct::Arrow), Mode::NoLambda) => Parens::Parenthesized,
+                        (_, _) => analyze(parser, at + 1, depth, false, default),
                     }
-                    (TokenKind::Punct(Punct::Arrow), Mode::NoLambda) => Parens::Parenthesized,
-                    (_, _) => analyze(parser, at + 1, depth, false, default, mode),
-                },
+                }
                 (TokenKind::Punct(Punct::Comma), 0) => analyze(
                     parser,
                     at + 1,
                     depth,
                     false,
                     Parens::ImplicitLambda(Implicitly(())),
-                    mode,
                 ),
-                (_, _) => analyze(parser, at + 1, depth, false, default, mode),
+                (_, _) => analyze(parser, at + 1, depth, false, default),
             }
         }
         TokenKind::Keyword(Keyword::Final) | TokenKind::Punct(Punct::Ellipsis) => {
@@ -153,7 +147,6 @@ fn analyze(
             depth,
             true,
             default,
-            mode,
         ),
         TokenKind::Punct(Punct::LBracket) => match parser.kind(at + 1) {
             TokenKind::Punct(Punct::RBracket) => match parser.kind(at + 2) {
@@ -162,11 +155,11 @@ fn analyze(
                     Parens::ExplicitLambda(Explicitly(()))
                 }
                 TokenKind::Punct(Punct::RParen | Punct::Amp) => Parens::Cast,
-                _ => analyze(parser, at + 2, depth, true, default, mode),
+                _ => analyze(parser, at + 2, depth, true, default),
             },
             _ => Parens::Parenthesized,
         },
-        TokenKind::Punct(Punct::Lt) => analyze(parser, at + 1, depth + 1, typed, default, mode),
+        TokenKind::Punct(Punct::Lt) => analyze(parser, at + 1, depth + 1, typed, default),
         TokenKind::Punct(closer @ (Punct::Gt | Punct::GtGt | Punct::GtGtGt)) => {
             let closed = depth
                 - match closer {
@@ -189,13 +182,13 @@ fn analyze(
                             {
                                 Parens::ExplicitLambda(Explicitly(()))
                             }
-                            _ => analyze(parser, at + 1, closed, true, default, mode),
+                            _ => analyze(parser, at + 1, closed, true, default),
                         }
                     }
-                    _ => analyze(parser, at + 1, closed, true, default, mode),
+                    _ => analyze(parser, at + 1, closed, true, default),
                 },
                 ..0 => Parens::Parenthesized,
-                _ => analyze(parser, at + 1, closed, typed, default, mode),
+                _ => analyze(parser, at + 1, closed, typed, default),
             }
         }
         _ => default,
@@ -209,7 +202,7 @@ pub(super) const RIGHT_PAREN: Is = Is(Accept::RightParen);
 const AMP: OneOf = OneOf(&[TokenKind::Punct(Punct::Amp)]);
 
 #[derive(Clone, Copy)]
-struct CastTerm(Mode);
+struct CastTerm;
 
 impl Grammar for CastTerm {
     type Output = Operand;
@@ -221,7 +214,7 @@ impl Grammar for CastTerm {
                 UNRESTRICTED_SELECTED_TYPE_OR_VOID,
                 Seq(
                     Many(Seq(AMP, UNRESTRICTED_SELECTED_TYPE_OR_VOID)),
-                    Seq(RIGHT_PAREN, Unary(self.0)),
+                    Seq(RIGHT_PAREN, Unary),
                 ),
             ),
         )
@@ -242,7 +235,7 @@ impl Grammar for CastTerm {
 type Read = (Lexeme, (Assigned, (Lexeme, Vec<Rest>)));
 
 #[derive(Clone, Copy)]
-struct ParenthesizedTerm(Mode);
+struct ParenthesizedTerm;
 
 impl Grammar for ParenthesizedTerm {
     type Output = Operand;
@@ -250,10 +243,7 @@ impl Grammar for ParenthesizedTerm {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
         let ((open, (expression, (close, selectors))), rest): (Read, _) = Seq(
             LEFT_PAREN,
-            Seq(
-                Assignment(Unary(self.0), Unary(self.0)),
-                Seq(RIGHT_PAREN, RestSelectors(self.0)),
-            ),
+            Seq(Assignment(Unary, Unary), Seq(RIGHT_PAREN, RestSelectors)),
         )
         .run(input)?;
         Ok((
@@ -271,7 +261,7 @@ impl Grammar for ParenthesizedTerm {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Parenthesis(pub(super) Mode);
+pub(super) struct Parenthesis;
 
 impl Grammar for Parenthesis {
     type Output = Operand;
@@ -283,14 +273,12 @@ impl Grammar for Parenthesis {
             })
             .run(input)
         };
-        let (parens, _) = Analyzed(self.0).run(input)?;
+        let (parens, _) = Analyzed.run(input)?;
         match parens {
-            Parens::Cast => CastTerm(self.0).run(input),
+            Parens::Cast => CastTerm.run(input),
             Parens::ExplicitLambda(explicitly) => lambda(explicitly.into(), input),
             Parens::ImplicitLambda(implicitly) => lambda(implicitly.into(), input),
-            Parens::Parenthesized => {
-                Map(Seq(ParenthesizedTerm(self.0), Many(POSTFIX)), FIX).run(input)
-            }
+            Parens::Parenthesized => Map(Seq(ParenthesizedTerm, Many(POSTFIX)), FIX).run(input),
         }
         .map_err(|failure| {
             Miss::Failed(Failure {
@@ -302,7 +290,7 @@ impl Grammar for Parenthesis {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Analyzed(pub(super) Mode);
+pub(super) struct Analyzed;
 
 impl Grammar for Analyzed {
     type Output = Parens;
@@ -315,23 +303,22 @@ impl Grammar for Analyzed {
             severed: input.severed,
         };
         match (parser.kind(0), input.scan.pending(input.pos, input.severed)) {
-            (TokenKind::Punct(Punct::LParen), None) => Ok((
-                analyze(&parser, 0, 0, false, Parens::Parenthesized, self.0),
-                input,
-            )),
+            (TokenKind::Punct(Punct::LParen), None) => {
+                Ok((analyze(&parser, 0, 0, false, Parens::Parenthesized), input))
+            }
             _ => Err(Miss::Declined),
         }
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Grouping(pub(super) Mode);
+pub(super) struct Grouping;
 
 impl Grammar for Grouping {
     type Output = Lexeme;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
-        match Analyzed(self.0).run(input)? {
+        match Analyzed.run(input)? {
             (Parens::Parenthesized, _) => Ok(LEFT_PAREN.run(input)?),
             (Parens::Cast | Parens::ExplicitLambda(_) | Parens::ImplicitLambda(_), _) => {
                 Err(Miss::Declined)
@@ -343,10 +330,10 @@ impl Grammar for Grouping {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::Scanned;
-    use crate::parser::operators::{Expression, NO_LAMBDA_UNARY};
+    use crate::parser::operators::{Expression, NO_LAMBDA};
     use crate::parser::projection::Tree;
     use crate::parser::{Diagnostic, ParseError};
+    use crate::parser::{Scan, Scanned};
 
     use crate::parser::syntax::Element;
 
@@ -441,7 +428,7 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let parser = Parser::from(&scanned);
 
-            let result = analyze(&parser, 0, 0, false, Parens::Parenthesized, Mode::Lambdas);
+            let result = analyze(&parser, 0, 0, false, Parens::Parenthesized);
 
             assert_eq!(result, expected, "{source}");
         }
@@ -459,9 +446,16 @@ mod tests {
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect(source);
-            let parser = Parser::from(&scanned);
+            let read = Parser::from(&scanned);
+            let parser = Parser {
+                scan: Scan {
+                    mode: Mode::NoLambda,
+                    ..read.scan
+                },
+                ..read
+            };
 
-            let result = analyze(&parser, 0, 0, false, Parens::Parenthesized, Mode::NoLambda);
+            let result = analyze(&parser, 0, 0, false, Parens::Parenthesized);
 
             assert_eq!(result, expected, "{source}");
         }
@@ -586,12 +580,10 @@ mod tests {
         let (scanned, _) = Scanned::new("(a)[(b) -> c] -> 1").expect("the source lexes");
         let mut parser = Parser::from(&scanned);
 
-        let result = parser
-            .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
-            .map(|read| {
-                let tree = Tree::from(read);
-                Element::Node(parser.weave(tree))
-            });
+        let result = parser.read(NO_LAMBDA).map(|read| {
+            let tree = Tree::from(read);
+            Element::Node(parser.weave(tree))
+        });
 
         assert_eq!(
             result.err(),
@@ -608,7 +600,7 @@ mod tests {
         let mut parser = Parser::from(&scanned);
 
         let result = parser
-            .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
+            .read(NO_LAMBDA)
             .map(|read| {
                 let tree = Tree::from(read);
                 Element::Node(parser.weave(tree))

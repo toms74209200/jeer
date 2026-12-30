@@ -6,7 +6,7 @@ use super::grammar::{
 };
 use super::literals::Constant;
 use super::modifiers::{PatternModifiers, PatternModifiersGrammar, annotation_end};
-use super::operators::{Assigned, Assignment, Conditioned, NO_LAMBDA_UNARY, Operand, Operation};
+use super::operators::{Assigned, Conditioned, NO_LAMBDA, Operand, Operation};
 use super::patterns::{Modified, Pattern, PatternPosition, patterned};
 use super::selectors::Head;
 use super::spelling::Spelling;
@@ -84,8 +84,7 @@ impl Grammar for CaseLabelGrammar {
                         if analyze(&parser, 0, 0, 0, Analyzed::Expression)
                             == Analyzed::Expression =>
                     {
-                        let (constant, rest) =
-                            Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY).run(after)?;
+                        let (constant, rest) = NO_LAMBDA.run(after)?;
                         match &constant {
                             Assigned {
                                 target:

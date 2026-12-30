@@ -6,7 +6,6 @@ use super::grammar::{
     LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition,
     RIGHT_BRACKET, Ran, Reason, Route, Rule, Seq,
 };
-use super::operators::Mode;
 use super::selectors::{
     COLON_COLON, ClassLiteral, End, OPEN_BRACKET, OpenIndex, Qualident, Qualified, Qualify, Rest,
     RestSelectors, Segment,
@@ -325,7 +324,7 @@ impl Grammar for GenericEnd {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct LoopAnnotations(pub(super) Mode);
+pub(super) struct LoopAnnotations;
 
 impl Grammar for LoopAnnotations {
     type Output = ();
@@ -339,7 +338,7 @@ impl Grammar for LoopAnnotations {
         };
         let ((), annotated) = Peek(AT).run(input)?;
         let (_, indexed) = ANNOTATIONS.run(annotated).map_err(commit)?;
-        let (_, stood) = Opt(OpenIndex(self.0)).run(indexed).map_err(commit)?;
+        let (_, stood) = Opt(OpenIndex).run(indexed).map_err(commit)?;
         Fail(
             Message::IllegalStartOfExpression,
             Rule::Earlier(input.pos),
@@ -351,14 +350,13 @@ impl Grammar for LoopAnnotations {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct NameTerm(pub(super) Mode);
+pub(super) struct NameTerm;
 
 impl Grammar for NameTerm {
     type Output = Named;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Named> {
-        let ((name, Qualident { segments, end }), rest) =
-            Seq(LEADING_NAME, Qualify(self.0)).run(input)?;
+        let ((name, Qualident { segments, end }), rest) = Seq(LEADING_NAME, Qualify).run(input)?;
         if segments.is_empty()
             && let Some(End::Call(_)) = &end
             && Spelling(name.token, input.scan.scanned) == "yield"
@@ -438,10 +436,10 @@ impl Grammar for NameTerm {
             Reading::Plain { .. } | Reading::Decided(Read::Qualified(Qualident { end: None, .. }))
         );
         let rest = match looping {
-            true => Opt(LoopAnnotations(self.0)).run(rest).map_err(commit)?.1,
+            true => Opt(LoopAnnotations).run(rest).map_err(commit)?.1,
             false => rest,
         };
-        let (rest_selectors, rest) = RestSelectors(self.0).run(rest).map_err(commit)?;
+        let (rest_selectors, rest) = RestSelectors.run(rest).map_err(commit)?;
         let read = match (reading, rest_selectors.first()) {
             (Reading::Plain { fields, .. }, Some(Rest::Reference(_))) => {
                 Read::Referenced { fields }
@@ -464,7 +462,7 @@ impl Grammar for NameTerm {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct BasicTermGrammar(pub(super) Mode);
+pub(super) struct BasicTermGrammar;
 
 impl Grammar for BasicTermGrammar {
     type Output = BasicTerm;
@@ -476,7 +474,7 @@ impl Grammar for BasicTermGrammar {
                 ..failure
             })
         };
-        let selectors = RestSelectors(self.0);
+        let selectors = RestSelectors;
         let (keyword, rest) = match VOID.run(input) {
             Ok(void) => void,
             Err(_) => PRIMITIVE.run(input)?,
@@ -536,7 +534,7 @@ impl Grammar for BasicTermGrammar {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
+    use crate::parser::operators::{Expression, NO_LAMBDA};
     use crate::parser::projection::Tree;
     use crate::parser::{Diagnostic, ParseError};
 
@@ -646,12 +644,10 @@ mod tests {
         let (scanned, _) = Scanned::new("a[(b) -> c] -> 1").expect("the source lexes");
         let mut parser = Parser::from(&scanned);
 
-        let result = parser
-            .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
-            .map(|read| {
-                let tree = Tree::from(read);
-                Element::Node(parser.weave(tree))
-            });
+        let result = parser.read(NO_LAMBDA).map(|read| {
+            let tree = Tree::from(read);
+            Element::Node(parser.weave(tree))
+        });
 
         assert_eq!(
             result.err(),

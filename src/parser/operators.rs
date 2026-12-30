@@ -1,3 +1,4 @@
+use super::Scan;
 use super::annotated::{AnnotatedHead, AnnotatedName, AnnotatedReference, Monkeys};
 use super::grammar::{
     Accept, Alt, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, OneOf,
@@ -187,6 +188,27 @@ pub(super) enum Mode {
     NoLambda,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Term<G>(pub(super) Mode, pub(super) G);
+
+impl<G: Grammar> Grammar for Term<G> {
+    type Output = G::Output;
+    type Failure = G::Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, G::Output, G::Failure> {
+        let mut ran = self.1.run(Input {
+            scan: Scan {
+                mode: self.0,
+                ..input.scan
+            },
+            ..input
+        });
+        if let Ok((_, rest)) = &mut ran {
+            rest.scan.mode = input.scan.mode;
+        }
+        ran
+    }
+}
+
 pub(super) type SwitchExpressionGrammar = Cut<Map<SwitchGrammar, fn(Switch) -> Operand>>;
 
 pub(super) const SWITCH_EXPRESSION: SwitchExpressionGrammar =
@@ -195,34 +217,32 @@ pub(super) const SWITCH_EXPRESSION: SwitchExpressionGrammar =
     }));
 
 #[derive(Clone, Copy)]
-struct Term3(Mode);
+struct Term3;
 
 impl Grammar for Term3 {
     type Output = Operand;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
         let selected = Alt(
-            Monkeys(self.0),
+            Monkeys,
             Alt(
-                Map(NameTerm(self.0), |named| Operand::Named(Box::new(named))),
+                Map(NameTerm, |named| Operand::Named(Box::new(named))),
                 Alt(
-                    Map(BasicTermGrammar(self.0), |basic| {
-                        Operand::Basic(Box::new(basic))
-                    }),
-                    Map(Seq(HeadGrammar, RestSelectors(self.0)), |(head, rest)| {
+                    Map(BasicTermGrammar, |basic| Operand::Basic(Box::new(basic))),
+                    Map(Seq(HeadGrammar, RestSelectors), |(head, rest)| {
                         Operand::Headed(Box::new(head), rest)
                     }),
                 ),
             ),
         );
         let rest = Alt(
-            Parenthesis(self.0),
+            Parenthesis,
             Alt(
                 Map(Seq(selected, Many(POSTFIX)), FIX),
-                Alt(InvocationGrammar(self.0), Primary),
+                Alt(InvocationGrammar, Primary),
             ),
         );
-        match self.0 {
+        match input.scan.mode {
             Mode::Lambdas => Alt(
                 Map(
                     Seq(SingleLambda, Many(POSTFIX)),
@@ -255,7 +275,7 @@ impl Grammar for Primary {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Unary(pub(super) Mode);
+pub(super) struct Unary;
 
 impl Grammar for Unary {
     type Output = Operand;
@@ -263,7 +283,7 @@ impl Grammar for Unary {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
         Alt(
             Map(
-                Seq(Negative, Seq(RestSelectors(self.0), Many(POSTFIX))),
+                Seq(Negative, Seq(RestSelectors, Many(POSTFIX))),
                 |(signed, (rest, postfixes))| {
                     let negative = match signed {
                         Signed::Negated(minus, literal) => Head::Negative(minus, literal),
@@ -276,27 +296,28 @@ impl Grammar for Unary {
                 Map(Seq(PREFIX, *self), |(operator, operand)| {
                     Operand::Prefix(operator, Box::new(operand))
                 }),
-                Term3(self.0),
+                Term3,
             ),
         )
         .run(input)
     }
 }
 
-pub(super) const UNARY: Unary = Unary(Mode::Lambdas);
-
-pub(super) const NO_LAMBDA_UNARY: Unary = Unary(Mode::NoLambda);
-
 pub(super) type StatementOperandGrammar =
     Alt<Map<Seq<AnnotatedHead, Many<OneOf>>, fn((AnnotatedName, Vec<Lexeme>)) -> Operand>, Unary>;
 
 pub(super) const STATEMENT_OPERAND: StatementOperandGrammar = Alt(
-    Map(
-        Seq(AnnotatedHead(Mode::Lambdas), Many(POSTFIX)),
-        |(head, postfixes)| FIX((Operand::AnnotatedName(Box::new(head)), postfixes)),
-    ),
-    UNARY,
+    Map(Seq(AnnotatedHead, Many(POSTFIX)), |(head, postfixes)| {
+        FIX((Operand::AnnotatedName(Box::new(head)), postfixes))
+    }),
+    Unary,
 );
+
+pub(super) const STATEMENT: Term<Assignment<StatementOperandGrammar, Unary>> =
+    Term(Mode::Lambdas, Assignment(STATEMENT_OPERAND, Unary));
+
+pub(super) const NO_LAMBDA: Term<Assignment<Unary, Unary>> =
+    Term(Mode::NoLambda, Assignment(Unary, Unary));
 
 #[derive(Clone, Copy)]
 pub(super) struct Step<M>(pub(super) M);
@@ -386,6 +407,7 @@ where
 {
     type Output = Conditioned;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Conditioned> {
         Map(
             Seq(
@@ -444,7 +466,7 @@ impl Grammar for Expression {
     type Output = Assigned;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Assigned> {
-        Assignment(UNARY, UNARY).run(input)
+        Term(Mode::Lambdas, Assignment(Unary, Unary)).run(input)
     }
 }
 

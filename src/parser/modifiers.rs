@@ -13,7 +13,7 @@ use super::lambdas::{LambdaHead, RecoveredExplicitParameters};
 use super::names::BasicTerm;
 use super::operators::{
     ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Mode, Operating, Operator,
-    POSTFIX, PREFIX, QUESTION, Stepped, UNARY, resolve,
+    POSTFIX, PREFIX, QUESTION, Stepped, Term, Unary, resolve,
 };
 use super::parens::{Analyzed, Parens, RIGHT_PAREN};
 use super::projection::{Piece, Tree};
@@ -343,7 +343,7 @@ impl Grammar for ElementValueGrammar {
                     rest,
                 ))
             }
-            _ => Map(Conditional(UNARY, UNARY), |value| {
+            _ => Map(Term(Mode::Lambdas, Conditional(Unary, Unary)), |value| {
                 ElementValue::Expression(Box::new(value))
             })
             .run(input),
@@ -684,20 +684,20 @@ impl Grammar for RecoveredTerm3 {
                                         Map(
                                             Seq(
                                                 Peek(LAX_IDENTIFIER),
-                                                Recovering(UNARY, Seq(Any, RecoveredSelectors)),
+                                                Recovering(Unary, Seq(Any, RecoveredSelectors)),
                                             ),
                                             |_| (),
                                         ),
                                         Alt(
                                             Map(
-                                                Seq(Peek(NEW), Recovering(UNARY, RecoveredCreator)),
+                                                Seq(Peek(NEW), Recovering(Unary, RecoveredCreator)),
                                                 |_| (),
                                             ),
                                             Alt(
                                                 Map(
                                                     Seq(
                                                         Peek(LITERAL),
-                                                        Recovering(UNARY, Seq(Any, RecoveredRest)),
+                                                        Recovering(Unary, Seq(Any, RecoveredRest)),
                                                     ),
                                                     |_| (),
                                                 ),
@@ -706,7 +706,7 @@ impl Grammar for RecoveredTerm3 {
                                                         Seq(
                                                             Peek(THIS),
                                                             Recovering(
-                                                                UNARY,
+                                                                Unary,
                                                                 Seq(
                                                                     Any,
                                                                     Seq(
@@ -723,7 +723,7 @@ impl Grammar for RecoveredTerm3 {
                                                             Seq(
                                                                 Peek(SUPER),
                                                                 Recovering(
-                                                                    UNARY,
+                                                                    Unary,
                                                                     Seq(
                                                                         Any,
                                                                         Seq(
@@ -750,7 +750,7 @@ impl Grammar for RecoveredTerm3 {
                                                                 |_| (),
                                                             ),
                                                             Map(
-                                                                Seq(Peek(SWITCH), Cut(UNARY)),
+                                                                Seq(Peek(SWITCH), Cut(Unary)),
                                                                 |_| (),
                                                             ),
                                                         ),
@@ -789,7 +789,7 @@ impl Grammar for RecoveredParens {
     type Output = ();
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (), Miss> {
-        let (parens, _) = Analyzed(Mode::Lambdas).run(input)?;
+        let (parens, _) = Analyzed.run(input)?;
         Ok(match parens {
             Parens::Parenthesized => Map(
                 Seq(
@@ -830,7 +830,7 @@ impl<H: Grammar<Failure = Failure> + Copy> Grammar for RecoveredLambda<H> {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ()> {
         Recovering(
-            UNARY,
+            Unary,
             Seq(
                 self.0,
                 Alt(
@@ -1004,7 +1004,7 @@ impl Grammar for RecoveredRest {
                     Map(
                         Seq(
                             Peek(Ahead(DOT, NEW)),
-                            Recovering(RestSelector(Mode::Lambdas), RecoveredInnerCreator),
+                            Recovering(RestSelector, RecoveredInnerCreator),
                         ),
                         |_| (),
                     ),
@@ -1080,7 +1080,7 @@ impl Grammar for RecoveredSelectors {
                             Seq(
                                 Peek(Ahead(DOT, NEW)),
                                 Seq(
-                                    Recovering(RestSelector(Mode::Lambdas), RecoveredInnerCreator),
+                                    Recovering(RestSelector, RecoveredInnerCreator),
                                     RecoveredRest,
                                 ),
                             ),

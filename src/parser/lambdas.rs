@@ -12,7 +12,7 @@ use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Modified, Modifiers, OptFinalGrammar};
 use super::operators::{Assigned, Expression};
 use super::parens::{Explicitly, Implicitly};
-use super::selectors::{REST, Rest};
+use super::selectors::{Rest, RestSelectors};
 use super::types::{
     ANNOTATIONS, AnnotationsGrammar, ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions,
     PushedSelection, Refusing, Restriction, Selection, TypeOrVoid, Unbracketed, shape,
@@ -647,7 +647,7 @@ impl Grammar for LambdaTerm {
             arrow,
             body,
         });
-        let (selectors, rest) = REST.run(rest).map_err(|failure| Failure {
+        let (selectors, rest) = RestSelectors.run(rest).map_err(|failure| Failure {
             committed: true,
             ..failure
         })?;
@@ -662,7 +662,7 @@ mod tests {
     use crate::parser::declarations::VarargsAnnotations;
     use crate::parser::grammar::{Grammar, Input};
     use crate::parser::literals::Overflow;
-    use crate::parser::operators::{Assignment, Expression, NO_LAMBDA_UNARY};
+    use crate::parser::operators::{Expression, NO_LAMBDA};
     use crate::parser::projection::Tree;
     use crate::parser::syntax::Element;
     use crate::parser::{Diagnostic, ParseError, Parser, Scanned};
@@ -1080,7 +1080,7 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let read: Shown = parser
-                .read(Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY))
+                .read(NO_LAMBDA)
                 .map(|read| {
                     let tree = Tree::from(read);
                     Element::Node(parser.weave(tree))

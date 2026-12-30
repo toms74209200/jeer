@@ -14,7 +14,7 @@ use super::operators::POSTFIX;
 use super::patterns::{Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
-use super::selectors::{REST, Rest};
+use super::selectors::{Rest, RestSelectors};
 use super::types::{
     ANNOTATIONS, Annotated, BaseKind, BracketsOpt, Dimension, Ending, Refusing, Restriction,
     TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed,
@@ -251,7 +251,7 @@ impl Grammar for TypeTestTarget {
                 };
                 match &modified {
                     PatternModifiers::Annotated(_, Finality::NotFinal) => {
-                        match LoggingOverflow(Seq(REST, Many(POSTFIX))).run(rest) {
+                        match LoggingOverflow(Seq(RestSelectors, Many(POSTFIX))).run(rest) {
                             Ok((((rest_selectors, postfixes), logged), rest)) => {
                                 let parsed = Referenced {
                                     rest: rest_selectors,
@@ -320,7 +320,8 @@ impl Grammar for TypeTestTarget {
                     PatternModifiers::None
                     | PatternModifiers::Final
                     | PatternModifiers::Annotated(_, Finality::Final) => {
-                        let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
+                        let ((selectors, postfixes), rest) =
+                            Seq(RestSelectors, Many(POSTFIX)).run(rest)?;
                         let (operated, rest) = Opt(OperatedGrammar).run(rest).map_err(commit)?;
                         Ok((
                             (
