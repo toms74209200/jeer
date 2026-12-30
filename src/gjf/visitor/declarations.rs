@@ -4,7 +4,7 @@ use super::super::escapes;
 use super::super::input::{CommentKind, Token as InputToken};
 use super::super::output::BlankLine;
 use super::annotations::{AnnotationKind, Valued, valued};
-use super::declared::{Declared, DeclaredHead, DeclaredType, Typing, Var};
+use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType, Typing, Var};
 use super::ends::annotation_end;
 use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
@@ -1610,7 +1610,9 @@ impl<'a> Visitor<'a> {
                 if !annotations.is_empty() {
                     self.builder.add(FILL_SPACE)?;
                 }
-                let dimensions: &[Dimension] = match (&field.ty, var) {
+                let tree =
+                    DeclaredTree::variable(DeclaredType::Selected(DeclaredHead::Type(&field.ty)));
+                let dimensions: &[Dimension] = match (&field.ty, var, tree) {
                     (
                         Type {
                             base:
@@ -1629,31 +1631,13 @@ impl<'a> Visitor<'a> {
                             ..
                         },
                         Var::Written,
+                        _,
                     ) => {
                         self.token(&lexeme.token, ZERO, None)?;
                         &[]
                     }
-                    (
-                        Type {
-                            base:
-                                Base {
-                                    kind:
-                                        BaseKind::Class(ClassType {
-                                            name:
-                                                TypeName {
-                                                    kind: NameKind::Var,
-                                                    ..
-                                                },
-                                            arguments: None,
-                                            members,
-                                        }),
-                                    ..
-                                },
-                            ..
-                        },
-                        Var::Unwritten,
-                    ) if members.is_empty() => &[],
-                    (field_ty, _) => {
+                    (_, Var::Unwritten, DeclaredTree::Dropped(_)) => &[],
+                    (field_ty, _, _) => {
                         self.field_type(field_ty)?;
                         &declarator.dimensions
                     }
@@ -2559,7 +2543,8 @@ impl<'a> Visitor<'a> {
         if !annotations.is_empty() {
             self.builder.add(FILL_SPACE)?;
         }
-        let dimensions: &[Dimension] = match (&variable.ty, var) {
+        let tree = DeclaredTree::variable((&variable.ty).into());
+        let dimensions: &[Dimension] = match (&variable.ty, var, tree) {
             (
                 TypeOrVoid::Type(Type {
                     base:
@@ -2578,31 +2563,13 @@ impl<'a> Visitor<'a> {
                     ..
                 }),
                 Var::Written,
+                _,
             ) => {
                 self.token(&lexeme.token, ZERO, None)?;
                 &[]
             }
-            (
-                TypeOrVoid::Type(Type {
-                    base:
-                        Base {
-                            kind:
-                                BaseKind::Class(ClassType {
-                                    name:
-                                        TypeName {
-                                            kind: NameKind::Var,
-                                            ..
-                                        },
-                                    arguments: None,
-                                    members,
-                                }),
-                            ..
-                        },
-                    ..
-                }),
-                Var::Unwritten,
-            ) if members.is_empty() => &[],
-            (ty, _) => {
+            (_, Var::Unwritten, DeclaredTree::Dropped(_)) => &[],
+            (ty, _, _) => {
                 write_type(self, ty)?;
                 &fragment.declarator.dimensions
             }

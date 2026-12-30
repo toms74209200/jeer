@@ -161,6 +161,31 @@ pub(super) enum DeclaredTree<'a> {
 }
 
 impl<'a> DeclaredTree<'a> {
+    pub(super) fn variable(ty: DeclaredType<'a>) -> Self {
+        match ty {
+            DeclaredType::Selected(
+                head @ DeclaredHead::Type(Type {
+                    base:
+                        Base {
+                            kind:
+                                BaseKind::Class(ClassType {
+                                    name:
+                                        TypeName {
+                                            kind: NameKind::Var,
+                                            ..
+                                        },
+                                    arguments: None,
+                                    members,
+                                }),
+                            ..
+                        },
+                    ..
+                }),
+            ) if members.is_empty() => DeclaredTree::Dropped(head),
+            ty => DeclaredTree::Kept(ty),
+        }
+    }
+
     pub(super) fn pattern(ty: &'a TypeOrVoid, rest: &'a TypeRest) -> Self {
         match DeclaredType::selected(ty, rest) {
             DeclaredType::Selected(
@@ -505,5 +530,52 @@ impl<'a> Visitor<'a> {
             self.token(&ellipsis.token, ZERO, None)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DeclaredTree;
+    use crate::parser::blocks::{BlockStatement, Statement};
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Body, Member};
+
+    #[test]
+    fn when_variable_with_each_type_then_returns_the_type_var_alone_dropped() {
+        let cases = [
+            ("var", "dropped"),
+            ("\\u0076ar", "dropped"),
+            ("var @A []", "dropped"),
+            ("var<B>", "kept"),
+            ("var.B", "kept"),
+            ("a.var", "kept"),
+            ("Var", "kept"),
+            ("int", "kept"),
+        ];
+        for (ty, expected) in cases {
+            let source = format!("void f() {{ {ty} x; }}");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+            let [Item::Member(member)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Member::Method(method) = member.as_ref() else {
+                panic!("{source}");
+            };
+            let Body::Block(block) = &method.body else {
+                panic!("{source}");
+            };
+            let [BlockStatement::Read(Statement::Variable { variable, .. })] =
+                block.statements.as_slice()
+            else {
+                panic!("{source}");
+            };
+
+            let tree = match DeclaredTree::variable((&variable.ty).into()) {
+                DeclaredTree::Kept(_) => "kept",
+                DeclaredTree::Dropped(_) => "dropped",
+            };
+
+            assert_eq!(tree, expected, "{source}");
+        }
     }
 }
