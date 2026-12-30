@@ -636,29 +636,11 @@ impl Grammar for LambdaTerm {
             arrow: head.1,
             body,
         });
-        let (selectors, rest) = RestSelectors.run(rest).map_err(|failure| Failure {
-            committed: true,
-            ..failure
-        })?;
-        let bracketed = match &lambda.parameters {
-            Parameters::Implicit(Enclosed {
-                listed: (first, others),
-                ..
-            }) => std::iter::once(first)
-                .chain(others.iter().map(|(_, parameter)| parameter))
-                .find_map(|parameter| parameter.dimensions.first()),
-            Parameters::Single(_) | Parameters::Explicit(_) => None,
-        };
-        match bracketed {
-            None => Ok(((lambda, selectors), rest)),
-            Some(Dimension { open, .. }) => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::Expected(Accept::RightParen),
-                    rule: Rule::PreviousEnd,
-                    at: open.at,
-                    severed: None,
-                }),
+        match RestSelectors.run(rest) {
+            Ok((selectors, rest)) => Ok(((lambda, selectors), rest)),
+            Err(failure) => Err(Failure {
                 committed: true,
+                ..failure
             }),
         }
     }
@@ -1162,28 +1144,14 @@ mod tests {
     #[test]
     fn when_lambda_term_with_a_failure_behind_its_parenthesis_then_returns_it_committed() {
         let cases = [
+            ("(int a", (Message::ExpectedCommaParenOrBracket, 3)),
+            ("(int a, int b ;", (Message::ExpectedCommaParenOrBracket, 6)),
             (
-                Start::Explicit,
-                "(int a",
-                (Message::ExpectedCommaParenOrBracket, 3),
-            ),
-            (
-                Start::Explicit,
-                "(int a, int b ;",
-                (Message::ExpectedCommaParenOrBracket, 6),
-            ),
-            (
-                Start::Implicit,
-                "(a [], b) -> 1",
-                (Message::Expected(Accept::RightParen), 2),
-            ),
-            (
-                Start::Implicit,
-                "(a, b @X [] @Y [], c [], d) -> 1",
-                (Message::Expected(Accept::RightParen), 6),
+                "(int a) -> { }. ;",
+                (Message::Expected(Accept::Identifier), 8),
             ),
         ];
-        for (start, source, (message, at)) in cases {
+        for (source, (message, at)) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let input = Input {
                 scan: Parser::from(&scanned).scan,
@@ -1192,7 +1160,7 @@ mod tests {
                 overflow: Overflow::Failing,
             };
 
-            let result = LambdaTerm(start).run(input).map(|_| ());
+            let result = LambdaTerm(Start::Explicit).run(input).map(|_| ());
 
             assert_eq!(
                 result,

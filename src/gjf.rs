@@ -14726,6 +14726,10 @@ mod tests {
                 ((1, 27), "')' expected"),
             ),
             (
+                "class A { Object o = (a [], b) -> 1; int; }",
+                ((1, 41), "<identifier> expected"),
+            ),
+            (
                 "class A { Object o = (a [], b) -> { int x = 1",
                 ((1, 46), "reached end of file while parsing"),
             ),
@@ -14750,75 +14754,154 @@ mod tests {
     }
 
     #[test]
-    fn when_pipeline_with_a_lambda_javac_reads_with_brackets_behind_an_implicit_parameter_then_returns_the_refusal_at_the_first()
+    fn when_pipeline_in_gjf_with_brackets_behind_an_implicit_lambda_parameter_then_returns_the_crash_at_the_outermost_lambda()
      {
         let cases = [
-            ("class A { Object o = (a [], b) -> 1; }", (1, 24)),
-            ("class A { Object o = (a @A [], b) -> 1; }", (1, 27)),
-            ("class A { Object o = (var[], b) -> 1; }", (1, 26)),
-            ("class A { Object o = (a [], b) -> 1; int; }", (1, 24)),
+            ("class A { Object o = (a [], b) -> 1; }", (1, 22)),
+            ("class A { Object o = (a @A [], b) -> 1; }", (1, 22)),
+            ("class A { Object o = (var[], b) -> 1; }", (1, 22)),
             (
                 "class A { void f(int @X((a, b [] @Y, d) -> 1) ... c) { } }",
-                (1, 30),
+                (1, 25),
             ),
-            ("class A { Object o = (a, b [], c) -> 1; }", (1, 27)),
+            ("class A { Object o = (a, b [], c) -> 1; }", (1, 22)),
             (
                 "class A { Object o = (a, b @X [] @Y [], c [], d) -> 1; }",
-                (1, 30),
+                (1, 22),
             ),
-            ("class A { Object o = (yield [], b) -> 1; }", (1, 28)),
-            ("class A { Object o = (record [], b) -> 1; }", (1, 29)),
-            ("class A { Object o = (a \\u005b], b) -> 1; }", (1, 24)),
-            ("class A { Object o = (a [/* c */], b) -> 1; }", (1, 24)),
-            ("class A { Object o = (a [],, b) -> 1; }", (1, 24)),
-            ("class A { Object o = (a [], b) -> { }; }", (1, 24)),
-            ("class A { Object o = (a [], b) -> { }.g(); }", (1, 24)),
+            ("class A { Object o = (yield [], b) -> 1; }", (1, 22)),
+            ("class A { Object o = (record [], b) -> 1; }", (1, 22)),
+            ("class A { Object o = (a \\u005b], b) -> 1; }", (1, 22)),
+            ("class A { Object o = (a [/* c */], b) -> 1; }", (1, 22)),
+            ("class A { Object o = (a [],, b) -> 1; }", (1, 22)),
+            ("class A { Object o = (a [], b) -> { }; }", (1, 22)),
+            ("class A { Object o = (a [], b) -> { }.g(); }", (1, 22)),
             (
                 "class A { Object o = (a [], b) -> (c [], d) -> 1; }",
-                (1, 37),
+                (1, 22),
             ),
-            ("class A { Object o = (Object) (a [], b) -> 1; }", (1, 33)),
-            ("class A { Object o = g(x, (a [], b) -> 1, y); }", (1, 29)),
-            ("class A { Object o = x ? (a [], b) -> 1 : 2; }", (1, 28)),
-            ("@X((a [], b) -> 1) class A { }", (1, 6)),
-            ("@X((a [], b) -> 1) int x;", (1, 6)),
+            ("class A { Object o = (Object) (a [], b) -> 1; }", (1, 31)),
+            ("class A { Object o = g(x, (a [], b) -> 1, y); }", (1, 27)),
+            ("class A { Object o = x ? (a [], b) -> 1 : 2; }", (1, 26)),
+            ("@X((a [], b) -> 1) class A { }", (1, 4)),
+            ("@X((a [], b) -> 1) int x;", (1, 4)),
             (
                 "class A { void f(Object o) { switch (o) { case R(@X((a [], b) -> 1) int x) -> { } } } }",
-                (1, 55),
+                (1, 53),
             ),
             (
                 "class A { void f(Object o) { switch (o) { case R r when g((a [], b) -> 1) -> { } } } }",
-                (1, 61),
+                (1, 59),
             ),
             (
                 "class A { void f(int x @X((a [], b) -> 1) []) { } }",
-                (1, 29),
-            ),
-            (
-                "class A { void f(int @X((a [] @Y, d) -> 1) ... c) { } }",
                 (1, 27),
             ),
             (
+                "class A { void f(int @X((a [] @Y, d) -> 1) ... c) { } }",
+                (1, 25),
+            ),
+            (
                 "import p.X; class A { Object o = (a @X [], b) -> 1; }",
-                (1, 39),
+                (1, 34),
+            ),
+            ("class A { Object o = (a [] [], b) -> 1; }", (1, 22)),
+            ("class A { Object o = (a\\u005b], b) -> 1; }", (1, 22)),
+            ("class A { Object o = g((a [], b) -> 1); }", (1, 24)),
+            (
+                "import p.X; import p.Y; class A { Object o = (a, b [] @Y [], c) -> { }; }",
+                (1, 46),
             ),
         ];
         for (input, (line, column)) in cases {
-            for profile in [
-                crate::pipeline::Profile::Gjf,
-                crate::pipeline::Profile::UnusedImports,
-            ] {
-                let formatted = profile.pipeline()(input);
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
 
-                assert_eq!(
-                    formatted,
-                    Err(Located {
-                        line_column: Some(LineColumn { line, column }),
-                        message: "')' expected".to_owned(),
-                    }),
-                    "{input:?}"
-                );
-            }
+            assert_eq!(
+                formatted,
+                Err(Located {
+                    line_column: Some(LineColumn { line, column }),
+                    message: "java.lang.NullPointerException: Cannot invoke \"com.sun.source.tree.Tree.getKind()\" because \"node\" is null (...)".to_owned(),
+                }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_pipeline_in_unused_imports_with_brackets_behind_an_implicit_lambda_parameter_then_returns_the_source_without_its_unused_imports()
+     {
+        let cases = [
+            ("", "", "class A { Object o = (a [], b) -> 1; }"),
+            ("", "", "class A { Object o = (a @A [], b) -> 1; }"),
+            ("", "", "class A { Object o = (var[], b) -> 1; }"),
+            (
+                "",
+                "",
+                "class A { void f(int @X((a, b [] @Y, d) -> 1) ... c) { } }",
+            ),
+            ("", "", "class A { Object o = (a, b [], c) -> 1; }"),
+            (
+                "",
+                "",
+                "class A { Object o = (a, b @X [] @Y [], c [], d) -> 1; }",
+            ),
+            ("", "", "class A { Object o = (yield [], b) -> 1; }"),
+            ("", "", "class A { Object o = (record [], b) -> 1; }"),
+            ("", "", "class A { Object o = (a \\u005b], b) -> 1; }"),
+            ("", "", "class A { Object o = (a [/* c */], b) -> 1; }"),
+            ("", "", "class A { Object o = (a [],, b) -> 1; }"),
+            ("", "", "class A { Object o = (a [], b) -> { }; }"),
+            ("", "", "class A { Object o = (a [], b) -> { }.g(); }"),
+            (
+                "",
+                "",
+                "class A { Object o = (a [], b) -> (c [], d) -> 1; }",
+            ),
+            ("", "", "class A { Object o = (Object) (a [], b) -> 1; }"),
+            ("", "", "class A { Object o = g(x, (a [], b) -> 1, y); }"),
+            ("", "", "class A { Object o = x ? (a [], b) -> 1 : 2; }"),
+            ("", "", "@X((a [], b) -> 1) class A { }"),
+            ("", "", "@X((a [], b) -> 1) int x;"),
+            (
+                "",
+                "",
+                "class A { void f(Object o) { switch (o) { case R(@X((a [], b) -> 1) int x) -> { } } } }",
+            ),
+            (
+                "",
+                "",
+                "class A { void f(Object o) { switch (o) { case R r when g((a [], b) -> 1) -> { } } } }",
+            ),
+            (
+                "",
+                "",
+                "class A { void f(int x @X((a [], b) -> 1) []) { } }",
+            ),
+            (
+                "",
+                "",
+                "class A { void f(int @X((a [] @Y, d) -> 1) ... c) { } }",
+            ),
+            (
+                "import p.X; ",
+                "import p.X; ",
+                "class A { Object o = (a @X [], b) -> 1; }",
+            ),
+            ("", "", "class A { Object o = (a [] [], b) -> 1; }"),
+            ("", "", "class A { Object o = (a\\u005b], b) -> 1; }"),
+            ("", "", "class A { Object o = g((a [], b) -> 1); }"),
+            (
+                "import p.X; import p.Y; ",
+                "import p.Y; ",
+                "class A { Object o = (a, b [] @Y [], c) -> { }; }",
+            ),
+        ];
+        for (imports, used, class) in cases {
+            let input = format!("{imports}{class}");
+
+            let formatted = crate::pipeline::Profile::UnusedImports.pipeline()(&input);
+
+            assert_eq!(formatted, Ok(format!("{used}{class}")), "{input:?}");
         }
     }
 
