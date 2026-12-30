@@ -12,10 +12,12 @@ mod selectors;
 mod statements;
 pub(super) mod types;
 
-use super::builder::{Builder, Op, Unformatted};
+use super::builder::{Builder, Op, Unformatted, rejected};
 use super::doc::{BreakMode, Indent};
 use super::escapes;
 use crate::lexer::token::{Token, TokenKind};
+
+const TEXT_BLOCK_DELIMITER: &str = "\"\"\"";
 
 const ZERO: Indent = Indent::Const(0);
 const PLUS_TWO: Indent = Indent::Const(2);
@@ -158,18 +160,7 @@ impl<'a> Visitor<'a> {
                 comments_indent,
                 trailing,
             }),
-            TokenKind::True
-            | TokenKind::False
-            | TokenKind::Null
-            | TokenKind::IntegerLiteral
-            | TokenKind::FloatingLiteral
-            | TokenKind::CharLiteral
-            | TokenKind::StringLiteral => self.builder.add(Op::Token {
-                text,
-                comments_indent,
-                trailing,
-            }),
-            TokenKind::TextBlock => {
+            TokenKind::TextBlock if text.starts_with(TEXT_BLOCK_DELIMITER) => {
                 let java = |c: char| {
                     (c.is_whitespace()
                         && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
@@ -196,8 +187,12 @@ impl<'a> Visitor<'a> {
                             .to_owned(),
                     })
                     .collect();
-                let inner = &stripped[..stripped.len() - 1];
-                let last = stripped[stripped.len() - 1].as_str();
+                let Some((last, inner)) = stripped.split_last() else {
+                    return Err(rejected(
+                        self.builder.input_position,
+                        "java.util.NoSuchElementException (...)".to_owned(),
+                    ));
+                };
                 let source_last = initial[initial.len() - 1].trim_end_matches(java);
                 if source_last.chars().count() == last.chars().count() {
                     self.builder.add(Op::Break {
@@ -207,15 +202,27 @@ impl<'a> Visitor<'a> {
                         tag: None,
                     })?;
                 }
-                let delimiter = "\"\"\"";
-                let without = last[..last.len() - delimiter.len()].trim_end_matches(java);
+                let without =
+                    last[..last.len() - TEXT_BLOCK_DELIMITER.len()].trim_end_matches(java);
                 let lines = std::iter::once(initial[0].trim_end_matches(java).to_owned())
                     .chain(inner.iter().cloned())
                     .chain((!without.is_empty()).then(|| format!("{without}\\")))
-                    .chain(std::iter::once(delimiter.to_owned()))
+                    .chain(std::iter::once(TEXT_BLOCK_DELIMITER.to_owned()))
                     .collect();
                 self.builder.add(Op::Lines { text, lines })
             }
+            TokenKind::True
+            | TokenKind::False
+            | TokenKind::Null
+            | TokenKind::IntegerLiteral
+            | TokenKind::FloatingLiteral
+            | TokenKind::CharLiteral
+            | TokenKind::StringLiteral
+            | TokenKind::TextBlock => self.builder.add(Op::Token {
+                text,
+                comments_indent,
+                trailing,
+            }),
             TokenKind::Whitespace
             | TokenKind::Newline
             | TokenKind::LineComment

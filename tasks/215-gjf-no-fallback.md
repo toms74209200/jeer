@@ -1,6 +1,6 @@
 # Never return the input unchanged from the gjf step
 
-Bounded context: `gjf` (`src/gjf.rs`, `src/gjf/`). Prerequisite: 215a.
+Bounded context: `gjf` (`src/gjf.rs`, `src/gjf/`). Prerequisite: none.
 
 `gjf::step` returns the input unchanged whenever formatting yields `Unformatted::Deferred` (`settle`, `src/gjf.rs`). One site is left: `token` (`src/gjf/visitor.rs`) for a trivia or end-of-file token kind. The package annotations are read as the module declaration's are, and a name in front of a method reference is written as any other name with fields, so neither defers any more.
 
