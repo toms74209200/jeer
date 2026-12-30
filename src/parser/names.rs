@@ -474,7 +474,6 @@ impl Grammar for BasicTermGrammar {
                 ..failure
             })
         };
-        let selectors = RestSelectors;
         let (keyword, rest) = match VOID.run(input) {
             Ok(void) => void,
             Err(_) => PRIMITIVE.run(input)?,
@@ -485,7 +484,7 @@ impl Grammar for BasicTermGrammar {
         ) {
             (TokenKind::Keyword(Keyword::Void), Some(TokenKind::Punct(Punct::Dot))) => {
                 let ((dot, class), rest) = Seq(DOT, CLASS).run(rest).map_err(commit)?;
-                let (rest_selectors, rest) = selectors.run(rest).map_err(commit)?;
+                let (rest_selectors, rest) = RestSelectors.run(rest).map_err(commit)?;
                 Ok((
                     BasicTerm::Void {
                         keyword,
@@ -517,7 +516,7 @@ impl Grammar for BasicTermGrammar {
                     false => SUFFIX.run(rest),
                 }
                 .map_err(commit)?;
-                let (rest_selectors, rest) = selectors.run(rest).map_err(commit)?;
+                let (rest_selectors, rest) = RestSelectors.run(rest).map_err(commit)?;
                 Ok((
                     BasicTerm::Primitive {
                         keyword,

@@ -210,9 +210,9 @@ impl<G: Grammar> Grammar for Term<G> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Under<G>(pub(super) Mode, pub(super) G);
+pub(super) struct SetMode<G>(pub(super) Mode, pub(super) G);
 
-impl<G: Grammar> Grammar for Under<G> {
+impl<G: Grammar> Grammar for SetMode<G> {
     type Output = G::Output;
     type Failure = G::Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, G::Output, G::Failure> {
