@@ -5118,7 +5118,7 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_an_annotated_reference_behind_the_start_of_its_tree_then_returns_the_oracle_rejection()
+    fn when_format_with_an_annotation_before_the_start_of_its_tree_then_returns_the_oracle_rejection()
      {
         let cases = [
             ("class A { Object o = @X D::m instanceof D; }", (1, 25)),
@@ -5252,8 +5252,7 @@ mod tests {
     }
 
     #[test]
-    fn when_gjf_pipeline_with_an_annotated_reference_at_the_start_of_its_tree_then_returns_the_oracle_output()
-     {
+    fn when_gjf_pipeline_with_an_annotation_inside_its_tree_then_returns_the_oracle_output() {
         let cases = [
             (
                 "class A { Object o = @X D<?>::m; }",
