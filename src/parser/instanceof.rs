@@ -16,9 +16,8 @@ use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
 use super::selectors::{Rest, RestSelectors};
 use super::types::{
-    ANNOTATIONS, Annotated, BaseKind, BracketsOpt, Dimension, Ending, Refusing, Restriction,
-    TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed,
-    Unrestricted,
+    ANNOTATIONS, BaseKind, BracketsOpt, Dimension, Ending, Refusing, Restriction, TYPE_ARGUMENTS,
+    TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed, Unrestricted,
 };
 use super::{Diagnostic, ParseError, Scan};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -461,41 +460,15 @@ impl Grammar for TypeTestTarget {
             Some(TokenKind::Punct(Punct::LParen)) => {
                 let (components, rest) = ComponentsGrammar.run(rest).map_err(commit)?;
                 let annotated = match &tested.ty {
-                    TestedType::Void(_) => Vec::new(),
+                    TestedType::Void(_) => None,
                     TestedType::Type {
                         ty,
                         arguments,
                         rest,
                         referenced: _,
-                    } => rest
-                        .bracketed
-                        .iter()
-                        .flat_map(|bracketed| {
-                            std::iter::once(&bracketed.first)
-                                .chain(&bracketed.dimensions)
-                                .flat_map(|dimension| &dimension.annotations)
-                        })
-                        .chain(
-                            rest.selected
-                                .iter()
-                                .rev()
-                                .flat_map(|selected| selected.type_annotations.iter()),
-                        )
-                        .chain(ty.annotations())
-                        .chain(
-                            arguments
-                                .iter()
-                                .flat_map(|arguments| arguments.annotations()),
-                        )
-                        .chain(rest.selected.iter().flat_map(|selected| {
-                            selected
-                                .arguments
-                                .iter()
-                                .flat_map(|arguments| arguments.annotations())
-                        }))
-                        .collect(),
+                    } => rest.annotated(ty.as_ref(), arguments.as_deref()),
                 };
-                match (modified, annotated.into_iter().next()) {
+                match (modified, annotated) {
                     (PatternModifiers::Annotated(offset, _), _) => Err(Failure {
                         reason: Reason::Reported(ParseError::Diagnostic(Diagnostic {
                             offset,
@@ -508,9 +481,9 @@ impl Grammar for TypeTestTarget {
                         Rule::Current,
                         modifiers_at,
                     )),
-                    (PatternModifiers::None, Some(annotation)) => Err(failed(
+                    (PatternModifiers::None, Some(annotated)) => Err(failed(
                         Message::RecordPatternAnnotations,
-                        Rule::Earlier(annotation.at.at),
+                        Rule::Earlier(annotated),
                         (at, split),
                     )),
                     (PatternModifiers::None, None) => {
