@@ -21,7 +21,8 @@ use crate::parser::instanceof::{
     Bracketed, Referenced, Selected as TypeSelected, Target, Tested, TestedType, TypeRest,
 };
 use crate::parser::lambdas::{
-    Body as LambdaBody, Explicit as ExplicitParameter, Lambda, Parameters as LambdaParameters,
+    Body as LambdaBody, Enclosed, Explicit as ExplicitParameter, Lambda,
+    Parameters as LambdaParameters,
 };
 use crate::parser::modifiers::{
     Annotation, AnnotationArguments, Argument as AnnotationArgument, Arguments as AnnotationList,
@@ -993,7 +994,15 @@ impl Walk for Taken<'_> {
 impl Walk for Lambda {
     fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         let found = match &self.parameters {
-            LambdaParameters::Single(_) | LambdaParameters::Implicit(_) => found,
+            LambdaParameters::Single(_) => found,
+            LambdaParameters::Implicit(Enclosed {
+                listed: (first, rest),
+                ..
+            }) => std::iter::once(first)
+                .chain(rest.iter().map(|(_, parameter)| parameter))
+                .fold(found, |found, parameter| {
+                    parameter.dimensions.walk(reader, found)
+                }),
             LambdaParameters::Explicit(declarations) => declarations
                 .listed
                 .iter()

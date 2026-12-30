@@ -262,6 +262,13 @@ impl<'a> Visitor<'a> {
     }
 
     pub(super) fn typed_declared(&mut self, declared: Declared<'a>) -> Result<(), Unformatted> {
+        if let (Typing::Inferred, [_, ..]) = (&declared.ty, declared.dimensions) {
+            return Err(rejected(
+                self.builder.input_position,
+                "java.lang.NullPointerException: Cannot invoke \"com.sun.source.tree.Tree.getKind()\" because \"node\" is null (...)"
+                    .to_owned(),
+            ));
+        }
         {
             let type_break = self.builder.tag();
             let annotation_break = self.builder.tag();

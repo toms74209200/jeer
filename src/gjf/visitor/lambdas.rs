@@ -39,7 +39,7 @@ impl<'a> Visitor<'a> {
                         modifiers: None,
                         ty: Typing::Inferred,
                         name: parameter.name.as_ref(),
-                        dimensions: &[],
+                        dimensions: &parameter.dimensions,
                     })?;
                 }
                 self.token(&enclosed.close.token, ZERO, None)?;
