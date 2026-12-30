@@ -12933,6 +12933,307 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_reflow_pipeline_with_escapes_in_the_quotes_or_at_the_joints_of_literals_then_returns_what_the_oracle_does()
+     {
+        let runs = [
+            ("WORDS", "word ".repeat(26)),
+            ("LETTERS", "y".repeat(110)),
+            ("YS", "y".repeat(90)),
+            ("COMMENT", "c".repeat(100)),
+            ("NINETY", "c".repeat(90)),
+            ("WIDE", "\u{3042}".repeat(94)),
+            ("ASTRAL", "\u{1f600}".repeat(47)),
+            ("TABS", "\t".repeat(94)),
+        ];
+        let written = |text: &str| {
+            runs.iter()
+                .fold(text.to_owned(), |text, (name, run)| text.replace(name, run))
+        };
+        let cases = [
+            (
+                "class A {\n  String s = \\u0022\"\"\n  WORDS\"\"\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\\u000aWORDS\"\"\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\n  WORDS\"\"\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  WORDS\n  \"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n  word word word word word word word word word word word word word word word word word word word word word word word word word word\n  \"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\"\"\" + x + \"YS\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n  a\"\"\"\n          + x\n          + \"YS\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\n  \"\"\"; // COMMENT\n}\n",
+                Err("it would produce code that does not parse (3:14: error: ';' expected). (...)"),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\n  a\n  \"\"\"; // COMMENT\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:15: error: illegal text block open delimiter sequence, missing line terminator). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\nabcdLETTERS\"\"\";\n}\n",
+                Err("it would produce code that does not parse (3:14: error: ';' expected). (...)"),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\nabcdLETTERS\"\"\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:15: error: illegal text block open delimiter sequence, missing line terminator). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\"\"\n  WORDS\"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\"\"\n      word word word word word word word word word word word word word word word word word word word word word word word word word word\\\n      \"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  WORDS\"\"\".length();\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n  WORDS\"\"\"\n          .length();\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\"\"\" + \"WORDS\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"WORDS\" + \\u0022\"\"\n  a\"\"\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (4:61: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\"\"\n  a\"\"\" + \"WORDS\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:7: error: unclosed text block). (...)",
+                ),
+            ),
+            (
+                "class A {\n  void f() {\n    g(\\u0022\"\"\n  WORDS\"\"\", 1);\n  }\n}\n",
+                Err(
+                    "it would produce code that does not parse (4:16: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\\u000aa\"\"\"; // COMMENT\n}\n",
+                Ok("class A {\n  String s =\n      \"\\u0022\"\\u000aa\"\"\"; // COMMENT\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\\u000aa\"\"\"; // COMMENT\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022WORDS\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \"WORDS\\u0022;\n}\n",
+                Err(
+                    "it would produce code that does not parse (4:60: error: illegal unicode escape). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022WORDS\" + \"b\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \"WORDS\\u0022 + \"b\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \"WORDS\" + \\u0022b\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \\u0022b\" + \\u0022c\"; // COMMENT\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \"WORDS\" + \"b\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"word word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word b\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\n  \"\"\" + \"WORDS\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"WORDS\" /* c */ + \\u0022\"\"\n  a\n  \"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"word word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word \" /* c */\n          + \\u0022\"\"\n  a\n  \"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = x + \\u0022\"\"\n  WORDS\"\"\" + \"b\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (4:20: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\n  \"\"\";\n  String t = \\u0022\"\"\n  WORDS\"\"\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (7:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "@A(\\u0022\"\"\n  WORDS\"\"\")\nclass B {}\n",
+                Err(
+                    "it would produce code that does not parse (2:12: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  WORDS\"\"\"[0];\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\r\n  String s = \\u0022\"\"\r\n  WORDS\"\"\";\r\n}\r\n",
+                Err(
+                    "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\n  \"\"\"; // NINETY\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\"\"\n  a\n  \"\"\"; // NINETY\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\n  \"\"\"; // NINETYc\n}\n",
+                Err("it would produce code that does not parse (3:14: error: ';' expected). (...)"),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\n  WIDE\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \"\\u0022\"\n  WIDE\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\n  WIDE\u{3042}\"\"\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\n  ASTRAL\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \"\\u0022\"\n  ASTRAL\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\n  ASTRALk\"\"\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\\u0022\\u0022\n  TABS\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\\u0022\\u0022\n  TABS\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\\u0022\\u0022\n  TABS\t\"\"\";\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:19: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\1\" + \"2 WORDS\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \"\\1\" + \"2\"; // COMMENT\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \"\\0\" + \"8 WORDS\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\\08 word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word word \";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\101\" + \"1 WORDS\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\\1011 word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word word \";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"x\" + \"\\1\" + \"2 WORDS\" + x + \"\\1\" + \"2\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String t = \"\\1\" + \"2\";\n  String s = \"WORDS\";\n}\n",
+                Ok(
+                    "class A {\n  String t = \"\\1\" + \"2\";\n  String s =\n      \"word word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word \";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\1\" + /* c */ \"2\" + x + \"WORDS\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\\1\"\n          + /* c */ \"2\"\n          + x\n          + \"word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word word \";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\1\" + \"\\u0032 WORDS\";\n}\n",
+                Err("it would unexpectedly change the AST. (...)"),
+            ),
+            (
+                "class A {\n  String s = \"\\uD83D\" + \"\\uDE00 WORDS\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\\uD83D\\uDE00 word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word word word \";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\uD83D\" + \"\\uDE00\"; // COMMENT\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\\uD83D\"\n          + \"\\uDE00\"; // COMMENT\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\\\\" + \"u0041 WORDS\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\\\\u0041 word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word word \";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\\"\" + \"\\\" WORDS\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\\\"\\\" word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word word \";\n}\n",
+                ),
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::GjfReflow.pipeline()(&written(input));
+
+            assert_eq!(
+                formatted,
+                expected.map(written).map_err(|reason| Located {
+                    line_column: None,
+                    message: format!(
+                        "Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because {reason}"
+                    ),
+                }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_text_block_whose_first_line_ends_with_an_escape_then_returns_what_the_oracle_does()
      {
         let cases = [

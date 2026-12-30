@@ -17,7 +17,7 @@ use super::doc::{BreakMode, Indent};
 use super::escapes;
 use crate::lexer::token::{Token, TokenKind};
 
-const TEXT_BLOCK_DELIMITER: &str = "\"\"\"";
+pub(super) const TEXT_BLOCK_DELIMITER: &str = "\"\"\"";
 
 const ZERO: Indent = Indent::Const(0);
 const PLUS_TWO: Indent = Indent::Const(2);

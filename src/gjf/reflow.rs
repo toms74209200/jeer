@@ -1,5 +1,8 @@
+use crate::gjf::escapes;
+use crate::gjf::visitor::TEXT_BLOCK_DELIMITER;
 use crate::gjf::walk::{Construct, Reader, Taken, Walk};
-use crate::lexer::token::{Punct, TokenClass, TokenKind};
+use crate::lexer::literal::string_value;
+use crate::lexer::token::{Punct, Token, TokenClass, TokenKind};
 use crate::parser::Unit;
 use crate::parser::compilation_unit::CompilationUnit;
 use crate::parser::continued::Enclosing;
@@ -7,12 +10,19 @@ use crate::parser::grammar::Lexeme;
 use crate::parser::operators::{Operand, Operation};
 use crate::parser::selectors::{Dotted, Head, Rest};
 use std::collections::VecDeque;
+use std::ops::Range;
 
 const COLUMN_LIMIT: usize = 100;
 
 const PLUS: TokenKind = TokenKind::Punct(Punct::Plus);
 
 pub type Replacement = ((usize, usize), String);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Folded<'a> {
+    Token(&'a str),
+    Text(Vec<u16>),
+}
 
 fn literal(operand: &Operand) -> Option<(&Lexeme, &[Rest])> {
     match operand {
@@ -81,7 +91,7 @@ fn replacements(
     };
     let long = |link: &Option<&Lexeme>| {
         link.is_some_and(|literal| {
-            literal.token.kind == TokenKind::StringLiteral
+            !input[literal.token.start..].starts_with(TEXT_BLOCK_DELIMITER)
                 && column(input, line_end(input, literal.token.end)) > COLUMN_LIMIT
         })
     };
@@ -111,9 +121,11 @@ fn replacements(
                 let trailing = input[last_end..line_end(input, last_end)]
                     .encode_utf16()
                     .count();
-                let texts = chosen
-                    .iter()
-                    .map(|literal| &input[literal.token.start + 1..literal.token.end - 1]);
+                let texts = chosen.iter().map(|literal| {
+                    let mut within = input[literal.token.start + 1..literal.token.end].chars();
+                    within.next_back();
+                    within.as_str()
+                });
                 let text = reflow(
                     column(input, first_start),
                     trailing,
@@ -189,12 +201,10 @@ impl Reader for Long<'_> {
     }
 }
 
-struct Folds<'a> {
-    input: &'a str,
-}
+struct Folds;
 
-impl Folds<'_> {
-    fn inside(&self, operation: &Operation, found: Vec<Replacement>) -> Vec<Replacement> {
+impl Folds {
+    fn inside(&self, operation: &Operation, found: Vec<Range<usize>>) -> Vec<Range<usize>> {
         match operation {
             Operation::Operand(operand) => operand.walk(self, found),
             Operation::Binary(left, _, _, right) => self.inside(right, self.inside(left, found)),
@@ -203,14 +213,14 @@ impl Folds<'_> {
     }
 }
 
-impl Reader for Folds<'_> {
-    type Found = Replacement;
+impl Reader for Folds {
+    type Found = Range<usize>;
 
-    fn read(&self, _: Construct, found: Vec<Replacement>) -> Vec<Replacement> {
+    fn read(&self, _: Construct, found: Vec<Range<usize>>) -> Vec<Range<usize>> {
         found
     }
 
-    fn take(&self, taken: Taken, found: Vec<Replacement>) -> Vec<Replacement> {
+    fn take(&self, taken: Taken, found: Vec<Range<usize>>) -> Vec<Range<usize>> {
         let chain: Vec<Option<&Lexeme>> = match taken {
             Taken::Operation(root) => operands(root, Vec::new()).into_iter().map(link).collect(),
             Taken::Operand(_) => Vec::new(),
@@ -239,17 +249,7 @@ impl Reader for Folds<'_> {
         let folded = {
             let mut folded = found;
             folded.extend(chain.split(Option::is_none).filter_map(|run| match run {
-                [Some(first), .., Some(last)] => Some((
-                    (first.token.start, last.token.end),
-                    format!(
-                        "\"{}\"",
-                        run.iter()
-                            .flatten()
-                            .map(|literal| &self.input
-                                [literal.token.start + 1..literal.token.end - 1])
-                            .collect::<String>()
-                    ),
-                )),
+                [Some(first), .., Some(last)] => Some(first.token.start..last.token.end),
                 _ => None,
             }));
             folded
@@ -268,22 +268,45 @@ impl Reader for Folds<'_> {
     }
 }
 
-pub fn folded(input: &str, unit: &Unit) -> Vec<String> {
-    let runs = unit.unit.walk(&Folds { input }, Vec::new());
+fn text(input: &str, unit: &Unit, literal: &Token) -> Vec<u16> {
+    let spelled = &input[literal.start..literal.end];
+    let decoded: Vec<char> = escapes::decoded(spelled, literal.start, &unit.text)
+        .chars()
+        .collect();
+    string_value(&decoded)
+        .encode_utf16()
+        .map(|code| match code {
+            0xd800..=0xdfff => 0xfffd,
+            code => code,
+        })
+        .collect()
+}
+
+pub fn folded<'a>(input: &'a str, unit: &Unit) -> Vec<Folded<'a>> {
+    let runs = unit.unit.walk(&Folds, Vec::new());
     unit.tokens()
         .iter()
         .filter(|token| matches!(token.kind.class(), TokenClass::Significant))
-        .filter_map(|token| {
-            match runs
+        .fold(Vec::new(), |mut before, token| {
+            let within = runs
                 .iter()
-                .find(|((start, end), _)| (*start..*end).contains(&token.start))
-            {
-                None => Some(input[token.start..token.end].to_owned()),
-                Some(((start, _), literal)) if *start == token.start => Some(literal.clone()),
-                Some(_) => None,
+                .any(|run| run.start < token.start && token.start < run.end);
+            match (token.kind, within, before.last_mut()) {
+                (PLUS, true, _) => {}
+                (
+                    TokenKind::StringLiteral | TokenKind::TextBlock,
+                    true,
+                    Some(Folded::Text(earlier)),
+                ) => {
+                    earlier.extend(text(input, unit, token));
+                }
+                (TokenKind::StringLiteral | TokenKind::TextBlock, _, _) => {
+                    before.push(Folded::Text(text(input, unit, token)));
+                }
+                _ => before.push(Folded::Token(&input[token.start..token.end])),
             }
+            before
         })
-        .collect()
 }
 
 pub fn wrap(input: &str, unit: &CompilationUnit) -> Vec<Replacement> {
@@ -423,7 +446,7 @@ fn reflow(start_column: usize, trailing: usize, components: &[String], first: bo
 
 #[cfg(test)]
 mod tests {
-    use super::{folded, link, literal, operands};
+    use super::{Folded, folded, link, literal, operands};
     use crate::parser::compilation_unit::Item;
     use crate::parser::declarations::{Initializer, Member};
     use crate::parser::operators::Operation;
@@ -670,16 +693,60 @@ mod tests {
         for (expression, expected) in cases {
             let source = format!("Object x = {expression};");
             let unit = crate::parser::parse(&source).expect("the source parses");
-            let expected: Vec<String> = ["Object", "x", "="]
+            let expected: Vec<Folded> = ["Object", "x", "="]
                 .into_iter()
                 .chain(expected)
                 .chain([";"])
-                .map(str::to_owned)
+                .map(|word| match word.strip_prefix('"') {
+                    Some(text) => Folded::Text(text.trim_end_matches('"').encode_utf16().collect()),
+                    None => Folded::Token(word),
+                })
                 .collect();
 
             let tokens = folded(&source, &unit);
 
             assert_eq!(tokens, expected, "{expression}");
+        }
+    }
+
+    #[test]
+    fn when_folded_with_literals_then_returns_their_values_with_each_surrogate_as_a_replacement_character()
+     {
+        let cases: [(&str, &[u16]); 13] = [
+            (r#""a""#, &[0x61]),
+            (r#""""#, &[]),
+            (r#""\n\101""#, &[0x0a, 0x41]),
+            (r#""\1" + "2""#, &[0x01, 0x32]),
+            (r#""\12""#, &[0x0a]),
+            (r#"\u0022a\uu0022 + "b""#, &[0x61, 0x62]),
+            (r#""u0022a""#, &[0x75, 0x30, 0x30, 0x32, 0x32, 0x61]),
+            (
+                "\"\"\"\n  a\n   b\"\"\" + \"c\"",
+                &[0x61, 0x0a, 0x20, 0x62, 0x63],
+            ),
+            ("\\u0022\"\"\n  a\"\"\"", &[0x61]),
+            (r#""\uD83D" + "\uDE00""#, &[0xfffd, 0xfffd]),
+            (r#""\uD83D\uDE00""#, &[0xfffd, 0xfffd]),
+            ("\"\u{1f600}\"", &[0xfffd, 0xfffd]),
+            ("\"\u{d7ff}\u{e000}\"", &[0xd7ff, 0xe000]),
+        ];
+        for (expression, expected) in cases {
+            let source = format!("Object x = {expression};");
+            let unit = crate::parser::parse(&source).expect("the source parses");
+
+            let tokens = folded(&source, &unit);
+
+            assert_eq!(
+                tokens,
+                [
+                    Folded::Token("Object"),
+                    Folded::Token("x"),
+                    Folded::Token("="),
+                    Folded::Text(expected.to_vec()),
+                    Folded::Token(";"),
+                ],
+                "{expression}"
+            );
         }
     }
 
