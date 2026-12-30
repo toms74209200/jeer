@@ -147,6 +147,7 @@ fn tag(rest: &str, opening: &str, names: &[&str]) -> Option<usize> {
 pub enum Refused {
     Unbalanced,
     Unverified,
+    Unconsumed(String),
 }
 
 struct State<'a> {
@@ -157,9 +158,9 @@ struct State<'a> {
 }
 
 impl<'a> State<'a> {
-    fn insert(&mut self, text: &str, position: usize) -> Option<usize> {
+    fn insert(&mut self, text: &str, position: usize) -> Result<usize, Refused> {
         let Flavor::Markdown(positions) = self.flavor else {
-            return Some(0);
+            return Ok(0);
         };
         let tokens = &positions[position];
         let consumed = tokens.iter().try_fold(0, |consumed, token| {
@@ -224,12 +225,16 @@ impl<'a> State<'a> {
                 | Kind::Literal => (token.kind, token.value.as_ref()),
             };
             self.tokens.push(Token::from((kind, token.value.as_ref())));
-            text[position + consumed..]
-                .starts_with(value)
-                .then_some(consumed + value.len())
+            match (text[position + consumed..].starts_with(value), kind) {
+                (true, _) => Ok(consumed + value.len()),
+                (false, Kind::ListItemOpen) => Err(Refused::Unconsumed(format!(
+                    "ListItemOpenTag[value={value}]"
+                ))),
+                (false, _) => Err(Refused::Unconsumed(format!("{kind:?}[value={value}]"))),
+            }
         })?;
         match consumed {
-            0 => Some(0),
+            0 => Ok(0),
             _ => self
                 .insert(text, position + consumed)
                 .map(|more| consumed + more),
@@ -420,8 +425,7 @@ pub fn lex<'a>(text: &'a str, flavor: Flavor<'a>) -> Result<Vec<Token<'a>>, Refu
     };
     let mut rest = text;
     while !rest.is_empty() {
-        let inserted = state.insert(text, text.len() - rest.len());
-        rest = &rest[inserted.ok_or(Refused::Unbalanced)?..];
+        rest = &rest[state.insert(text, text.len() - rest.len())?..];
         if rest.is_empty() {
             break;
         }
@@ -429,7 +433,7 @@ pub fn lex<'a>(text: &'a str, flavor: Flavor<'a>) -> Result<Vec<Token<'a>>, Refu
         state.tokens.push(Token::from((kind, &rest[..length])));
         rest = &rest[length..];
     }
-    state.insert(text, text.len()).ok_or(Refused::Unbalanced)?;
+    state.insert(text, text.len())?;
     if !state.stack.is_empty() {
         return Err(Refused::Unbalanced);
     }
@@ -689,6 +693,39 @@ mod tests {
             ("`a \u{2029}b`", Refused::Unverified),
             ("<pre>\n@param `a \u{2028}b`", Refused::Unbalanced),
             ("`a \u{2028}b`\n<pre>\n@param a", Refused::Unverified),
+            (
+                "10.  a\n     \t- - ",
+                Refused::Unconsumed("ListItemOpenTag[value=- ]".to_owned()),
+            ),
+            (
+                "10.  a\n     \t- -\n  >",
+                Refused::Unconsumed("ListItemOpenTag[value=-\n]".to_owned()),
+            ),
+            (
+                "10.  a\n     \t- 12) b",
+                Refused::Unconsumed("ListItemOpenTag[value=12) ]".to_owned()),
+            ),
+            (
+                "   >\t-\n123. `a`",
+                Refused::Unconsumed("ListItemOpenTag[value=123. ]".to_owned()),
+            ),
+            (
+                "10.  a\n\n     \t-\n1234567890. a|b\n-|-",
+                Refused::Unconsumed("MarkdownTable[value=1234567890. a|b\n-|-]".to_owned()),
+            ),
+            (
+                "{@code a\n\n10.  a\n     \t- - ",
+                Refused::Unconsumed("ListItemOpenTag[value=- ]".to_owned()),
+            ),
+            (
+                "10.  a\n     \t- - \n\n<pre>\n@param a",
+                Refused::Unconsumed("ListItemOpenTag[value=- ]".to_owned()),
+            ),
+            ("`a \u{2028}b`\n\n10.  a\n     \t- - ", Refused::Unverified),
+            (
+                "<pre>\n@param a\n\n10.  a\n     \t- - ",
+                Refused::Unbalanced,
+            ),
         ];
         for (text, expected) in cases {
             let utf16 = crate::gjf::utf16::Utf16::default();

@@ -390,8 +390,8 @@ fn format_cleaned<'s>(
         .collect();
     let thrown = OnceCell::new();
     let rewrite = |text: &str, position: usize, max_width: usize, column: usize| {
-        let throw = |error| {
-            thrown.get_or_init(|| error);
+        let throw = |error: &Thrown| {
+            thrown.get_or_init(|| Unformatted::from(error));
             text.to_owned()
         };
         let written = |lexed: &Result<Vec<javadoc::lexer::Token>, javadoc::lexer::Refused>,
@@ -399,6 +399,9 @@ fn format_cleaned<'s>(
             Ok(tokens) => javadoc::writer::render(tokens, flavor, column, max_width),
             Err(javadoc::lexer::Refused::Unbalanced) => text.to_owned(),
             Err(javadoc::lexer::Refused::Unverified) => throw(&Thrown::Unverified),
+            Err(javadoc::lexer::Refused::Unconsumed(token)) => throw(&Thrown::Unconsumed(
+                token.lines().next().unwrap_or_default().to_owned(),
+            )),
         };
         match visitor.markdown_positions.get(&position) {
             Some(Ok(Marked::Javadoc {
@@ -430,7 +433,7 @@ fn format_cleaned<'s>(
     };
     let layout = doc::solve(&doc, 100, &rewrite);
     if let Some(error) = thrown.into_inner() {
-        return Err(Unformatted::from(error));
+        return Err(error);
     }
     let mut output = JavaOutput {
         input_lines: input.line_ranges.clone(),
@@ -9952,6 +9955,117 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_a_markdown_token_that_is_not_at_its_place_then_returns_the_oracle_answer()
+     {
+        let cases = [
+            (
+                "/// 10.  a\n///      \t- - \nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- -  b\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- 1. \nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=1. ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- -\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=-] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- -\n///   >\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - b\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - b\n///      \tc|d\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t+ + \nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=+ ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t* * \nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=* ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- 1) b\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=1) ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- 123456789. \nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=123456789. ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- -\tb\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=-\t] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - - \nclass A {}",
+                Ok("/// 10.  a\n///      \t- - -\nclass A {}\n"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - é\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "///    >\t-\n/// 123. `a`\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=123. ] (...)"),
+            ),
+            (
+                "import p.N1;\nclass A {\n///    >\t-\n/// 123. `a`\nvoid f() {}\n}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=123. ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///\n///      \t-\n/// 1234567890. a|b\n/// -|-\nclass A {}",
+                Err("Did not consume markdown token: MarkdownTable[value=1234567890. a|b (...)"),
+            ),
+            (
+                "/// 10.  a\n///\n///      \t-\n/// 1234567890) é\u{2028}|b|\n/// -|-|\n/// 1|2\nclass A {}",
+                Err(
+                    "Did not consume markdown token: MarkdownTable[value=1234567890) é\u{2028}|b| (...)",
+                ),
+            ),
+            (
+                "/// 10.  a\n///\n///      \t-\n/// 1234567890. a|b\nclass A {}",
+                Ok(
+                    "/// 10.  a\n///\n///     -\n/// 1234567890.\n///\n///             a|b\nclass A {}\n",
+                ),
+            ),
+            (
+                "/// 10.  a\n///      \t- 1.x\nclass A {}",
+                Err("com.google.common.base.VerifyException (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- é\nclass A {}",
+                Err("com.google.common.base.VerifyException (...)"),
+            ),
+            (
+                "/// - - a\n///      -\nclass A {}",
+                Err("Range [7, 5) out of bounds for length 5 (...)"),
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                answer,
+                expected.map(str::to_owned).map_err(|message| Located {
+                    line_column: None,
+                    message: message.to_owned(),
+                }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_list_marker_looked_for_at_the_end_of_a_markdown_comment_then_returns_the_oracle_answer()
      {
         let cases = [
@@ -9978,6 +10092,109 @@ mod tests {
             (
                 "///\n/// 10.  a\n///\n///      \t-\n/// ***\nclass A {}",
                 Err("com.google.common.base.VerifyException (...)"),
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                answer,
+                expected.map(str::to_owned).map_err(|message| Located {
+                    line_column: None,
+                    message: message.to_owned(),
+                }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_markdown_token_not_consumed_beside_another_throw_then_returns_the_oracle_answer()
+     {
+        let cases = [
+            (
+                "/// {@code a\n///\n/// 10.  a\n///      \t- - \nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \n///\n/// {@code a\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// `a \u{2028}b`\n///\n/// 10.  a\n///      \t- - \nclass A {}",
+                Err("com.google.common.base.VerifyException (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \n///\n/// `a \u{2028}b`\nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \n///\n/// ***\nclass A {}",
+                Ok("/// 10.  a\n///      \t- -\n///\n/// ***\nclass A {}\n"),
+            ),
+            (
+                "/// ***\n///\n/// 10.  a\n///      \t- - \nclass A {}",
+                Ok("/// ***\n///\n/// 10.  a\n///      \t- -\nclass A {}\n"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \nclass A {}\n/// 10.  a\n///\n///      \t-\nclass B {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///\n///      \t-\nclass A {}\n/// 10.  a\n///      \t- - \nclass B {}",
+                Err("start (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \nclass A {}\n/// - b\n///  \t- c\nclass B {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// b\nclass A {}\n/// 10.  a\n///      \t- - \nclass B {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "class A {\n/// 10.  a\n///      \t- - \nint x;\n}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "enum A {\n/// 10.  a\n///      \t- - \nX }",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \npackage a;",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \n",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \n;",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/** b */\n/// 10.  a\n///      \t- - \nclass A {}",
+                Err("Did not consume markdown token: ListItemOpenTag[value=- ] (...)"),
+            ),
+            (
+                "/// 10.  a\n///      \t- - \n\n/// b\nclass A {}",
+                Ok("/// 10.  a\n///      \t- -\n\n/// b\nclass A {}\n"),
+            ),
+            (
+                "class A {}\n/// 10.  a\n///      \t- - \n",
+                Ok("class A {}\n/// 10.  a\n///      \t- -\n"),
+            ),
+            (
+                "class A { void f() {\n/// 10.  a\n///      \t- - \ng(); } }",
+                Ok(
+                    "class A {\n  void f() {\n    /// 10.  a\n    ///      \t- -\n    g();\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A { void f() {\n/// 10.  a\n///\n///      \t-\ng(); } }",
+                Ok(
+                    "class A {\n  void f() {\n    /// 10.  a\n    ///\n    ///      \t-\n    g();\n  }\n}\n",
+                ),
             ),
         ];
         for (input, expected) in cases {
