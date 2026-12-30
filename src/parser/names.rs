@@ -9,7 +9,7 @@ use super::grammar::{
 use super::operators::Mode;
 use super::selectors::{
     COLON_COLON, ClassLiteral, End, OPEN_BRACKET, OpenIndex, Qualident, Qualified, Qualify, Rest,
-    RestSelector, Segment,
+    RestSelectors, Segment,
 };
 use super::spelling::Spelling;
 use super::types::{
@@ -441,7 +441,7 @@ impl Grammar for NameTerm {
             true => Opt(LoopAnnotations(self.0)).run(rest).map_err(commit)?.1,
             false => rest,
         };
-        let (rest_selectors, rest) = Many(RestSelector(self.0)).run(rest).map_err(commit)?;
+        let (rest_selectors, rest) = RestSelectors(self.0).run(rest).map_err(commit)?;
         let read = match (reading, rest_selectors.first()) {
             (Reading::Plain { fields, .. }, Some(Rest::Reference(_))) => {
                 Read::Referenced { fields }
@@ -476,7 +476,7 @@ impl Grammar for BasicTermGrammar {
                 ..failure
             })
         };
-        let selectors = Many(RestSelector(self.0));
+        let selectors = RestSelectors(self.0);
         let (keyword, rest) = match VOID.run(input) {
             Ok(void) => void,
             Err(_) => PRIMITIVE.run(input)?,

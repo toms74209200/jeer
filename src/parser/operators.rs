@@ -9,7 +9,7 @@ use super::lambdas::SingleLambda;
 use super::literals::{Constant, Negative, Signed};
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
-use super::selectors::{Head, HeadGrammar, InvocationGrammar, Rest, RestSelector};
+use super::selectors::{Head, HeadGrammar, InvocationGrammar, Rest, RestSelectors};
 use super::switch::{Switch, SwitchGrammar, Switching};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 use std::marker::PhantomData;
@@ -209,10 +209,9 @@ impl Grammar for Term3 {
                     Map(BasicTermGrammar(self.0), |basic| {
                         Operand::Basic(Box::new(basic))
                     }),
-                    Map(
-                        Seq(HeadGrammar, Many(RestSelector(self.0))),
-                        |(head, rest)| Operand::Headed(Box::new(head), rest),
-                    ),
+                    Map(Seq(HeadGrammar, RestSelectors(self.0)), |(head, rest)| {
+                        Operand::Headed(Box::new(head), rest)
+                    }),
                 ),
             ),
         );
@@ -264,7 +263,7 @@ impl Grammar for Unary {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
         Alt(
             Map(
-                Seq(Negative, Seq(Many(RestSelector(self.0)), Many(POSTFIX))),
+                Seq(Negative, Seq(RestSelectors(self.0), Many(POSTFIX))),
                 |(signed, (rest, postfixes))| {
                     let negative = match signed {
                         Signed::Negated(minus, literal) => Head::Negative(minus, literal),

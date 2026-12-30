@@ -5,7 +5,7 @@ use super::grammar::{
 use super::lambdas::LambdaTerm;
 use super::modifiers::annotation_end;
 use super::operators::{Assigned, Assignment, FIX, Mode, Operand, POSTFIX, Unary};
-use super::selectors::{Rest, RestSelector};
+use super::selectors::{Rest, RestSelectors};
 use super::types::{ArgumentType, UNRESTRICTED_SELECTED_TYPE_OR_VOID, Unrestricted};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -252,7 +252,7 @@ impl Grammar for ParenthesizedTerm {
             LEFT_PAREN,
             Seq(
                 Assignment(Unary(self.0), Unary(self.0)),
-                Seq(RIGHT_PAREN, Many(RestSelector(self.0))),
+                Seq(RIGHT_PAREN, RestSelectors(self.0)),
             ),
         )
         .run(input)?;

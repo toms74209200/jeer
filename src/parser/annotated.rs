@@ -11,8 +11,8 @@ use super::operators::{Mode, Operand, Unary};
 use super::parens::Parenthesized;
 use super::projection::Tree;
 use super::selectors::{
-    ClassLiteral, End, Head, Qualident, Qualified, Qualify, Reference, Rest, RestSelector, Segment,
-    SuperSuffix,
+    ClassLiteral, End, Head, Qualident, Qualified, Qualify, Reference, Rest, RestSelectors,
+    Segment, SuperSuffix,
 };
 use super::syntax::NodeKind;
 use super::types::ANNOTATIONS;
@@ -386,7 +386,7 @@ impl Grammar for AnnotatedHead {
             None => Opt(LoopAnnotations(self.0)).run(after).map_err(commit)?.1,
             Some(_) => after,
         };
-        let (rest_selectors, rest) = Many(RestSelector(self.0)).run(after).map_err(commit)?;
+        let (rest_selectors, rest) = RestSelectors(self.0).run(after).map_err(commit)?;
         Ok((
             AnnotatedName {
                 name,
