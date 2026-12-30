@@ -573,6 +573,7 @@ mod tests {
                 vec!["\"ab\"", "+", "c", "+", "\"de\""],
             ),
             ("\"a\" + b", vec!["\"a\"", "+", "b"]),
+            ("\"a\"+\"b\"+c", vec!["\"ab\"", "+", "c"]),
             ("a == \"b\" + \"c\"", vec!["a", "==", "\"b\"", "+", "\"c\""]),
             (
                 "f(\"a\" + \"b\") == c",
@@ -712,7 +713,7 @@ mod tests {
     #[test]
     fn when_folded_with_literals_then_returns_their_values_with_each_surrogate_as_a_replacement_character()
      {
-        let cases: [(&str, &[u16]); 13] = [
+        let cases: [(&str, &[u16]); 14] = [
             (r#""a""#, &[0x61]),
             (r#""""#, &[]),
             (r#""\n\101""#, &[0x0a, 0x41]),
@@ -729,6 +730,7 @@ mod tests {
             (r#""\uD83D\uDE00""#, &[0xfffd, 0xfffd]),
             ("\"\u{1f600}\"", &[0xfffd, 0xfffd]),
             ("\"\u{d7ff}\u{e000}\"", &[0xd7ff, 0xe000]),
+            ("\"\u{10000}\u{10ffff}\"", &[0xfffd, 0xfffd, 0xfffd, 0xfffd]),
         ];
         for (expression, expected) in cases {
             let source = format!("Object x = {expression};");

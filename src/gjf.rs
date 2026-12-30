@@ -13216,6 +13216,16 @@ mod tests {
                     "class A {\n  String s =\n      \"\\\"\\\" word word word word word word word word word word word word word word word word word\"\n          + \" word word word word word word word word word \";\n}\n",
                 ),
             ),
+            (
+                "class A {\n  String s = \"\"\"\n  a\n  \"\"\"; // COMMENT\n}\n",
+                Ok("class A {\n  String s =\n      \"\"\"\n      a\n      \"\"\"; // COMMENT\n}\n"),
+            ),
+            (
+                "class A {\n  // COMMENT\n  String s = \\u0022\"\"\n  a\n  \"\"\"; // NINETY\n}\n",
+                Ok(
+                    "class A {\n  // COMMENT\n  String s =\n      \\u0022\"\"\n  a\n  \"\"\"; // NINETY\n}\n",
+                ),
+            ),
         ];
         for (input, expected) in cases {
             let formatted = crate::pipeline::Profile::GjfReflow.pipeline()(&written(input));
