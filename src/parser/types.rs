@@ -1,5 +1,6 @@
 use std::marker::PhantomData;
 
+use super::Scan;
 use super::declarations::{Compound, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
@@ -500,12 +501,23 @@ impl<T, G: Grammar<Output = (T, Option<Unbracketed>), Failure = Failure>> Gramma
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
         let ((read, unbracketed), rest) = self.0.run(input)?;
-        match unbracketed {
-            None => Ok((read, rest)),
-            Some(Unbracketed { first, .. }) => {
-                Cut(Fail(self.1, Rule::Earlier(first.at.at), PhantomData)).run(rest)
+        let pushed = match (unbracketed, rest.scan.pushback) {
+            (None, _) => rest.scan.pushed,
+            (Some(Unbracketed { first, .. }), PushBack::Permitted) => Some(first.at.at),
+            (Some(Unbracketed { first, .. }), PushBack::Refused) => {
+                return Cut(Fail(self.1, Rule::Earlier(first.at.at), PhantomData)).run(rest);
             }
-        }
+        };
+        Ok((
+            read,
+            Input {
+                scan: Scan {
+                    pushed,
+                    ..rest.scan
+                },
+                ..rest
+            },
+        ))
     }
 }
 
@@ -707,6 +719,26 @@ impl From<Selection> for ArgumentType {
     }
 }
 
+struct Kept(Option<Unbracketed>);
+
+impl Grammar for Kept {
+    type Output = (TypeRest, Option<Unbracketed>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (TypeRest, Option<Unbracketed>)> {
+        let pushed = match &self.0 {
+            None => input.scan.pushed,
+            Some(Unbracketed { first, .. }) => Some(first.at.at),
+        };
+        TypeRestGrammar.run(Input {
+            scan: Scan {
+                pushed,
+                ..input.scan
+            },
+            ..input
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct PushedSelection;
 
@@ -716,20 +748,9 @@ impl Grammar for PushedSelection {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Selection, Option<Unbracketed>)> {
         let ((ty, unbracketed), rest) = PUSHED_TYPE_OR_VOID.run(input)?;
         let next = rest.current().map(|lexeme| lexeme.token.kind);
-        let pushback = match &ty {
-            TypeOrVoid::Type(Type {
-                base:
-                    Base {
-                        kind: BaseKind::Class(_),
-                        ..
-                    },
-                dimensions,
-            }) if dimensions.is_empty() && next != Some(TokenKind::Punct(Punct::Ellipsis)) => {
-                PushBack::Refused
-            }
-            _ => rest.scan.pushback,
-        };
-        if let (Some(Unbracketed { first, .. }), PushBack::Refused) = (&unbracketed, pushback) {
+        if let (Some(Unbracketed { first, .. }), PushBack::Refused) =
+            (&unbracketed, rest.scan.pushback)
+        {
             return Cut(Fail(
                 Message::IllegalStartOfType,
                 Rule::Earlier(first.at.at),
@@ -738,8 +759,8 @@ impl Grammar for PushedSelection {
             .run(rest);
         }
         match (unbracketed, ty.ending(), next) {
-            (None, Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let ((selected, unbracketed), after) = TypeRestGrammar.run(rest)?;
+            (unbracketed, Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
+                let ((selected, unbracketed), after) = Kept(unbracketed).run(rest)?;
                 Ok(((Selection::Selects(ty, selected), unbracketed), after))
             }
             (unbracketed, ending, _) => Ok(((Selection::Plain(ending.into()), unbracketed), rest)),
@@ -1014,6 +1035,24 @@ impl TypeTerm {
                     None => Ok(((ty, None), after)),
                     Some(next) => self.select(ty, next, after),
                 }
+            }
+            (
+                Base {
+                    kind: BaseKind::Class(class),
+                    ..
+                },
+                true,
+                next,
+            ) if let None = class.applied()
+                && (next != Some(TokenKind::Punct(Punct::Ellipsis))
+                    || matches!(input.scan.pushback, PushBack::Refused)) =>
+            {
+                Cut(Fail(
+                    Message::IllegalStartOfType,
+                    Rule::Earlier(unbracketed.first.at.at),
+                    PhantomData,
+                ))
+                .run(input)
             }
             (base, _, _) => Ok((
                 (
@@ -1504,6 +1543,128 @@ mod tests {
     }
 
     #[test]
+    fn when_refusing_with_annotations_that_may_be_pushed_back_then_returns_the_read_with_their_place()
+     {
+        let brackets = |parser: &mut Parser| {
+            parser
+                .read(Pushing(super::Refusing(
+                    super::BracketsOpt,
+                    super::Message::IllegalStartOfExpression,
+                )))
+                .map(|(dimensions, pushed)| (dimensions.len(), pushed))
+        };
+        let rest = |parser: &mut Parser| {
+            parser
+                .read(Pushing(super::Refusing(
+                    super::TypeRestGrammar,
+                    super::Message::IllegalStartOfType,
+                )))
+                .map(|(rest, pushed)| (rest.selected.len(), pushed))
+        };
+        let selected = |parser: &mut Parser| {
+            parser
+                .read(Pushing(super::SELECTED_TYPE_OR_VOID))
+                .map(|(selection, pushed)| {
+                    (
+                        super::ArgumentType::from(selection).rest.selected.len(),
+                        pushed,
+                    )
+                })
+        };
+        type Count<'c> = &'c dyn Fn(&mut Parser) -> Result<(usize, Option<usize>), ParseError>;
+        let cases: [(&str, Count, _); 6] = [
+            ("[] [] x", &brackets, Ok((2, None))),
+            ("[] @A @B x", &brackets, Ok((1, Some(3)))),
+            (".b.c x", &rest, Ok((2, None))),
+            (".b @A x", &rest, Ok((1, Some(3)))),
+            ("int.b @A x", &selected, Ok((1, Some(6)))),
+            (
+                "[] @A(, x",
+                &brackets,
+                Err((6, "illegal start of expression")),
+            ),
+        ];
+        for (source, take, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read = take(&mut parser).map(|(count, pushed)| {
+                (
+                    count,
+                    pushed
+                        .and_then(|at| scanned.lexeme(at))
+                        .map(|lexeme| lexeme.token.start),
+                )
+            });
+
+            assert_eq!(
+                read,
+                expected.map_err(|(offset, message): (usize, &str)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_type_term_with_annotations_behind_a_plain_name_then_returns_javac_s_error_unless_an_ellipsis_may_take_them()
+     {
+        let starts = |unbracketed: Option<super::Unbracketed>| {
+            unbracketed
+                .into_iter()
+                .flat_map(|unbracketed| std::iter::once(*unbracketed.first).chain(unbracketed.rest))
+                .map(|annotation| annotation.at.token.start)
+                .collect::<Vec<_>>()
+        };
+        let permitted = |parser: &mut Parser| {
+            parser
+                .read(Pushing(super::TypeTerm))
+                .map(|((_, unbracketed), _)| starts(unbracketed))
+        };
+        let refused = |parser: &mut Parser| {
+            parser
+                .read(super::TypeTerm)
+                .map(|(_, unbracketed)| starts(unbracketed))
+        };
+        type Starts<'c> = &'c dyn Fn(&mut Parser) -> Result<Vec<usize>, ParseError>;
+        let cases: [(&str, Starts, _); 8] = [
+            ("a @A ... x", &permitted, Ok(vec![2])),
+            ("a.b @A @B ... x", &permitted, Ok(vec![4, 7])),
+            ("a @A x", &permitted, Err((2, "illegal start of type"))),
+            (
+                "a.b @A() .c x",
+                &permitted,
+                Err((4, "illegal start of type")),
+            ),
+            ("a<b> @A x", &permitted, Ok(vec![5])),
+            ("a[] @A x", &permitted, Ok(vec![4])),
+            ("a @A ... x", &refused, Err((2, "illegal start of type"))),
+            ("a @A() .b x", &refused, Err((2, "illegal start of type"))),
+        ];
+        for (source, take, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read = take(&mut parser);
+
+            assert_eq!(
+                read,
+                expected.map_err(|(offset, message): (usize, &str)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_file_that_ends_behind_annotations_of_a_type_then_returns_javac_s_error() {
         let cases: [(&str, usize, &str); 41] = [
             (
@@ -1701,23 +1862,46 @@ mod tests {
     #[test]
     fn when_pushed_selection_with_each_type_then_returns_it_with_the_annotations_pushed_back() {
         let cases = [
-            ("void x", ("void", 0, 0, vec![])),
-            ("@A void @B x", ("void", 0, 1, vec![])),
-            ("int[] x", ("type", 0, 0, vec![])),
-            ("@A int @B [] @C @D ... x", ("type", 0, 2, vec![13, 16])),
-            ("a.b @A ... x", ("type", 0, 0, vec![4])),
-            ("a.b[] @A x", ("type", 0, 0, vec![6])),
-            ("int @A() .b x", ("type", 0, 0, vec![4])),
-            ("a<b>[].c x", ("type", 0, 0, vec![])),
-            ("int.b.c x", ("selects", 2, 0, vec![])),
-            ("@A int.b @B x", ("selects", 1, 1, vec![9])),
-            ("int[].b[] @A x", ("selects", 1, 0, vec![10])),
+            ("void x", ("void", 0, 0, vec![], None)),
+            ("@A void @B x", ("void", 0, 1, vec![], None)),
+            ("int[] x", ("type", 0, 0, vec![], None)),
+            (
+                "@A int @B [] @C @D ... x",
+                ("type", 0, 2, vec![13, 16], None),
+            ),
+            ("a.b @A ... x", ("type", 0, 0, vec![4], None)),
+            ("a.b[] @A x", ("type", 0, 0, vec![6], None)),
+            ("int @A() .b x", ("selects", 1, 0, vec![], Some(4))),
+            ("int @A() .b @B x", ("selects", 1, 0, vec![12], Some(4))),
+            ("a<b>[].c x", ("type", 0, 0, vec![], None)),
+            ("int.b.c x", ("selects", 2, 0, vec![], None)),
+            ("@A int.b @B x", ("selects", 1, 1, vec![9], None)),
+            ("int[].b[] @A x", ("selects", 1, 0, vec![10], None)),
+            (
+                "int @A(new int[] @B {1}) [].b x",
+                ("selects", 1, 1, vec![], Some(17)),
+            ),
+            (
+                "int @A(new int[] @B {1}) [] @C() .b x",
+                ("selects", 1, 1, vec![], Some(28)),
+            ),
+            ("a<int @A> x", ("type", 0, 0, vec![], Some(6))),
+            ("a<b<c> @A> x", ("type", 0, 0, vec![], Some(7))),
+            ("a<b[] @A> x", ("type", 0, 0, vec![], Some(6))),
+            ("a<? extends int @A> x", ("type", 0, 0, vec![], Some(16))),
+            ("a<int @A, int[] @B @C> x", ("type", 0, 0, vec![], Some(16))),
+            (
+                "a<int @A>.b<int @B> @C x",
+                ("type", 0, 0, vec![20], Some(16)),
+            ),
+            ("a<int @A() .b> x", ("type", 0, 0, vec![], Some(6))),
+            ("a<int.b @A> x", ("type", 0, 0, vec![], Some(8))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let ((selection, unbracketed), _) = parser
+            let ((selection, unbracketed), kept) = parser
                 .read(Pushing(super::PushedSelection))
                 .expect("the type reads");
 
@@ -1733,7 +1917,10 @@ mod tests {
             };
             let annotations =
                 super::Annotated::annotations(&super::ArgumentType::from(selection)).len();
-            let read = (kind, selected, annotations, pushed);
+            let kept = kept
+                .and_then(|at| scanned.lexeme(at))
+                .map(|lexeme| lexeme.token.start);
+            let read = (kind, selected, annotations, pushed, kept);
             assert_eq!(read, expected, "{source}");
         }
     }
@@ -1986,7 +2173,7 @@ mod tests {
     #[test]
     fn when_type_term_with_annotations_after_a_type_then_returns_those_of_a_dot_with_its_name() {
         type Read<'c> = (Vec<Vec<usize>>, usize, Vec<usize>, &'c str);
-        let cases: [(&str, Read); 10] = [
+        let cases: [(&str, Read); 9] = [
             ("a.b<c>.d x", (vec![vec![], vec![]], 0, vec![], "x")),
             ("a<b> @A() .c x", (vec![vec![5]], 0, vec![], "x")),
             (
@@ -1998,7 +2185,6 @@ mod tests {
             ("a<b> @A [] x", (vec![], 1, vec![], "x")),
             ("a<b> @A x", (vec![], 0, vec![5], "x")),
             ("a<b>[] @A() .c x", (vec![], 1, vec![7], ".")),
-            ("a @A() .b x", (vec![], 0, vec![2], ".")),
             ("int @A() .b x", (vec![], 0, vec![4], ".")),
         ];
         for (source, expected) in cases {

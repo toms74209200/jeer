@@ -14056,4 +14056,461 @@ mod tests {
             assert_eq!(answer.as_deref().ok(), Some(expected), "{input:?}");
         }
     }
+
+    #[test]
+    fn when_gjf_pipeline_with_annotations_pushed_back_inside_the_type_of_a_parameter_then_returns_what_the_oracle_does()
+     {
+        let cases = [
+            (
+                "class A { void f(A<int @B",
+                Err((Some((1, 26)), "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<A<B> @C",
+                Err((Some((1, 27)), "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<int @B ; x) { } }",
+                Err((Some((1, 27)), "> or ',' expected")),
+            ),
+            (
+                "class A { void f(A<int @B> @C x) { } }",
+                Err((Some((1, 28)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<int @B> @C",
+                Err((Some((1, 28)), "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<int @B> x, A<int> ... @C y) { } }",
+                Err((Some((1, 24)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<int @B> ... x) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { Object o = (A<int @B> ... x) -> 1; }",
+                Err((Some((1, 25)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "record R(A<int @B> ... x) { }",
+                Err((Some((1, 12)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(int[] @B() .x",
+                Err((Some((1, 24)), "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<@C(x = (int @B",
+                Err((Some((1, 34)), "reached end of file while parsing")),
+            ),
+            (
+                "class A { void f(A<int @B> x) { } }",
+                Err((Some((1, 24)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B @C> x) { } }",
+                Err((Some((1, 22)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B @C",
+                Err((Some((1, 22)), "reached end of file while parsing")),
+            ),
+            (
+                "class A { List<int @B> x; }",
+                Err((Some((1, 20)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(f() @Y) ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(A<int[] @Y> ... c) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(int @X((B @Y b) -> 1) ... c) { } }",
+                Err((Some((1, 30)), "')' expected")),
+            ),
+            (
+                "class A { A(A<int @B> ... x) { } }",
+                Err((Some((1, 15)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "record R(int a) { R(A<int @B> ... x) { } }",
+                Err((Some((1, 23)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "record R(A<int @B> x) { R { } }",
+                Err((Some((1, 16)), "illegal start of type")),
+            ),
+            (
+                "class A { void g() { h((A<int @B> ... x) -> 1); } }",
+                Err((Some((1, 27)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { Object o = (A<int @B>) (B<int @C> ... x) -> 1; }",
+                Err((Some((1, 29)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<int @B> this) { } }",
+                Err((Some((1, 24)), "illegal start of type")),
+            ),
+            (
+                "class A { void f() { try { } catch (A<int @B> e) { } } }",
+                Err((Some((1, 43)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<B<C<int @D>>> ... x) { } }",
+                Err((Some((1, 24)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<? extends int[] @D> ... y) { } }",
+                Err((Some((1, 30)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<? super B<C> @D> ... y) { } }",
+                Err((Some((1, 30)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<B.C @D> ... y) { } }",
+                Err((Some((1, 24)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<a.@X B[] @D> ... y) { } }",
+                Err((Some((1, 23)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<void @D> ... y) { } }",
+                Err((Some((1, 25)), "> or ',' expected")),
+            ),
+            (
+                "class A { void f(A<B @D ...> y) { } }",
+                Err((Some((1, 25)), "> or ',' expected")),
+            ),
+            (
+                "class A { void f(A<int @D ...> y) { } }",
+                Err((Some((1, 27)), "> or ',' expected")),
+            ),
+            (
+                "class A { void f(A<int @D> @E ... y) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<int @D>.B<int @E> ... y) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<int @D>.B<int @E> y) { } }",
+                Err((Some((1, 34)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X((int[] @B) x) [] ... c) { } }",
+                Err((Some((1, 26)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @X(int[] @B ::new) [] ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated : instead")),
+            ),
+            (
+                "class A { void f(int @X(x instanceof int[] @B) [] ... c) { } }",
+                Err((Some((1, 38)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @X(switch (o) { case int[] @B t -> 1; default -> 0; }) [] ... c) { } }",
+                Err((Some((1, 52)), "'.class' expected")),
+            ),
+            (
+                "class A { void f(A<@X((C c) -> 1) int @B> ... x) { } }",
+                Err((Some((1, 39)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<@X((c) -> 1) D, int @B> ... x) { } }",
+                Err((Some((1, 34)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<int @B, @X((C c) -> 1) D> ... x) { } }",
+                Err((Some((1, 24)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(() -> { int x @B; }) [] ... c) { } }",
+                Err((Some((1, 33)), "expected token: '@'; generated } instead")),
+            ),
+            (
+                "class A { void f(int @X(new Object() { int x @B; }) [] ... c) { } }",
+                Err((Some((1, 40)), "expected token: '@'; generated } instead")),
+            ),
+            (
+                "class A { void f(int @X(new Object() { int g() @B { } }) [] ... c) { } }",
+                Err((Some((1, 40)), "expected token: '@'; generated { instead")),
+            ),
+            (
+                "class A { void f(int @X(a.b() @B) [] ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @X(a.b() @B .c()) [] ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @X(a[0] @B) [] ... c) { } }",
+                Err((Some((1, 27)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @X(a @B) [] ... c) { } }",
+                Err((Some((1, 27)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(a.b() @B) c) { } }",
+                Err((Some((1, 22)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<int @B @C> ... x) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<int @B [] @C> ... x) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(A<int @B []> ... x) { } }",
+                Ok("class A {\n  void f(A<int @B []>... x) {}\n}\n"),
+            ),
+            (
+                "class A { void f(A<int @B, int @C> x) { } }",
+                Err((Some((1, 32)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<int @B> ... x, int y) { } }",
+                Err((
+                    Some((1, 32)),
+                    "varargs parameter must be the last parameter",
+                )),
+            ),
+            (
+                "class A { void f(int y, A<int @B> ... x) { } }",
+                Err((Some((1, 27)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f() { A<int @B> x; } }",
+                Err((Some((1, 28)), "illegal start of type")),
+            ),
+            (
+                "class A { Object o = (A<int @B>) x; }",
+                Err((Some((1, 29)), "illegal start of type")),
+            ),
+            (
+                "class A extends B<int @C> { }",
+                Err((Some((1, 23)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(A<int @B #",
+                Err((Some((1, 27)), "illegal character: '#'")),
+            ),
+            (
+                "class A { void f(int[] @B() .x ... y) { } }",
+                Ok("class A {\n  void f(int[] @B.x ... y) {}\n}\n"),
+            ),
+            (
+                "class A { void f(int[] @B() .x @C ... y) { } }",
+                Err((Some((1, 18)), "expected token: '@'; generated . instead")),
+            ),
+            (
+                "class A { void f(int[] @B() .x y) { } }",
+                Err((Some((1, 24)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(B @C ... y) { } }",
+                Ok("class A {\n  void f(B @C ... y) {}\n}\n"),
+            ),
+            (
+                "class A { void f(int @X(x instanceof @A B<T>[]::m.super [0] @Y) ... c) { } }",
+                Err((None, "Unexpected type tree: B<T>[]::m.super()[0] (...)")),
+            ),
+            (
+                "class A { List<B @C ...> x; }",
+                Err((Some((1, 18)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(a.b() @B [0 x) [] ... c) { } }",
+                Err((Some((1, 36)), "']' expected")),
+            ),
+            (
+                "class A { void f(int @X(a.b() @B [0] .c @C) [] ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated [ instead")),
+            ),
+            (
+                "class A { void f(int @X(a.b() @B [0] .c @C) [] c) { } }",
+                Err((Some((1, 41)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(@B @C x) [] ... c) { } }",
+                Err((Some((1, 27)), "')' expected")),
+            ),
+            (
+                "class A { void f(int @X(x instanceof @A B<T>[]::m.super [0] @Y) c) { } }",
+                Err((None, "Unexpected type tree: B<T>[]::m.super()[0] (...)")),
+            ),
+            (
+                "class A { void f(@A(new int[] @B {1}) int.b ... x) { } }",
+                Err((Some((1, 31)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f(@A(new int[] @B {1}) int.b x) { } }",
+                Err((Some((1, 31)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f(a.b @A @B ... x) { } }",
+                Ok("class A {\n  void f(a.b @A @B ... x) {}\n}\n"),
+            ),
+            (
+                "class A { void f(a.b @A() .c x) { } }",
+                Err((Some((1, 22)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(a<int @A>.b<int @B> @C ... x) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(a<int @A() .b> ... x) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(a<int.b @A> ... x) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(int @A() .b @B x) { } }",
+                Err((Some((1, 30)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @A(new int[] @B {1}) [].b ... x) { } }",
+                Err((Some((1, 29)), "expected token: '@'; generated { instead")),
+            ),
+            (
+                "class A { void f(int @A(new int[] @B {1}) [].b x) { } }",
+                Err((Some((1, 35)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @X(x instanceof @A B<T>[]::m.super [0] @Y y) ... c) { } }",
+                Err((Some((1, 57)), "'(' expected")),
+            ),
+            (
+                "class A { void f(int @X(x instanceof @A B<T>[]::m.super [0] @Y (y)) ... c) { } }",
+                Err((None, "Unexpected type tree: B<T>[]::m.super()[0] (...)")),
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(place, message)| Located {
+                        line_column: place.map(|(line, column)| LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_unused_imports_pipeline_with_annotations_pushed_back_inside_the_type_of_a_parameter_then_returns_what_the_oracle_does()
+     {
+        let cases = [
+            (
+                "import p.B;\nimport p.Q;\n\nclass A { void f(A<int @B> ... x) { } }",
+                Ok("import p.B;\n\nclass A { void f(A<int @B> ... x) { } }"),
+            ),
+            (
+                "import p.B;\nimport p.Q;\n\nclass A { Object o = (A<int @B> ... x) -> 1; }",
+                Ok("import p.B;\n\nclass A { Object o = (A<int @B> ... x) -> 1; }"),
+            ),
+            (
+                "import p.B;\nimport p.Q;\n\nrecord R(A<int @B> ... x) { }",
+                Ok("import p.B;\n\nrecord R(A<int @B> ... x) { }"),
+            ),
+            (
+                "import p.Y;\nimport p.Q;\n\nclass A { void f(int @X(f() @Y) ... c) { } }",
+                Ok("\nclass A { void f(int @X(f() @Y) ... c) { } }"),
+            ),
+            (
+                "import p.Y;\nimport p.Q;\n\nclass A { void f(A<int[] @Y> ... c) { } }",
+                Ok("import p.Y;\n\nclass A { void f(A<int[] @Y> ... c) { } }"),
+            ),
+            (
+                "import p.D;\nimport p.Q;\n\nclass A { void f(A<B<C> @D> ... y) { } }",
+                Ok("import p.D;\n\nclass A { void f(A<B<C> @D> ... y) { } }"),
+            ),
+            (
+                "import p.D;\nimport p.Q;\n\nclass A { void f(A<? extends int[] @D> ... y) { } }",
+                Ok("import p.D;\n\nclass A { void f(A<? extends int[] @D> ... y) { } }"),
+            ),
+            (
+                "import p.B;\nimport p.Q;\n\nclass A { void f(A<@X((c) -> 1) D, int @B> ... x) { } }",
+                Ok("import p.B;\n\nclass A { void f(A<@X((c) -> 1) D, int @B> ... x) { } }"),
+            ),
+            (
+                "import p.B;\nimport p.Q;\n\nclass A { void f(int @X(() -> { int x @B; }) ... c) { } }",
+                Ok("\nclass A { void f(int @X(() -> { int x @B; }) ... c) { } }"),
+            ),
+            (
+                "import p.B;\nimport p.Q;\n\nclass A { void f(int @X(new Object() { int g() @B { } }) [] ... c) { } }",
+                Ok(
+                    "import p.B;\n\nclass A { void f(int @X(new Object() { int g() @B { } }) [] ... c) { } }",
+                ),
+            ),
+            (
+                "import p.B;\nimport p.Q;\n\nclass A { void f(int @X((int[] @B) x) [] ... c) { } }",
+                Ok("import p.B;\n\nclass A { void f(int @X((int[] @B) x) [] ... c) { } }"),
+            ),
+            (
+                "import p.B;\nimport p.Q;\n\nclass A { void f(int @X(int[] @B ::new) [] ... c) { } }",
+                Ok("import p.B;\n\nclass A { void f(int @X(int[] @B ::new) [] ... c) { } }"),
+            ),
+            (
+                "import p.B;\nimport p.C;\nimport p.Q;\n\nclass A { void f(int[] @B() .x @C ... y) { } }",
+                Ok("import p.C;\n\nclass A { void f(int[] @B() .x @C ... y) { } }"),
+            ),
+            (
+                "import p.B;\nimport p.C;\nimport p.Q;\n\nclass A { void f(A<int @B> @C ... y) { } }",
+                Ok("import p.C;\n\nclass A { void f(A<int @B> @C ... y) { } }"),
+            ),
+            (
+                "import p.B;\nimport p.Q;\n\nclass A { void f(A<int @B> x) { } }",
+                Err((Some((4, 24)), "illegal start of type")),
+            ),
+            (
+                "import p.B;\nimport p.C;\n\nclass A { void f(int @A(new int[] @B {1}) [] @C() .b ... x) { } }",
+                Ok(
+                    "import p.C;\n\nclass A { void f(int @A(new int[] @B {1}) [] @C() .b ... x) { } }",
+                ),
+            ),
+            (
+                "import p.B;\nimport p.C;\n\nclass A { void f(int @A(new int[] @B {1}) [] @C() .b x) { } }",
+                Err((Some((4, 46)), "illegal start of type")),
+            ),
+            (
+                "import p.B;\nimport p.C;\n\nclass A { void f(int @A(new int[] @B {1}) [] .b ... x) { } }",
+                Ok("import p.B;\n\nclass A { void f(int @A(new int[] @B {1}) [] .b ... x) { } }"),
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::UnusedImports.pipeline()(input);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(place, message)| Located {
+                        line_column: place.map(|(line, column)| LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{input:?}"
+            );
+        }
+    }
 }

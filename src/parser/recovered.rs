@@ -321,10 +321,11 @@ impl Recovering {
                 .run(input)
                 .map_err(Fails::settle)
             {
-                Ok((parsed, rest)) => {
+                Ok((Some(parsed), rest)) => {
                     selectors.push(Selector::Parsed(parsed));
                     self.gather(selectors, rest)
                 }
+                Ok((None, rest)) => Ok((selectors, rest)),
                 Err(Some(failure)) => Err(failure),
                 Err(None) => Ok((selectors, input)),
             },

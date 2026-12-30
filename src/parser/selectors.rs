@@ -1,11 +1,12 @@
 use std::marker::PhantomData;
 
+use super::Scan;
 use super::annotated::AnnotatedAfterArguments;
 use super::creators::{CREATOR, Creator, INNER, Inner, InnerGrammar};
 use super::grammar::{
     Accept, Ahead, Alt, COMMA, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, RIGHT_BRACKET, Ran,
-    Reason, Rule, Seq,
+    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, PushBack,
+    RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::literals::{Constant, Literal, Negated};
 use super::names::{LoopAnnotations, TypedStart};
@@ -392,29 +393,68 @@ impl Grammar for UnindexedGrammar {
 pub(super) struct RestSelector(pub(super) Mode);
 
 impl Grammar for RestSelector {
-    type Output = Rest;
+    type Output = Option<Rest>;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Rest> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Rest>> {
         let selector = Alt(Map(Indexed(self.0), Rest::Index), UnindexedGrammar);
         let (annotations, after) = ANNOTATIONS.run(input)?;
-        selector.run(after).map_err(
-            |failure| match (failure.committed, annotations.is_empty()) {
-                (true, _) | (false, true) => failure,
-                (false, false) => Failure {
-                    reason: Reason::Failed(Proposition {
-                        message: Message::IllegalStartOfExpression,
-                        rule: Rule::Earlier(input.pos),
-                        at: after.pos,
-                        severed: after.severed,
-                    }),
-                    committed: true,
+        match (
+            selector.run(after),
+            annotations.first(),
+            after.scan.pushback,
+        ) {
+            (Ok((selected, rest)), _, _) => Ok((Some(selected), rest)),
+            (Err(failure), None, _) => Err(failure),
+            (Err(failure), Some(_), _) if failure.committed => Err(failure),
+            (Err(_), Some(_), PushBack::Permitted) => Ok((
+                None,
+                Input {
+                    scan: Scan {
+                        pushed: Some(input.pos),
+                        ..after.scan
+                    },
+                    ..after
                 },
-            },
-        )
+            )),
+            (Err(_), Some(_), PushBack::Refused) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::IllegalStartOfExpression,
+                    rule: Rule::Earlier(input.pos),
+                    at: after.pos,
+                    severed: after.severed,
+                }),
+                committed: true,
+            }),
+        }
     }
 }
 
-pub(super) const REST: Many<RestSelector> = Many(RestSelector(Mode::Lambdas));
+#[derive(Clone, Copy)]
+pub(super) struct RestSelectors(pub(super) Mode);
+
+impl Grammar for RestSelectors {
+    type Output = Vec<Rest>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Vec<Rest>> {
+        self.gather(Vec::new(), input)
+    }
+}
+
+impl RestSelectors {
+    fn gather<'a>(&self, mut read: Vec<Rest>, input: Input<'a>) -> Ran<'a, Vec<Rest>> {
+        match RestSelector(self.0).run(input).map_err(Fails::settle) {
+            Ok((Some(selected), rest)) => {
+                read.push(selected);
+                self.gather(read, rest)
+            }
+            Ok((None, rest)) => Ok((read, rest)),
+            Err(Some(failure)) => Err(failure),
+            Err(None) => Ok((read, input)),
+        }
+    }
+}
+
+pub(super) const REST: RestSelectors = RestSelectors(Mode::Lambdas);
 
 type PendingGrammar = Alt<
     Map<CallGrammar, fn(Call) -> Pending>,
@@ -656,7 +696,7 @@ impl Grammar for InvocationGrammar {
                         ),
                         ARGUMENTS,
                     ),
-                    Seq(Many(RestSelector(self.0)), Many(POSTFIX)),
+                    Seq(RestSelectors(self.0), Many(POSTFIX)),
                 ))
                 .run(after)?;
                 let head = Head::Invocation {
@@ -701,10 +741,64 @@ impl Grammar for HeadGrammar {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::operators::Expression;
+    use crate::parser::grammar::{Any, Pushing};
+    use crate::parser::operators::{Expression, Mode};
     use crate::parser::projection::Tree;
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
+
+    #[test]
+    fn when_rest_selectors_with_annotations_that_no_selector_follows_then_returns_their_place_or_javac_s_error()
+     {
+        let permitted = |parser: &mut Parser| {
+            parser
+                .read(Pushing(super::RestSelectors(Mode::Lambdas)))
+                .map(|(rest, pushed)| (rest.len(), pushed))
+        };
+        let refused = |parser: &mut Parser| {
+            parser
+                .read(super::RestSelectors(Mode::Lambdas))
+                .map(|rest| (rest.len(), None))
+        };
+        type Count<'c> = &'c dyn Fn(&mut Parser) -> Result<(usize, Option<usize>), ParseError>;
+        let cases: [(&str, Count, _); 9] = [
+            (".b[0] x", &permitted, Ok((2, None, "x"))),
+            (".b @A x", &permitted, Ok((1, Some(3), "x"))),
+            ("@A @B x", &permitted, Ok((0, Some(0), "x"))),
+            ("@A [0] .b @B() )", &permitted, Ok((2, Some(10), ")"))),
+            ("@A() .b x", &permitted, Ok((1, None, "x"))),
+            ("@A [0 x", &permitted, Err((5, "']' expected"))),
+            (".b x", &refused, Ok((1, None, "x"))),
+            (".b @A x", &refused, Err((3, "illegal start of expression"))),
+            ("@A [0 x", &refused, Err((5, "']' expected"))),
+        ];
+        for (source, take, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read = take(&mut parser).map(|(count, pushed)| {
+                let next = parser.read(Any).expect("a token follows");
+                (
+                    count,
+                    pushed
+                        .and_then(|at| scanned.lexeme(at))
+                        .map(|lexeme| lexeme.token.start),
+                    &source[next.token.start..next.token.end],
+                )
+            });
+
+            assert_eq!(
+                read,
+                expected.map_err(|(offset, message): (usize, &str)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
 
     #[test]
     fn when_expression_with_each_selector_then_returns_its_tree_or_javac_s_error() {
