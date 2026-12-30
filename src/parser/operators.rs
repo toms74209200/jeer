@@ -1489,4 +1489,158 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn when_parse_with_explicit_type_arguments_before_a_case_arrow_then_returns_the_count_of_lambdas_or_javac_s_error()
+     {
+        let cases: [Counted; 32] = [
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | b -> { } } } }",
+                Err((68, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this()::m | b -> { } } } }",
+                Err((71, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>super().a() && b -> { } } } }",
+                Err((74, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() + b -> { } } } }",
+                Err((68, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() ? a : b -> { } } } }",
+                Err((72, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when a | <D>this() | b -> { } } } }",
+                Err((72, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when !<D>this() | b -> { } } } }",
+                Err((69, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | (b) -> { } } } }",
+                Err((70, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | 1 -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | b.c -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | b() -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | b + 1 -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() instanceof D -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when (<D>this() | b) -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when a.<D>f() | b -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when this() | b -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when D::<D>m | b -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when f(<D>this()) | b -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when f(<D>this(), b) -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() instanceof D && b -> { } } } }",
+                Err((82, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | (b) + b -> { } } } }",
+                Err((74, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when new <D>D() | b -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | -b -> { } } } }",
+                Err((69, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | (D) b -> { } } } }",
+                Err((72, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case <D>this() | b -> { } } } }",
+                Err((59, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case <D>this() + b -> { } } } }",
+                Err((59, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case 1, <D>this() | b -> { } } } }",
+                Err((62, ": or -> expected")),
+            ),
+            (
+                "class A { Object o = switch (x) { case D d when <D>this() | b -> 1; }; }",
+                Err((66, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when <D>this() | b: } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when @X <D>this()::m | b -> { } } } }",
+                Err((74, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when @X <D>this()::m -> { } } } }",
+                Ok(0),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source).map(|unit| {
+                crate::parser::syntax::Node::from(&unit)
+                    .to_string()
+                    .matches("(Lambda ")
+                    .count()
+            });
+
+            assert_eq!(
+                result,
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
 }
