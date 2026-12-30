@@ -1,7 +1,7 @@
 mod annotations;
 mod arrays;
 pub(super) mod declarations;
-mod declared;
+pub(super) mod declared;
 mod ends;
 mod expressions;
 mod lambdas;
