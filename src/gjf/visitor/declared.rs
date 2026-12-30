@@ -19,7 +19,7 @@ use crate::parser::types::{
 const UNNAMED: &str = "<error>";
 
 #[derive(Clone, Copy)]
-pub(super) enum DeclaredHead<'a> {
+pub(in crate::gjf) enum DeclaredHead<'a> {
     Type(&'a Type),
     Tested {
         ty: &'a Type,
@@ -29,7 +29,7 @@ pub(super) enum DeclaredHead<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum DeclaredType<'a> {
+pub(in crate::gjf) enum DeclaredType<'a> {
     Void {
         annotations: &'a [Annotation],
         keyword: &'a Lexeme,
@@ -155,13 +155,13 @@ impl<'a> DeclaredHead<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum DeclaredTree<'a> {
+pub(in crate::gjf) enum DeclaredTree<'a> {
     Kept(DeclaredType<'a>),
     Dropped(DeclaredHead<'a>),
 }
 
 impl<'a> DeclaredTree<'a> {
-    pub(super) fn variable(ty: DeclaredType<'a>) -> Self {
+    pub(in crate::gjf) fn variable(ty: DeclaredType<'a>) -> Self {
         match ty {
             DeclaredType::Selected(
                 head @ DeclaredHead::Type(Type {
@@ -186,7 +186,7 @@ impl<'a> DeclaredTree<'a> {
         }
     }
 
-    pub(super) fn pattern(ty: &'a TypeOrVoid, rest: &'a TypeRest) -> Self {
+    pub(in crate::gjf) fn pattern(ty: &'a TypeOrVoid, rest: &'a TypeRest) -> Self {
         match DeclaredType::selected(ty, rest) {
             DeclaredType::Selected(
                 head @ (DeclaredHead::Type(Type {

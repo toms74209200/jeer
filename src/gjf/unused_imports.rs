@@ -558,6 +558,116 @@ mod tests {
     }
 
     #[test]
+    fn when_walk_with_a_declaration_of_the_type_var_then_returns_the_names_the_oracle_keeps_an_import_of()
+     {
+        let cases: [(&str, &[&str]); 29] = [
+            ("class C { void f() { var x = b; } }", &["b"]),
+            ("class C { void f() { \\u0076ar x = b; } }", &["b"]),
+            (
+                "class C { void f() { final @A var x @N [] = b; } }",
+                &["A", "b"],
+            ),
+            ("class C { void f() { var @N(D.e) [] x = b; } }", &["b"]),
+            ("class C { void f() { var [] x @N [] = b; } }", &["b"]),
+            ("class C { void f() { var x; } }", &[]),
+            ("class C { void f() { var x = var(b); } }", &["b", "var"]),
+            ("class C { void f() { var<B> x = b; } }", &["B", "b", "var"]),
+            (
+                "class C { void f() { var.@N B x = b; } }",
+                &["N", "b", "var"],
+            ),
+            (
+                "class C { void f() { int @N [] x = b, y @M [] = c; } }",
+                &["M", "N", "b", "c"],
+            ),
+            (
+                "class C { void f() { for (var @N [] x = b; ; ) {} } }",
+                &["b"],
+            ),
+            ("class C { void f() { for (var x @N [] : b) {} } }", &["b"]),
+            (
+                "class C { void f() { for (int x @N [] : b) {} } }",
+                &["N", "b"],
+            ),
+            ("class C { void f() { try (var @N [] x = b) {} } }", &["b"]),
+            (
+                "class C { void f() { switch (a) { case R(@A var x) -> {} } } }",
+                &["A", "R", "a"],
+            ),
+            (
+                "class C { void f() { switch (a) { case R(var<B>.@N D x) -> {} } } }",
+                &["R", "a"],
+            ),
+            (
+                "class C { void f() { switch (a) { case R(var<B>(D x)) -> {} } } }",
+                &["D", "R", "a"],
+            ),
+            (
+                "class C { void f() { switch (a) { case R(a.@N var x) -> {} } } }",
+                &["N", "R", "a"],
+            ),
+            (
+                "class C { void f() { switch (a) { case var @N [] x -> {} } } }",
+                &["a"],
+            ),
+            (
+                "class C { void f() { x = a instanceof var @N [] y; } }",
+                &["N", "a", "var", "x"],
+            ),
+            (
+                "class C { Object o = (@A var x, final var y) -> 1; }",
+                &["A", "Object"],
+            ),
+            (
+                "class C { Object o = (var @N [] x) -> 1; }",
+                &["N", "Object", "var"],
+            ),
+            (
+                "class C { Object o = (var x @N []) -> 1; }",
+                &["N", "Object", "var"],
+            ),
+            (
+                "class C { Object o = (var @N ... x) -> 1; }",
+                &["N", "Object", "var"],
+            ),
+            ("class C { @A var @N [] x @M [] = b; }", &["A", "b"]),
+            ("class C { var @N [] x; }", &[]),
+            ("class C { var<B> @N [] x = b; }", &["B", "N", "b", "var"]),
+            ("class C { void f(var @N [] x) {} }", &["N", "var"]),
+            ("var @N [] x = b;", &["b"]),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let tokens = unit.tokens();
+
+            let names = unit
+                .unit
+                .walk(
+                    &Used {
+                        text: source,
+                        decoded: &unit.text,
+                        tokens: &tokens,
+                    },
+                    Vec::new(),
+                )
+                .into_iter()
+                .map(|name| {
+                    name.map(|name| match name {
+                        Name::Written { text, .. } => text.to_owned(),
+                        Name::Decoded(text) => text,
+                    })
+                })
+                .collect::<Result<BTreeSet<String>, _>>();
+
+            assert_eq!(
+                names,
+                Ok(expected.iter().map(|&name| name.to_owned()).collect()),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_remove_with_each_import_shape_then_returns_the_source_without_the_unused_ones() {
         let cases = [
             (

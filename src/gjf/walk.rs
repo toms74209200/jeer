@@ -1,3 +1,4 @@
+use super::visitor::declared::{DeclaredHead, DeclaredTree, DeclaredType};
 use crate::parser::annotated::{
     AnnotatedName, AnnotatedReference, Qualifier, Selected, Unreferenced,
 };
@@ -21,7 +22,7 @@ use crate::parser::instanceof::{
     Bracketed, Referenced, Selected as TypeSelected, Target, Tested, TestedType, TypeRest,
 };
 use crate::parser::lambdas::{
-    Body as LambdaBody, Enclosed, Explicit as ExplicitParameter, Lambda,
+    Body as LambdaBody, Enclosed, Explicit as ExplicitParameter, Kind, Lambda,
     Parameters as LambdaParameters,
 };
 use crate::parser::modifiers::{
@@ -415,8 +416,15 @@ impl Walk for Member {
             Member::Method(method) => method.walk(reader, found),
             Member::Field(field) => {
                 let found = field.modifiers.walk(reader, found);
-                let found = field.ty.walk(reader, found);
-                field.declarators.walk(reader, found)
+                let ty = DeclaredType::Selected(DeclaredHead::Type(&field.ty));
+                match DeclaredTree::variable(ty) {
+                    DeclaredTree::Kept(_) => {
+                        field.declarators.walk(reader, field.ty.walk(reader, found))
+                    }
+                    DeclaredTree::Dropped(_) => {
+                        field.declarators.first.initializer.walk(reader, found)
+                    }
+                }
             }
         }
     }
@@ -517,11 +525,15 @@ impl Walk for Declarator {
             .dimensions
             .iter()
             .fold(found, |found, dimension| dimension.walk(reader, found));
-        self.initializer
-            .iter()
-            .fold(found, |found, (_, initializer)| {
-                initializer.walk(reader, found)
-            })
+        self.initializer.walk(reader, found)
+    }
+}
+
+impl Walk for Option<(Lexeme, Initializer)> {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        self.iter().fold(found, |found, (_, initializer)| {
+            initializer.walk(reader, found)
+        })
     }
 }
 
@@ -612,10 +624,17 @@ impl Walk for EmbeddedStatement {
 impl Walk for LocalVariable {
     fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         let found = self.modifiers.walk(reader, found);
-        let found = self.ty.walk(reader, found);
-        match &self.declarators {
-            LocalDeclarators::Listed(declarators) => declarators.walk(reader, found),
-            LocalDeclarators::Bare(declarator) => declarator.walk(reader, found),
+        match (DeclaredTree::variable((&self.ty).into()), &self.declarators) {
+            (DeclaredTree::Kept(_), LocalDeclarators::Listed(declarators)) => {
+                declarators.walk(reader, self.ty.walk(reader, found))
+            }
+            (DeclaredTree::Kept(_), LocalDeclarators::Bare(declarator)) => {
+                declarator.walk(reader, self.ty.walk(reader, found))
+            }
+            (
+                DeclaredTree::Dropped(_),
+                LocalDeclarators::Listed(Declarators { first, .. }) | LocalDeclarators::Bare(first),
+            ) => first.initializer.walk(reader, found),
         }
     }
 }
@@ -807,8 +826,10 @@ impl Walk for Pattern {
                 ..
             } => {
                 let found = modifiers.walk(reader, found);
-                let found = ty.walk(reader, found);
-                rest.walk(reader, found)
+                match DeclaredTree::pattern(ty, rest) {
+                    DeclaredTree::Kept(_) => rest.walk(reader, ty.walk(reader, found)),
+                    DeclaredTree::Dropped(_) => found,
+                }
             }
             Pattern::Record {
                 modifiers,
@@ -817,8 +838,10 @@ impl Walk for Pattern {
                 components,
             } => {
                 let found = modifiers.walk(reader, found);
-                let found = ty.walk(reader, found);
-                let found = rest.walk(reader, found);
+                let found = match DeclaredTree::pattern(ty, rest) {
+                    DeclaredTree::Kept(_) => rest.walk(reader, ty.walk(reader, found)),
+                    DeclaredTree::Dropped(_) => found,
+                };
                 components.walk(reader, found)
             }
         }
@@ -1006,10 +1029,15 @@ impl Walk for Lambda {
             LambdaParameters::Explicit(declarations) => declarations
                 .listed
                 .iter()
-                .flat_map(|(_, (first, rest))| {
-                    std::iter::once(first).chain(rest.iter().map(|(_, parameter)| parameter))
+                .flat_map(|(kind, (first, rest))| {
+                    std::iter::once(first)
+                        .chain(rest.iter().map(|(_, parameter)| parameter))
+                        .map(move |parameter| (kind, parameter))
                 })
-                .fold(found, |found, parameter| parameter.walk(reader, found)),
+                .fold(found, |found, (kind, parameter)| match kind {
+                    Kind::Var => parameter.modifiers.walk(reader, found),
+                    Kind::Explicit | Kind::Implicit => parameter.walk(reader, found),
+                }),
         };
         let found = match &self.body {
             LambdaBody::Block(block) => block.walk(reader, found),
