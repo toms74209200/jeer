@@ -345,8 +345,7 @@ mod tests {
 
             let end = operation_end(&assigned.target.condition);
 
-            let start = operation_start(&assigned.target.condition).start;
-            assert_eq!(&source[start..end.end], expression);
+            assert_eq!(&source[..end.end], format!("Object x = {expression}"));
         }
     }
 
