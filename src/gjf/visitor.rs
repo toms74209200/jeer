@@ -12,7 +12,7 @@ mod selectors;
 mod statements;
 pub(super) mod types;
 
-use super::builder::{Builder, Op, Unformatted};
+use super::builder::{Builder, Op, Unformatted, rejected};
 use super::doc::{BreakMode, Indent};
 use super::escapes;
 use crate::lexer::token::{Token, TokenKind};
@@ -187,8 +187,12 @@ impl<'a> Visitor<'a> {
                             .to_owned(),
                     })
                     .collect();
-                let inner = &stripped[..stripped.len() - 1];
-                let last = stripped[stripped.len() - 1].as_str();
+                let Some((last, inner)) = stripped.split_last() else {
+                    return Err(rejected(
+                        self.builder.input_position,
+                        "java.util.NoSuchElementException (...)".to_owned(),
+                    ));
+                };
                 let source_last = initial[initial.len() - 1].trim_end_matches(java);
                 if source_last.chars().count() == last.chars().count() {
                     self.builder.add(Op::Break {

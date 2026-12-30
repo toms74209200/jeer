@@ -12933,6 +12933,47 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_a_text_block_whose_first_line_ends_with_an_escape_then_returns_what_the_oracle_does()
+     {
+        let cases = [
+            (
+                "class A {\n  String s = \"\"\"\\u000aa\"\"\";\n}\n",
+                Err((Some((2, 14)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A {\n  String s = \"\"\"\\u000a\"\"\";\n}\n",
+                Err((Some((2, 14)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A {\n  String s = \"\"\"\\u000d\\u000a  a\"\"\";\n}\n",
+                Err((Some((2, 14)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A {\n int x = 1; // c\n\n void f() { g(1,\n \"\"\"\\u000aa\"\"\"); }\n}\n",
+                Err((Some((5, 2)), "java.util.NoSuchElementException (...)")),
+            ),
+            (
+                "class A {\n  String s = \"\"\"\\u000a\n  a\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \"\"\"\\u000a\n      a\\\n      \"\"\";\n}\n"),
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(place, message)| Located {
+                        line_column: place.map(|(line, column)| LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_compilation_unit_with_a_top_level_method_annotated_after_type_parameters_then_returns_its_token_check_rejection()
      {
         let cases = [
