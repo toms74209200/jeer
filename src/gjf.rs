@@ -12742,6 +12742,197 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_an_escape_in_the_quotes_of_a_text_block_then_returns_what_the_oracle_does()
+     {
+        let cases = [
+            (
+                "class A {\n  String s = \\u0022\"\"\n      a\n        b\n    \"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n      a\n        b\n    \"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n      a\n        b\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\"\"\n      a\n        b\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022\"\n      a\n        b\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \"\\u0022\"\n      a\n        b\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \"\"\\u0022\n      a\n        b\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \"\"\\u0022\n      a\n        b\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\\u0022\"\n      a\n        b\"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\\u0022\"\n      a\n        b\"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\\u0022\\u0022\n      a\n        b\"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\\u0022\\u0022\n      a\n        b\"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\uuu0022\"\"\n      a\n        b\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \\uuu0022\"\"\n      a\n        b\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  void f() {\n    g(\\u0022\"\"\n  a\n   b\n  \"\"\", 1);\n  }\n}\n",
+                Ok(
+                    "class A {\n  void f() {\n    g(\n        \\u0022\"\"\n  a\n   b\n  \"\"\",\n        1);\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\n   b\n  \"\"\"; // c\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\"\"\n  a\n   b\n  \"\"\"; // c\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\n   b\n  \"\"\".length();\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n  a\n   b\n  \"\"\"\n          .length();\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\"\"\n      a\n        b\"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \"\"\"\n      a\n        b\\\n      \"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\"\"\n      a\n        b\\u0022\"\";\n}\n",
+                Err((Some((5, 15)), "illegal unicode escape")),
+            ),
+            (
+                "class A {\n  String s = \"\"\"\n      a\n        b\"\"\\u0022;\n}\n",
+                Err((Some((5, 15)), "illegal unicode escape")),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n      a\n        b\\u0022\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n      a\n        b\\u0022\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n      a\n        b\n   \\u0022\\u0022\\u0022;\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n      a\n        b\n   \\u0022\\u0022\\u0022;\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\\u000aa\"\"\";\n}\n",
+                Ok("class A {\n  String s = \\u0022\"\"\\u000aa\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\\u000a\"\"\";\n}\n",
+                Ok("class A {\n  String s = \\u0022\"\"\\u000a\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\\u000a\n  a\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\"\"\\u000a\n  a\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n      a\\u000ab\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\"\"\n      a\\u000ab\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n      a\\u005c\n        b\"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n      a\\u005c\n        b\"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\"\"\n\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a \"b\" \"\"c\n  \"x\" \"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n  a \"b\" \"\"c\n  \"x\" \"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"  \n  a  \n  b\t \n   \n  \"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\"\"\n  a\n  b\n\n  \"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\t\n\t\ta\n\t  b\n\t\"\"\";\n}\n",
+                Ok("class A {\n  String s =\n      \\u0022\"\"\n\t\ta\n\t  b\n\t\"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  \u{3042}\u{1f600} \u{e9}\n   \u{1f600}\"\"\";\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n  \u{3042}\u{1f600} \u{e9}\n   \u{1f600}\"\"\";\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = x + \\u0022\"\"\n  a\n   b\n  \"\"\" + y;\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      x\n          + \\u0022\"\"\n  a\n   b\n  \"\"\"\n          + y;\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \\u0022\"\"\n  a\n   b\n  \"\"\".formatted(1).length().a().b();\n}\n",
+                Ok(
+                    "class A {\n  String s =\n      \\u0022\"\"\n  a\n   b\n  \"\"\"\n          .formatted(1)\n          .length()\n          .a()\n          .b();\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  @B(\\u0022\"\"\n  a\n   b\n  \"\"\") int x;\n}\n",
+                Ok("class A {\n  @B(\n      \\u0022\"\"\n  a\n   b\n  \"\"\")\n  int x;\n}\n"),
+            ),
+            (
+                "class A {\n  void f() {\n    switch (x) { case \\u0022\"\"\n  a\n   b\n  \"\"\", \"b\" -> g(); }\n  }\n}\n",
+                Ok(
+                    "class A {\n  void f() {\n    switch (x) {\n      case \\u0022\"\"\n  a\n   b\n  \"\"\",\n          \"b\" ->\n          g();\n    }\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  void f() {\n    return \\u0022\"\"\n  a\n   b\n  \"\"\";\n  }\n}\n",
+                Ok(
+                    "class A {\n  void f() {\n    return \\u0022\"\"\n  a\n   b\n  \"\"\";\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String[] s = {\\u0022\"\"\n  a\n   b\n  \"\"\", \"b\"};\n}\n",
+                Ok(
+                    "class A {\n  String[] s = {\n    \\u0022\"\"\n  a\n   b\n  \"\"\",\n    \"b\"\n  };\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = /* c */ \\u0022\"\"\n  a\n   b\n  \"\"\";\n}\n",
+                Ok("class A {\n  String s = /* c */\n      \\u0022\"\"\n  a\n   b\n  \"\"\";\n}\n"),
+            ),
+            (
+                "class A {\n  void f() {\n    String.format(\\u0022\"\"\n  %s\n   b\n  \"\"\", 1);\n  }\n}\n",
+                Ok(
+                    "class A {\n  void f() {\n    String.format(\n        \\u0022\"\"\n  %s\n   b\n  \"\"\",\n        1);\n  }\n}\n",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\\u0022;\n}\n",
+                Ok("class A {\n  String s = \"\\u0022;\n}\n"),
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                formatted,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(place, message)| Located {
+                        line_column: place.map(|(line, column)| LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_compilation_unit_with_a_top_level_method_annotated_after_type_parameters_then_returns_its_token_check_rejection()
      {
         let cases = [
