@@ -13,7 +13,7 @@ use super::modifiers::{
     Annotation, ElementValue, ElementValueGrammar, Flag, Modifier, Modifiers, ModifiersGrammar,
     OptFinalGrammar, TopLevelAnnotations,
 };
-use super::operators::{Assigned, Expression};
+use super::operators::{Assigned, Expression, Mode, Term};
 use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::spelling::Spelling;
 use super::syntax::NodeKind;
@@ -815,7 +815,8 @@ impl Grammar for ParameterTypeGrammar {
         &self,
         input: Input<'a>,
     ) -> Ran<'a, (ArgumentType, VarargsAnnotations, Option<Lexeme>)> {
-        let (((selection, unbracketed), in_type), after) = Pushing(PushedSelection).run(input)?;
+        let (((selection, unbracketed), in_type), after) =
+            Pushing(PushedSelection(Mode::Lambdas)).run(input)?;
         let Unrestricted(ty) = match UNRESTRICTED_SELECTION(selection) {
             Ok(ty) => ty,
             Err(name) => {
@@ -860,7 +861,8 @@ pub(super) fn varargs<'a>(
                     && members.iter().all(|member| member.arguments.is_none())
             ) =>
         {
-            let ((pushed, _), _) = Pushing(ANNOTATIONS).run(Input { pos: at, ..after })?;
+            let ((pushed, _), _) =
+                Term(Mode::Lambdas, Pushing(ANNOTATIONS)).run(Input { pos: at, ..after })?;
             let (ellipsis, rest) = Any.run(after)?;
             Ok((
                 Some((VarargsAnnotations::PushedBack(pushed), ellipsis)),

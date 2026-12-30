@@ -12,8 +12,8 @@ use super::instanceof::TypeTestTarget;
 use super::lambdas::{LambdaHead, RecoveredExplicitParameters};
 use super::names::BasicTerm;
 use super::operators::{
-    ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Mode, Operating, Operator,
-    POSTFIX, PREFIX, QUESTION, Stepped, Term, Unary, resolve,
+    ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Operating, Operator,
+    POSTFIX, PREFIX, QUESTION, Stepped, Unary, resolve,
 };
 use super::parens::{Analyzed, Parens, RIGHT_PAREN};
 use super::projection::{Piece, Tree};
@@ -343,7 +343,7 @@ impl Grammar for ElementValueGrammar {
                     rest,
                 ))
             }
-            _ => Map(Term(Mode::Lambdas, Conditional(Unary, Unary)), |value| {
+            _ => Map(Conditional(Unary, Unary), |value| {
                 ElementValue::Expression(Box::new(value))
             })
             .run(input),

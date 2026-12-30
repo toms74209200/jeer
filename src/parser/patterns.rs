@@ -6,8 +6,9 @@ use super::grammar::{
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
+use super::operators::Mode;
 use super::types::{
-    Annotated, ArgumentType, Restriction, SELECTED_TYPE_OR_VOID, Selection, TypeOrVoid,
+    Annotated, ArgumentType, PushedSelection, Refusing, Restriction, Selection, TypeOrVoid,
 };
 use super::{Diagnostic, ParseError};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -49,6 +50,9 @@ pub(super) type Modified = (Spot, (PatternModifiers, Modifiers));
 type Spot = (usize, Option<usize>);
 
 pub(super) const RECORD_ANNOTATIONS: &str = "annotations not allowed on record patterns";
+
+const PATTERN_TYPE: Refusing<PushedSelection> =
+    Refusing(PushedSelection(Mode::NoLambda), Message::IllegalStartOfType);
 
 #[derive(Clone, Copy)]
 pub(super) struct ComponentsGrammar;
@@ -104,7 +108,7 @@ pub(super) fn patterned<'a>(
             Map(Any, |underscore| Pattern::Any { underscore }).run(input)
         }
         _ => {
-            let (selection, after) = SELECTED_TYPE_OR_VOID.run(input)?;
+            let (selection, after) = PATTERN_TYPE.run(input)?;
             let restriction = match &selection {
                 Selection::Plain(ty) => ty.restriction(),
                 Selection::Selects(..) => Restriction::Unrestricted,

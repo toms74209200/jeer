@@ -10,7 +10,7 @@ use super::literals::LoggingOverflow;
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
-use super::operators::POSTFIX;
+use super::operators::{Mode, POSTFIX};
 use super::patterns::{Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
@@ -20,7 +20,7 @@ use super::types::{
     TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed,
     Unrestricted,
 };
-use super::{Diagnostic, ParseError};
+use super::{Diagnostic, ParseError, Scan};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
@@ -228,6 +228,14 @@ impl Grammar for TypeTestTarget {
                 ))
                 .run(rest);
             }
+        };
+        let mode = rest.scan.mode;
+        let rest = Input {
+            scan: Scan {
+                mode: Mode::Lambdas,
+                ..rest.scan
+            },
+            ..rest
         };
         let (modified, modifiers) = modifiers;
         let follows = |at: Input<'a>| {
@@ -439,6 +447,10 @@ impl Grammar for TypeTestTarget {
                     }
                 }
             }
+        };
+        let rest = Input {
+            scan: Scan { mode, ..rest.scan },
+            ..rest
         };
         let tested = Box::new(Tested { modifiers, ty });
         match rest.current().map(|lexeme| lexeme.token.kind) {

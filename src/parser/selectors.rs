@@ -11,7 +11,8 @@ use super::grammar::{
 use super::literals::{Constant, Literal, Negated};
 use super::names::{LoopAnnotations, TypedStart};
 use super::operators::{
-    Assigned, Assignment, Expression, FIX, Operand, POSTFIX, SWITCH_EXPRESSION, Unary,
+    Assigned, Assignment, Expression, FIX, Mode, Operand, POSTFIX, SWITCH_EXPRESSION, Term, Unary,
+    Under,
 };
 use super::switch::Switch;
 use super::types::{
@@ -321,7 +322,7 @@ type DottedGrammar = Alt<
         Alt<
             Map<
                 Seq<
-                    ExpressionArgumentsGrammar,
+                    Under<ExpressionArgumentsGrammar>,
                     Alt<IllegalGrammar<(Lexeme, Call)>, Seq<Alt<OneOf, Name>, ArgumentsGrammar>>,
                 >,
                 fn((Explicit, (Lexeme, Call))) -> Dotted,
@@ -340,7 +341,7 @@ const DOTTED: DottedGrammar = Alt(
         Alt(
             Map(
                 Seq(
-                    EXPRESSION_ARGUMENTS,
+                    Under(Mode::Lambdas, EXPRESSION_ARGUMENTS),
                     Alt(
                         Map(
                             Seq(
@@ -550,7 +551,7 @@ impl Grammar for AfterDotGrammar {
                         }),
                         Alt(
                             Map(
-                                Seq(EXPRESSION_ARGUMENTS, TYPED_TAIL),
+                                Seq(Term(Mode::Lambdas, EXPRESSION_ARGUMENTS), TYPED_TAIL),
                                 |(arguments, tail)| match tail {
                                     Tail::Super(name, call)
                                     | Tail::Named(name, Pending::Invoked(call)) => {
@@ -665,7 +666,7 @@ impl Grammar for InvocationGrammar {
     type Output = Operand;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
-        let (arguments, after) = EXPRESSION_ARGUMENTS.run(input)?;
+        let (arguments, after) = Under(Mode::Lambdas, EXPRESSION_ARGUMENTS).run(input)?;
         match after.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Keyword(Keyword::Switch)) => {
                 SWITCH_EXPRESSION.run(after).map_err(Miss::from)

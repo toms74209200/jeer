@@ -10,7 +10,7 @@ use super::grammar::{
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, Modified, Modifiers, OptFinalGrammar};
-use super::operators::{Assigned, Expression};
+use super::operators::{Assigned, Expression, Mode};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{Rest, RestSelectors};
 use super::types::{
@@ -273,7 +273,7 @@ impl Grammar for ExplicitParameter {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
         let deprecation = Deprecation::from(&input);
         let ((modifiers, ((selection, unbracketed), in_type)), rest) =
-            Seq(OptFinalGrammar, Pushing(PushedSelection)).run(input)?;
+            Seq(OptFinalGrammar, Pushing(PushedSelection(Mode::Lambdas))).run(input)?;
         let declared = match &selection {
             Selection::Plain(ty) => match ty.restriction() {
                 Restriction::Unrestricted => Declared::Explicit,

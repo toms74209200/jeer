@@ -8,7 +8,7 @@ use super::grammar::{
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, OptFinalGrammar, Sealed, sealed_modifier};
-use super::operators::{Assigned, Expression, STATEMENT};
+use super::operators::{Assigned, Expression, Mode, STATEMENT, Term};
 use super::projection::{Piece, Root, Rooted, Tree};
 use super::spelling::Spelling;
 use super::switch::{Yielding, yielding};
@@ -214,6 +214,7 @@ struct Classify;
 impl Grammar for Classify {
     type Output = Decision;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Decision> {
         let ending = Alt(
             Map(Peek(SUFFIX_START), |()| Decision::Expression),
@@ -293,13 +294,16 @@ impl Grammar for Classify {
                 (_, decision) => decision,
             },
         );
-        Alt(
-            primitive,
+        Term(
+            Mode::Lambdas,
             Alt(
-                Map(Peek(Ahead(LAX_IDENTIFIER, ARROW)), |()| {
-                    Decision::Expression
-                }),
-                Alt(named, Map(Here, |_| Decision::Expression)),
+                primitive,
+                Alt(
+                    Map(Peek(Ahead(LAX_IDENTIFIER, ARROW)), |()| {
+                        Decision::Expression
+                    }),
+                    Alt(named, Map(Here, |_| Decision::Expression)),
+                ),
             ),
         )
         .run(input)

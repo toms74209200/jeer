@@ -209,6 +209,23 @@ impl<G: Grammar> Grammar for Term<G> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Under<G>(pub(super) Mode, pub(super) G);
+
+impl<G: Grammar> Grammar for Under<G> {
+    type Output = G::Output;
+    type Failure = G::Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, G::Output, G::Failure> {
+        self.1.run(Input {
+            scan: Scan {
+                mode: self.0,
+                ..input.scan
+            },
+            ..input
+        })
+    }
+}
+
 pub(super) type SwitchExpressionGrammar = Cut<Map<SwitchGrammar, fn(Switch) -> Operand>>;
 
 pub(super) const SWITCH_EXPRESSION: SwitchExpressionGrammar =
@@ -479,6 +496,8 @@ mod tests {
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
+    type Counted<'c> = (&'c str, Result<usize, (usize, &'c str)>);
+
     #[test]
     fn when_expression_with_each_operator_then_returns_its_tree_or_javac_s_error() {
         let cases: [Case; 64] = [
@@ -707,6 +726,765 @@ mod tests {
                             message: message.to_owned(),
                         })
                     }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_lambda_in_an_annotation_then_returns_the_count_of_lambdas_or_javac_s_error()
+     {
+        let cases: [Counted; 184] = [
+            (
+                "class A { boolean b = o instanceof R(A @X(a -> 1) [] c); }",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((a, b) -> 1) [] c); }",
+                Err((44, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(int @X(a -> 1) [] c); }",
+                Err((45, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A<B> @X(a -> 1) [] c); }",
+                Err((46, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A[] @X(a -> 1) [] c); }",
+                Err((45, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A.@X(a -> 1) B c); }",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A<@X(a -> 1) B> c); }",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X({a -> 1}) [] c); }",
+                Err((44, "annotation is missing element value")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(x = a -> 1) [] c); }",
+                Err((47, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case R(A @X(a -> 1) [] c) -> { } } } }",
+                Err((47, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case A @X(a -> 1) [] c -> { } } } }",
+                Err((45, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(y ? a -> 1 : z) [] c); }",
+                Err((47, ": expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((Object) a -> 1) [] c); }",
+                Err((52, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(@Y(a -> 1)) [] c); }",
+                Err((46, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(S(A @X(a -> 1) [] c)); }",
+                Err((45, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case A.@X(a -> 1) B c -> { } } } }",
+                Err((45, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case A @X((a) -> 1) [] c -> { } } } }",
+                Err((47, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(@X(a -> 1) A c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((int a) -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(() -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(1) [] c); }",
+                Ok(0),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(f(a -> 1)) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof A @X(a -> 1) [] c; }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B(a -> 1)) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { Object p = a -> 1; }) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof final A @X(a -> 1) [] c; }",
+                Ok(1),
+            ),
+            ("class A { boolean b = (A @X(a -> 1) []) o; }", Ok(1)),
+            (
+                "class A { void f() { for (A @X(a -> 1) [] c : d) { } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case @X(a -> 1) A c -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A<B @X(a -> 1) []> c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A<@X(a -> 1) ?> c); }",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A<? extends @X(a -> 1) B> c); }",
+                Err((53, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A<? extends B @X(a -> 1) []> c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A<B>.@X(a -> 1) C c); }",
+                Err((46, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A<B>.C<@X(a -> 1) D> c); }",
+                Err((48, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(int.@X(a -> 1) C c); }",
+                Err((45, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(1) [] @X(a -> 1) [] c); }",
+                Err((52, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A.@X(1) @Y(a -> 1) B c); }",
+                Err((49, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var @X(a -> 1) [] c); }",
+                Err((45, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(final A @X(a -> 1) [] c); }",
+                Err((49, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(@X(a -> 1) A @X(a -> 1) [] c); }",
+                Err((54, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(int x, A @X(a -> 1) [] c); }",
+                Err((50, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A.@X(a -> 1) S(int x)); }",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a -> 1) c); }",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof A.@X(a -> 1) R(int c); }",
+                Err((37, "annotations not allowed on record patterns")),
+            ),
+            (
+                "class A { boolean b = o instanceof (A @X(a -> 1) [] c); }",
+                Err((35, "illegal start of type")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a -> 1) [] c) #",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a #",
+                Err((44, "illegal character: '#'")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a -> #",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a ->",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a",
+                Err((43, "reached end of file while parsing")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { @Y(a -> 1) int p; }) [] c); }",
+                Err((56, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { int p = 1; @Y(a -> 1) int q; }) [] c); }",
+                Err((67, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f(@Y(a -> 1) int p) { } }) [] c); }",
+                Err((63, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f() { @Y(a -> 1) int p; } }) [] c); }",
+                Err((67, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f() { @Y(a -> 1) class C { } } }) [] c); }",
+                Err((67, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { class C { @Y(a -> 1) int p; } }) [] c); }",
+                Err((66, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { enum E { @Y(a -> 1) C } }) [] c); }",
+                Err((65, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { enum E { C(a -> 1) } }) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { @interface E { int f() default a -> 1; } }) [] c); }",
+                Err((84, "';' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { record E(@Y(a -> 1) int x) { } }) [] c); }",
+                Err((65, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { <@Y(a -> 1) T> void f() { } }) [] c); }",
+                Err((57, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { <T> @Y(a -> 1) int f() { } }) [] c); }",
+                Err((60, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { <T extends @Y(a -> 1) C> void f() { } }) [] c); }",
+                Err((67, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f() throws @Y(a -> 1) C { } }) [] c); }",
+                Err((72, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { C @Y(a -> 1) [] f() { } }) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { int f() @Y(a -> 1) [] { } }) [] c); }",
+                Err((64, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { int x @Y(a -> 1) []; }) [] c); }",
+                Err((62, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f() { int x @Y(a -> 1) []; } }) [] c); }",
+                Err((73, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f() { for (@Y(a -> 1) int x : y) { } } }) [] c); }",
+                Err((72, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f() { try { } catch (@Y(a -> 1) C x) { } } }) [] c); }",
+                Err((82, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f() { try (@Y(a -> 1) C x = y) { } } }) [] c); }",
+                Err((72, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f() { g(a -> 1); x = a -> 1; if (a -> 1) { } return a -> 1; } }) [] c); }",
+                Ok(4),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((@Y(a -> 1) int p) -> 1) [] c); }",
+                Err((47, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((int p @Y(a -> 1) []) -> 1) [] c); }",
+                Err((53, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(() -> a -> 1) [] c); }",
+                Ok(2),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(() -> { @Y(a -> 1) int p; }) [] c); }",
+                Err((54, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(() -> { int p = a -> 1; }) [] c); }",
+                Ok(2),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a -> { }) [] c); }",
+                Err((43, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(_ -> 1) [] c); }",
+                Err((42, "underscore not allowed here")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((a -> 1)) [] c); }",
+                Err((44, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(1 + a -> 1) [] c); }",
+                Err((47, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(y[a -> 1]) [] c); }",
+                Err((45, "']' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(y ? z : a -> 1) [] c); }",
+                Err((51, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new int[] { a -> 1 }) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new int[a -> 1]) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new @Y(a -> 1) B()) [] c); }",
+                Err((50, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B.@Y(a -> 1) C()) [] c); }",
+                Err((52, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B<@Y(a -> 1) C>()) [] c); }",
+                Err((52, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B<C @Y(a -> 1) []>()) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B @Y(a -> 1) [1]) [] c); }",
+                Err((52, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((@Y(a -> 1) C) d) [] c); }",
+                Err((47, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((C @Y(a -> 1) []) d) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((C & @Y(a -> 1) D) d) [] c); }",
+                Err((51, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(d instanceof @Y(a -> 1) C) [] c); }",
+                Err((59, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(d instanceof C @Y(a -> 1) []) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(d instanceof S(@Y(a -> 1) C e)) [] c); }",
+                Err((61, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(@Y(a -> 1) C::m) [] c); }",
+                Err((46, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(C @Y(a -> 1) []::m) [] c); }",
+                Err((48, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(C<@Y(a -> 1) D>::m) [] c); }",
+                Err((48, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(C::<@Y(a -> 1) D>m) [] c); }",
+                Err((50, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(C.<@Y(a -> 1) D>m()) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(switch (a) { case 1 -> a -> 1; default -> { yield a -> 1; } }) [] c); }",
+                Ok(2),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(switch (a) { default -> { @Y(a -> 1) int x; } }) [] c); }",
+                Err((72, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(switch (a) { case @Y(a -> 1) C c -> 1; default -> 2; }) [] c); }",
+                Err((64, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(switch (a) { case C c when a -> 1; default -> 2; }) [] c); }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (o) { case final A @X(a -> 1) [] c -> { } } } }",
+                Err((51, "')' expected")),
+            ),
+            (
+                "class A { int f = switch (o) { case A @X(a -> 1) [] c -> 1; }; }",
+                Err((42, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case (@X(a -> 1) B) c -> { } } } }",
+                Err((44, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case (B @X(a -> 1) []) c -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case c instanceof @X(a -> 1) B -> { } } } }",
+                Err((56, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B @X(a -> 1) []::m -> { } } } }",
+                Err((45, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case new @X(a -> 1) B() -> { } } } }",
+                Err((47, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case new B() { @X(a -> 1) int x; } -> { } } } }",
+                Err((53, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case new B() { int x; } -> { } } } }",
+                Ok(0),
+            ),
+            (
+                "class A { void f() { switch (o) { case new B(a -> 1) { int x = a -> 1; } -> { } } } }",
+                Ok(2),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when @X(a -> 1) B::m -> { } } } }",
+                Err((52, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when (@X(a -> 1) B) c -> { } } } }",
+                Err((53, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when (B @X(a -> 1) []) c -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when c instanceof @X(a -> 1) B -> { } } } }",
+                Err((65, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when c instanceof B @X(a -> 1) [] -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when c instanceof R(@X(a -> 1) B d) -> { } } } }",
+                Err((67, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when c instanceof R(B @X(a -> 1) [] d) -> { } } } }",
+                Err((69, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when new @X(a -> 1) B() == c -> { } } } }",
+                Err((56, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when new B() { @X(a -> 1) int x; } == c -> { } } } }",
+                Err((62, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when f(new B() { @X(a -> 1) int x; }) -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when f(@X(a -> 1) B::m) -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when B @X(a -> 1) []::m -> { } } } }",
+                Err((54, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when C<@X(a -> 1) B>::m -> { } } } }",
+                Err((54, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when B.<@X(a -> 1) C>m() -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when <@X(a -> 1) C>this() -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when (@X(a -> 1) int x) -> 1 -> { } } } }",
+                Err((53, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when () -> { @X(a -> 1) int x; } -> { } } } }",
+                Err((60, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when (switch (c) { case @X(a -> 1) B d -> 1; }) -> { } } } }",
+                Err((71, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when (switch (c) { default -> { @X(a -> 1) int x; } }) -> { } } } }",
+                Err((79, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b -> { @X(a -> 1) int x; } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when c: @X(a -> 1) int x; } } }",
+                Ok(1),
+            ),
+            (
+                "class A { @X(a -> 1) int x; Object o = (A @X(a -> 1) []) o; void f(A @X(a -> 1) [] p) { A @X(a -> 1) [] c; } }",
+                Ok(4),
+            ),
+            (
+                "class A { void f() { try (A.@X(a -> 1) B c = d) { } } }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof A @X(a -> 1) []; }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof A @X(a -> 1) []::m; }",
+                Err((50, "';' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(<D>this() | b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(<D>super().a() ? b -> 1 : 2) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(<D>this()[b -> 1]) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(f().<D>g() | b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a.<D>g() | b -> 1) [] c); }",
+                Err((54, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a.<D>g()[b -> 1]) [] c); }",
+                Err((52, "']' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a.<D>g().<D>h() | b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(D::<D>m | b -> 1) [] c); }",
+                Err((53, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new <D>D() | b -> 1) [] c); }",
+                Err((56, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(super.<D>g() | b -> 1) [] c); }",
+                Err((58, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((<D>this()) | b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(<D>this(), b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(<D>this()) [] @X(b -> 1) [] c); }",
+                Err((60, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(@Y(<D>this()), b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a[<D>this()] | b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (x) { case D d when f().<D>g() | b -> { } } } }",
+                Err((69, ": or -> expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(<D>this()) @Y(b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(@Y(<D>this()) C::m | (b -> 1)) [] c); }",
+                Err((55, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(@Y(<D>this()) @Z(b -> 1) C::m) [] c); }",
+                Err((55, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { @Y(<D>this()) int x; @Z(b -> 1) int y; }) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { int x @Y(<D>this()) []; @Z(b -> 1) int y; }) [] c); }",
+                Err((80, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { int x = <D>this(); @Z(b -> 1) int y; }) [] c); }",
+                Err((75, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((@Y(<D>this()) int x, @Z(b -> 1) int y) -> 1) [] c); }",
+                Ok(2),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B(<D>this()) | b -> 1) [] c); }",
+                Err((62, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(a instanceof @Y(<D>this()) C | b -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((@Y(<D>this()) C) a | b -> 1) [] c); }",
+                Err((65, "')' expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when new B() { void f() { A @X(b -> 1) [] c; for (A @X(b -> 1) [] c : d) { } try (A.@X(b -> 1) B c = d) { } } } == c -> { } } } }",
+                Ok(3),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when new B() { void f(int.@X(b -> 1) C c) { } } == c -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when (int.@X(b -> 1) C) c == c -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when c instanceof int.@X(b -> 1) C d -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when B.<int.@X(b -> 1) C>f() -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when c instanceof B<C>[]::m[b -> 1] | b -> { } } } }",
+                Err((89, ": or -> expected")),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when c instanceof B<C>[]::m | (b -> 1) -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when (() -> { x[b -> 1] = 1; g(); }) -> { } } } }",
+                Ok(2),
+            ),
+            (
+                "class A { void f() { switch (o) { case @X(<D>this()) A a, @X(b -> 1) B c -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(<@Y(b -> 1) D>this()) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(f().<@Y(b -> 1) D>g()) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(1 | @Y(<D>this()) C::m | b -> 1) [] c); }",
+                Err((68, "')' expected")),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(1 | @Y(<D>this()) @Z(b -> 1) C::m) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { void f() { switch (o) { case B b when @X(<D>this()) @Y(b -> 1) C::m -> { } } } }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((C @Y(a -> 1) [] p) -> 1) [] c); }",
+                Ok(2),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X((C<int[] @Y(b -> 1)>... x) -> 1) [] c); }",
+                Ok(1),
+            ),
+            (
+                "class A { boolean b = o instanceof R(A @X(new B() { void f(C<int[] @Y(b -> 1)>... x) { } }) [] c); }",
+                Ok(0),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source).map(|unit| {
+                crate::parser::syntax::Node::from(&unit)
+                    .to_string()
+                    .matches("(Lambda ")
+                    .count()
+            });
+
+            assert_eq!(
+                result,
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
                 "{source}"
             );
         }

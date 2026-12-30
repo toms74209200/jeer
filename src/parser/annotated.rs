@@ -7,7 +7,7 @@ use super::grammar::{
 use super::lambdas::Lambda;
 use super::modifiers::{Annotation, AnnotationGrammar};
 use super::names::{BasicTerm, LoopAnnotations, Named, Read, Typed};
-use super::operators::{Mode, Operand, Term, Unary};
+use super::operators::{Operand, Term, Unary};
 use super::parens::Parenthesized;
 use super::projection::Tree;
 use super::selectors::{
@@ -262,14 +262,16 @@ impl Grammar for Monkeys {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
         let ((), input) = Peek(AT).run(input)?;
-        let (((first, more), operand), rest) = Seq(Seq(AnnotationGrammar, ANNOTATIONS), Unary)
+        let commit = |failure: Failure| {
+            Miss::Failed(Failure {
+                committed: true,
+                ..failure
+            })
+        };
+        let ((first, more), annotated) = Term(input.scan.mode, Seq(AnnotationGrammar, ANNOTATIONS))
             .run(input)
-            .map_err(|failure| {
-                Miss::Failed(Failure {
-                    committed: true,
-                    ..failure
-                })
-            })?;
+            .map_err(commit)?;
+        let (operand, rest) = Unary.run(annotated).map_err(commit)?;
         let (message, rule) = match tag(operand) {
             Tag::Reference(split) => {
                 let (qualifier, reference) = *split;
@@ -303,14 +305,12 @@ impl Grammar for AnnotatedAfterArguments {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme, Miss> {
         let ((), input) = Peek(AT).run(input)?;
-        let ((_, operand), rest) = Term(Mode::Lambdas, Seq(ANNOTATIONS, Unary))
-            .run(input)
-            .map_err(|failure| {
-                Miss::Failed(Failure {
-                    committed: true,
-                    ..failure
-                })
-            })?;
+        let ((_, operand), rest) = Seq(ANNOTATIONS, Unary).run(input).map_err(|failure| {
+            Miss::Failed(Failure {
+                committed: true,
+                ..failure
+            })
+        })?;
         let (message, rule) = match tag(operand) {
             Tag::ClassSelect => (
                 Message::NoAnnotationsOnDotClass(Route::Logged),
