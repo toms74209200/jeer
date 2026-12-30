@@ -218,108 +218,116 @@ impl TypeOrVoid {
 }
 
 pub(super) trait Annotated {
-    fn annotations(&self) -> Vec<&Annotation>;
+    fn annotated(&self) -> Option<usize>;
 }
 
-impl Annotated for Unrestricted<Type> {
-    fn annotations(&self) -> Vec<&Annotation> {
-        self.0.annotations()
+fn annotated_dimension(term: Option<&Dimension>, continued: &[Dimension]) -> Option<usize> {
+    match term.and_then(|dimension| dimension.annotations.first()) {
+        Some(annotation) => Some(annotation.at.at),
+        None => continued
+            .iter()
+            .find(|dimension| !dimension.annotations.is_empty())
+            .map(|dimension| dimension.open.at),
+    }
+}
+
+impl TypeRest {
+    pub(super) fn annotated(&self, ty: &Type, arguments: Option<&TypeArguments>) -> Option<usize> {
+        let innermost = match self.selected.as_slice() {
+            [] => None,
+            [_, ..] => ty.base.annotations.first(),
+        };
+        self.bracketed
+            .as_ref()
+            .and_then(|bracketed| {
+                annotated_dimension(Some(&bracketed.first), &bracketed.dimensions)
+            })
+            .or_else(|| {
+                self.selected
+                    .iter()
+                    .rev()
+                    .find_map(|selected| selected.type_annotations.first())
+                    .or(innermost)
+                    .map(|annotation| annotation.at.at)
+            })
+            .or_else(|| ty.annotated())
+            .or_else(|| {
+                arguments
+                    .into_iter()
+                    .chain(
+                        self.selected
+                            .iter()
+                            .filter_map(|selected| selected.arguments.as_ref()),
+                    )
+                    .find_map(Annotated::annotated)
+            })
     }
 }
 
 impl Annotated for Type {
-    fn annotations<'t>(&'t self) -> Vec<&'t Annotation> {
-        let woven = |annotations: &'t Vec<Annotation>| annotations.iter().collect::<Vec<_>>();
-        let arguments = |arguments: &'t Option<TypeArguments>| {
-            arguments
-                .iter()
-                .flat_map(|arguments| arguments.annotations())
-                .collect::<Vec<_>>()
-        };
-        let (spine, argued) = match &self.base.kind {
-            BaseKind::Class(class) => (
-                class
-                    .members
-                    .iter()
-                    .rev()
-                    .flat_map(|member| woven(&member.annotations))
-                    .chain(woven(&self.base.annotations))
-                    .collect::<Vec<_>>(),
-                arguments(&class.arguments)
-                    .into_iter()
-                    .chain(
-                        class
-                            .members
-                            .iter()
-                            .flat_map(|member| arguments(&member.arguments)),
-                    )
-                    .collect::<Vec<_>>(),
-            ),
-            BaseKind::Primitive(_) => (woven(&self.base.annotations), Vec::new()),
-        };
-        self.dimensions
-            .iter()
-            .flat_map(|dimension| woven(&dimension.annotations))
-            .chain(spine)
-            .chain(argued)
-            .collect()
+    fn annotated(&self) -> Option<usize> {
+        let base = self.base.annotations.first();
+        match &self.base.kind {
+            BaseKind::Primitive(_) => annotated_dimension(None, &self.dimensions)
+                .or_else(|| base.map(|annotation| annotation.at.at)),
+            BaseKind::Class(class) => self
+                .dimensions
+                .split_first()
+                .and_then(|(first, later)| annotated_dimension(Some(first), later))
+                .or_else(|| {
+                    class
+                        .members
+                        .iter()
+                        .rev()
+                        .find_map(|member| member.annotations.first())
+                        .or(base)
+                        .map(|annotation| annotation.at.at)
+                })
+                .or_else(|| {
+                    class
+                        .arguments
+                        .iter()
+                        .chain(
+                            class
+                                .members
+                                .iter()
+                                .filter_map(|member| member.arguments.as_ref()),
+                        )
+                        .find_map(Annotated::annotated)
+                }),
+        }
     }
 }
 
 impl Annotated for TypeArguments {
-    fn annotations(&self) -> Vec<&Annotation> {
+    fn annotated(&self) -> Option<usize> {
         std::iter::once(self.first.as_ref())
             .chain(self.rest.iter().map(|(_, argument)| argument))
-            .flat_map(Annotated::annotations)
-            .collect()
+            .find_map(Annotated::annotated)
     }
 }
 
 impl Annotated for Argument {
-    fn annotations(&self) -> Vec<&Annotation> {
+    fn annotated(&self) -> Option<usize> {
         match self {
-            Argument::Type(ty) => ty.annotations(),
+            Argument::Type(ty) => ty.annotated(),
             Argument::Wildcard {
                 annotations, bound, ..
-            } => annotations
-                .iter()
-                .chain(bound.iter().flat_map(|(_, ty)| ty.annotations()))
-                .collect(),
+            } => match annotations.first() {
+                Some(annotation) => Some(annotation.at.at),
+                None => bound.as_ref().and_then(|(_, ty)| ty.annotated()),
+            },
         }
     }
 }
 
 impl Annotated for ArgumentType {
-    fn annotations(&self) -> Vec<&Annotation> {
-        self.ty
-            .annotations()
-            .into_iter()
-            .chain(self.rest.selected.iter().flat_map(|selected| {
-                selected
-                    .annotations
-                    .iter()
-                    .chain(&selected.type_annotations)
-                    .chain(
-                        selected
-                            .arguments
-                            .iter()
-                            .flat_map(|arguments| arguments.annotations()),
-                    )
-            }))
-            .chain(self.rest.bracketed.iter().flat_map(|bracketed| {
-                std::iter::once(&bracketed.first)
-                    .chain(&bracketed.dimensions)
-                    .flat_map(|dimension| &dimension.annotations)
-            }))
-            .collect()
-    }
-}
-
-impl Annotated for TypeOrVoid {
-    fn annotations(&self) -> Vec<&Annotation> {
-        match self {
-            TypeOrVoid::Void { annotations, .. } => annotations.iter().collect(),
-            TypeOrVoid::Type(ty) => ty.annotations(),
+    fn annotated(&self) -> Option<usize> {
+        match &self.ty {
+            TypeOrVoid::Void { annotations, .. } => {
+                annotations.first().map(|annotation| annotation.at.at)
+            }
+            TypeOrVoid::Type(ty) => self.rest.annotated(ty, None),
         }
     }
 }
@@ -1873,40 +1881,43 @@ mod tests {
     #[test]
     fn when_pushed_selection_with_each_type_then_returns_it_with_the_annotations_pushed_back() {
         let cases = [
-            ("void x", ("void", 0, 0, vec![], None)),
-            ("@A void @B x", ("void", 0, 1, vec![], None)),
-            ("int[] x", ("type", 0, 0, vec![], None)),
+            ("void x", ("void", 0, None, vec![], None)),
+            ("@A void @B x", ("void", 0, Some(0), vec![], None)),
+            ("int[] x", ("type", 0, None, vec![], None)),
             (
                 "@A int @B [] @C @D ... x",
-                ("type", 0, 2, vec![13, 16], None),
+                ("type", 0, Some(10), vec![13, 16], None),
             ),
-            ("a.b @A ... x", ("type", 0, 0, vec![4], None)),
-            ("a.b[] @A x", ("type", 0, 0, vec![6], None)),
-            ("int @A() .b x", ("selects", 1, 0, vec![], Some(4))),
-            ("int @A() .b @B x", ("selects", 1, 0, vec![12], Some(4))),
-            ("a<b>[].c x", ("type", 0, 0, vec![], None)),
-            ("int.b.c x", ("selects", 2, 0, vec![], None)),
-            ("@A int.b @B x", ("selects", 1, 1, vec![9], None)),
-            ("int[].b[] @A x", ("selects", 1, 0, vec![10], None)),
+            ("a.b @A ... x", ("type", 0, None, vec![4], None)),
+            ("a.b[] @A x", ("type", 0, None, vec![6], None)),
+            ("int @A() .b x", ("selects", 1, None, vec![], Some(4))),
+            ("int @A() .b @B x", ("selects", 1, None, vec![12], Some(4))),
+            ("a<b>[].c x", ("type", 0, None, vec![], None)),
+            ("int.b.c x", ("selects", 2, None, vec![], None)),
+            ("@A int.b @B x", ("selects", 1, Some(0), vec![9], None)),
+            ("int[].b[] @A x", ("selects", 1, None, vec![10], None)),
             (
                 "int @A(new int[] @B {1}) [].b x",
-                ("selects", 1, 1, vec![], Some(17)),
+                ("selects", 1, Some(25), vec![], Some(17)),
             ),
             (
                 "int @A(new int[] @B {1}) [] @C() .b x",
-                ("selects", 1, 1, vec![], Some(28)),
+                ("selects", 1, Some(25), vec![], Some(28)),
             ),
-            ("a<int @A> x", ("type", 0, 0, vec![], Some(6))),
-            ("a<b<c> @A> x", ("type", 0, 0, vec![], Some(7))),
-            ("a<b[] @A> x", ("type", 0, 0, vec![], Some(6))),
-            ("a<? extends int @A> x", ("type", 0, 0, vec![], Some(16))),
-            ("a<int @A, int[] @B @C> x", ("type", 0, 0, vec![], Some(16))),
+            ("a<int @A> x", ("type", 0, None, vec![], Some(6))),
+            ("a<b<c> @A> x", ("type", 0, None, vec![], Some(7))),
+            ("a<b[] @A> x", ("type", 0, None, vec![], Some(6))),
+            ("a<? extends int @A> x", ("type", 0, None, vec![], Some(16))),
+            (
+                "a<int @A, int[] @B @C> x",
+                ("type", 0, None, vec![], Some(16)),
+            ),
             (
                 "a<int @A>.b<int @B> @C x",
-                ("type", 0, 0, vec![20], Some(16)),
+                ("type", 0, None, vec![20], Some(16)),
             ),
-            ("a<int @A() .b> x", ("type", 0, 0, vec![], Some(6))),
-            ("a<int.b @A> x", ("type", 0, 0, vec![], Some(8))),
+            ("a<int @A() .b> x", ("type", 0, None, vec![], Some(6))),
+            ("a<int.b @A> x", ("type", 0, None, vec![], Some(8))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -1926,12 +1937,13 @@ mod tests {
                 super::Selection::Plain(super::TypeOrVoid::Type(_)) => ("type", 0),
                 super::Selection::Selects(_, rest) => ("selects", rest.selected.len()),
             };
-            let annotations =
-                super::Annotated::annotations(&super::ArgumentType::from(selection)).len();
+            let annotated = super::Annotated::annotated(&super::ArgumentType::from(selection))
+                .and_then(|at| scanned.lexeme(at))
+                .map(|lexeme| lexeme.token.start);
             let kept = kept
                 .and_then(|at| scanned.lexeme(at))
                 .map(|lexeme| lexeme.token.start);
-            let read = (kind, selected, annotations, pushed, kept);
+            let read = (kind, selected, annotated, pushed, kept);
             assert_eq!(read, expected, "{source}");
         }
     }
