@@ -26,6 +26,7 @@ pub(super) type Called<'a> = (Option<&'a TypeArguments<ArgumentType>>, &'a Call)
 #[derive(Clone, Copy)]
 pub(super) enum Named<'a> {
     Qualident(&'a [(Lexeme, Segment)], Option<&'a End>),
+    Fields(&'a [(Lexeme, Lexeme)]),
     Super {
         segments: &'a [(Lexeme, Segment)],
         dot: &'a Token,
@@ -96,6 +97,11 @@ enum Ending<'a> {
 enum Part {
     Field,
     Typed,
+}
+
+enum Names<'a> {
+    Segments(&'a [(Lexeme, Segment)], Vec<Pair<'a>>),
+    Fields(&'a [(Lexeme, Lexeme)]),
 }
 
 impl From<Part> for Suffix<'_> {
@@ -277,15 +283,13 @@ impl<'a> Visitor<'a> {
                 typed_selected(self, selected, pending, later)
             }
             (Selection::Based(pending, later), Base::Name(leader, named)) => {
-                let (segments, through, ending): (
-                    &'a [(Lexeme, Segment)],
-                    Vec<Pair<'a>>,
-                    Ending<'a>,
-                ) = match *named {
-                    Named::Called(called) => (&[], Vec::new(), Ending::Ends(Ended::Call(called))),
+                let (names, ending): (Names<'a>, Ending<'a>) = match *named {
+                    Named::Called(called) => (
+                        Names::Segments(&[], Vec::new()),
+                        Ending::Ends(Ended::Call(called)),
+                    ),
                     Named::Selected(dot, Select::Field(name)) => (
-                        &[],
-                        Vec::new(),
+                        Names::Segments(&[], Vec::new()),
                         Ending::Selected(dot, &name.token, Suffix::Field),
                     ),
                     Named::Selected(
@@ -296,32 +300,32 @@ impl<'a> Visitor<'a> {
                             call,
                         }),
                     ) => (
-                        &[],
-                        Vec::new(),
+                        Names::Segments(&[], Vec::new()),
                         Ending::Selected(
                             dot,
                             &name.token,
                             Suffix::Invoked((arguments.as_ref(), call)),
                         ),
                     ),
-                    Named::Qualident(segments, None) => {
-                        (segments, Vec::new(), Ending::Ends(Ended::Named))
-                    }
+                    Named::Qualident(segments, None) => (
+                        Names::Segments(segments, Vec::new()),
+                        Ending::Ends(Ended::Named),
+                    ),
+                    Named::Fields(fields) => (Names::Fields(fields), Ending::Ends(Ended::Named)),
                     Named::Super {
                         segments,
                         dot,
                         keyword,
                     } => (
-                        segments,
-                        Vec::new(),
+                        Names::Segments(segments, Vec::new()),
                         Ending::Selected(dot, keyword, Suffix::Field),
                     ),
-                    Named::Qualident(segments, Some(End::Index(index))) => {
-                        (segments, Vec::new(), Ending::Ends(Ended::Index(index)))
-                    }
+                    Named::Qualident(segments, Some(End::Index(index))) => (
+                        Names::Segments(segments, Vec::new()),
+                        Ending::Ends(Ended::Index(index)),
+                    ),
                     Named::Qualident(segments, Some(End::Call(call))) => (
-                        segments,
-                        Vec::new(),
+                        Names::Segments(segments, Vec::new()),
                         Ending::Ends(Ended::Call((None, call))),
                     ),
                     Named::Qualident(segments, Some(End::Dotted(dot, qualified))) => {
@@ -331,8 +335,7 @@ impl<'a> Visitor<'a> {
                                 name,
                                 call,
                             }) => (
-                                segments,
-                                Vec::new(),
+                                Names::Segments(segments, Vec::new()),
                                 Ending::Selected(
                                     &dot.token,
                                     &name.token,
@@ -340,16 +343,17 @@ impl<'a> Visitor<'a> {
                                 ),
                             ),
                             Qualified::This(this) => (
-                                segments,
-                                Vec::new(),
+                                Names::Segments(segments, Vec::new()),
                                 Ending::Selected(&dot.token, &this.token, Suffix::Field),
                             ),
                             Qualified::Super(
                                 keyword,
                                 SuperSuffix::Select(selected, Select::Field(name)),
                             ) => (
-                                segments,
-                                vec![(&dot.token, &keyword.token, Part::Field)],
+                                Names::Segments(
+                                    segments,
+                                    vec![(&dot.token, &keyword.token, Part::Field)],
+                                ),
                                 Ending::Selected(&selected.token, &name.token, Suffix::Field),
                             ),
                             Qualified::Super(
@@ -363,8 +367,10 @@ impl<'a> Visitor<'a> {
                                     }),
                                 ),
                             ) => (
-                                segments,
-                                vec![(&dot.token, &keyword.token, Part::Field)],
+                                Names::Segments(
+                                    segments,
+                                    vec![(&dot.token, &keyword.token, Part::Field)],
+                                ),
                                 Ending::Selected(
                                     &selected.token,
                                     &name.token,
@@ -372,8 +378,7 @@ impl<'a> Visitor<'a> {
                                 ),
                             ),
                             Qualified::Super(keyword, SuperSuffix::Call(call)) => (
-                                segments,
-                                Vec::new(),
+                                Names::Segments(segments, Vec::new()),
                                 Ending::Selected(&dot.token, &keyword.token, Suffix::Super(call)),
                             ),
                             Qualified::Super(keyword, SuperSuffix::Reference(reference)) => {
@@ -413,21 +418,26 @@ impl<'a> Visitor<'a> {
                                 );
                             }
                             Qualified::Class(class) => (
-                                segments,
-                                Vec::new(),
+                                Names::Segments(segments, Vec::new()),
                                 Ending::Selected(&dot.token, &class.token, Suffix::Field),
                             ),
                         }
                     }
                 };
-                let named: Vec<Pair<'a>> = segments
-                    .iter()
-                    .map(|(dot, segment)| match segment {
-                        Segment::Field(name) => (&dot.token, &name.token, Part::Field),
-                        Segment::Typed(_, name) => (&dot.token, &name.token, Part::Typed),
-                    })
-                    .chain(through)
-                    .collect();
+                let named: Vec<Pair<'a>> = match names {
+                    Names::Segments(segments, through) => segments
+                        .iter()
+                        .map(|(dot, segment)| match segment {
+                            Segment::Field(name) => (&dot.token, &name.token, Part::Field),
+                            Segment::Typed(_, name) => (&dot.token, &name.token, Part::Typed),
+                        })
+                        .chain(through)
+                        .collect(),
+                    Names::Fields(fields) => fields
+                        .iter()
+                        .map(|(dot, field)| (&dot.token, &field.token, Part::Field))
+                        .collect(),
+                };
                 let fields = |before: &[Pair<'a>], last: Field<'a>, later: Vec<Field<'a>>| {
                     before
                         .iter()

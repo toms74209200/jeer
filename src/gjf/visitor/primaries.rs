@@ -250,7 +250,7 @@ fn basic(term: &BasicTerm) -> (&[Rest], Base<'_>) {
     }
 }
 
-fn named_base(named: &parser::names::Named) -> Result<(&[Rest], Base<'_>), Unformatted> {
+fn named_base(named: &parser::names::Named) -> (&[Rest], Base<'_>) {
     let base = match &named.read {
         Read::Qualified(Qualident { segments, end }) => Base::Name(
             Leader::Name(&named.name.token),
@@ -258,17 +258,11 @@ fn named_base(named: &parser::names::Named) -> Result<(&[Rest], Base<'_>), Unfor
         ),
         Read::ClassLiteral { fields, literal } => Base::Literal(&named.name.token, fields, literal),
         Read::Referenced { fields } => {
-            return match named.rest.as_slice() {
-                [Rest::Reference(reference), after @ ..] => Ok((
-                    after,
-                    Base::Referenced(&named.name.token, fields, reference),
-                )),
-                [] | [Rest::Index(_) | Rest::Dotted(..), ..] => Err(Unformatted::Deferred),
-            };
+            Base::Name(Leader::Name(&named.name.token), Named::Fields(fields))
         }
         Read::Typed { fields, typed } => typed_base(&named.name.token, fields, typed),
     };
-    Ok((&named.rest, base))
+    (&named.rest, base)
 }
 
 impl<'a> From<&'a Qualifier> for Qualifying<'a> {
@@ -338,7 +332,7 @@ impl<'a> Visitor<'a> {
         match operand {
             Operand::Headed(head, rest) => self.typed_selectors(rest, &Base::from(head.as_ref())),
             Operand::Named(named) => {
-                let (rest, base) = named_base(named)?;
+                let (rest, base) = named_base(named);
                 self.typed_selectors(rest, &base)
             }
             Operand::Basic(term) => {
@@ -752,7 +746,7 @@ mod tests {
             };
             let base = match operand {
                 Operand::Headed(head, _) => Base::from(head.as_ref()),
-                Operand::Named(named) => named_base(named).expect("a named base").1,
+                Operand::Named(named) => named_base(named).1,
                 Operand::Basic(term) => basic(term).1,
                 Operand::Parenthesized(parenthesized, _) => {
                     Base::Primary(Primary::Parenthesized(parenthesized))
@@ -809,7 +803,7 @@ mod tests {
             };
             let base = match operand {
                 Operand::Headed(head, _) => Base::from(head.as_ref()),
-                Operand::Named(named) => named_base(named).expect("a named base").1,
+                Operand::Named(named) => named_base(named).1,
                 Operand::Basic(term) => basic(term).1,
                 Operand::Parenthesized(parenthesized, _) => {
                     Base::Primary(Primary::Parenthesized(parenthesized))
