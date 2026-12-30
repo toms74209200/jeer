@@ -14513,4 +14513,307 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn when_pipeline_with_brackets_behind_an_implicit_lambda_parameter_then_returns_javac_s_error()
+    {
+        let cases = [
+            (
+                "class A { Object o = (a, b @A []",
+                ((1, 33), "reached end of file while parsing"),
+            ),
+            (
+                "class A { Object o = (a, b @A [] ;",
+                ((1, 33), "')' expected"),
+            ),
+            (
+                "class A { Object o = (a, b []",
+                ((1, 30), "reached end of file while parsing"),
+            ),
+            ("class A { Object o = (a, b [] ;", ((1, 30), "')' expected")),
+            (
+                "class A { Object o = (a, b @X [] @Y",
+                ((1, 34), "reached end of file while parsing"),
+            ),
+            (
+                "class A { Object o = (a [] @X, b) -> 1; }",
+                ((1, 28), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a, b [] @X, c) -> 1; }",
+                ((1, 31), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a, b [], c ->",
+                ((1, 33), "')' expected"),
+            ),
+            (
+                "class A { Object o = (a, b [], c) ; }",
+                ((1, 34), "-> expected"),
+            ),
+            (
+                "class A { Object o = (a, b [], c)",
+                ((1, 34), "reached end of file while parsing"),
+            ),
+            (
+                "class A { Object o = (a [], b) ->",
+                ((1, 34), "reached end of file while parsing"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> 1 #; }",
+                ((1, 37), "illegal character: '#'"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> { # }; }",
+                ((1, 37), "illegal character: '#'"),
+            ),
+            (
+                "class A { Object o = (a, b @A []) -> 1; }",
+                ((1, 24), "')' expected"),
+            ),
+            (
+                "class A { Object o = (a, b []) -> 1; }",
+                ((1, 24), "')' expected"),
+            ),
+            (
+                "class A { Object o = (a, b @A",
+                ((1, 28), "reached end of file while parsing"),
+            ),
+            (
+                "class A { Object o = (a [], b",
+                ((1, 27), "'.class' expected"),
+            ),
+            (
+                "class A { Object o = (a @X, b) -> 1; }",
+                ((1, 25), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (_ [], b) -> 1; }",
+                (
+                    (1, 23),
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                ),
+            ),
+            (
+                "class A { Object o = (a, b [] [, c) -> 1; }",
+                ((1, 24), "')' expected"),
+            ),
+            (
+                "class A { Object o = (a, b @X(new int[] @Y {}) [], c) -> 1; }",
+                ((1, 41), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a [@X] [], b) -> 1; }",
+                ((1, 28), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a [] ..., b) -> 1; }",
+                ((1, 31), "<identifier> expected"),
+            ),
+            (
+                "class A { Object o = (a [#], b) -> 1; }",
+                ((1, 26), "illegal character: '#'"),
+            ),
+            (
+                "class A { void f(int @X((a, b @Y) -> 1) ... c) { } }",
+                ((1, 27), "')' expected"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> { }.g(; }",
+                ((1, 41), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> { }.g(1; }",
+                ((1, 42), "')' or ',' expected"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> { int; }; }",
+                ((1, 37), "not a statement"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> (c [], d) -> ; }",
+                ((1, 48), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> g((c [] @X, d) -> 1); }",
+                ((1, 43), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> { \"x }; }",
+                ((1, 37), "unclosed string literal"),
+            ),
+            (
+                "class A { Object o = (a [/* c, b) -> 1; }",
+                ((1, 26), "unclosed comment"),
+            ),
+            (
+                "class A { Object o = (a [], _ [], c) -> 1; }",
+                (
+                    (1, 29),
+                    "the underscore keyword '_' is not allowed to be followed by brackets",
+                ),
+            ),
+            (
+                "class A { Object o = (a [], b.c) -> 1; }",
+                ((1, 29), "<identifier> expected"),
+            ),
+            (
+                "class A { Object o = (a [], b,) -> 1; }",
+                ((1, 27), "')' expected"),
+            ),
+            (
+                "class A { Object o = (a [0], b) -> 1; }",
+                ((1, 28), "')' expected"),
+            ),
+            (
+                "class A { Object o = (assert [], c) -> 1; }",
+                (
+                    (1, 23),
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                ),
+            ),
+            (
+                "class A { Object o = (a [], int, _) -> { }; }",
+                ((1, 28), "')' expected"),
+            ),
+            (
+                "class A { Object o = (var @X [], yield [] [] @Y, c) -> 1; }",
+                ((1, 46), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a @X @Y [] [] @Z, b) -> 1; }",
+                ((1, 37), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (a \\u005b], b) -> ; }",
+                ((1, 40), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = (D) (a [], b) -> ; }",
+                ((1, 39), "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = x ? (a [], b) -> { int; } : 2; }",
+                ((1, 41), "not a statement"),
+            ),
+            (
+                "class A { void f() { g(x, (a [], b) -> ); } }",
+                ((1, 40), "illegal start of expression"),
+            ),
+            (
+                "class A { void f(@X((a [], b) -> ) int x) { } }",
+                ((1, 34), "illegal start of expression"),
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case R(@X((a [], b) -> ) int x) -> { } } } }",
+                ((1, 66), "illegal start of expression"),
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case R r when g((a [], b) -> ) -> { } } } }",
+                ((1, 72), "illegal start of expression"),
+            ),
+            (
+                "class A { void f(int @X((a [] @Y, d) -> ) ... c) { } }",
+                ((1, 41), "illegal start of expression"),
+            ),
+            (
+                "class A { void f(int @X((a, d @Y [] @Z) -> 1) ... c) { } }",
+                ((1, 27), "')' expected"),
+            ),
+            (
+                "class A { Object o = (a [], b) -> { int x = 1",
+                ((1, 46), "reached end of file while parsing"),
+            ),
+        ];
+        for (input, ((line, column), message)) in cases {
+            for profile in [
+                crate::pipeline::Profile::Gjf,
+                crate::pipeline::Profile::UnusedImports,
+            ] {
+                let formatted = profile.pipeline()(input);
+
+                assert_eq!(
+                    formatted,
+                    Err(Located {
+                        line_column: Some(LineColumn { line, column }),
+                        message: message.to_owned(),
+                    }),
+                    "{input:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn when_pipeline_with_a_lambda_javac_reads_with_brackets_behind_an_implicit_parameter_then_returns_the_refusal_at_the_first()
+     {
+        let cases = [
+            ("class A { Object o = (a [], b) -> 1; }", (1, 24)),
+            ("class A { Object o = (a @A [], b) -> 1; }", (1, 27)),
+            ("class A { Object o = (var[], b) -> 1; }", (1, 26)),
+            ("class A { Object o = (a [], b) -> 1; int; }", (1, 24)),
+            (
+                "class A { void f(int @X((a, b [] @Y, d) -> 1) ... c) { } }",
+                (1, 30),
+            ),
+            ("class A { Object o = (a, b [], c) -> 1; }", (1, 27)),
+            (
+                "class A { Object o = (a, b @X [] @Y [], c [], d) -> 1; }",
+                (1, 30),
+            ),
+            ("class A { Object o = (yield [], b) -> 1; }", (1, 28)),
+            ("class A { Object o = (record [], b) -> 1; }", (1, 29)),
+            ("class A { Object o = (a \\u005b], b) -> 1; }", (1, 24)),
+            ("class A { Object o = (a [/* c */], b) -> 1; }", (1, 24)),
+            ("class A { Object o = (a [],, b) -> 1; }", (1, 24)),
+            ("class A { Object o = (a [], b) -> { }; }", (1, 24)),
+            ("class A { Object o = (a [], b) -> { }.g(); }", (1, 24)),
+            (
+                "class A { Object o = (a [], b) -> (c [], d) -> 1; }",
+                (1, 37),
+            ),
+            ("class A { Object o = (Object) (a [], b) -> 1; }", (1, 33)),
+            ("class A { Object o = g(x, (a [], b) -> 1, y); }", (1, 29)),
+            ("class A { Object o = x ? (a [], b) -> 1 : 2; }", (1, 28)),
+            ("@X((a [], b) -> 1) class A { }", (1, 6)),
+            ("@X((a [], b) -> 1) int x;", (1, 6)),
+            (
+                "class A { void f(Object o) { switch (o) { case R(@X((a [], b) -> 1) int x) -> { } } } }",
+                (1, 55),
+            ),
+            (
+                "class A { void f(Object o) { switch (o) { case R r when g((a [], b) -> 1) -> { } } } }",
+                (1, 61),
+            ),
+            (
+                "class A { void f(int x @X((a [], b) -> 1) []) { } }",
+                (1, 29),
+            ),
+            (
+                "class A { void f(int @X((a [] @Y, d) -> 1) ... c) { } }",
+                (1, 27),
+            ),
+            (
+                "import p.X; class A { Object o = (a @X [], b) -> 1; }",
+                (1, 39),
+            ),
+        ];
+        for (input, (line, column)) in cases {
+            for profile in [
+                crate::pipeline::Profile::Gjf,
+                crate::pipeline::Profile::UnusedImports,
+            ] {
+                let formatted = profile.pipeline()(input);
+
+                assert_eq!(
+                    formatted,
+                    Err(Located {
+                        line_column: Some(LineColumn { line, column }),
+                        message: "')' expected".to_owned(),
+                    }),
+                    "{input:?}"
+                );
+            }
+        }
+    }
 }

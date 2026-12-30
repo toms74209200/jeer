@@ -786,7 +786,7 @@ fn lambda(lambda: &Lambda, decoded: &Translated) -> String {
             ..
         }) => std::iter::once(first)
             .chain(others.iter().map(|(_, parameter)| parameter))
-            .map(|Implicit { name }| named(name))
+            .map(|Implicit { name, .. }| named(name))
             .collect::<Vec<String>>()
             .join(","),
         Parameters::Explicit(declarations) => match Option::from(declarations.as_ref()) {

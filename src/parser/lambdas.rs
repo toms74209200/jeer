@@ -9,13 +9,13 @@ use super::grammar::{
     Reason, Refuse, Rule, Seq, ThisIdent, Underscore,
 };
 use super::instanceof::TypeRest;
-use super::modifiers::{Annotation, Modified, Modifiers, OptFinalGrammar};
+use super::modifiers::{Modified, Modifiers, OptFinalGrammar};
 use super::operators::{Assigned, Expression, Mode};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{Rest, RestSelectors};
 use super::types::{
-    ANNOTATIONS, AnnotationsGrammar, ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions,
-    PushedSelection, Refusing, Restriction, Selection, TypeOrVoid, Unbracketed, shape,
+    ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions, PushedSelection, Refusing,
+    Restriction, Selection, TypeOrVoid, shape,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -67,6 +67,7 @@ pub(crate) struct Enclosed<L> {
 #[derive(Clone)]
 pub(crate) struct Implicit {
     pub(crate) name: Option<Lexeme>,
+    pub(crate) dimensions: Box<[Dimension]>,
 }
 
 #[derive(Clone)]
@@ -130,16 +131,6 @@ const LEFT_PAREN: Is = Is(Accept::LeftParen);
 
 const RIGHT_PAREN: Is = Is(Accept::RightParen);
 
-type NoAnnotationsGrammar =
-    Refusing<Map<AnnotationsGrammar, fn(Vec<Annotation>) -> ((), Option<Unbracketed>)>>;
-
-const NO_ANNOTATIONS: NoAnnotationsGrammar = Refusing(
-    Map(ANNOTATIONS, |annotations| {
-        ((), Unbracketed::read(annotations))
-    }),
-    Message::IllegalStartOfExpression,
-);
-
 type QualifiedName = (Position, ((Lexeme, Vec<(Lexeme, Lexeme)>), Position));
 
 #[derive(Clone, Copy)]
@@ -148,6 +139,7 @@ struct ImplicitName;
 impl Grammar for ImplicitName {
     type Output = Option<Lexeme>;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
         let name = Cut(Check(
             Seq(Here, Seq(Seq(Name, Many(Seq(DOT, Name))), Here)),
@@ -188,8 +180,16 @@ impl Grammar for ImplicitParameter {
     type Output = Implicit;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Implicit> {
-        let ((name, ()), rest) = Seq(ImplicitName, NO_ANNOTATIONS).run(input)?;
-        Ok((Implicit { name }, rest))
+        let (name, rest) = ImplicitName.run(input)?;
+        let (dimensions, rest) =
+            Refusing(BracketsOpt, Message::IllegalStartOfExpression).run(rest)?;
+        Ok((
+            Implicit {
+                name,
+                dimensions: dimensions.into_boxed_slice(),
+            },
+            rest,
+        ))
     }
 }
 
@@ -640,7 +640,27 @@ impl Grammar for LambdaTerm {
             committed: true,
             ..failure
         })?;
-        Ok(((lambda, selectors), rest))
+        let bracketed = match &lambda.parameters {
+            Parameters::Implicit(Enclosed {
+                listed: (first, others),
+                ..
+            }) => std::iter::once(first)
+                .chain(others.iter().map(|(_, parameter)| parameter))
+                .find_map(|parameter| parameter.dimensions.first()),
+            Parameters::Single(_) | Parameters::Explicit(_) => None,
+        };
+        match bracketed {
+            None => Ok(((lambda, selectors), rest)),
+            Some(Dimension { open, .. }) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::Expected(Accept::RightParen),
+                    rule: Rule::PreviousEnd,
+                    at: open.at,
+                    severed: None,
+                }),
+                committed: true,
+            }),
+        }
     }
 }
 
@@ -649,7 +669,9 @@ mod tests {
     use super::{ExplicitParameter, LambdaTerm, Start};
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::declarations::VarargsAnnotations;
-    use crate::parser::grammar::{Failure, Grammar, Input, Message, Proposition, Reason, Rule};
+    use crate::parser::grammar::{
+        Accept, Failure, Grammar, Input, Message, Proposition, Reason, Rule,
+    };
     use crate::parser::literals::Overflow;
     use crate::parser::operators::{Expression, NO_LAMBDA};
     use crate::parser::projection::Tree;
@@ -1149,6 +1171,16 @@ mod tests {
                 Start::Explicit,
                 "(int a, int b ;",
                 (Message::ExpectedCommaParenOrBracket, 6),
+            ),
+            (
+                Start::Implicit,
+                "(a [], b) -> 1",
+                (Message::Expected(Accept::RightParen), 2),
+            ),
+            (
+                Start::Implicit,
+                "(a, b @X [] @Y [], c [], d) -> 1",
+                (Message::Expected(Accept::RightParen), 6),
             ),
         ];
         for (start, source, (message, at)) in cases {
