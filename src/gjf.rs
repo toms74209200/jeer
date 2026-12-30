@@ -9896,6 +9896,62 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_an_unsupported_block_behind_an_unverified_marker_then_returns_the_oracle_answer()
+     {
+        let cases = [
+            ("/// >\t- ***\nclass A {}\n/// ***\nclass B {}", None),
+            ("/// ***\nclass A {}\n/// >\t- b\nclass B {}", None),
+            ("/// ***\nclass A {}\n/// >\t- ***\nclass B {}", None),
+            ("class A {\n/// >\t- ***\nint x; }", None),
+            (
+                "class A { void f(\n/// >\t- ***\nint x) {} }",
+                Some("class A {\n  void f(\n      /// >\t- ***\n      int x) {}\n}\n"),
+            ),
+            (
+                "class A { void f() {\n/// >\t- ***\ng(); } }",
+                Some("class A {\n  void f() {\n    /// >\t- ***\n    g();\n  }\n}\n"),
+            ),
+            ("/// >\t- ***", Some("// / >\t- ***\n")),
+            ("/// >\t- ***\npackage a;", None),
+            ("/// >\t- ***\nimport a.B;\nclass A { B b; }", None),
+            (
+                "class A { int x = 1 + \n/// >\t- ***\n2; }",
+                Some(
+                    "class A {\n  int x =\n      1\n          +\n          /// >\t- ***\n          2;\n}\n",
+                ),
+            ),
+            (
+                "class A {}\n/// >\t- ***",
+                Some("class A {}\n/// >\t- ***\n"),
+            ),
+            (
+                "class A { Object o = f(a,\n/// >\t- ***\n b); }",
+                Some(
+                    "class A {\n  Object o =\n      f(\n          a,\n          /// >\t- ***\n          b);\n}\n",
+                ),
+            ),
+            ("enum E {\n/// >\t- ***\nX }", None),
+            (
+                "/// >\t- ***\n\n/** b */\nclass A {}",
+                Some("/// >\t- ***\n\n/** b */\nclass A {}\n"),
+            ),
+            ("/// >\t- ***\n;", None),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                answer,
+                expected.map(str::to_owned).ok_or(Located {
+                    line_column: None,
+                    message: "com.google.common.base.VerifyException (...)".to_owned(),
+                }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_markdown_comment_without_a_declaration_then_returns_the_oracle_answer()
      {
         let cases = [

@@ -671,6 +671,7 @@ enum Start {
     Fence(Block, usize, String),
     Html(Ending),
     Table,
+    Unsupported,
 }
 
 impl<'a> Parser<'a> {
@@ -917,6 +918,7 @@ impl<'a> Parser<'a> {
     }
 
     fn add_line(&mut self) -> Result<(), Refused> {
+        self.add_source_spans()?;
         let content = &self.line[self.cursor.index..];
         let span = (
             self.offset + self.cursor.index,
@@ -968,7 +970,7 @@ impl<'a> Parser<'a> {
             })
             | None => {}
         }
-        self.add_source_spans()
+        Ok(())
     }
 
     fn add_child(&mut self, block: Block, source: usize) {
@@ -1016,12 +1018,7 @@ impl<'a> Parser<'a> {
         });
     }
 
-    fn block_start(
-        &self,
-        matched: Block,
-        next: Cursor,
-        indent: usize,
-    ) -> Result<Option<Start>, Refused> {
+    fn block_start(&self, matched: Block, next: Cursor, indent: usize) -> Option<Start> {
         let content = &self.line[next.index..];
         let run = |marker: char| content.len() - content.trim_start_matches(marker).len();
         let spaced = |rest: &str| rest.chars().next().is_none_or(|c| c == ' ' || c == '\t');
@@ -1073,26 +1070,26 @@ impl<'a> Parser<'a> {
                     .is_some_and(|columns| columns > 0 && columns >= cells(header))
             });
         match indent >= 4 {
-            _ if table => Ok(Some(Start::Table)),
+            _ if table => Some(Start::Table),
             true => match active {
-                Some(Block::Paragraph { .. }) => Ok(None),
-                _ => Err(Refused::Unsupported),
+                Some(Block::Paragraph { .. }) => None,
+                _ => Some(Start::Unsupported),
             },
             false if content.starts_with('>') => {
                 let spaced = content[1..].starts_with([' ', '\t']);
-                Ok(Some(Start::Blocks(
+                Some(Start::Blocks(
                     vec![Block::Quote],
                     next.column + 1 + usize::from(spaced),
-                )))
+                ))
             }
             false if (1..=6).contains(&hashes) && spaced(&content[hashes..]) => {
-                Ok(Some(Start::Heading(self.offset + next.index + hashes)))
+                Some(Start::Heading(self.offset + next.index + hashes))
             }
-            false if paragraph && underline => Err(Refused::Unsupported),
+            false if paragraph && underline => Some(Start::Unsupported),
             false if let Some((character, length, info)) = fence => {
                 let read = self.utf16.read(info);
                 let info = self.utf16.shown(&Text::from(PASS(&read.units())));
-                Ok(Some(Start::Fence(
+                Some(Start::Fence(
                     Block::Fence {
                         character,
                         length,
@@ -1102,11 +1099,11 @@ impl<'a> Parser<'a> {
                     },
                     next.index + length,
                     info,
-                )))
+                ))
             }
-            false if let Some(ending) = html => Ok(Some(Start::Html(ending))),
-            false if thematic => Err(Refused::Unsupported),
-            false => Ok(self.list(matched, paragraph, next, indent)),
+            false if let Some(ending) = html => Some(Start::Html(ending)),
+            false if thematic => Some(Start::Unsupported),
+            false => self.list(matched, paragraph, next, indent),
         }
     }
 
@@ -1261,7 +1258,7 @@ impl<'a> Parser<'a> {
                 let letter = self.line[next.index..].starts_with(char::is_alphabetic);
                 match indent < 4 && letter {
                     true => None,
-                    false => self.block_start(matched, next, indent)?,
+                    false => self.block_start(matched, next, indent),
                 }
             }
         };
@@ -1298,6 +1295,7 @@ impl<'a> Parser<'a> {
                 vec![fence]
             }
             Start::Html(ending) => vec![Block::Html(ending)],
+            Start::Unsupported => return self.add_source_spans().and(Err(Refused::Unsupported)),
             Start::Table => {
                 let paragraph = self.open.pop();
                 let span = paragraph.and_then(|mut paragraph| {
@@ -1697,6 +1695,60 @@ mod tests {
             let positions = parse(text, &Utf16::default());
 
             assert_eq!(positions, Err(Refused::UnverifiedMarker), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_an_unsupported_block_behind_a_marker_past_its_tab_then_returns_unverified_marker()
+     {
+        let cases = [
+            ">\t-     abc",
+            ">\t+     abc",
+            ">\t*     abc",
+            ">\t1.     abc",
+            ">\t1)     abc",
+            "- a\n \t-     b",
+            "- a\n  \t-\t \tab",
+            ">\t- ***",
+            ">\t- - ***",
+            ">\t- - - ***",
+            "- a\n  \t- - ***",
+            ">\t- > ***",
+            "- - >\t- ***",
+            ">\t- [a]: b",
+            ">\t- - [a]: b",
+            ">\t- [a]:\n> b",
+            ">\t- [a]: b\n>\t  \"t\"",
+            ">\t-\n>\t- ***",
+            ">\t-\n>\t  a\n>\t  ===",
+            ">\t- a\n\n***",
+        ];
+        for text in cases {
+            let positions = parse(text, &Utf16::default());
+
+            assert_eq!(positions, Err(Refused::UnverifiedMarker), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_an_unsupported_block_before_any_unverified_marker_then_returns_unsupported()
+    {
+        let cases = [
+            "    x\n>\t- b",
+            "***\n>\t- b",
+            "- ***\n- a\n  \t- b",
+            "a\n===\n>\t- b",
+            "[a]:\nb\n>\t- c",
+            "- [a]: b\n- a\n  \t- b",
+            ">\t10)     abc",
+            "> -     abc",
+            "- >\t- ***",
+            ">\t10) ***",
+        ];
+        for text in cases {
+            let positions = parse(text, &Utf16::default());
+
+            assert_eq!(positions, Err(Refused::Unsupported), "{text:?}");
         }
     }
 
