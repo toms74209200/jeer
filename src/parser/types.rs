@@ -10,6 +10,7 @@ use super::grammar::{
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar, SWITCH};
+use super::operators::{Mode, Term};
 use super::projection::Construct;
 use super::spelling::Spelling;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -437,13 +438,24 @@ pub(super) fn shape(dimensions: &[Dimension]) -> Dimensions {
     }
 }
 
-pub(super) type AnnotationsGrammar =
-    Many<Map<Seq<Peek<Is>, AnnotationGrammar>, fn(((), Annotation)) -> Annotation>>;
+#[derive(Clone, Copy)]
+pub(super) struct AnnotationsGrammar;
 
-pub(super) const ANNOTATIONS: AnnotationsGrammar =
-    Many(Map(Seq(Peek(AT), AnnotationGrammar), |((), annotation)| {
-        annotation
-    }));
+impl Grammar for AnnotationsGrammar {
+    type Output = Vec<Annotation>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Vec<Annotation>> {
+        Term(
+            input.scan.mode,
+            Many(Map(Seq(Peek(AT), AnnotationGrammar), |((), annotation)| {
+                annotation
+            })),
+        )
+        .run(input)
+    }
+}
+
+pub(super) const ANNOTATIONS: AnnotationsGrammar = AnnotationsGrammar;
 
 pub(crate) struct Unbracketed {
     pub(super) first: Box<Annotation>,
@@ -673,8 +685,7 @@ impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T>
         let (ty, rest) = self.0.run(input)?;
         match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
             (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let (selected, after) =
-                    Refusing(TypeRestGrammar, Message::IllegalStartOfType).run(rest)?;
+                let (selected, after) = TYPE_REST.run(rest)?;
                 Ok((Selection::Selects(ty, selected), after))
             }
             (ending, Some(_) | None) => Ok((Selection::Plain(ending.into()), rest)),
@@ -740,13 +751,19 @@ impl Grammar for Kept {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct PushedSelection;
+pub(super) struct PushedSelection(pub(super) Mode);
 
 impl Grammar for PushedSelection {
     type Output = (Selection, Option<Unbracketed>);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Selection, Option<Unbracketed>)> {
-        let ((ty, unbracketed), rest) = PUSHED_TYPE_OR_VOID.run(input)?;
+        let ((ty, unbracketed), rest) = Map(
+            Seq(ANNOTATIONS, Term(self.0, PUSHED_TYPE_OR_VOID)),
+            |(annotations, (read, unbracketed)): (Vec<Annotation>, Pushed)| {
+                (ANNOTATED((annotations, read)), unbracketed)
+            },
+        )
+        .run(input)?;
         let next = rest.current().map(|lexeme| lexeme.token.kind);
         if let (Some(Unbracketed { first, .. }), PushBack::Refused) =
             (&unbracketed, rest.scan.pushback)
@@ -760,7 +777,7 @@ impl Grammar for PushedSelection {
         }
         match (unbracketed, ty.ending(), next) {
             (unbracketed, Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let ((selected, unbracketed), after) = Kept(unbracketed).run(rest)?;
+                let ((selected, unbracketed), after) = Term(self.0, Kept(unbracketed)).run(rest)?;
                 Ok(((Selection::Selects(ty, selected), unbracketed), after))
             }
             (unbracketed, ending, _) => Ok(((Selection::Plain(ending.into()), unbracketed), rest)),
@@ -1068,9 +1085,17 @@ impl TypeTerm {
     }
 }
 
-pub(super) type TypeGrammar = Refusing<TypeTerm>;
+pub(super) type TypeGrammar = Term<Refusing<TypeTerm>>;
 
-pub(super) const TYPE: TypeGrammar = Refusing(TypeTerm, Message::IllegalStartOfType);
+pub(super) const TYPE: TypeGrammar = Term(
+    Mode::Lambdas,
+    Refusing(TypeTerm, Message::IllegalStartOfType),
+);
+
+const TYPE_REST: Term<Refusing<TypeRestGrammar>> = Term(
+    Mode::Lambdas,
+    Refusing(TypeRestGrammar, Message::IllegalStartOfType),
+);
 
 fn selected<'a>(
     kind: &BaseKind<TypeArguments>,
@@ -1083,7 +1108,7 @@ fn selected<'a>(
             Ok(None)
         }
         (_, Some(TokenKind::Punct(Punct::Dot))) => {
-            let (_, after) = Refusing(TypeRestGrammar, Message::IllegalStartOfType).run(input)?;
+            let (_, after) = TYPE_REST.run(input)?;
             Ok(Some(after))
         }
         (_, _) => Ok(None),
@@ -1195,36 +1220,22 @@ pub(super) const TYPE_OR_VOID: TypeOrVoidGrammar<TypeGrammar> = type_or_void!(TY
 
 type Pushed = (TypeOrVoid, Option<Unbracketed>);
 
-type PushedGrammar = Map<
-    Seq<
-        AnnotationsGrammar,
-        Alt<
-            Map<OneOf, fn(Lexeme) -> Pushed>,
-            Map<TypeTerm, fn((Type, Option<Unbracketed>)) -> Pushed>,
-        >,
-    >,
-    fn((Vec<Annotation>, Pushed)) -> Pushed,
->;
+type PushedGrammar =
+    Alt<Map<OneOf, fn(Lexeme) -> Pushed>, Map<TypeTerm, fn((Type, Option<Unbracketed>)) -> Pushed>>;
 
-const PUSHED_TYPE_OR_VOID: PushedGrammar = Map(
-    Seq(
-        ANNOTATIONS,
-        Alt(
-            Map(VOID, |keyword| {
-                (
-                    TypeOrVoid::Void {
-                        annotations: Vec::new(),
-                        keyword,
-                    },
-                    None,
-                )
-            }),
-            Map(TypeTerm, |(ty, unbracketed)| {
-                (TypeOrVoid::Type(ty), unbracketed)
-            }),
-        ),
-    ),
-    |(annotations, (read, unbracketed))| (ANNOTATED((annotations, read)), unbracketed),
+const PUSHED_TYPE_OR_VOID: PushedGrammar = Alt(
+    Map(VOID, |keyword| {
+        (
+            TypeOrVoid::Void {
+                annotations: Vec::new(),
+                keyword,
+            },
+            None,
+        )
+    }),
+    Map(TypeTerm, |(ty, unbracketed)| {
+        (TypeOrVoid::Type(ty), unbracketed)
+    }),
 );
 
 #[derive(Clone, Copy)]
@@ -1321,7 +1332,7 @@ impl From<Unrestricted<Type>> for Construct {
 }
 
 pub(super) const SELECTED_TYPE_OR_VOID: Refusing<PushedSelection> =
-    Refusing(PushedSelection, Message::IllegalStartOfType);
+    Refusing(PushedSelection(Mode::Lambdas), Message::IllegalStartOfType);
 
 pub(super) const UNRESTRICTED_SELECTION: fn(
     Selection,
@@ -1902,7 +1913,7 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let ((selection, unbracketed), kept) = parser
-                .read(Pushing(super::PushedSelection))
+                .read(Pushing(super::PushedSelection(super::Mode::Lambdas)))
                 .expect("the type reads");
 
             let pushed = unbracketed
@@ -1938,7 +1949,9 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let result = parser.read(super::PushedSelection).map(|_| "read");
+            let result = parser
+                .read(super::PushedSelection(super::Mode::Lambdas))
+                .map(|_| "read");
 
             assert_eq!(
                 result,

@@ -8,7 +8,7 @@ use super::grammar::{
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, ModifiersGrammar, OptFinalGrammar, Sealed, sealed_modifier};
-use super::operators::{Assigned, Assignment, Expression, STATEMENT_OPERAND, UNARY};
+use super::operators::{Assigned, Expression, Mode, STATEMENT, Term};
 use super::projection::{Piece, Root, Rooted, Tree};
 use super::spelling::Spelling;
 use super::switch::{Yielding, yielding};
@@ -214,6 +214,7 @@ struct Classify;
 impl Grammar for Classify {
     type Output = Decision;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Decision> {
         let ending = Alt(
             Map(Peek(SUFFIX_START), |()| Decision::Expression),
@@ -293,13 +294,16 @@ impl Grammar for Classify {
                 (_, decision) => decision,
             },
         );
-        Alt(
-            primitive,
+        Term(
+            Mode::Lambdas,
             Alt(
-                Map(Peek(Ahead(LAX_IDENTIFIER, ARROW)), |()| {
-                    Decision::Expression
-                }),
-                Alt(named, Map(Here, |_| Decision::Expression)),
+                primitive,
+                Alt(
+                    Map(Peek(Ahead(LAX_IDENTIFIER, ARROW)), |()| {
+                        Decision::Expression
+                    }),
+                    Alt(named, Map(Here, |_| Decision::Expression)),
+                ),
             ),
         )
         .run(input)
@@ -490,7 +494,7 @@ impl Grammar for ExpressionStatement {
     type Output = Statement;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Statement> {
-        let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
+        let (assigned, rest) = STATEMENT.run(input)?;
         let expression = statement_expression(assigned, (input.pos, input.severed))?;
         let (semicolon, rest) = SEMICOLON.run(rest)?;
         Ok((
@@ -708,7 +712,7 @@ impl Grammar for ForInitGrammar {
                 }
                 Decision::Label | Decision::Select => Err(bad),
                 Decision::Expression => {
-                    let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
+                    let (assigned, rest) = STATEMENT.run(input)?;
                     let first = statement_expression(assigned, (input.pos, input.severed))?;
                     let (rest_expressions, rest) = Many(Seq(COMMA, CheckedExpression)).run(rest)?;
                     Ok((
@@ -799,7 +803,7 @@ fn resource_start(input: Input<'_>) -> Ran<'_, ResourceStart> {
                 }
             }
             Decision::Label | Decision::Select | Decision::Expression => {
-                let (assigned, rest) = Assignment(STATEMENT_OPERAND, UNARY).run(input)?;
+                let (assigned, rest) = STATEMENT.run(input)?;
                 match assigned.root() {
                     Root::Node(
                         NodeKind::Name

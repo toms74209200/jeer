@@ -11,7 +11,8 @@ use super::grammar::{
 use super::literals::{Constant, Literal, Negated};
 use super::names::{LoopAnnotations, TypedStart};
 use super::operators::{
-    Assigned, Assignment, Expression, FIX, Mode, Operand, POSTFIX, SWITCH_EXPRESSION, Unary,
+    Assigned, Assignment, Expression, FIX, Mode, Operand, POSTFIX, SWITCH_EXPRESSION, SetMode,
+    Term, Unary,
 };
 use super::switch::Switch;
 use super::types::{
@@ -216,38 +217,33 @@ pub(super) const ARGUMENTS: ArgumentsGrammar = Alt(
 );
 
 #[derive(Clone, Copy)]
-pub(super) struct OpenIndex(pub(super) Mode);
+pub(super) struct OpenIndex;
 
 impl Grammar for OpenIndex {
     type Output = (Lexeme, Assigned);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Assigned)> {
-        Seq(LEFT_BRACKET, Assignment(Unary(self.0), Unary(self.0))).run(input)
+        Seq(LEFT_BRACKET, Assignment(Unary, Unary)).run(input)
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Indexed(pub(super) Mode);
+pub(super) struct Indexed;
 
 impl Grammar for Indexed {
     type Output = Index;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Index> {
-        Map(
-            Seq(OpenIndex(self.0), RIGHT_BRACKET),
-            |((open, index), close)| Index {
+        Map(Seq(OpenIndex, RIGHT_BRACKET), |((open, index), close)| {
+            Index {
                 open,
                 index: Box::new(index),
                 close,
-            },
-        )
+            }
+        })
         .run(input)
     }
 }
-
-type IndexGrammar = Indexed;
-
-const INDEX: IndexGrammar = Indexed(Mode::Lambdas);
 
 type ReferenceGrammar = Map<
     Seq<OneOf, Seq<Opt<ExpressionArgumentsGrammar>, Alt<OneOf, Name>>>,
@@ -326,7 +322,7 @@ type DottedGrammar = Alt<
         Alt<
             Map<
                 Seq<
-                    ExpressionArgumentsGrammar,
+                    SetMode<ExpressionArgumentsGrammar>,
                     Alt<IllegalGrammar<(Lexeme, Call)>, Seq<Alt<OneOf, Name>, ArgumentsGrammar>>,
                 >,
                 fn((Explicit, (Lexeme, Call))) -> Dotted,
@@ -345,7 +341,7 @@ const DOTTED: DottedGrammar = Alt(
         Alt(
             Map(
                 Seq(
-                    EXPRESSION_ARGUMENTS,
+                    SetMode(Mode::Lambdas, EXPRESSION_ARGUMENTS),
                     Alt(
                         Map(
                             Seq(
@@ -390,13 +386,13 @@ impl Grammar for UnindexedGrammar {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct RestSelector(pub(super) Mode);
+pub(super) struct RestSelector;
 
 impl Grammar for RestSelector {
     type Output = Option<Rest>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Rest>> {
-        let selector = Alt(Map(Indexed(self.0), Rest::Index), UnindexedGrammar);
+        let selector = Alt(Map(Indexed, Rest::Index), UnindexedGrammar);
         let (annotations, after) = ANNOTATIONS.run(input)?;
         match (
             selector.run(after),
@@ -430,7 +426,7 @@ impl Grammar for RestSelector {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct RestSelectors(pub(super) Mode);
+pub(super) struct RestSelectors;
 
 impl Grammar for RestSelectors {
     type Output = Vec<Rest>;
@@ -442,7 +438,7 @@ impl Grammar for RestSelectors {
 
 impl RestSelectors {
     fn gather<'a>(&self, mut read: Vec<Rest>, input: Input<'a>) -> Ran<'a, Vec<Rest>> {
-        match RestSelector(self.0).run(input).map_err(Fails::settle) {
+        match RestSelector.run(input).map_err(Fails::settle) {
             Ok((Some(selected), rest)) => {
                 read.push(selected);
                 self.gather(read, rest)
@@ -454,8 +450,6 @@ impl RestSelectors {
     }
 }
 
-pub(super) const REST: RestSelectors = RestSelectors(Mode::Lambdas);
-
 type PendingGrammar = Alt<
     Map<CallGrammar, fn(Call) -> Pending>,
     Alt<
@@ -465,7 +459,7 @@ type PendingGrammar = Alt<
             Alt<
                 Map<Seq<Is, Fail<Pending>>, fn((Lexeme, Pending)) -> Pending>,
                 Alt<
-                    Map<Seq<IndexGrammar, Fail<Pending>>, fn((Index, Pending)) -> Pending>,
+                    Map<Seq<Indexed, Fail<Pending>>, fn((Index, Pending)) -> Pending>,
                     Alt<
                         Map<Seq<LoopAnnotations, Fail<Pending>>, fn(((), Pending)) -> Pending>,
                         Fail<Pending>,
@@ -493,12 +487,9 @@ const PENDING: PendingGrammar = Alt(
             Alt(
                 Map(Seq(DOT, ILLEGAL_PENDING), |(_, illegal)| illegal),
                 Alt(
-                    Map(Seq(INDEX, ILLEGAL_PENDING), |(_, illegal)| illegal),
+                    Map(Seq(Indexed, ILLEGAL_PENDING), |(_, illegal)| illegal),
                     Alt(
-                        Map(
-                            Seq(LoopAnnotations(Mode::Lambdas), ILLEGAL_PENDING),
-                            |((), illegal)| illegal,
-                        ),
+                        Map(Seq(LoopAnnotations, ILLEGAL_PENDING), |(_, fails)| fails),
                         ILLEGAL_PENDING,
                     ),
                 ),
@@ -560,7 +551,7 @@ impl Grammar for AfterDotGrammar {
                         }),
                         Alt(
                             Map(
-                                Seq(EXPRESSION_ARGUMENTS, TYPED_TAIL),
+                                Seq(Term(Mode::Lambdas, EXPRESSION_ARGUMENTS), TYPED_TAIL),
                                 |(arguments, tail)| match tail {
                                     Tail::Super(name, call)
                                     | Tail::Named(name, Pending::Invoked(call)) => {
@@ -596,7 +587,7 @@ impl Grammar for AfterDotGrammar {
 }
 
 #[derive(Clone, Copy)]
-struct Stepped(Mode);
+struct Stepped;
 
 impl Grammar for Stepped {
     type Output = Step;
@@ -608,7 +599,7 @@ impl Grammar for Stepped {
                 Map(
                     Seq(
                         Peek(Ahead(OPEN_BRACKET, Not(TokenKind::Punct(Punct::RBracket)))),
-                        Indexed(self.0),
+                        Indexed,
                     ),
                     |((), index)| Step::End(End::Index(index)),
                 ),
@@ -623,7 +614,7 @@ impl Grammar for Stepped {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Qualify(pub(super) Mode);
+pub(super) struct Qualify;
 
 impl Grammar for Qualify {
     type Output = Qualident;
@@ -639,7 +630,7 @@ impl Qualify {
         mut segments: Vec<(Lexeme, Segment)>,
         input: Input<'a>,
     ) -> Ran<'a, Qualident> {
-        match Stepped(self.0).run(input).map_err(Fails::settle) {
+        match Stepped.run(input).map_err(Fails::settle) {
             Ok((Step::Segment(dot, segment), rest)) => {
                 segments.push((dot, segment));
                 self.gather(segments, rest)
@@ -669,13 +660,13 @@ const THIS_OR_SUPER: OneOf = OneOf(&[
 ]);
 
 #[derive(Clone, Copy)]
-pub(super) struct InvocationGrammar(pub(super) Mode);
+pub(super) struct InvocationGrammar;
 
 impl Grammar for InvocationGrammar {
     type Output = Operand;
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
-        let (arguments, after) = EXPRESSION_ARGUMENTS.run(input)?;
+        let (arguments, after) = SetMode(Mode::Lambdas, EXPRESSION_ARGUMENTS).run(input)?;
         match after.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Keyword(Keyword::Switch)) => {
                 SWITCH_EXPRESSION.run(after).map_err(Miss::from)
@@ -696,7 +687,7 @@ impl Grammar for InvocationGrammar {
                         ),
                         ARGUMENTS,
                     ),
-                    Seq(RestSelectors(self.0), Many(POSTFIX)),
+                    Seq(RestSelectors, Many(POSTFIX)),
                 ))
                 .run(after)?;
                 let head = Head::Invocation {
@@ -742,7 +733,7 @@ impl Grammar for HeadGrammar {
 #[cfg(test)]
 mod tests {
     use crate::parser::grammar::{Any, Pushing};
-    use crate::parser::operators::{Expression, Mode};
+    use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
@@ -752,12 +743,12 @@ mod tests {
      {
         let permitted = |parser: &mut Parser| {
             parser
-                .read(Pushing(super::RestSelectors(Mode::Lambdas)))
+                .read(Pushing(super::RestSelectors))
                 .map(|(rest, pushed)| (rest.len(), pushed))
         };
         let refused = |parser: &mut Parser| {
             parser
-                .read(super::RestSelectors(Mode::Lambdas))
+                .read(super::RestSelectors)
                 .map(|rest| (rest.len(), None))
         };
         type Count<'c> = &'c dyn Fn(&mut Parser) -> Result<(usize, Option<usize>), ParseError>;

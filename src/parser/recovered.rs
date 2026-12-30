@@ -4,7 +4,7 @@ use super::grammar::{
     Seq, ThisIdent,
 };
 use super::instanceof::Referenced;
-use super::operators::{Mode, POSTFIX};
+use super::operators::POSTFIX;
 use super::selectors::{Call, CallGrammar, Dotted, Explicit, Rest, RestSelector, Select};
 use super::types::EXPRESSION_ARGUMENTS;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -317,10 +317,7 @@ impl Recovering {
                 selectors.push(Selector::Recovered(recovered));
                 Ok((selectors, rest))
             }
-            Err(_) => match RestSelector(Mode::Lambdas)
-                .run(input)
-                .map_err(Fails::settle)
-            {
+            Err(_) => match RestSelector.run(input).map_err(Fails::settle) {
                 Ok((Some(parsed), rest)) => {
                     selectors.push(Selector::Parsed(parsed));
                     self.gather(selectors, rest)

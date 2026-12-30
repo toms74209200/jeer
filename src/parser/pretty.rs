@@ -1727,7 +1727,7 @@ mod tests {
     use super::super::lambdas::Declarations;
     use super::super::literals::Overflow;
     use super::super::modifiers::AnnotationGrammar;
-    use super::super::operators::{STATEMENT_OPERAND, UNARY};
+    use super::super::operators::{STATEMENT_OPERAND, Unary};
     use super::super::{Parser, Scanned};
     use super::*;
 
@@ -2087,7 +2087,7 @@ mod tests {
                 severed: None,
                 overflow: Overflow::Failing,
             };
-            let Ok((Operand::Lambda(read, _), _)) = UNARY.run(input) else {
+            let Ok((Operand::Lambda(read, _), _)) = Unary.run(input) else {
                 panic!("the lambda reads: {source}");
             };
             let Parameters::Explicit(declarations) = &read.parameters else {

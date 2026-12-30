@@ -9,7 +9,7 @@ use super::grammar::{
     Accept, Any, Cut, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, Opt, Peek,
     Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
-use super::operators::{Assigned, Assignment, Expression, NO_LAMBDA_UNARY};
+use super::operators::{Assigned, Expression, NO_LAMBDA};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 pub(crate) enum Yielding {
@@ -146,10 +146,7 @@ impl Grammar for GuardGrammar {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Guard, Miss> {
         Map(
-            Seq(
-                Peek(Word("when")),
-                Seq(Any, Assignment(NO_LAMBDA_UNARY, NO_LAMBDA_UNARY)),
-            ),
+            Seq(Peek(Word("when")), Seq(Any, NO_LAMBDA)),
             |((), (keyword, condition))| Guard {
                 keyword,
                 condition: Box::new(condition),

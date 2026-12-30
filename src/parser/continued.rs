@@ -5,8 +5,8 @@ use super::instanceof::{Target, TypeTestTarget};
 use super::literals::{Logged, LoggingOverflow, Negative};
 use super::operators::{
     ASSIGN, Assigned, Assignment, Branches as Forks, COLON, Conditional, Conditioned, INSTANCEOF,
-    INSTANCEOF_PRECEDENCE, Mode, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
-    Stepped, UNARY, resolve,
+    INSTANCEOF_PRECEDENCE, Operand, Operation, Operator, PREFIX, QUESTION, Step as Stepping,
+    Stepped, Unary, resolve,
 };
 use super::parens::{Grouping, RIGHT_PAREN};
 use super::recovered::{IdentLoop, RecoveredQualident, Recovering, Tail};
@@ -180,7 +180,7 @@ impl Grammar for ReadGrammar {
     type Output = Term;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Term> {
-        match UNARY.run(input) {
+        match Unary.run(input) {
             Ok((operand, rest)) => Ok((Term::Read(operand), rest)),
             Err(failure) => match Seq(RecoveredQualident, Recovering).run(input) {
                 Ok(((qualified, tail), rest)) => {
@@ -205,7 +205,7 @@ impl Grammar for TermGrammar {
             Peek(TERM3).run(input),
         ) {
             (Ok(((), rest)), _, _) => Map(Recovering, Term::Logged).run(rest),
-            (Err(_), Ok(_), _) => Map(UNARY, Term::Read).run(input),
+            (Err(_), Ok(_), _) => Map(Unary, Term::Read).run(input),
             (Err(_), Err(_), Ok(_)) => Alt(
                 Map(Seq(PREFIX, TermGrammar), |(operator, term)| {
                     Term::Prefixed(operator, Box::new(term))
@@ -213,7 +213,7 @@ impl Grammar for TermGrammar {
                 Alt(
                     Map(
                         Seq(
-                            Grouping(Mode::Lambdas),
+                            Grouping,
                             Seq(ExpressionGrammar, Seq(RIGHT_PAREN, Recovering)),
                         ),
                         |(_, (expression, (_, tail)))| {
@@ -334,8 +334,8 @@ impl Grammar for OperatedGrammar {
             Seq(
                 QUESTION,
                 Seq(
-                    Assignment(UNARY, UNARY),
-                    Seq(COLON, Conditional(UNARY, UNARY)),
+                    Assignment(Unary, Unary),
+                    Seq(COLON, Conditional(Unary, Unary)),
                 ),
             ),
             |(question, (then, (colon, otherwise))): Branched| Forks {
@@ -346,7 +346,7 @@ impl Grammar for OperatedGrammar {
             },
         );
         let value = Map(
-            Seq(ASSIGN, Assignment(UNARY, UNARY)),
+            Seq(ASSIGN, Assignment(Unary, Unary)),
             |(operator, value): (Lexeme, Assigned)| (operator, Box::new(value)),
         );
         Alt(
@@ -354,7 +354,7 @@ impl Grammar for OperatedGrammar {
                 Seq(
                     Alt(
                         Map(
-                            Seq(Stepping(UNARY), Seq(Many(Stepping(UNARY)), Opt(forks))),
+                            Seq(Stepping(Unary), Seq(Many(Stepping(Unary)), Opt(forks))),
                             |(first, (steps, forks))| {
                                 let (innermost, enclosings) = enclosed(first, steps);
                                 Conditioning::Stepped(innermost, enclosings, forks)

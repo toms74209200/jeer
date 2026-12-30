@@ -10,17 +10,17 @@ use super::literals::LoggingOverflow;
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
-use super::operators::POSTFIX;
+use super::operators::{Mode, POSTFIX};
 use super::patterns::{Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
-use super::selectors::{REST, Rest};
+use super::selectors::{Rest, RestSelectors};
 use super::types::{
     ANNOTATIONS, Annotated, BaseKind, BracketsOpt, Dimension, Ending, Refusing, Restriction,
     TYPE_ARGUMENTS, TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed,
     Unrestricted,
 };
-use super::{Diagnostic, ParseError};
+use super::{Diagnostic, ParseError, Scan};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
@@ -229,6 +229,14 @@ impl Grammar for TypeTestTarget {
                 .run(rest);
             }
         };
+        let mode = rest.scan.mode;
+        let rest = Input {
+            scan: Scan {
+                mode: Mode::Lambdas,
+                ..rest.scan
+            },
+            ..rest
+        };
         let (modified, modifiers) = modifiers;
         let follows = |at: Input<'a>| {
             matches!(
@@ -251,7 +259,7 @@ impl Grammar for TypeTestTarget {
                 };
                 match &modified {
                     PatternModifiers::Annotated(_, Finality::NotFinal) => {
-                        match LoggingOverflow(Seq(REST, Many(POSTFIX))).run(rest) {
+                        match LoggingOverflow(Seq(RestSelectors, Many(POSTFIX))).run(rest) {
                             Ok((((rest_selectors, postfixes), logged), rest)) => {
                                 let parsed = Referenced {
                                     rest: rest_selectors,
@@ -320,7 +328,8 @@ impl Grammar for TypeTestTarget {
                     PatternModifiers::None
                     | PatternModifiers::Final
                     | PatternModifiers::Annotated(_, Finality::Final) => {
-                        let ((selectors, postfixes), rest) = Seq(REST, Many(POSTFIX)).run(rest)?;
+                        let ((selectors, postfixes), rest) =
+                            Seq(RestSelectors, Many(POSTFIX)).run(rest)?;
                         let (operated, rest) = Opt(OperatedGrammar).run(rest).map_err(commit)?;
                         Ok((
                             (
@@ -438,6 +447,10 @@ impl Grammar for TypeTestTarget {
                     }
                 }
             }
+        };
+        let rest = Input {
+            scan: Scan { mode, ..rest.scan },
+            ..rest
         };
         let tested = Box::new(Tested { modifiers, ty });
         match rest.current().map(|lexeme| lexeme.token.kind) {

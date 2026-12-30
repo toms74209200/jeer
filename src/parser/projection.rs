@@ -2354,7 +2354,7 @@ fn annotated(piece: Piece, annotations: Vec<Annotation>) -> Vec<Piece> {
 mod tests {
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::names::Named;
-    use crate::parser::operators::{Assignment, Operand, STATEMENT_OPERAND, UNARY};
+    use crate::parser::operators::{Operand, STATEMENT, Unary};
     use crate::parser::projection::{Root, Rooted};
     use crate::parser::syntax::NodeKind;
     use crate::parser::{Parser, Scanned};
@@ -2425,9 +2425,7 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let root = parser
-                .read(Assignment(STATEMENT_OPERAND, UNARY))
-                .map(|read| read.root());
+            let root = parser.read(STATEMENT).map(|read| read.root());
 
             assert_eq!(root, Ok(Root::Node(expected)), "{source}");
         }
@@ -2439,7 +2437,7 @@ mod tests {
         let (scanned, _) = Scanned::new(source).expect(source);
         let mut parser = Parser::from(&scanned);
 
-        let root = parser.read(UNARY).map(|operand| match operand {
+        let root = parser.read(Unary).map(|operand| match operand {
             Operand::Named(named) => Some(
                 Named {
                     rest: Vec::new(),
@@ -2468,12 +2466,10 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect(source);
             let mut parser = Parser::from(&scanned);
 
-            let operator = parser
-                .read(Assignment(STATEMENT_OPERAND, UNARY))
-                .map(|read| match read.root() {
-                    Root::Unary(operator) => Some((operator.token.kind, operator.at)),
-                    Root::Node(_) => None,
-                });
+            let operator = parser.read(STATEMENT).map(|read| match read.root() {
+                Root::Unary(operator) => Some((operator.token.kind, operator.at)),
+                Root::Node(_) => None,
+            });
 
             assert_eq!(
                 operator,
