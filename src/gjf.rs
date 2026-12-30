@@ -454,6 +454,11 @@ fn format_cleaned<'s>(
 mod tests {
     use super::*;
     use crate::parser;
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Initializer, Member};
+    use crate::parser::lambdas::Parameters;
+    use crate::parser::operators::{Operand, Operation};
+    use crate::parser::type_declarations::Form;
 
     #[test]
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
@@ -14814,6 +14819,98 @@ mod tests {
                     "{input:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn when_format_cleaned_with_brackets_behind_an_implicit_lambda_parameter_then_returns_the_crash_at_the_lambda()
+     {
+        let cases: [(&str, &[usize], (usize, usize)); 7] = [
+            (
+                "class A { Object o = (a, b) -> 1; int x []; }",
+                &[0],
+                (1, 22),
+            ),
+            (
+                "class A { Object o = (a, b, c) -> 1; int x []; }",
+                &[1],
+                (1, 22),
+            ),
+            (
+                "class A { Object o = (a, b, c, d) -> 1; int x []; }",
+                &[2],
+                (1, 22),
+            ),
+            (
+                "class A { Object o = (a, b) -> 1; int x @X [] @Y []; }",
+                &[0],
+                (1, 22),
+            ),
+            (
+                "class A { Object o = (a, b, c) -> 1; int x [] @Y []; }",
+                &[1],
+                (1, 22),
+            ),
+            (
+                "class A { Object o = (a, b, c) -> { }; int x []; }",
+                &[0, 1],
+                (1, 22),
+            ),
+            (
+                "class A {\n  Object o =\n      (a,\n          b, c) -> 1;\n  int x [];\n}\n",
+                &[1],
+                (3, 7),
+            ),
+        ];
+        for (input, bracketed, (line, column)) in cases {
+            let mut parsed = Parsed::try_from(input.to_owned()).expect("the source parses");
+            let [Item::Declaration(declaration)] = parsed.unit.unit.items.as_mut_slice() else {
+                panic!("{input:?}");
+            };
+            let Form::Class { body, .. } = &mut declaration.form else {
+                panic!("{input:?}");
+            };
+            let [Member::Field(field), Member::Field(brackets)] = body.members.as_mut_slice()
+            else {
+                panic!("{input:?}");
+            };
+            let Some((_, Initializer::Expression(value))) =
+                &mut field.declarators.first.initializer
+            else {
+                panic!("{input:?}");
+            };
+            let Operation::Operand(Operand::Lambda(lambda, _)) = &mut value.target.condition else {
+                panic!("{input:?}");
+            };
+            let Parameters::Implicit(enclosed) = &mut lambda.parameters else {
+                panic!("{input:?}");
+            };
+            let (first, rest) = &mut enclosed.listed;
+            for (index, parameter) in std::iter::once(first)
+                .chain(rest.iter_mut().map(|(_, parameter)| parameter))
+                .enumerate()
+            {
+                if bracketed.contains(&index) {
+                    parameter.dimensions = brackets.declarators.first.dimensions.clone().into();
+                }
+            }
+
+            let formatted = format_cleaned(
+                &parsed,
+                input::build(&parsed.text, &parsed.tokens),
+                &Utf16::default(),
+            )
+            .map(|formatted| formatted.lines.text)
+            .map_err(|unformatted| located_in(input, unformatted));
+
+            assert_eq!(
+                formatted,
+                Err(Refused::Rejected(Located {
+                    line_column: Some(LineColumn { line, column }),
+                    message: "java.lang.NullPointerException: Cannot invoke \"com.sun.source.tree.Tree.getKind()\" because \"node\" is null (...)".to_owned(),
+                })),
+                "{input:?} {bracketed:?}"
+            );
         }
     }
 }

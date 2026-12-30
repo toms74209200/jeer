@@ -307,6 +307,11 @@ pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejecti
 #[cfg(test)]
 mod tests {
     use super::{Name, Used, Walk, remove};
+    use crate::parser::compilation_unit::Item;
+    use crate::parser::declarations::{Initializer, Member};
+    use crate::parser::lambdas::{Enclosed, Explicit, Implicit, Lambda, Parameters};
+    use crate::parser::operators::{Operand, Operation};
+    use crate::parser::type_declarations::Form;
     use crate::pipeline::{Position, Rejection};
     use std::collections::BTreeSet;
 
@@ -1239,6 +1244,104 @@ mod tests {
             let kept = remove(source);
 
             assert_eq!(kept.as_deref(), Ok(expected), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_walk_with_brackets_behind_an_implicit_lambda_parameter_then_returns_the_names_of_their_annotations()
+     {
+        let cases: [(&str, &[&str]); 8] = [
+            ("class C { Object o = (int a @X [], int b) -> 1; }", &["X"]),
+            (
+                "class C { Object o = (int a, int b [] @Y [], int c) -> { }; }",
+                &["Y"],
+            ),
+            (
+                "class C { Object o = (int a, int b, int c @Y [], int d) -> 1; }",
+                &["Y"],
+            ),
+            (
+                "class C { Object o = (int a @X(Z.class) [], int b) -> 1; }",
+                &["X", "Z"],
+            ),
+            (
+                "class C { Object o = (int a, int b [] @p.X [], int c) -> { }; }",
+                &["p"],
+            ),
+            (
+                "class C { Object o = (int a @X @Y [], int b @Z [], int c) -> d; }",
+                &["X", "Y", "Z", "d"],
+            ),
+            ("class C { Object o = (int a [], int b) -> 1; }", &[]),
+            ("class C { Object o = (int a, int b) -> 1; }", &[]),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let tokens = unit.tokens();
+            let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
+                panic!("{source}");
+            };
+            let Form::Class { body, .. } = &declaration.form else {
+                panic!("{source}");
+            };
+            let [Member::Field(field)] = body.members.as_slice() else {
+                panic!("{source}");
+            };
+            let Some((_, Initializer::Expression(value))) = &field.declarators.first.initializer
+            else {
+                panic!("{source}");
+            };
+            let Operation::Operand(Operand::Lambda(lambda, _)) = &value.target.condition else {
+                panic!("{source}");
+            };
+            let Parameters::Explicit(declarations) = &lambda.parameters else {
+                panic!("{source}");
+            };
+            let Some((_, (first, rest))) = &declarations.listed else {
+                panic!("{source}");
+            };
+            let untyped = |parameter: &Explicit| Implicit {
+                name: parameter.name,
+                dimensions: parameter.dimensions.clone().into(),
+            };
+            let implicit = Lambda {
+                parameters: Parameters::Implicit(Enclosed {
+                    open: declarations.open,
+                    listed: (
+                        untyped(first),
+                        rest.iter()
+                            .map(|(comma, parameter)| (*comma, untyped(parameter)))
+                            .collect(),
+                    ),
+                    close: declarations.close,
+                }),
+                arrow: lambda.arrow,
+                body: lambda.body.clone(),
+            };
+
+            let names = implicit
+                .walk(
+                    &Used {
+                        text: source,
+                        decoded: &unit.text,
+                        tokens: &tokens,
+                    },
+                    Vec::new(),
+                )
+                .into_iter()
+                .map(|name| {
+                    name.map(|name| match name {
+                        Name::Written { text, .. } => text.to_owned(),
+                        Name::Decoded(text) => text,
+                    })
+                })
+                .collect::<Result<Vec<String>, _>>();
+
+            assert_eq!(
+                names,
+                Ok(expected.iter().map(|&name| name.to_owned()).collect()),
+                "{source}"
+            );
         }
     }
 }
