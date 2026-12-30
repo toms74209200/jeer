@@ -8,7 +8,8 @@ use super::instanceof::TypeRest;
 use super::modifiers::{Modifiers, PatternModifiers, PatternModifiersGrammar};
 use super::operators::Mode;
 use super::types::{
-    Annotated, ArgumentType, PushedSelection, Refusing, Restriction, Selection, TypeOrVoid,
+    Annotated, ArgumentType, Base, BaseKind, ClassType, NameKind, PushedSelection, Refusing,
+    Restriction, Selection, Type, TypeName, TypeOrVoid,
 };
 use super::{Diagnostic, ParseError};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -130,7 +131,26 @@ pub(super) fn patterned<'a>(
             match after.current().map(|lexeme| lexeme.token.kind) {
                 Some(TokenKind::Punct(Punct::LParen)) => {
                     let (components, rest) = ComponentsGrammar.run(after)?;
-                    match (classified, read_type.annotated()) {
+                    let annotated = match &read_type.ty {
+                        TypeOrVoid::Type(Type {
+                            base:
+                                Base {
+                                    kind:
+                                        BaseKind::Class(ClassType {
+                                            name:
+                                                TypeName {
+                                                    kind: NameKind::Var,
+                                                    ..
+                                                },
+                                            ..
+                                        }),
+                                    ..
+                                },
+                            ..
+                        }) => None,
+                        TypeOrVoid::Void { .. } | TypeOrVoid::Type(_) => read_type.annotated(),
+                    };
+                    match (classified, annotated) {
                         (PatternModifiers::Annotated(offset, _), _) => Err(Failure {
                             reason: Reason::Reported(ParseError::Diagnostic(Diagnostic {
                                 offset,
@@ -400,6 +420,58 @@ mod tests {
             (
                 "class A { boolean b = o instanceof B<T> @X [] @Y []::m(); }",
                 Err(49),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var @X [](int x)); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var @X []()); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var<@X D>(int x)); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var.@X D(int x)); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var[] @X [](int x)); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof R(S(var @X [](int x))); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f() { switch (o) { case var @X [](int x) -> { } } } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var[](int x)); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof var @X [](int x); }",
+                Err(39),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var[].@Y E(int x)); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var[].E<@Y F>(int x)); }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { boolean b = o instanceof R(var @X [](int.@Y F(int x))); }",
+                Err(51),
+            ),
+            (
+                "class A { boolean b = o instanceof R(int.F<var @X []>(int x)); }",
+                Err(47),
             ),
         ];
         for (source, expected) in cases {
