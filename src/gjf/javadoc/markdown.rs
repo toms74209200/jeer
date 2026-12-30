@@ -19,6 +19,7 @@ impl std::ops::Index<usize> for Positions {
 pub enum Refused {
     Unsupported,
     UnverifiedMarker,
+    MarkerPastEnd,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -890,7 +891,7 @@ impl<'a> Parser<'a> {
                 Block::Heading { .. } => Some(Token::from((Kind::HeaderOpen, ""))),
                 Block::Item { indent, .. } => {
                     let at = start + indent;
-                    let rest = text.get(at..).unwrap_or("");
+                    let rest = text.get(at..).ok_or(Refused::MarkerPastEnd)?;
                     let digits =
                         rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
                     let marker = match digits {
@@ -1690,11 +1691,29 @@ mod tests {
             "- a\n \t- b",
             "10.  a\n     \t- -x",
             "10.  a\n     \t- 1.x",
+            "10.  a\n\n     \t-\n",
+            "10.  a\n\n     \t- ",
         ];
         for text in cases {
             let positions = parse(text, &Utf16::default());
 
             assert_eq!(positions, Err(Refused::UnverifiedMarker), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_list_marker_looked_for_past_the_end_then_returns_marker_past_end() {
+        let cases = [
+            "10.  a\n\n     \t-",
+            "10.  a\n\n     \t+",
+            "- - a\n \t- -\n  1. \n     \t-",
+            "\u{e9}\n\n10.  a\n\n     \t-",
+            "\0\n\n10.  a\n\n     \t-",
+        ];
+        for text in cases {
+            let positions = parse(text, &Utf16::default());
+
+            assert_eq!(positions, Err(Refused::MarkerPastEnd), "{text:?}");
         }
     }
 

@@ -87,6 +87,8 @@ pub enum Thrown {
     Unclosed(String),
     WithoutSlashes(String),
     Unverified,
+    PastEnd,
+    Unconsumed(String),
 }
 
 impl From<&Thrown> for Unformatted {
@@ -95,6 +97,8 @@ impl From<&Thrown> for Unformatted {
             Thrown::Unclosed(line) => format!("Missing */: {line} (...)"),
             Thrown::WithoutSlashes(line) => format!("Line does not contain ///: {line} (...)"),
             Thrown::Unverified => "com.google.common.base.VerifyException (...)".to_owned(),
+            Thrown::PastEnd => "start (...)".to_owned(),
+            Thrown::Unconsumed(line) => format!("Did not consume markdown token: {line} (...)"),
         };
         Unformatted::RejectedAt(crate::pipeline::Located {
             line_column: None,
