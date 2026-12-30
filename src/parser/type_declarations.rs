@@ -1079,6 +1079,7 @@ impl From<ClassBody> for Piece {
 }
 
 impl From<ClassBody> for Tree {
+    #[inline(always)]
     fn from(body: ClassBody) -> Self {
         Tree {
             kind: NodeKind::ClassBody,

@@ -1936,7 +1936,17 @@ impl From<(Tree, Option<(Lexeme, Box<Assigned>)>)> for Tree {
 
 impl From<Implicit> for Vec<Piece> {
     fn from(parameter: Implicit) -> Self {
-        parameter.name.map(Piece::Token).into_iter().collect()
+        parameter
+            .name
+            .map(Piece::Token)
+            .into_iter()
+            .chain(
+                parameter
+                    .dimensions
+                    .into_iter()
+                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+            )
+            .collect()
     }
 }
 
@@ -2354,10 +2364,90 @@ fn annotated(piece: Piece, annotations: Vec<Annotation>) -> Vec<Piece> {
 mod tests {
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::names::Named;
-    use crate::parser::operators::{Operand, STATEMENT, Unary};
-    use crate::parser::projection::{Root, Rooted};
-    use crate::parser::syntax::NodeKind;
+    use crate::parser::operators::{Expression, Operand, STATEMENT, Unary};
+    use crate::parser::projection::{Root, Rooted, Tree};
+    use crate::parser::syntax::{Element, NodeKind};
     use crate::parser::{Parser, Scanned};
+
+    type Child<'c> = (Option<NodeKind>, &'c str);
+
+    #[test]
+    fn when_tree_with_brackets_behind_an_implicit_lambda_parameter_then_returns_a_dimension_for_each_behind_the_name()
+     {
+        let cases: [(&str, &[Child]); 3] = [
+            (
+                "(a, b) -> 1",
+                &[
+                    (None, "("),
+                    (None, "a"),
+                    (None, ","),
+                    (None, "b"),
+                    (None, ")"),
+                ],
+            ),
+            (
+                "(a[], b) -> 1",
+                &[
+                    (None, "("),
+                    (None, "a"),
+                    (Some(NodeKind::Dimension), "[]"),
+                    (None, ","),
+                    (None, "b"),
+                    (None, ")"),
+                ],
+            ),
+            (
+                "(a, b@X[]@Y(1)[], c) -> 1",
+                &[
+                    (None, "("),
+                    (None, "a"),
+                    (None, ","),
+                    (None, "b"),
+                    (Some(NodeKind::Dimension), "@X[]"),
+                    (Some(NodeKind::Dimension), "@Y(1)[]"),
+                    (None, ","),
+                    (None, "c"),
+                    (None, ")"),
+                ],
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+            let lambda = parser.read(Expression).map(Tree::from).expect(source);
+
+            let woven = parser.weave(lambda);
+
+            let Some(Element::Node(parameters)) = woven.children.first() else {
+                panic!("{source}");
+            };
+            let read: Vec<(Option<NodeKind>, String)> = parameters
+                .children
+                .iter()
+                .map(|child| {
+                    let kind = match child {
+                        Element::Node(node) => Some(node.kind),
+                        Element::Token(_) => None,
+                    };
+                    let text = child
+                        .tokens()
+                        .iter()
+                        .map(|token| &source[token.start..token.end])
+                        .collect();
+                    (kind, text)
+                })
+                .filter(|(_, text)| text != " ")
+                .collect();
+            assert_eq!(
+                read,
+                expected
+                    .iter()
+                    .map(|&(kind, text)| (kind, text.to_owned()))
+                    .collect::<Vec<_>>(),
+                "{source}"
+            );
+        }
+    }
 
     #[test]
     fn when_root_with_each_shape_of_expression_then_returns_the_kind_of_the_node_javac_makes_of_it()
