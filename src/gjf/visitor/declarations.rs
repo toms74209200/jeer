@@ -577,6 +577,9 @@ impl<'a> Visitor<'a> {
                         Err(crate::gjf::javadoc::markdown::Refused::UnverifiedMarker) => {
                             Err(Thrown::Unverified)
                         }
+                        Err(crate::gjf::javadoc::markdown::Refused::MarkerPastEnd) => {
+                            Err(Thrown::PastEnd)
+                        }
                     },
                 };
                 self.markdown_positions.insert(position, marked);

@@ -9952,6 +9952,49 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_a_list_marker_looked_for_at_the_end_of_a_markdown_comment_then_returns_the_oracle_answer()
+     {
+        let cases = [
+            (
+                "/// - - a\n///  \t- -\n///   1. \n///      \t-\nclass A {}",
+                Err("start (...)"),
+            ),
+            (
+                "/// 10.  a\n///\n///      \t-\nclass A {}",
+                Err("start (...)"),
+            ),
+            (
+                "/// 10.  a\n///\n///      \t-\n///\nclass A {}",
+                Err("com.google.common.base.VerifyException (...)"),
+            ),
+            (
+                "/// 10.  a\n///\n///      \t- \nclass A {}",
+                Err("com.google.common.base.VerifyException (...)"),
+            ),
+            (
+                "/// 10.  a\n///\n///      \t-\n/// a\nclass A {}",
+                Err("com.google.common.base.VerifyException (...)"),
+            ),
+            (
+                "///\n/// 10.  a\n///\n///      \t-\n/// ***\nclass A {}",
+                Err("com.google.common.base.VerifyException (...)"),
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(
+                answer,
+                expected.map(str::to_owned).map_err(|message| Located {
+                    line_column: None,
+                    message: message.to_owned(),
+                }),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_markdown_comment_without_a_declaration_then_returns_the_oracle_answer()
      {
         let cases = [
