@@ -143,7 +143,7 @@ impl<'a> Base<'a> {
 }
 
 impl<'a> Qualifying<'a> {
-    fn start(self) -> &'a Token {
+    pub(super) fn start(self) -> &'a Token {
         match self {
             Qualifying::Names(name, _) => name,
             Qualifying::Selected(_, base) => base.start(),
@@ -666,7 +666,7 @@ impl<'a> Visitor<'a> {
         annotations: &'a (Annotation, Vec<Annotation>),
         qualifying: &Qualifying<'a>,
     ) -> Result<(), Unformatted> {
-        match *qualifying {
+        let start = match *qualifying {
             Qualifying::Names(_, [_, ..])
             | Qualifying::Selected([.., Rest::Dotted(_, Dotted::Select(Select::Field(_)))], _)
             | Qualifying::Selected(
@@ -674,13 +674,16 @@ impl<'a> Visitor<'a> {
                 Base::Name(_, Named::Super { .. } | Named::Selected(_, Select::Field(_)))
                 | Base::Literal(..)
                 | Base::Classed(..)
-                | Base::Primary(Primary::Type(
-                    TypeHead::Basic(_, [_, ..])
-                    | TypeHead::Array(..)
-                    | TypeHead::Generic(_, _, _, [_, ..], _)
-                    | TypeHead::Generic(_, _, _, _, [_, ..]),
+                | Base::Primary(Primary::Type(TypeHead::Generic(.., [.., (_, (_, None))], []))),
+            ) => qualifying.start(),
+            Qualifying::Selected(
+                [],
+                Base::Primary(Primary::Type(
+                    TypeHead::Basic(_, [outermost, ..])
+                    | TypeHead::Array(_, _, outermost, _)
+                    | TypeHead::Generic(.., [outermost, ..]),
                 )),
-            ) => self.builder.add(Op::Sync(qualifying.start().start)),
+            ) if outermost.annotations.is_empty() => qualifying.start(),
             Qualifying::Selected(
                 [],
                 Base::Name(_, Named::Qualident(_, Some(End::Dotted(_, qualified)))),
@@ -691,13 +694,13 @@ impl<'a> Visitor<'a> {
                     | Qualified::Super(_, SuperSuffix::Select(_, Select::Field(_)))
             ) =>
             {
-                self.builder.add(Op::Sync(qualifying.start().start))
+                qualifying.start()
             }
-            _ => {
-                self.type_annotations(std::iter::once(&annotations.0).chain(&annotations.1))?;
-                self.typed_qualifier(qualifying)
-            }
-        }
+            _ => &annotations.0.at.token,
+        };
+        self.builder.add(Op::Sync(start.start))?;
+        self.type_annotations(std::iter::once(&annotations.0).chain(&annotations.1))?;
+        self.typed_qualifier(qualifying)
     }
 
     pub(super) fn typed_qualified_creation(

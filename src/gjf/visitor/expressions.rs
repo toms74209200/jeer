@@ -4,7 +4,7 @@ use super::annotations::AnnotationKind;
 use super::ends::annotation_end;
 use super::operators::{Assignment, assignment_end};
 use super::primaries::{Class, Ended, Innermost, Parameterized, Primary};
-use super::selectors::{Called, Enclosed, Referenced};
+use super::selectors::{Called, Enclosed, Qualifying, Referenced};
 use super::{
     BREAK, CLOSE, FILL, FILL_SPACE, FORCED, MINUS_TWO, OPEN_PLUS_FOUR, OPEN_PLUS_TWO, OPEN_ZERO,
     PLUS_FOUR, PLUS_TWO, SPACE_BREAK, Visitor, ZERO,
@@ -275,7 +275,7 @@ pub(super) fn operand_start(operand: &Operand) -> &Token {
             Started::Invocation { arguments, .. } => &arguments.open.token,
             Started::Switch(switch) => &switch.keyword.token,
         },
-        Operand::Annotated(.., split) => &split.annotations.0.at.token,
+        Operand::Annotated(split) => Qualifying::from(&split.qualifier).start(),
         Operand::AnnotatedName(name) => &name.name.token,
         Operand::Prefix(operator, _) => &operator.token,
         Operand::Postfix(operand, _) => operand_start(operand),
@@ -1650,7 +1650,7 @@ mod tests {
         let cases = [
             (
                 "x = @A a::m;",
-                "@A",
+                "a::m",
                 other(NodeKind::MethodReference),
                 Counted::Other,
             ),

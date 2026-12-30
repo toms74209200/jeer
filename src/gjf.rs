@@ -5118,6 +5118,260 @@ mod tests {
     }
 
     #[test]
+    fn when_format_with_an_annotation_before_the_start_of_its_tree_then_returns_the_oracle_rejection()
+     {
+        let cases = [
+            ("class A { Object o = @X D::m instanceof D; }", (1, 25)),
+            ("class A { Object o = @X D<?>::m instanceof D; }", (1, 25)),
+            (
+                "class A { Object o = @X D<?>::<D>m instanceof D; }",
+                (1, 25),
+            ),
+            ("class A { Object o = @X a.D<?>::m instanceof D; }", (1, 25)),
+            (
+                "class A { Object o = @X @Y D<?>::m instanceof D; }",
+                (1, 28),
+            ),
+            ("class A { Object o = @X D<?>::m instanceof D d; }", (1, 25)),
+            (
+                "class A { Object o = @X D<?>::m instanceof D && b; }",
+                (1, 25),
+            ),
+            ("class A { Object o = @X D<?>::m + 1; }", (1, 25)),
+            ("class A { Object o = @X D<?>::m == null; }", (1, 25)),
+            ("class A { Object o = @X D::m ? a : b; }", (1, 25)),
+            (
+                "class A { Object o = b ? @X D<?>::m instanceof D : c; }",
+                (1, 29),
+            ),
+            (
+                "class A { void f() { g(@X D<?>::m instanceof D); } }",
+                (1, 27),
+            ),
+            ("class A { Object o = @X D[]::m instanceof D; }", (1, 25)),
+            (
+                "class A { Object o = @X D<?>.E<?>::m instanceof D; }",
+                (1, 25),
+            ),
+            ("class A { Object o = @X D::m || b; }", (1, 25)),
+            ("class A { Object o = @X D::m && b; }", (1, 25)),
+            ("class A { Object o = @X D::m | b; }", (1, 25)),
+            ("class A { Object o = @X D::m ^ b; }", (1, 25)),
+            ("class A { Object o = @X D::m & b; }", (1, 25)),
+            ("class A { Object o = @X D::m != b; }", (1, 25)),
+            ("class A { Object o = @X D::m < b; }", (1, 25)),
+            ("class A { Object o = @X D::m > b; }", (1, 25)),
+            ("class A { Object o = @X D::m <= b; }", (1, 25)),
+            ("class A { Object o = @X D::m >= b; }", (1, 25)),
+            ("class A { Object o = @X D::m << b; }", (1, 25)),
+            ("class A { Object o = @X D::m >> b; }", (1, 25)),
+            ("class A { Object o = @X D::m >>> b; }", (1, 25)),
+            ("class A { Object o = @X D::m - b; }", (1, 25)),
+            ("class A { Object o = @X D::m * b; }", (1, 25)),
+            ("class A { Object o = @X D::m / b; }", (1, 25)),
+            ("class A { Object o = @X D::m % b; }", (1, 25)),
+            ("class A { Object o = @X D::m + 1 + 2; }", (1, 25)),
+            (
+                "class A { Object o = @X D::m * 1 + 2 == 3 ? a : b; }",
+                (1, 25),
+            ),
+            ("class A { Object o = 1 + @X D::m * 2; }", (1, 29)),
+            ("class A { Object o = @X D::m instanceof @Y D; }", (1, 25)),
+            (
+                "class A { Object o = @X D::m instanceof R(int x); }",
+                (1, 25),
+            ),
+            ("class A { Object o = b ? a : @X D::m ? c : d; }", (1, 33)),
+            ("class A { Object o = @X D::m = 1; }", (1, 25)),
+            ("class A { Object o = @X D::m += 1; }", (1, 25)),
+            ("class A { Object o = a = @X D::m + 1; }", (1, 29)),
+            ("class A { Object o = a[@X D::m + 1]; }", (1, 27)),
+            ("class A { Object o = (@X D::m + 1); }", (1, 26)),
+            ("class A { Object o = x -> @X D::m + 1; }", (1, 30)),
+            ("class A { Object o = {@X D::m + 1}; }", (1, 26)),
+            ("class A { Object o = new D[@X D::m + 1]; }", (1, 31)),
+            (
+                "class A { Object o = switch (x) { case D d when @X D::m == b -> 1; }; }",
+                (1, 52),
+            ),
+            ("class A { Object o = @X() D::m + 1; }", (1, 25)),
+            ("class A { Object o = @X(1) @Y D::m + 1; }", (1, 31)),
+            ("class A { Object o = @X /* c */ D::m + 1; }", (1, 33)),
+            ("class A { Object o = /* c */ @X D::m + 1; }", (1, 33)),
+            ("class A { Object o = \n@X\nD::m + 1; }", (3, 1)),
+            ("class A { Object o = @X D::new + 1; }", (1, 25)),
+            ("class A { Object o = @X super::m + 1; }", (1, 25)),
+            ("class A { Object o = @X f()::m + 1; }", (1, 25)),
+            ("class A { Object o = @X <D>this()::m + 1; }", (1, 25)),
+            ("class A { Object o = @X new D()::m + 1; }", (1, 25)),
+            ("class A { Object o = @X \"s\"::m + 1; }", (1, 25)),
+            ("class A { Object o = @X -1::m + 1; }", (1, 25)),
+            ("class A { Object o = @X D::n::m + 1; }", (1, 25)),
+            ("class A { Object o = @X (D) D::m + 1; }", (1, 29)),
+            ("class A { Object o = @X a.D::m; }", (1, 25)),
+            ("class A { Object o = @X D.f().e::m; }", (1, 25)),
+            ("class A { Object o = @X D.super::m; }", (1, 25)),
+            ("class A { Object o = @X super.a::m; }", (1, 25)),
+            ("class A { Object o = @X D.class::m; }", (1, 25)),
+            ("class A { Object o = @X int.class::m; }", (1, 25)),
+            ("class A { Object o = @X D<?>.E::m; }", (1, 25)),
+            ("class A { Object o = @X D<?>.E<?>::m + 1; }", (1, 25)),
+            ("class A { Object o = @X int[]::m; }", (1, 25)),
+            ("class A { Object o = @X D[]::new; }", (1, 25)),
+            ("class A { Object o = @X D[] @Y []::m; }", (1, 25)),
+            ("class A { Object o = @X D @Y []::m + 1; }", (1, 25)),
+            ("class A { Object o = @X D<?>[]::m; }", (1, 25)),
+            ("class A { Object o = @X D.this::m; }", (1, 25)),
+            ("class A { Object o = @X D.E.this::m; }", (1, 25)),
+            ("class A { Object o = @X D.super.a::m; }", (1, 25)),
+            ("class A { void f() { g(@X D::m + 1); } }", (1, 27)),
+            ("class A { void f() { return @X D::m + 1; } }", (1, 32)),
+            ("class A { void f() { if (@X D::m == b) { } } }", (1, 29)),
+            ("class A { void f() { assert b : @X D::m + 1; } }", (1, 36)),
+            (
+                "class A { void f() { for (D d : @X D::m + 1) { } } }",
+                (1, 36),
+            ),
+            ("Object o = @X D::m + 1;", (1, 15)),
+            ("enum E { X(@X D::m + 1) }", (1, 15)),
+        ];
+        for (source, (line, column)) in cases {
+            let refused = Parsed::try_from(source.to_owned()).ok().and_then(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed)), &Utf16::default()).err()
+            });
+
+            assert_eq!(
+                refused,
+                Some(Refused::Rejected(Located {
+                    line_column: Some(LineColumn { line, column }),
+                    message: "did not generate token \"@\"".to_owned(),
+                })),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_an_annotation_inside_its_tree_then_returns_the_oracle_output() {
+        let cases = [
+            (
+                "class A { Object o = @X D<?>::m; }",
+                "class A {\n  Object o = @X D<?>::m;\n}\n",
+            ),
+            (
+                "class A { Object o = (@X D<?>::m) instanceof D; }",
+                "class A {\n  Object o = (@X D<?>::m) instanceof D;\n}\n",
+            ),
+            (
+                "class A { Object o = 1 + @X D::m; }",
+                "class A {\n  Object o = 1 + @X D::m;\n}\n",
+            ),
+            (
+                "class A { Object o = a = @X D::m; }",
+                "class A {\n  Object o = a = @X D::m;\n}\n",
+            ),
+            (
+                "class A { Object o = !@X D::m; }",
+                "class A {\n  Object o = !@X D::m;\n}\n",
+            ),
+            (
+                "class A { Object o = 1 + @X D::m + 2; }",
+                "class A {\n  Object o = 1 + @X D::m + 2;\n}\n",
+            ),
+            (
+                "class A { Object o = b ? @X D::m : c; }",
+                "class A {\n  Object o = b ? @X D::m : c;\n}\n",
+            ),
+            (
+                "class A { Object o = a[@X D::m]; }",
+                "class A {\n  Object o = a[@X D::m];\n}\n",
+            ),
+            (
+                "class A { Object o = x -> @X D::m; }",
+                "class A {\n  Object o = x -> @X D::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X(1) D::m; }",
+                "class A {\n  Object o = @X(1) D::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X // c\nD::m; }",
+                "class A {\n  Object o =\n      @X // c\n          D\n          ::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D::new; }",
+                "class A {\n  Object o = @X D::new;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D<?>.E<?>::m; }",
+                "class A {\n  Object o = @X D<?>.E<?>::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X int::m; }",
+                "class A {\n  Object o = @X int::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X int @Y []::m; }",
+                "class A {\n  Object o = @X int @Y []::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D @Y []::new; }",
+                "class A {\n  Object o = @X D @Y []::new;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D @Y [][]::m; }",
+                "class A {\n  Object o = @X D @Y [][]::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D<?>.E @Y []::m; }",
+                "class A {\n  Object o = @X D<?>.E @Y []::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X super.a()::m; }",
+                "class A {\n  Object o = @X super.a()::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D.super.a()::m; }",
+                "class A {\n  Object o = @X D.super.a()::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D.f().g()::m; }",
+                "class A {\n  Object o = @X D.f().g()::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X a[0]::m; }",
+                "class A {\n  Object o = @X a[0]::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D.f()::m; }",
+                "class A {\n  Object o = @X D.f()::m;\n}\n",
+            ),
+            (
+                "class A { void f() { g(a, @X D::m, b); } }",
+                "class A {\n  void f() {\n    g(a, @X D::m, b);\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { g(a, @X super::m,\nb, 1,\nc, 2); } }",
+                "class A {\n  void f() {\n    g(a, @X super::m, b, 1, c, 2);\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { g(\na, @X\nsuper::m,\nb, 1,\nc, 2); } }",
+                "class A {\n  void f() {\n    g(a, @X super::m, b, 1, c, 2);\n  }\n}\n",
+            ),
+            (
+                "class A { void f() { g(@Xxxxxxxxxxxx D::m, bbbbbbbbb, ccccccccc, ddddddddd, eeeeeeeee, fffffffff, ggggggggg, hhhhhhhhh, iiiiii); } }",
+                "class A {\n  void f() {\n    g(\n        @Xxxxxxxxxxxx D::m, bbbbbbbbb, ccccccccc, ddddddddd, eeeeeeeee, fffffffff, ggggggggg,\n        hhhhhhhhh, iiiiii);\n  }\n}\n",
+            ),
+        ];
+        for (source, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(source)
+                .map_err(|rejection| rejection.message);
+
+            assert_eq!(formatted.as_deref(), Ok(expected), "{source:?}");
+        }
+    }
+
+    #[test]
     fn when_format_with_a_var_led_parameter_type_then_returns_its_token_check_rejection() {
         let cases = [
             (
