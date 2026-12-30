@@ -471,7 +471,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         }
         Head::Void => {
             let (keyword, after) = Any.run(typed)?;
-            let (name, after) = MemberName.run(after)?;
+            let (name, after) = Name.run(after)?;
             match kind_at(after, 0) {
                 TokenKind::Punct(Punct::LParen) => method(
                     modifiers,
@@ -493,7 +493,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
         }
         Head::Typed => {
             let (Unrestricted(ty), after) = UNRESTRICTED_TYPE.run(after)?;
-            let (name, named) = MemberName.run(after)?;
+            let (name, named) = Name.run(after)?;
             match (kind_at(named, 0), parameterized) {
                 (TokenKind::Punct(Punct::LParen), _) => {
                     method(modifiers, parameters, Returns::Value(ty), name, named)
@@ -520,29 +520,6 @@ impl Grammar for ConstructorName {
         match input.scan.attempt {
             Attempt::Only => Map(UNRESTRICTED_NAME, |Unrestricted(name)| name).run(input),
             Attempt::Trial | Attempt::Speculated => Any.run(input),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct MemberName;
-
-impl Grammar for MemberName {
-    type Output = Lexeme;
-    type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
-        match (kind_at(input, 0), input.scan.this) {
-            (TokenKind::Identifier, _)
-            | (TokenKind::Keyword(Keyword::This), ThisIdent::Allowed) => Any.run(input),
-            (TokenKind::Keyword(Keyword::Underscore), _) => {
-                Fail(Message::UnderscoreName, Rule::Current, PhantomData).run(input)
-            }
-            (_, _) => Fail(
-                Message::Expected(Accept::Identifier),
-                Rule::PreviousEnd,
-                PhantomData,
-            )
-            .run(input),
         }
     }
 }
@@ -2719,6 +2696,248 @@ mod tests {
                 })
                 .collect();
             assert_eq!(names, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_word_javac_refuses_as_the_name_of_a_member_then_returns_javac_s_error() {
+        let cases: [Case; 40] = [
+            (
+                "class A { int this; }",
+                Err((
+                    14,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { int assert; }",
+                Err((
+                    14,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { int enum; }",
+                Err((
+                    14,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { void this() { } }",
+                Err((
+                    15,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void assert() { } }",
+                Err((
+                    15,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { void enum() { } }",
+                Err((
+                    15,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { void _() { } }",
+                Err((15, "underscore not allowed here")),
+            ),
+            (
+                "class A { A enum[ = y; }",
+                Err((
+                    12,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { A assert[ = y; }",
+                Err((
+                    12,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { A this.this; }",
+                Err((
+                    12,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { <T> int this; }",
+                Err((
+                    18,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { <T> void enum; }",
+                Err((
+                    19,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { <T> A assert() { } }",
+                Err((
+                    16,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { @B int assert() { } }",
+                Err((
+                    17,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { public static final int enum = 1; }",
+                Err((
+                    34,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "interface A { int enum = 1; }",
+                Err((
+                    18,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "enum A { X; int this; }",
+                Err((
+                    16,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "record A(int a) { static int this; }",
+                Err((
+                    29,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "@interface A { int assert() default 1; }",
+                Err((
+                    19,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { Object o = new Object() { int enum; }; }",
+                Err((
+                    40,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { void f() { class B { int this; } } }",
+                Err((
+                    35,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { int this #",
+                Err((
+                    14,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { int this \"",
+                Err((
+                    14,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { int enum",
+                Err((
+                    14,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "class A { void assert",
+                Err((
+                    15,
+                    "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            ("class A { int super; }", Err((13, "<identifier> expected"))),
+            ("class A { int int; }", Err((13, "<identifier> expected"))),
+            ("class A { int void; }", Err((13, "<identifier> expected"))),
+            ("class A { int true; }", Err((13, "<identifier> expected"))),
+            ("class A { int 1; }", Err((13, "<identifier> expected"))),
+            ("class A { int if; }", Err((13, "<identifier> expected"))),
+            (
+                "class A { void super() { } }",
+                Err((14, "<identifier> expected")),
+            ),
+            ("class A { int non-sealed; }", Err((17, "';' expected"))),
+            (
+                "class A { void non-sealed() { } }",
+                Err((18, "'(' expected")),
+            ),
+            (
+                "class A { int var, yield, record, sealed, permits, when; }",
+                Ok("class A { int var, yield, record, sealed, permits, when; }"),
+            ),
+            (
+                "class A { void var() { } void yield() { } void record() { } void sealed() { } void permits() { } void when() { } }",
+                Ok(
+                    "class A { void var() { } void yield() { } void record() { } void sealed() { } void permits() { } void when() { } }",
+                ),
+            ),
+            (
+                "class A { void f(@B(new C() { int this; void this() { } }) int a) { } }",
+                Ok("class A { void f(@B(new C() { int this; void this() { } }) int a) { } }"),
+            ),
+            (
+                "class A { void f(int a, @B(new C() { void this() { } }) int b) { } }",
+                Err((
+                    42,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { int \\u0074his; }",
+                Err((
+                    14,
+                    "as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)",
+                )),
+            ),
+            (
+                "class A { void \\u0065num() { } }",
+                Err((
+                    15,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+        ];
+        for (source, expected) in cases {
+            let result = crate::parser::parse(source).map(|_| source);
+
+            assert_eq!(
+                result,
+                expected.map_err(|(offset, message): (usize, &str)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source:?}"
+            );
         }
     }
 
