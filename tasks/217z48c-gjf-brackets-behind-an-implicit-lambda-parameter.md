@@ -1,13 +1,13 @@
 # Refuse the brackets of an implicit lambda parameter as google-java-format does
 
-Bounded context: `gjf` (`typed_lambda` in `src/gjf/visitor/lambdas.rs`, `typed_declared` in `src/gjf/visitor/declared.rs`, `Walk for Lambda` in `src/gjf/walk.rs`). Prerequisite: 217z48b. No source changes its answer: the parser refuses every lambda whose implicit parameter has brackets until 217z48d, so the trees of this task are built by its small tests.
+Bounded context: `gjf` (`typed_lambda` in `src/gjf/visitor/lambdas.rs`, `typed_declared` in `src/gjf/visitor/declared.rs`, `Walk for Lambda` in `src/gjf/walk.rs`). Prerequisite: none. No source changes its answer: the parser refuses every lambda whose implicit parameter has brackets until 217z48d, so the trees of this task are built by its small tests.
 
 javac accepts `(a [], b) -> 1`: the parameter `a` is a variable whose type is an array of nothing. google-java-format 2.0.0 and its `RemoveUnusedImports` then do this:
 
 - `visitLambdaExpression` syncs to the start of the lambda, writes `(` and calls `visitVariables` for each parameter in turn. For a parameter with a type `variableFragmentDims` calls `DimensionHelpers.extractDims`, which follows the array type to its element type, finds none, and throws: `java.lang.NullPointerException: Cannot invoke "com.sun.source.tree.Tree.getKind()" because "node" is null (...)`. The place is that of the last sync, the start of the lambda, whichever parameter has the brackets, and the parameters before it are written first.
 - the scanner of `RemoveUnusedImports` reads the annotations of those brackets like any other, so an import they name is used.
 
-In jeer `typed_lambda` gives every implicit parameter `dimensions: &[]`, and `typed_declared` then writes the brackets it finds behind the name in the tokens, so the lambda would be formatted. `Walk for Lambda` passes over implicit parameters. Give `typed_declared` the dimensions of `Implicit` (217z48b), refuse a declaration without a type that has any as google-java-format does (the other crashes of the formatter are written with `rejected` at `input_position`: look for `java.lang.` in `src/gjf/visitor`), and walk the dimensions of implicit parameters as those of explicit ones are walked.
+In jeer `typed_lambda` gives every implicit parameter `dimensions: &[]`, and `typed_declared` then writes the brackets it finds behind the name in the tokens, so the lambda would be formatted. `Walk for Lambda` passes over implicit parameters. Give `typed_declared` the dimensions of `Implicit`, a boxed slice that the parser fills, refuse a declaration without a type that has any as google-java-format does (the other crashes of the formatter are written with `rejected` at `input_position`: look for `java.lang.` in `src/gjf/visitor`), and walk the dimensions of implicit parameters as those of explicit ones are walked.
 
 ## Measured
 

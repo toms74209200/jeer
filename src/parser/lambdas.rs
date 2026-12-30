@@ -9,13 +9,13 @@ use super::grammar::{
     Reason, Refuse, Rule, Seq, ThisIdent, Underscore,
 };
 use super::instanceof::TypeRest;
-use super::modifiers::{Annotation, Modified, Modifiers, OptFinalGrammar};
+use super::modifiers::{Modified, Modifiers, OptFinalGrammar};
 use super::operators::{Assigned, Expression, Mode};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{Rest, RestSelectors};
 use super::types::{
-    ANNOTATIONS, AnnotationsGrammar, ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions,
-    PushedSelection, Refusing, Restriction, Selection, TypeOrVoid, Unbracketed, shape,
+    ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions, PushedSelection, Refusing,
+    Restriction, Selection, TypeOrVoid, shape,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -67,6 +67,7 @@ pub(crate) struct Enclosed<L> {
 #[derive(Clone)]
 pub(crate) struct Implicit {
     pub(crate) name: Option<Lexeme>,
+    pub(crate) dimensions: Box<[Dimension]>,
 }
 
 #[derive(Clone)]
@@ -130,16 +131,6 @@ const LEFT_PAREN: Is = Is(Accept::LeftParen);
 
 const RIGHT_PAREN: Is = Is(Accept::RightParen);
 
-type NoAnnotationsGrammar =
-    Refusing<Map<AnnotationsGrammar, fn(Vec<Annotation>) -> ((), Option<Unbracketed>)>>;
-
-const NO_ANNOTATIONS: NoAnnotationsGrammar = Refusing(
-    Map(ANNOTATIONS, |annotations| {
-        ((), Unbracketed::read(annotations))
-    }),
-    Message::IllegalStartOfExpression,
-);
-
 type QualifiedName = (Position, ((Lexeme, Vec<(Lexeme, Lexeme)>), Position));
 
 #[derive(Clone, Copy)]
@@ -148,6 +139,7 @@ struct ImplicitName;
 impl Grammar for ImplicitName {
     type Output = Option<Lexeme>;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
         let name = Cut(Check(
             Seq(Here, Seq(Seq(Name, Many(Seq(DOT, Name))), Here)),
@@ -188,8 +180,16 @@ impl Grammar for ImplicitParameter {
     type Output = Implicit;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Implicit> {
-        let ((name, ()), rest) = Seq(ImplicitName, NO_ANNOTATIONS).run(input)?;
-        Ok((Implicit { name }, rest))
+        let (name, rest) = ImplicitName.run(input)?;
+        let (dimensions, rest) =
+            Refusing(BracketsOpt, Message::IllegalStartOfExpression).run(rest)?;
+        Ok((
+            Implicit {
+                name,
+                dimensions: dimensions.into_boxed_slice(),
+            },
+            rest,
+        ))
     }
 }
 
@@ -390,8 +390,6 @@ fn classify(classified: Classified, next: Parameter) -> Classified {
     }
 }
 
-type Read = Option<Listed<(Explicit, Parameter)>>;
-
 #[derive(Clone, Copy)]
 struct ExplicitParameters;
 
@@ -399,36 +397,27 @@ impl Grammar for ExplicitParameters {
     type Output = Parameters;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Parameters> {
-        let ((open, (listed, close)), rest): ((Lexeme, (Read, Lexeme)), _) = Seq(
-            LEFT_PAREN,
-            Seq(
-                Opt(Seq(
-                    Not(TokenKind::Punct(Punct::RParen)),
-                    Cut(Seq(
-                        ThisIdent::Refused,
-                        Seq(ExplicitParameter, Many(Seq(COMMA, ExplicitParameter))),
-                    )),
-                )),
-                Alt(
-                    RIGHT_PAREN,
-                    Fail(
-                        Message::ExpectedCommaParenOrBracket,
-                        Rule::PreviousEnd,
-                        PhantomData,
-                    ),
-                ),
+        let (open, rest) = LEFT_PAREN.run(input)?;
+        let (listed, rest) = Opt(Seq(
+            Not(TokenKind::Punct(Punct::RParen)),
+            Cut(Seq(
+                ThisIdent::Refused,
+                Seq(ExplicitParameter, Many(Seq(COMMA, ExplicitParameter))),
+            )),
+        ))
+        .run(rest)?;
+        let (close, rest) = Cut(Alt(
+            RIGHT_PAREN,
+            Fail(
+                Message::ExpectedCommaParenOrBracket,
+                Rule::PreviousEnd,
+                PhantomData,
             ),
-        )
-        .run(input)
-        .map(|((open, (listed, close)), rest)| {
-            (
-                (open, (listed.map(|((), ((), listed))| listed), close)),
-                rest,
-            )
-        })?;
+        ))
+        .run(rest)?;
         let (classified, listed) = match listed {
             None => (Classified::Empty, None),
-            Some(((first, kind), more)) => {
+            Some(((), ((), ((first, kind), more)))) => {
                 let (classified, more) = more.into_iter().fold(
                     (classify(Classified::Empty, kind), Vec::new()),
                     |(classified, mut more), (comma, (parameter, kind))| {
@@ -637,30 +626,52 @@ impl Grammar for LambdaTerm {
     type Output = (Box<Lambda>, Vec<Rest>);
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Box<Lambda>, Vec<Rest>)> {
-        let ((parameters, arrow), rest) = LambdaHead(*self).run(input)?;
+        let (head, rest) = LambdaHead(*self).run(input)?;
         let (body, rest) = BODY.run(rest).map_err(|failure| Failure {
             committed: true,
             ..failure
         })?;
         let lambda = Box::new(Lambda {
-            parameters,
-            arrow,
+            parameters: head.0,
+            arrow: head.1,
             body,
         });
         let (selectors, rest) = RestSelectors.run(rest).map_err(|failure| Failure {
             committed: true,
             ..failure
         })?;
-        Ok(((lambda, selectors), rest))
+        let bracketed = match &lambda.parameters {
+            Parameters::Implicit(Enclosed {
+                listed: (first, others),
+                ..
+            }) => std::iter::once(first)
+                .chain(others.iter().map(|(_, parameter)| parameter))
+                .find_map(|parameter| parameter.dimensions.first()),
+            Parameters::Single(_) | Parameters::Explicit(_) => None,
+        };
+        match bracketed {
+            None => Ok(((lambda, selectors), rest)),
+            Some(Dimension { open, .. }) => Err(Failure {
+                reason: Reason::Failed(Proposition {
+                    message: Message::Expected(Accept::RightParen),
+                    rule: Rule::PreviousEnd,
+                    at: open.at,
+                    severed: None,
+                }),
+                committed: true,
+            }),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ExplicitParameter;
+    use super::{ExplicitParameter, LambdaTerm, Start};
     use crate::lexer::token::{Punct, TokenKind};
     use crate::parser::declarations::VarargsAnnotations;
-    use crate::parser::grammar::{Grammar, Input};
+    use crate::parser::grammar::{
+        Accept, Failure, Grammar, Input, Message, Proposition, Reason, Rule,
+    };
     use crate::parser::literals::Overflow;
     use crate::parser::operators::{Expression, NO_LAMBDA};
     use crate::parser::projection::Tree;
@@ -1145,6 +1156,57 @@ mod tests {
                 })
                 .collect();
             assert_eq!((placed, names), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_lambda_term_with_a_failure_behind_its_parenthesis_then_returns_it_committed() {
+        let cases = [
+            (
+                Start::Explicit,
+                "(int a",
+                (Message::ExpectedCommaParenOrBracket, 3),
+            ),
+            (
+                Start::Explicit,
+                "(int a, int b ;",
+                (Message::ExpectedCommaParenOrBracket, 6),
+            ),
+            (
+                Start::Implicit,
+                "(a [], b) -> 1",
+                (Message::Expected(Accept::RightParen), 2),
+            ),
+            (
+                Start::Implicit,
+                "(a, b @X [] @Y [], c [], d) -> 1",
+                (Message::Expected(Accept::RightParen), 6),
+            ),
+        ];
+        for (start, source, (message, at)) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let input = Input {
+                scan: Parser::from(&scanned).scan,
+                pos: 0,
+                severed: None,
+                overflow: Overflow::Failing,
+            };
+
+            let result = LambdaTerm(start).run(input).map(|_| ());
+
+            assert_eq!(
+                result,
+                Err(Failure {
+                    reason: Reason::Failed(Proposition {
+                        message,
+                        rule: Rule::PreviousEnd,
+                        at,
+                        severed: None,
+                    }),
+                    committed: true,
+                }),
+                "{source}"
+            );
         }
     }
 }
