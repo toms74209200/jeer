@@ -79,9 +79,16 @@ pub(in crate::gjf) fn annotated_start<'t>(
 }
 
 pub(super) fn base_start<A>(base: &Base<A>) -> &Token {
+    match base.annotations.first() {
+        Some(annotation) => &annotation.at.token,
+        None => base_name(base),
+    }
+}
+
+pub(super) fn base_name<A>(base: &Base<A>) -> &Token {
     match &base.kind {
-        BaseKind::Primitive(keyword) => annotated_start(&base.annotations, keyword),
-        BaseKind::Class(class) => annotated_start(&base.annotations, &class.name.lexeme),
+        BaseKind::Primitive(keyword) => &keyword.token,
+        BaseKind::Class(class) => &class.name.lexeme.token,
     }
 }
 

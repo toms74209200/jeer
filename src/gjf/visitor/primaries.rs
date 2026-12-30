@@ -3,7 +3,7 @@ use super::declared::{DeclaredHead, DeclaredType};
 use super::expressions::{self, Link, Parent, lambda_start, operand_start};
 use super::selectors::{Base, Leader, Named, Qualifying};
 use super::types::{ClassArguments, Parameters};
-use super::types::{annotated_start, base_start};
+use super::types::{annotated_start, base_name};
 use super::{
     CLOSE, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, SPACE, SPACE_BREAK, Visitor, ZERO,
 };
@@ -456,11 +456,11 @@ impl<'a> Visitor<'a> {
                     .map(|dimension| dimension.annotations.as_slice());
                 let start = match (annotations.first(), first) {
                     (Some(annotation), None | Some([_, ..])) => &annotation.at.token,
-                    (None, _) | (Some(_), Some([])) => base_start(&ty.base),
+                    (None, _) | (Some(_), Some([])) => base_name(&ty.base),
                 };
                 self.builder.add(Op::Sync(start.start))?;
                 self.type_annotations(annotations)?;
-                self.typed_type(ty)
+                self.typed_type_annotated_by(Vec::new(), ty)
             }
             Ended::Class(Class::Type(Innermost::Annotated(annotations, name))) => {
                 self.type_annotations(annotations)?;
@@ -504,9 +504,13 @@ impl<'a> Visitor<'a> {
         arguments: Option<&'a TypeArguments>,
         selected: &'a [instanceof::Selected],
     ) -> Result<(), Unformatted> {
+        let annotations: Vec<&Annotation> = annotations
+            .into_iter()
+            .chain(&ty.base.annotations)
+            .collect();
         let start = match annotations.first() {
             Some(annotation) => &annotation.at.token,
-            None => base_start(&ty.base),
+            None => base_name(&ty.base),
         };
         let first = match arguments {
             Some(arguments) => Ended::Parameterized(Parameterized {

@@ -5257,6 +5257,90 @@ mod tests {
     }
 
     #[test]
+    fn when_format_with_an_annotation_before_dimensions_that_a_name_follows_then_returns_the_oracle_rejection()
+     {
+        let cases = [
+            ("(@X C[].x) c", 26),
+            ("(@X int[].x) c", 26),
+            ("(@X int[].x[]) c", 26),
+            ("(@X C[].@Y x) c", 26),
+            ("(@X a.C[].x) c", 26),
+            ("(@X C[] @Y [].x) c", 26),
+            ("(@X @Z(1) C[].x) c", 32),
+            ("(@X C[].x & B) c", 26),
+            ("(B & @X C[].x) c", 30),
+            ("(@X C[].x) (c) -> 1", 26),
+            ("A.<@X C[].x>f()", 28),
+            ("new B<@X C[].x>()", 31),
+            ("c instanceof @X C[].x", 38),
+        ];
+        for (expression, column) in cases {
+            let source = format!("class A {{ Object o = {expression}; }}");
+            let refused = Parsed::try_from(source).ok().and_then(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed)), &Utf16::default()).err()
+            });
+
+            assert_eq!(
+                refused,
+                Some(Refused::Rejected(Located {
+                    line_column: Some(LineColumn { line: 1, column }),
+                    message: "did not generate token \"@\"".to_owned(),
+                })),
+                "{expression}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_format_with_an_annotated_type_that_a_name_follows_then_returns_the_oracle_output() {
+        let cases = [
+            ("(C[].x) c", "class A {\n  Object o = (C[].x) c;\n}\n"),
+            (
+                "(a.@X C[].x) c",
+                "class A {\n  Object o = (a.@X C[].x) c;\n}\n",
+            ),
+            (
+                "(C @X [].x) c",
+                "class A {\n  Object o = (C @X [].x) c;\n}\n",
+            ),
+            (
+                "(@X C @Y [].x) c",
+                "class A {\n  Object o = (@X C @Y [].x) c;\n}\n",
+            ),
+            ("(@X C[]) c", "class A {\n  Object o = (@X C[]) c;\n}\n"),
+            ("(@X int.x) c", "class A {\n  Object o = (@X int.x) c;\n}\n"),
+            ("(@X C.x) c", "class A {\n  Object o = (@X C.x) c;\n}\n"),
+            (
+                "(@X C[].x c) -> 1",
+                "class A {\n  Object o = (@X C[].x c) -> 1;\n}\n",
+            ),
+            (
+                "(@X(new B() { int d; }) C @Y [].x) c",
+                "class A {\n  Object o =\n      (@X(\n                  new B() {\n                    int d;\n                  })\n              C @Y []\n              .x)\n          c;\n}\n",
+            ),
+            (
+                "(@X(new B() { int d; }) int.x) c",
+                "class A {\n  Object o =\n      (@X(\n                  new B() {\n                    int d;\n                  })\n              int\n              .x)\n          c;\n}\n",
+            ),
+        ];
+        for (expression, expected) in cases {
+            let source = format!("class A {{ Object o = {expression}; }}");
+            let parsed = Parsed::try_from(source).ok();
+
+            let formatted = parsed.map(|parsed| {
+                format(Parse::ImportsUnread(Rc::new(parsed)), &Utf16::default()).map(|formatted| {
+                    match formatted {
+                        Stepped::Parsed(parse) => parse.text.clone(),
+                        Stepped::Unparsed(text) => text,
+                    }
+                })
+            });
+
+            assert_eq!(formatted, Some(Ok(expected.to_owned())), "{expression}");
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_an_annotation_inside_its_tree_then_returns_the_oracle_output() {
         let cases = [
             (
