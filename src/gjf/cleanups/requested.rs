@@ -174,7 +174,7 @@ impl<'a> Reader for Context<'a> {
             Construct::Lambda(lambda) => match &lambda.parameters {
                 LambdaParameters::Implicit(Enclosed {
                     open,
-                    listed: (Implicit { name: Some(_) }, rest),
+                    listed: (Implicit { name: Some(_), .. }, rest),
                     close,
                 }) if rest.is_empty()
                     && within(self.comments, open.token.start..close.token.end).is_empty() =>
