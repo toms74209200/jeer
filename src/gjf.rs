@@ -5328,6 +5328,18 @@ mod tests {
                 "class A {\n  Object o = @X D<?>.E @Y []::m;\n}\n",
             ),
             (
+                "class A { Object o = @X super.a()::m; }",
+                "class A {\n  Object o = @X super.a()::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D.super.a()::m; }",
+                "class A {\n  Object o = @X D.super.a()::m;\n}\n",
+            ),
+            (
+                "class A { Object o = @X D.f().g()::m; }",
+                "class A {\n  Object o = @X D.f().g()::m;\n}\n",
+            ),
+            (
                 "class A { Object o = @X a[0]::m; }",
                 "class A {\n  Object o = @X a[0]::m;\n}\n",
             ),
