@@ -501,22 +501,23 @@ impl<T, G: Grammar<Output = (T, Option<Unbracketed>), Failure = Failure>> Gramma
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
         let ((read, unbracketed), rest) = self.0.run(input)?;
-        match (unbracketed, rest.scan.pushback) {
-            (None, _) => Ok((read, rest)),
-            (Some(Unbracketed { first, .. }), PushBack::Permitted) => Ok((
-                read,
-                Input {
-                    scan: Scan {
-                        pushed: Some(first.at.at),
-                        ..rest.scan
-                    },
-                    ..rest
-                },
-            )),
+        let pushed = match (unbracketed, rest.scan.pushback) {
+            (None, _) => rest.scan.pushed,
+            (Some(Unbracketed { first, .. }), PushBack::Permitted) => Some(first.at.at),
             (Some(Unbracketed { first, .. }), PushBack::Refused) => {
-                Cut(Fail(self.1, Rule::Earlier(first.at.at), PhantomData)).run(rest)
+                return Cut(Fail(self.1, Rule::Earlier(first.at.at), PhantomData)).run(rest);
             }
-        }
+        };
+        Ok((
+            read,
+            Input {
+                scan: Scan {
+                    pushed,
+                    ..rest.scan
+                },
+                ..rest
+            },
+        ))
     }
 }
 
@@ -718,6 +719,26 @@ impl From<Selection> for ArgumentType {
     }
 }
 
+struct Kept(Option<Unbracketed>);
+
+impl Grammar for Kept {
+    type Output = (TypeRest, Option<Unbracketed>);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (TypeRest, Option<Unbracketed>)> {
+        let pushed = match &self.0 {
+            None => input.scan.pushed,
+            Some(Unbracketed { first, .. }) => Some(first.at.at),
+        };
+        TypeRestGrammar.run(Input {
+            scan: Scan {
+                pushed,
+                ..input.scan
+            },
+            ..input
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct PushedSelection;
 
@@ -739,17 +760,7 @@ impl Grammar for PushedSelection {
         }
         match (unbracketed, ty.ending(), next) {
             (unbracketed, Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let pushed = unbracketed
-                    .map_or(rest.scan.pushed, |Unbracketed { first, .. }| {
-                        Some(first.at.at)
-                    });
-                let ((selected, unbracketed), after) = TypeRestGrammar.run(Input {
-                    scan: Scan {
-                        pushed,
-                        ..rest.scan
-                    },
-                    ..rest
-                })?;
+                let ((selected, unbracketed), after) = Kept(unbracketed).run(rest)?;
                 Ok(((Selection::Selects(ty, selected), unbracketed), after))
             }
             (unbracketed, ending, _) => Ok(((Selection::Plain(ending.into()), unbracketed), rest)),
