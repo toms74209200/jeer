@@ -12957,6 +12957,12 @@ mod tests {
                 ),
             ),
             (
+                "class A {\n  String s = \\u0022\"\"\n  WORDS\\u0022\\u0022\\u0022;\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
+                ),
+            ),
+            (
                 "class A {\n  String s = \\u0022\"\"\\u000aWORDS\"\"\";\n}\n",
                 Err(
                     "it would produce code that does not parse (3:14: error: unclosed string literal). (...)",
@@ -12984,6 +12990,12 @@ mod tests {
             ),
             (
                 "class A {\n  String s = \"\\u0022\"\n  a\n  \"\"\"; // COMMENT\n}\n",
+                Err(
+                    "it would produce code that does not parse (3:15: error: illegal text block open delimiter sequence, missing line terminator). (...)",
+                ),
+            ),
+            (
+                "class A {\n  String s = \"\"\\u0022\n  a\n  \"\"\"; // COMMENT\n}\n",
                 Err(
                     "it would produce code that does not parse (3:15: error: illegal text block open delimiter sequence, missing line terminator). (...)",
                 ),
