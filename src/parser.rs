@@ -3437,6 +3437,102 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_a_repeated_word_of_requires_and_a_bad_token_then_returns_what_javac_meets_first()
+     {
+        let cases = [
+            (
+                "module m { requires static static #",
+                27,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires static static static #",
+                27,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires transitive transitive #",
+                42,
+                "illegal character: '#'",
+            ),
+            (
+                "module m { requires transitive static static a; #",
+                38,
+                "repeated modifier",
+            ),
+            ("module m { requires static static", 27, "repeated modifier"),
+            (
+                "module m { requires static static a; }",
+                27,
+                "repeated modifier",
+            ),
+            ("module m { requires static #", 27, "illegal character: '#'"),
+            (
+                "module m { requires transitive static static #",
+                38,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires static transitive static #",
+                38,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires transitive static transitive #",
+                49,
+                "illegal character: '#'",
+            ),
+            (
+                "module m { requires transitive transitive transitive #",
+                31,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires transitive transitive static #",
+                31,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires transitive transitive ;#",
+                43,
+                "illegal character: '#'",
+            ),
+            (
+                "module m { requires static /* c */ static /* d */ #",
+                35,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires static static \"",
+                27,
+                "repeated modifier",
+            ),
+            (
+                "module m { requires a; requires static static #",
+                39,
+                "repeated modifier",
+            ),
+            (
+                "@A open module m { requires static static #",
+                35,
+                "repeated modifier",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_bad_token_javac_reads_before_its_parser_reports_then_returns_the_bad_token()
      {
         let cases = [
