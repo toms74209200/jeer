@@ -379,12 +379,7 @@ fn speculated(input: Input<'_>) -> Result<Start, Failure> {
     };
     let after = match RecoveredAnnotations.run(after) {
         Ok((_, after)) => after,
-        Err(
-            logged @ Failure {
-                reason: Reason::Logged(_),
-                ..
-            },
-        ) => return Err(logged),
+        Err(failure) if let Route::Logged = failure.reason.route() => return Err(failure),
         Err(_) => return Ok(Start::Refused),
     };
     Ok(match kind(after, 0) {
@@ -1668,6 +1663,22 @@ mod tests {
             ("a<_> b; #", 2, "underscore not allowed here"),
             ("int @X(09) x;", 8, "illegal digit in an octal literal"),
             ("return ; #", 9, "illegal character: '#'"),
+            ("<T> @X(() -> { 1; }) x #", 15, "not a statement"),
+            (
+                "<T> @X(() -> { enum E<T> { } }) x",
+                22,
+                "enums cannot be generic",
+            ),
+            (
+                "<T> @X(switch (a) { case 09 -> 1; }) int x;",
+                26,
+                "illegal digit in an octal literal",
+            ),
+            (
+                "<T> @X(() -> { yield(1); }) x;",
+                0,
+                "class, interface, annotation type, enum, record, method or field expected",
+            ),
         ];
         for (source, offset, message) in cases {
             assert_eq!(
