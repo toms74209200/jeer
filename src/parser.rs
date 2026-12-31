@@ -291,11 +291,11 @@ impl Scanned {
             asked: Cell::new(Asked::Within),
         };
         match end {
-            lexer::End::Source => Ok((scanned, text)),
             lexer::End::BadToken(error) => Err(Stopped {
                 before: Box::new(scanned),
                 error,
             }),
+            _ => Ok((scanned, text)),
         }
     }
 }
