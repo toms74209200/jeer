@@ -12389,6 +12389,14 @@ mod tests {
                 Err((Some((1, 28)), "<identifier> expected")),
             ),
             (
+                "class non { non-sealed static { } }",
+                Err((Some((1, 23)), "<identifier> expected")),
+            ),
+            (
+                "class A { non-sealed { } }",
+                Err((Some((1, 14)), "<identifier> expected")),
+            ),
+            (
                 "non-sealed sealed() { }",
                 Err((
                     Some((1, 8)),
