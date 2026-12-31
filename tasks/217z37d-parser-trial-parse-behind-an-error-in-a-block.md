@@ -30,6 +30,16 @@ Measured at the head of 217z37a, profile gjf:
 
 Of the 1,383 generated differences counted in 217z37b, the oracle answers 254 with "not a statement", 57 with "variable declaration not allowed here" and 29 with "class, interface or enum declaration not allowed here". Of 80,000 sources generated for bodies at the head of 217z28, 406 differed this way.
 
+A bad token behind such a block, as in 217z37c, measured at the head of 217z25d, the same in the profile unused-imports:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `void f() { g(1 2) } } #` | 1:15 ')' or ',' expected | 1:23 illegal character: '#' |
+| `void f() { catch (@X A _) { } } } #` | 1:12 'catch' without 'try' | 1:35 illegal character: '#' |
+| `void f() { g(q -> { return 1; }) } } #` | 1:33 ';' expected | 1:38 illegal character: '#' |
+| `void f() { int[] a = {1 2}; } class A { } #` | 1:24 '}' expected | 1:43 illegal character: '#' |
+| `void f() { g(1 2); } #` | 1:22 illegal character: '#' | the same |
+
 ## Done when
 - Every row is reported as the oracle does, pinned by small tests
 - No generated source and no prefix of a fixture that agrees with the oracle today differs, compared by message, line and column; every accepted source stays accepted and every refused one refused

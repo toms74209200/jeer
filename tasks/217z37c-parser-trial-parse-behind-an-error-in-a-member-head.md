@@ -30,6 +30,20 @@ Measured at the head of 217z37a, profile gjf:
 
 Of the 1,383 generated differences counted in 217z37b, jeer answers 213 with `<identifier> expected`, 49 with `',', ')', or '[' expected` and 32 with `'{' or ';' expected`. Where the "not a statement" behind a head without a body comes from is not read yet: read `methodDeclaratorRest` and what the second read does with the tokens first.
 
+With a bad token behind the member the trial decides whether it is reached: javac reads on behind the syntax error, and the bad token comes first only if the trial gets there. jeer does not know how far that is, marks the failure as `Reason::ReadPast` and keeps the lexer's error. The recovered productions of this task tell the place, so the failure can be marked by what they read. Measured at the head of 217z25d, the same in the profile unused-imports:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `int x = 1 + ; class A { } #` | 1:13 illegal start of expression | 1:27 illegal character: '#' |
+| `int x = 1 + ; #` | 1:15 illegal character: '#' | the same |
+| `int x = 1 y; #` | 1:10 ';' expected | 1:14 illegal character: '#' |
+| `Object o = g(int a), y; #` | 1:18 '.class' expected | 1:25 illegal character: '#' |
+| `A<B> f(1, int #` | 1:8 illegal start of type | 1:15 illegal character: '#' |
+| `void f(1, A<B> a, static #` | 1:8 illegal start of type | 1:26 illegal character: '#' |
+| `void f(1, A<B> a, int b) #` | 1:8 illegal start of type | 1:26 illegal character: '#' |
+| `void f() [] { } } #` | 1:9 '{' or ';' expected | 1:19 illegal character: '#' |
+| `char ch = . ] ; int x; #` | 1:11 illegal start of expression | 1:24 illegal character: '#' |
+
 ## Done when
 - Every row is reported as the oracle does, pinned by small tests
 - No generated source and no prefix of a fixture that agrees with the oracle today differs, compared by message, line and column; every accepted source stays accepted and every refused one refused

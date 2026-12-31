@@ -381,6 +381,16 @@ pub(super) enum Reason {
     ReadPast(ParseError),
 }
 
+impl Reason {
+    pub(super) fn route(&self) -> Route {
+        match self {
+            Reason::Failed(proposition) => proposition.message.route(),
+            Reason::Logged(_) | Reason::Diagnosed(_) => Route::Logged,
+            Reason::ReadPast(_) => Route::Reported,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Reading {
     Short(ParseError),
