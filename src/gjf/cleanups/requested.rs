@@ -75,7 +75,8 @@ impl<'a> Reader for Context<'a> {
                 })
                 | AnnotationArguments::Unclosed(_) => Vec::new(),
             },
-            Construct::TypeDeclaration(declaration) => {
+            Construct::TopLevelType { declaration, .. }
+            | Construct::TypeDeclaration(declaration) => {
                 let start = type_declaration_start(declaration).start;
                 let header = |open: &Lexeme| {
                     within(self.semicolons, start..open.token.start)
