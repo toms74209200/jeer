@@ -719,7 +719,7 @@ impl Grammar for EnumConstantGrammar {
             annotations.is_empty(),
         ) {
             (TokenKind::Punct(Punct::Lt), _) => {
-                return Fail(Message::IllegalStartOfType, Rule::Current, PhantomData).run(after);
+                return Fail(Message::from(after.scan.mode), Rule::Current, PhantomData).run(after);
             }
             (TokenKind::Identifier, _) => Any.run(after)?,
             (TokenKind::Keyword(Keyword::Underscore), _) => {

@@ -10,14 +10,14 @@ use super::literals::LoggingOverflow;
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
-use super::operators::{Mode, POSTFIX};
+use super::operators::{Mode, POSTFIX, illegal};
 use super::patterns::{Components, ComponentsGrammar, RECORD_ANNOTATIONS};
 use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
 use super::selectors::{Rest, RestSelectors};
 use super::types::{
-    ANNOTATIONS, BaseKind, BracketsOpt, Dimension, Ending, Refusing, Restriction, TYPE_ARGUMENTS,
-    TYPE_OR_VOID, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed, Unrestricted,
+    ANNOTATIONS, BaseKind, BracketsOpt, Dimension, Ending, Restriction, TYPE_ARGUMENTS,
+    TYPE_OR_VOID, TYPE_REST, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed, Unrestricted,
 };
 use super::{Diagnostic, ParseError, Scan};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -129,11 +129,7 @@ impl TypeRestGrammar {
                         if let (Some(unbracketed), PushBack::Refused) =
                             (&unbracketed, rest.scan.pushback)
                         {
-                            return Err(refused(
-                                Message::IllegalStartOfType,
-                                Rule::Earlier(unbracketed.first.at.at),
-                                rest,
-                            ));
+                            return Err(illegal(rest.scan.mode, unbracketed.first.at.at, rest));
                         }
                         Ok((
                             (
@@ -179,11 +175,7 @@ impl TypeRestGrammar {
             _ if let (Some(first), PushBack::Refused) =
                 (annotations.first(), after.scan.pushback) =>
             {
-                Err(refused(
-                    Message::IllegalStartOfType,
-                    Rule::Earlier(first.at.at),
-                    after,
-                ))
+                Err(illegal(after.scan.mode, first.at.at, after))
             }
             _ => Ok((
                 (
@@ -419,9 +411,7 @@ impl Grammar for TypeTestTarget {
                         bracketed,
                     },
                     rest,
-                ) = Refusing(TypeRestGrammar, Message::IllegalStartOfType)
-                    .run(rest)
-                    .map_err(commit)?;
+                ) = TYPE_REST.run(rest).map_err(commit)?;
                 let ((bracketed, tailing), rest) = match bracketed {
                     Some(Bracketed { first, dimensions }) => {
                         let ((first, tailing), rest) = reference(first, rest)?;

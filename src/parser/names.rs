@@ -6,14 +6,15 @@ use super::grammar::{
     LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition,
     RIGHT_BRACKET, Ran, Reason, Route, Rule, Seq,
 };
+use super::operators::Term;
 use super::selectors::{
     COLON_COLON, ClassLiteral, End, OPEN_BRACKET, OpenIndex, Qualident, Qualified, Qualify, Rest,
     RestSelectors, Segment,
 };
 use super::spelling::Spelling;
 use super::types::{
-    ACCEPTED_TYPE_ARGUMENTS, ANNOTATIONS, BracketsOpt, Dimension, PRIMITIVE, Refusing,
-    TYPE_ARGUMENTS, TypeArguments,
+    ACCEPTED_TYPE_ARGUMENTS, ANNOTATIONS, DIMENSIONS, Dimension, PRIMITIVE, TYPE_ARGUMENTS,
+    TypeArguments,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -247,9 +248,7 @@ impl Grammar for ArrayEnd {
             Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET))
                 .run(input)
                 .map_err(commit)?;
-        let (dimensions, rest) = Refusing(BracketsOpt, Message::IllegalStartOfExpression)
-            .run(rest)
-            .map_err(commit)?;
+        let (dimensions, rest) = DIMENSIONS.run(rest).map_err(commit)?;
         let first = Dimension {
             annotations,
             open,
@@ -296,11 +295,11 @@ impl Grammar for GenericEnd {
         )
         .run(input)
         .map_err(|miss| miss.settle().map_or(Miss::Declined, commit))?;
-        let illegal = match members.is_empty() {
-            true => Message::IllegalStartOfExpression,
-            false => Message::IllegalStartOfType,
+        let mode = match members.is_empty() {
+            true => rest.scan.mode,
+            false => rest.scan.mode.selected_type(),
         };
-        let (dimensions, rest) = Refusing(BracketsOpt, illegal).run(rest).map_err(commit)?;
+        let (dimensions, rest) = Term(mode, DIMENSIONS).run(rest).map_err(commit)?;
         match rest.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Punct(Punct::ColonColon)) => Ok((
                 Typed::Generic(Generic {
@@ -312,7 +311,7 @@ impl Grammar for GenericEnd {
             )),
             _ => Err(commit(Failure {
                 reason: Reason::Failed(Proposition {
-                    message: illegal,
+                    message: Message::from(mode),
                     rule: Rule::Current,
                     at: rest.pos,
                     severed: rest.severed,
@@ -505,9 +504,7 @@ impl Grammar for BasicTermGrammar {
             .run(rest)
             .map_err(commit),
             (_, _) => {
-                let (dimensions, rest) = Refusing(BracketsOpt, Message::IllegalStartOfExpression)
-                    .run(rest)
-                    .map_err(commit)?;
+                let (dimensions, rest) = DIMENSIONS.run(rest).map_err(commit)?;
                 let (suffix, rest) = match dimensions
                     .iter()
                     .any(|dimension| !dimension.annotations.is_empty())

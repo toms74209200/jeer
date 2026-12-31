@@ -5,14 +5,14 @@ use super::annotated::AnnotatedAfterArguments;
 use super::creators::{CREATOR, Creator, INNER, Inner, InnerGrammar};
 use super::grammar::{
     Accept, Ahead, Alt, COMMA, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, PushBack,
-    RIGHT_BRACKET, Ran, Reason, Rule, Seq,
+    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, PushBack, RIGHT_BRACKET, Ran,
+    Rule, Seq,
 };
 use super::literals::{Constant, Literal, Negated};
 use super::names::{LoopAnnotations, TypedStart};
 use super::operators::{
     Assigned, Assignment, Expression, FIX, Mode, Operand, POSTFIX, SWITCH_EXPRESSION, SetMode,
-    Term, Unary,
+    Term, Unary, illegal,
 };
 use super::switch::Switch;
 use super::types::{
@@ -412,15 +412,7 @@ impl Grammar for RestSelector {
                     ..after
                 },
             )),
-            (Err(_), Some(_), PushBack::Refused) => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::IllegalStartOfExpression,
-                    rule: Rule::Earlier(input.pos),
-                    at: after.pos,
-                    severed: after.severed,
-                }),
-                committed: true,
-            }),
+            (Err(_), Some(_), PushBack::Refused) => Err(illegal(after.scan.mode, input.pos, after)),
         }
     }
 }
@@ -743,12 +735,15 @@ mod tests {
      {
         let permitted = |parser: &mut Parser| {
             parser
-                .read(Pushing(super::RestSelectors))
+                .read(Pushing(super::Term(
+                    super::Mode::Lambdas,
+                    super::RestSelectors,
+                )))
                 .map(|(rest, pushed)| (rest.len(), pushed))
         };
         let refused = |parser: &mut Parser| {
             parser
-                .read(super::RestSelectors)
+                .read(super::Term(super::Mode::Lambdas, super::RestSelectors))
                 .map(|rest| (rest.len(), None))
         };
         type Count<'c> = &'c dyn Fn(&mut Parser) -> Result<(usize, Option<usize>), ParseError>;

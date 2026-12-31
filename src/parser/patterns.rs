@@ -52,8 +52,7 @@ type Spot = (usize, Option<usize>);
 
 pub(super) const RECORD_ANNOTATIONS: &str = "annotations not allowed on record patterns";
 
-const PATTERN_TYPE: Refusing<PushedSelection> =
-    Refusing(PushedSelection(Mode::NoLambda), Message::IllegalStartOfType);
+const PATTERN_TYPE: Refusing<PushedSelection> = Refusing(PushedSelection(Mode::PatternType));
 
 #[derive(Clone, Copy)]
 pub(super) struct ComponentsGrammar;

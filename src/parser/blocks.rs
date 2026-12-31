@@ -6,7 +6,7 @@ use super::grammar::{
     Input, LEADING_NAME, LEFT_BRACE, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf,
     Opt, Peek, Proposition, RIGHT_BRACE, RIGHT_BRACKET, Ran, Reason, Rule, SEMICOLON, Seq, Word,
 };
-use super::instanceof::{TypeRest, TypeRestGrammar};
+use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, ModifiersGrammar, OptFinalGrammar, Sealed, sealed_modifier};
 use super::operators::{Assigned, Expression, Mode, STATEMENT, Term};
 use super::projection::{Piece, Root, Rooted, Tree};
@@ -15,8 +15,8 @@ use super::switch::{Yielding, yielding};
 use super::syntax::NodeKind;
 use super::type_declarations::{TypeDeclaration, TypeDeclarationGrammar};
 use super::types::{
-    ANNOTATIONS, Arguments, Base, BaseKind, BracketsOpt, ClassType, DIMENSIONS,
-    INFERRED_TYPE_OR_VOID, Member, PRIMITIVE, Refusing, TYPE, Type, TypeArguments, TypeOrVoid,
+    ANNOTATIONS, Arguments, Base, BaseKind, ClassType, DIMENSIONS, INFERRED_TYPE_OR_VOID, Member,
+    PRIMITIVE, TYPE, TYPE_REST, Type, TypeArguments, TypeOrVoid,
 };
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 
@@ -221,13 +221,7 @@ impl Grammar for Classify {
             Map(Here, |_| Decision::Type),
         );
         let primitive = Map(
-            Seq(
-                PRIMITIVE,
-                Seq(
-                    Refusing(BracketsOpt, Message::IllegalStartOfExpression),
-                    ending,
-                ),
-            ),
+            Seq(PRIMITIVE, Seq(DIMENSIONS, ending)),
             |(_, (_, decision))| decision,
         );
         let array = Map(
@@ -235,10 +229,7 @@ impl Grammar for Classify {
                 Peek(Ahead(ANNOTATIONS, Ahead(OPEN_BRACKET, CLOSE_BRACKET))),
                 Seq(
                     Seq(ANNOTATIONS, Seq(LEFT_BRACKET, RIGHT_BRACKET)),
-                    Seq(
-                        Refusing(BracketsOpt, Message::IllegalStartOfExpression),
-                        ending,
-                    ),
+                    Seq(DIMENSIONS, ending),
                 ),
             ),
             |((), (_, (_, decision)))| decision,
@@ -253,7 +244,7 @@ impl Grammar for Classify {
                             Seq(
                                 Opt(Arguments),
                                 Seq(
-                                    Refusing(TypeRestGrammar, Message::IllegalStartOfType),
+                                    TYPE_REST,
                                     Alt(
                                         Map(Peek(COLON_COLON), |()| Decision::Expression),
                                         Map(Here, |_| Decision::Type),
@@ -734,6 +725,7 @@ pub(super) struct ForUpdateGrammar;
 impl Grammar for ForUpdateGrammar {
     type Output = ForUpdate;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, ForUpdate> {
         match input.current().map(|lexeme| lexeme.token.kind) {
             Some(TokenKind::Punct(Punct::RParen)) => Ok((ForUpdate::Empty, input)),

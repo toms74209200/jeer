@@ -10,7 +10,7 @@ use super::grammar::{
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar, SWITCH};
-use super::operators::{Mode, Term};
+use super::operators::{Mode, Term, illegal};
 use super::projection::Construct;
 use super::spelling::Spelling;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -514,7 +514,7 @@ impl BracketsOpt {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Refusing<G>(pub(super) G, pub(super) Message);
+pub(super) struct Refusing<G>(pub(super) G);
 
 impl<T, G: Grammar<Output = (T, Option<Unbracketed>), Failure = Failure>> Grammar for Refusing<G> {
     type Output = T;
@@ -525,7 +525,7 @@ impl<T, G: Grammar<Output = (T, Option<Unbracketed>), Failure = Failure>> Gramma
             (None, _) => rest.scan.pushed,
             (Some(Unbracketed { first, .. }), PushBack::Permitted) => Some(first.at.at),
             (Some(Unbracketed { first, .. }), PushBack::Refused) => {
-                return Cut(Fail(self.1, Rule::Earlier(first.at.at), PhantomData)).run(rest);
+                return Err(illegal(rest.scan.mode, first.at.at, rest));
             }
         };
         Ok((
@@ -543,7 +543,7 @@ impl<T, G: Grammar<Output = (T, Option<Unbracketed>), Failure = Failure>> Gramma
 
 pub(super) type DimensionsGrammar = Refusing<BracketsOpt>;
 
-pub(super) const DIMENSIONS: DimensionsGrammar = Refusing(BracketsOpt, Message::IllegalStartOfType);
+pub(super) const DIMENSIONS: DimensionsGrammar = Refusing(BracketsOpt);
 
 pub(super) const PRIMITIVE: OneOf = OneOf(&[
     TokenKind::Keyword(Keyword::Boolean),
@@ -776,12 +776,7 @@ impl Grammar for PushedSelection {
         if let (Some(Unbracketed { first, .. }), PushBack::Refused) =
             (&unbracketed, rest.scan.pushback)
         {
-            return Cut(Fail(
-                Message::IllegalStartOfType,
-                Rule::Earlier(first.at.at),
-                PhantomData,
-            ))
-            .run(rest);
+            return Err(illegal(self.0, first.at.at, rest));
         }
         match (unbracketed, ty.ending(), next) {
             (unbracketed, Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
@@ -1095,15 +1090,10 @@ impl TypeTerm {
 
 pub(super) type TypeGrammar = Term<Refusing<TypeTerm>>;
 
-pub(super) const TYPE: TypeGrammar = Term(
-    Mode::Lambdas,
-    Refusing(TypeTerm, Message::IllegalStartOfType),
-);
+pub(super) const TYPE: TypeGrammar = Term(Mode::Type, Refusing(TypeTerm));
 
-const TYPE_REST: Term<Refusing<TypeRestGrammar>> = Term(
-    Mode::Lambdas,
-    Refusing(TypeRestGrammar, Message::IllegalStartOfType),
-);
+pub(super) const TYPE_REST: Term<Refusing<TypeRestGrammar>> =
+    Term(Mode::Type, Refusing(TypeRestGrammar));
 
 fn selected<'a>(
     kind: &BaseKind<TypeArguments>,
@@ -1340,7 +1330,7 @@ impl From<Unrestricted<Type>> for Construct {
 }
 
 pub(super) const SELECTED_TYPE_OR_VOID: Refusing<PushedSelection> =
-    Refusing(PushedSelection(Mode::Lambdas), Message::IllegalStartOfType);
+    Refusing(PushedSelection(Mode::Type));
 
 pub(super) const UNRESTRICTED_SELECTION: fn(
     Selection,
@@ -1499,19 +1489,16 @@ mod tests {
 
     #[test]
     fn when_refusing_with_annotations_without_a_bracket_then_returns_javac_s_error_at_the_first() {
-        let brackets = |message| {
+        let brackets = |mode| {
             move |parser: &mut Parser| {
                 parser
-                    .read(super::Opt(super::Refusing(super::BracketsOpt, message)))
+                    .read(super::Opt(super::Term(mode, super::DIMENSIONS)))
                     .map(|dimensions| dimensions.map_or(0, |dimensions| dimensions.len()))
             }
         };
         let rest = |parser: &mut Parser| {
             parser
-                .read(super::Refusing(
-                    super::TypeRestGrammar,
-                    super::Message::IllegalStartOfType,
-                ))
+                .read(super::TYPE_REST)
                 .map(|rest| rest.selected.len())
         };
         let selected = |parser: &mut Parser| {
@@ -1521,19 +1508,15 @@ mod tests {
         };
         type Count<'c> = &'c dyn Fn(&mut Parser) -> Result<usize, ParseError>;
         let cases: [(&str, Count, _); 8] = [
-            (
-                "[] [] x",
-                &brackets(super::Message::IllegalStartOfType),
-                Ok(2),
-            ),
+            ("[] [] x", &brackets(super::Mode::Type), Ok(2)),
             (
                 "[] @A @B x",
-                &brackets(super::Message::IllegalStartOfType),
+                &brackets(super::Mode::Type),
                 Err((3, "illegal start of type")),
             ),
             (
                 "@A x",
-                &brackets(super::Message::IllegalStartOfExpression),
+                &brackets(super::Mode::Lambdas),
                 Err((0, "illegal start of expression")),
             ),
             (".b.c x", &rest, Ok(2)),
@@ -1566,18 +1549,12 @@ mod tests {
      {
         let brackets = |parser: &mut Parser| {
             parser
-                .read(Pushing(super::Refusing(
-                    super::BracketsOpt,
-                    super::Message::IllegalStartOfExpression,
-                )))
+                .read(Pushing(super::DIMENSIONS))
                 .map(|(dimensions, pushed)| (dimensions.len(), pushed))
         };
         let rest = |parser: &mut Parser| {
             parser
-                .read(Pushing(super::Refusing(
-                    super::TypeRestGrammar,
-                    super::Message::IllegalStartOfType,
-                )))
+                .read(Pushing(super::TYPE_REST))
                 .map(|(rest, pushed)| (rest.selected.len(), pushed))
         };
         let selected = |parser: &mut Parser| {
@@ -1924,7 +1901,7 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let ((selection, unbracketed), kept) = parser
-                .read(Pushing(super::PushedSelection(super::Mode::Lambdas)))
+                .read(Pushing(super::PushedSelection(super::Mode::Type)))
                 .expect("the type reads");
 
             let pushed = unbracketed
@@ -1962,7 +1939,7 @@ mod tests {
             let mut parser = Parser::from(&scanned);
 
             let result = parser
-                .read(super::PushedSelection(super::Mode::Lambdas))
+                .read(super::PushedSelection(super::Mode::Type))
                 .map(|_| "read");
 
             assert_eq!(
