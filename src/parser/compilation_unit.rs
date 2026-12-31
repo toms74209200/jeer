@@ -264,33 +264,31 @@ fn definition<'a>(
                     ..input
                 })
             };
-            let (member, rest) = member(Attempt::Speculated)
-                .or_else(|refused| {
-                    let trial = member(Attempt::Trial);
-                    let route = match &trial {
-                        Ok(_)
-                        | Err(Failure {
-                            reason: Reason::ReadPast(_),
-                            ..
-                        }) => Route::Reported,
-                        Err(Failure {
-                            reason: Reason::Logged(_) | Reason::Diagnosed(_),
-                            ..
-                        }) => Route::Logged,
-                        Err(Failure {
-                            reason: Reason::Failed(proposition),
-                            ..
-                        }) => proposition.message.route(),
-                    };
-                    match route {
-                        Route::Logged => trial,
-                        Route::Reported => Err(refused),
-                    }
-                })
-                .map_err(|failure| Failure {
-                    committed: failure.committed,
-                    reason: Reason::ReadPast(input.scan.error(failure)),
-                })?;
+            let (member, rest) = member(Attempt::Speculated).or_else(|refused| {
+                let trial = member(Attempt::Trial);
+                let route = match &trial {
+                    Ok(_)
+                    | Err(Failure {
+                        reason: Reason::ReadPast(_),
+                        ..
+                    }) => Route::Reported,
+                    Err(Failure {
+                        reason: Reason::Logged(_) | Reason::Diagnosed(_),
+                        ..
+                    }) => Route::Logged,
+                    Err(Failure {
+                        reason: Reason::Failed(proposition),
+                        ..
+                    }) => proposition.message.route(),
+                };
+                match route {
+                    Route::Logged => trial,
+                    Route::Reported => Err(Failure {
+                        committed: refused.committed,
+                        reason: Reason::ReadPast(input.scan.error(refused)),
+                    }),
+                }
+            })?;
             read.push(Item::Member(Box::new(member)));
             Input {
                 scan: Scan {
@@ -1593,6 +1591,55 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn when_parse_with_a_top_level_member_before_a_bad_token_then_returns_the_error_the_trial_logged_first()
+     {
+        let cases = [
+            ("void f() { int 1; } #", 11, "not a statement"),
+            (
+                "f(int enum) #",
+                6,
+                "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+            ),
+            ("void f(final final int a, #", 13, "repeated modifier"),
+            (
+                "Object o = (var[] a) -> 1; #",
+                18,
+                "'var' is not allowed as an element type of an array",
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c, static int d) { } #",
+                32,
+                "varargs parameter must be the last parameter",
+            ),
+            ("void f() { a + b #", 17, "illegal character: '#'"),
+            ("void f() { if (x) int y; #", 25, "illegal character: '#'"),
+            ("void f() { g(1 2); } #", 21, "illegal character: '#'"),
+            (
+                "void f(int @X((int a) -> 1) ... c) { } #",
+                39,
+                "illegal character: '#'",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            assert_eq!(
+                crate::parser::parse(source).map(|_| "accepted"),
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
+        assert_eq!(
+            crate::parser::parse("void f(int @X((int a) -> 1) ... c) { record R(enum a) { } } #")
+                .map(|_| "accepted"),
+            Err(ParseError::Unplaced(
+                "record components cannot have modifiers".to_owned()
+            ))
+        );
     }
 
     #[test]
