@@ -34,6 +34,14 @@ Measured at the head of 217z63. A member that is refused is read once more with 
 | `void f(int @X(new int[] @Y {1}) [] c, int... d, int e) { }` | 1:46 varargs parameter must be the last parameter | 1:25 illegal start of type |
 | `void f(int @X((int a) -> 1) ... c, int d) { }` | 1:33 varargs parameter must be the last parameter | the same |
 
+Measured at the head of 217z38. The type of a field at the top level is illegal, and jeer refuses the whole member instead:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `int @A x;` | 1:5 illegal start of type | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `B<C> @A x;` | 1:6 illegal start of type | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `B<> x;` | 1:3 illegal start of type | 1:1 class, interface, annotation type, enum, record, method or field expected |
+
 Measured at the head of 217z28: of 80,000 sources generated for the bodies of anonymous classes and enum constants, 406 differ by a "not a statement" javac reports before another error, nearly all of them at the top level.
 
 ## Done when
