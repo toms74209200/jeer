@@ -14597,6 +14597,126 @@ mod tests {
                 "class A { void f(int @X(B @C ... #",
                 Err((Some((1, 29)), "')' expected")),
             ),
+            (
+                "class A { Object o = (int[].D @X(f() @Y) [] @Z [] ... p) -> 1; }",
+                Err((Some((1, 38)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(var @X(f() @Y) [] @Z [] ... p) { } }",
+                Err((Some((1, 18)), "expected token: '@'; generated p instead")),
+            ),
+            (
+                "class A { void f(B<C>.D @X(f() @Y) [] @Z [] ... p) { } }",
+                Err((Some((1, 32)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { Object o = (var @X(f() @Y) [] @Z [] ... p) -> 1; }",
+                Err((Some((1, 22)), "expected token: '@'; generated p instead")),
+            ),
+            (
+                "class A { void f(var @X(f() @Y) [] @Z [] ... var) { } }",
+                Err((Some((1, 29)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { Object o = (var @X(f() @Y) [] @Z [] ... var) -> 1; }",
+                Err((Some((1, 34)), "did not generate token \"@\"")),
+            ),
+            (
+                "record R(int @X(f() @Y) [] @Z [] ... p) { }",
+                Err((Some((1, 21)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(int @W [] @X(f() @Y) [] @Z [] ... p) { } }",
+                Err((Some((1, 35)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(int @W [] @X(f() @Y) [] ... p) { } }",
+                Err((Some((1, 31)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int [] @X(f() @Y) [] [] @Z [] ... p) { } }",
+                Err((Some((1, 32)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(int @X(f() @Y @V) [] @Z [] ... p) { } }",
+                Err((Some((1, 29)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(int @X(f() @Y, g() @V) [] @Z [] ... p) { } }",
+                Err((Some((1, 37)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(A<int @X(f() @Y) []> @Z [] ... p) { } }",
+                Err((Some((1, 27)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(a.@X(f() @Y) B @Z [] ... p) { } }",
+                Err((Some((1, 23)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @Z(f() @X) [] @B [] @V ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @Z(f() @X) [] @B [] c) { } }",
+                Err((Some((1, 29)), "illegal start of type")),
+            ),
+            (
+                "class A { void f(int @Z(f() @X) [] @B(g() @C) [] ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @Z(\"s\" @X) [] @B [] ... c) { } }",
+                Err((Some((1, 29)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { A(int @Z(f() @X) [] @B [] ... c) { } }",
+                Err((Some((1, 24)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(int @Z(f()\n @X) [] @B [] ... c) { } }",
+                Err((Some((2, 2)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(int[].@Q(f() @Y) D @X [] @Z [] ... p) { } }",
+                Err((Some((1, 27)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @Q @Z(f() @X) [] @B [] ... c) { } }",
+                Err((Some((1, 32)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(int @Z(f() @X) @B [] ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(int @Z(f() @X) [] [] ... c) { } }",
+                Err((Some((1, 25)), "expected token: '@'; generated ) instead")),
+            ),
+            (
+                "class A { void f(A<int @X> [] @B [] ... c) { } }",
+                Err((Some((1, 20)), "expected token: '@'; generated > instead")),
+            ),
+            (
+                "class A { void f(D @Z(f() @X) @B [] @Z() [] ... c) { } }",
+                Err((Some((1, 27)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(D @Z(new Object() { int f @X; }) @B [] @Z() [] ... c) { } }",
+                Err((Some((1, 44)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { Object o = (int @Z(f() @X) [] @B [] ... c) -> 1; }",
+                Err((Some((1, 34)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { Object o = (int @Z [] @B ... c) -> 1; }",
+                Ok("class A {\n  Object o = (int @Z [] @B ... c) -> 1;\n}\n"),
+            ),
+            (
+                "class A { void f(int @Z(f() @X) [] @B [] @C [] ... c) { } }",
+                Err((Some((1, 29)), "did not generate token \"@\"")),
+            ),
         ];
         for (input, expected) in cases {
             let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);

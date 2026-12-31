@@ -1746,13 +1746,20 @@ impl<'a> Visitor<'a> {
         dimensions: impl IntoIterator<Item = &'a Dimension>,
         varargs: Varargs<'a>,
     ) -> Result<(), Unformatted> {
-        let annotated = dimensions
-            .into_iter()
-            .map(|dimension| dimension.annotations.as_slice())
-            .chain(varargs)
-            .filter(|annotations| !annotations.is_empty());
+        let annotated = {
+            let mut annotated: Vec<&'a [Annotation]> = dimensions
+                .into_iter()
+                .map(|dimension| dimension.annotations.as_slice())
+                .chain(varargs)
+                .filter(|annotations| !annotations.is_empty())
+                .collect();
+            let start = |at: usize| Some(annotated.get(at)?.first()?.at.token.start);
+            let turn = (1..annotated.len()).find(|&at| start(at) < start(at - 1));
+            annotated.rotate_left(turn.unwrap_or(0));
+            annotated
+        };
         self.builder.add(OPEN_PLUS_FOUR)?;
-        self.dimension_tokens(FILL, annotated)?;
+        self.dimension_tokens(FILL, annotated.into_iter())?;
         self.builder.add(CLOSE)
     }
 
