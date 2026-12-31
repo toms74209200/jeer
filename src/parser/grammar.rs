@@ -196,6 +196,91 @@ pub(super) enum Message {
     AnnotationMissingElementValue,
 }
 
+impl Message {
+    pub(super) fn route(self) -> Route {
+        match self {
+            Message::StatementNotExpected(route)
+            | Message::VarArrayElement(route)
+            | Message::NoAnnotationsOnDotClass(route) => route,
+            Message::ModifierNotAllowed(_)
+            | Message::UnderscoreName
+            | Message::UnderscoreBrackets
+            | Message::AssertName
+            | Message::EnumName
+            | Message::ThisName
+            | Message::ExpectedWord(_)
+            | Message::InvalidPermits
+            | Message::GenericEnum
+            | Message::VarargsReceiver
+            | Message::ArrayReceiver
+            | Message::WrongReceiver
+            | Message::InvalidCompactConstructor(_)
+            | Message::IntegerTooLarge
+            | Message::IllegalBinaryDigit
+            | Message::IllegalOctalDigit
+            | Message::FloatTooLarge
+            | Message::FloatTooSmall
+            | Message::UnnamedMember
+            | Message::InitializerInInterface
+            | Message::InstanceInitializerInRecord
+            | Message::RecordComponentModifiers
+            | Message::CompactSourcePackage
+            | Message::RepeatedModifier
+            | Message::VarargsNotLast
+            | Message::InvalidLambdaParameters
+            | Message::VarargsLegacyArray
+            | Message::ComponentLegacyArray
+            | Message::RecordPatternAnnotations
+            | Message::NotAStatement
+            | Message::VariableNotAllowed
+            | Message::ClassNotAllowed
+            | Message::SealedLocalClass
+            | Message::BadForInitializer
+            | Message::TryWithoutCatch
+            | Message::UnexpectedCaseStatement
+            | Message::InvalidYield
+            | Message::ResourceNeedsVariable => Route::Logged,
+            Message::Expected(_)
+            | Message::EndOfInput
+            | Message::InvalidModuleDirective
+            | Message::ExtraneousSemicolon
+            | Message::ExpectedModule
+            | Message::TypeDeclarationExpected
+            | Message::DefinitionExpected
+            | Message::RestrictedTypeName(_)
+            | Message::ExpectedBraceOrSemicolon
+            | Message::ExpectedCommaBraceOrSemicolon
+            | Message::EnumConstantExpected
+            | Message::EnumConstantNotExpected
+            | Message::AnnotationMissingElementValue
+            | Message::RecordInstanceField
+            | Message::ExpectedOpenBraceOrSemicolon
+            | Message::IllegalStartOfType
+            | Message::IllegalStartOfExpression
+            | Message::NotAllowedHere(_)
+            | Message::ExpectedGreaterOrComma
+            | Message::ExpectedWildcardBound
+            | Message::ExpectedParenOrBracket
+            | Message::ExpectedParenOrComma
+            | Message::ArrayDimensionMissing
+            | Message::DimensionAndInitializer
+            | Message::ArrayWithDiamond
+            | Message::VarCompound
+            | Message::ExpectedCommaParenOrBracket
+            | Message::DotClassExpected
+            | Message::ArrayWithTypeArguments
+            | Message::IllegalStartOfStatement
+            | Message::ElseWithoutIf
+            | Message::FinallyWithoutTry
+            | Message::CatchWithoutTry
+            | Message::Orphaned(_)
+            | Message::GuardNotAllowed
+            | Message::CaseDefaultOrBrace
+            | Message::DefaultLabelNotAllowed => Route::Reported,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Accept {
     Identifier,
@@ -402,159 +487,158 @@ impl Scan<'_> {
             (Rule::PreviousEnd, None, None) => 0,
             (Rule::Earlier(index), _, _) => start(self.scanned.lexeme(index)),
         };
-        let message = match (found, proposition.message) {
-            (_, Message::ModifierNotAllowed(name)) => format!("modifier {name} not allowed here"),
-            (Some(_), Message::Expected(accept)) => format!("{} expected", accept.javac_name()),
-            (Some(_), Message::EndOfInput) => "<end of input> expected".to_owned(),
-            (_, Message::UnderscoreName) => "underscore not allowed here".to_owned(),
-            (_, Message::UnderscoreBrackets) => {
+        let message = match (found, proposition.message.route()) {
+            (None, Route::Reported) => super::PREMATURE_EOF.to_owned(),
+            (Some(_), Route::Reported) | (_, Route::Logged) => match proposition.message {
+            Message::ModifierNotAllowed(name) => format!("modifier {name} not allowed here"),
+            Message::Expected(accept) => format!("{} expected", accept.javac_name()),
+            Message::EndOfInput => "<end of input> expected".to_owned(),
+            Message::UnderscoreName => "underscore not allowed here".to_owned(),
+            Message::UnderscoreBrackets => {
                 "the underscore keyword '_' is not allowed to be followed by brackets".to_owned()
             }
-            (_, Message::AssertName) => super::ASSERT_KEYWORD.to_owned(),
-            (_, Message::EnumName) => super::ENUM_KEYWORD.to_owned(),
-            (_, Message::ThisName) => super::RECEIVER_THIS.to_owned(),
-            (Some(_), Message::InvalidModuleDirective) => {
+            Message::AssertName => super::ASSERT_KEYWORD.to_owned(),
+            Message::EnumName => super::ENUM_KEYWORD.to_owned(),
+            Message::ThisName => super::RECEIVER_THIS.to_owned(),
+            Message::InvalidModuleDirective => {
                 "module directive keyword or '}' expected".to_owned()
             }
-            (_, Message::ExpectedWord(word)) => format!("'{word}' expected"),
-            (Some(_), Message::ExtraneousSemicolon) => "extraneous semicolon".to_owned(),
-            (Some(_), Message::ExpectedModule) => "expected 'module'".to_owned(),
-            (_, Message::StatementNotExpected(Route::Logged))
-            | (Some(_), Message::StatementNotExpected(Route::Reported)) => {
+            Message::ExpectedWord(word) => format!("'{word}' expected"),
+            Message::ExtraneousSemicolon => "extraneous semicolon".to_owned(),
+            Message::ExpectedModule => "expected 'module'".to_owned(),
+            Message::StatementNotExpected(_) => {
                 "statements not expected outside of methods and initializers".to_owned()
             }
-            (Some(_), Message::TypeDeclarationExpected) => {
+            Message::TypeDeclarationExpected => {
                 "class, interface, enum, or record expected".to_owned()
             }
-            (Some(_), Message::DefinitionExpected) => super::DECLARATION_EXPECTED.to_owned(),
-            (_, Message::InvalidPermits) => "invalid permits clause (...)".to_owned(),
-            (_, Message::GenericEnum) => "enums cannot be generic".to_owned(),
-            (Some(_), Message::RestrictedTypeName(word)) => format!("'{word}' not allowed here (...)"),
-            (Some(_), Message::ExpectedBraceOrSemicolon) => "'}' or ';' expected".to_owned(),
-            (Some(_), Message::ExpectedCommaBraceOrSemicolon) => {
+            Message::DefinitionExpected => super::DECLARATION_EXPECTED.to_owned(),
+            Message::InvalidPermits => "invalid permits clause (...)".to_owned(),
+            Message::GenericEnum => "enums cannot be generic".to_owned(),
+            Message::RestrictedTypeName(word) => format!("'{word}' not allowed here (...)"),
+            Message::ExpectedBraceOrSemicolon => "'}' or ';' expected".to_owned(),
+            Message::ExpectedCommaBraceOrSemicolon => {
                 "',', '}', or ';' expected".to_owned()
             }
-            (Some(_), Message::EnumConstantExpected) => "enum constant expected here".to_owned(),
-            (Some(_), Message::EnumConstantNotExpected) => {
+            Message::EnumConstantExpected => "enum constant expected here".to_owned(),
+            Message::EnumConstantNotExpected => {
                 "enum constant not expected here".to_owned()
             }
-            (_, Message::VarargsReceiver) => {
+            Message::VarargsReceiver => {
                 "varargs notation not allowed on receiver parameter".to_owned()
             }
-            (_, Message::ArrayReceiver) => {
+            Message::ArrayReceiver => {
                 "legacy array notation not allowed on receiver parameter".to_owned()
             }
-            (_, Message::WrongReceiver) => "wrong receiver parameter name".to_owned(),
-            (_, Message::InvalidCompactConstructor(record)) => format!(
+            Message::WrongReceiver => "wrong receiver parameter name".to_owned(),
+            Message::InvalidCompactConstructor(record) => format!(
                 "invalid compact constructor in record {} (...)",
                 Cow::from(Spelling(record.token, self.scanned))
             ),
-            (_, Message::IntegerTooLarge) => "integer number too large".to_owned(),
-            (_, Message::IllegalBinaryDigit) => {
+            Message::IntegerTooLarge => "integer number too large".to_owned(),
+            Message::IllegalBinaryDigit => {
                 "illegal digit in a binary literal".to_owned()
             }
-            (_, Message::IllegalOctalDigit) => {
+            Message::IllegalOctalDigit => {
                 "illegal digit in an octal literal".to_owned()
             }
-            (_, Message::FloatTooLarge) => "floating-point number too large".to_owned(),
-            (_, Message::FloatTooSmall) => "floating-point number too small".to_owned(),
-            (Some(_), Message::AnnotationMissingElementValue) => {
+            Message::FloatTooLarge => "floating-point number too large".to_owned(),
+            Message::FloatTooSmall => "floating-point number too small".to_owned(),
+            Message::AnnotationMissingElementValue => {
                 "annotation is missing element value".to_owned()
             }
-            (_, Message::UnnamedMember) => "underscore not allowed here (...)".to_owned(),
-            (_, Message::InitializerInInterface) => {
+            Message::UnnamedMember => "underscore not allowed here (...)".to_owned(),
+            Message::InitializerInInterface => {
                 "initializers not allowed in interfaces".to_owned()
             }
-            (_, Message::InstanceInitializerInRecord) => {
+            Message::InstanceInitializerInRecord => {
                 "instance initializers not allowed in records".to_owned()
             }
-            (Some(_), Message::RecordInstanceField) => {
+            Message::RecordInstanceField => {
                 "field declaration must be static (...)".to_owned()
             }
-            (Some(_), Message::ExpectedOpenBraceOrSemicolon) => "'{' or ';' expected".to_owned(),
-            (_, Message::RecordComponentModifiers) => RECORD_COMPONENT_MODIFIERS.to_owned(),
-            (_, Message::CompactSourcePackage) => {
+            Message::ExpectedOpenBraceOrSemicolon => "'{' or ';' expected".to_owned(),
+            Message::RecordComponentModifiers => RECORD_COMPONENT_MODIFIERS.to_owned(),
+            Message::CompactSourcePackage => {
                 "compact source file should not have package declaration".to_owned()
             }
-            (_, Message::RepeatedModifier) => "repeated modifier".to_owned(),
-            (Some(_), Message::IllegalStartOfType) => "illegal start of type".to_owned(),
-            (Some(_), Message::IllegalStartOfExpression) => {
+            Message::RepeatedModifier => "repeated modifier".to_owned(),
+            Message::IllegalStartOfType => "illegal start of type".to_owned(),
+            Message::IllegalStartOfExpression => {
                 "illegal start of expression".to_owned()
             }
-            (Some(_), Message::NotAllowedHere(name)) => format!("'{name}' is not allowed here"),
-            (Some(_), Message::ExpectedGreaterOrComma) => "> or ',' expected".to_owned(),
-            (Some(_), Message::ExpectedWildcardBound) => ">, extends, or super expected".to_owned(),
-            (Some(_), Message::ExpectedParenOrBracket) => "'(' or '[' expected".to_owned(),
-            (Some(_), Message::ExpectedParenOrComma) => "')' or ',' expected".to_owned(),
-            (Some(_), Message::ArrayDimensionMissing) => "array dimension missing".to_owned(),
-            (Some(_), Message::DimensionAndInitializer) => {
+            Message::NotAllowedHere(name) => format!("'{name}' is not allowed here"),
+            Message::ExpectedGreaterOrComma => "> or ',' expected".to_owned(),
+            Message::ExpectedWildcardBound => ">, extends, or super expected".to_owned(),
+            Message::ExpectedParenOrBracket => "'(' or '[' expected".to_owned(),
+            Message::ExpectedParenOrComma => "')' or ',' expected".to_owned(),
+            Message::ArrayDimensionMissing => "array dimension missing".to_owned(),
+            Message::DimensionAndInitializer => {
                 "array creation with both dimension expression and initialization is illegal"
                     .to_owned()
             }
-            (Some(_), Message::ArrayWithDiamond) => "cannot create array with '<>'".to_owned(),
-            (_, Message::VarargsNotLast) => super::declarations::VARARGS_NOT_LAST.to_owned(),
-            (_, Message::InvalidLambdaParameters) => {
+            Message::ArrayWithDiamond => "cannot create array with '<>'".to_owned(),
+            Message::VarargsNotLast => super::declarations::VARARGS_NOT_LAST.to_owned(),
+            Message::InvalidLambdaParameters => {
                 "invalid lambda parameter declaration (...)".to_owned()
             }
-            (_, Message::VarArrayElement(Route::Logged))
-            | (Some(_), Message::VarArrayElement(Route::Reported)) => {
+            Message::VarArrayElement(_) => {
                 "'var' is not allowed as an element type of an array".to_owned()
             }
-            (Some(_), Message::VarCompound) => {
+            Message::VarCompound => {
                 "'var' is not allowed in a compound declaration".to_owned()
             }
-            (Some(_), Message::ExpectedCommaParenOrBracket) => {
+            Message::ExpectedCommaParenOrBracket => {
                 "',', ')', or '[' expected".to_owned()
             }
-            (_, Message::VarargsLegacyArray) => {
+            Message::VarargsLegacyArray => {
                 "legacy array notation not allowed on variable-arity parameter".to_owned()
             }
-            (_, Message::ComponentLegacyArray) => {
+            Message::ComponentLegacyArray => {
                 "legacy array notation not allowed on record components".to_owned()
             }
-            (Some(_), Message::DotClassExpected) => "'.class' expected".to_owned(),
-            (_, Message::RecordPatternAnnotations) => {
+            Message::DotClassExpected => "'.class' expected".to_owned(),
+            Message::RecordPatternAnnotations => {
                 "annotations not allowed on record patterns".to_owned()
             }
-            (_, Message::NoAnnotationsOnDotClass(Route::Logged))
-            | (Some(_), Message::NoAnnotationsOnDotClass(Route::Reported)) => {
+            Message::NoAnnotationsOnDotClass(_) => {
                 "no annotations are allowed in the type of a class literal".to_owned()
             }
-            (Some(_), Message::ArrayWithTypeArguments) => {
+            Message::ArrayWithTypeArguments => {
                 "cannot create array with type arguments".to_owned()
             }
-            (_, Message::NotAStatement) => "not a statement".to_owned(),
-            (_, Message::VariableNotAllowed) => {
+            Message::NotAStatement => "not a statement".to_owned(),
+            Message::VariableNotAllowed => {
                 "variable declaration not allowed here".to_owned()
             }
-            (_, Message::ClassNotAllowed) => {
+            Message::ClassNotAllowed => {
                 "class, interface or enum declaration not allowed here".to_owned()
             }
-            (_, Message::SealedLocalClass) => {
+            Message::SealedLocalClass => {
                 "sealed or non-sealed local classes are not allowed".to_owned()
             }
-            (_, Message::BadForInitializer) => "bad initializer for for-loop".to_owned(),
-            (Some(_), Message::IllegalStartOfStatement) => "illegal start of statement".to_owned(),
-            (Some(_), Message::ElseWithoutIf) => "'else' without 'if'".to_owned(),
-            (Some(_), Message::FinallyWithoutTry) => "'finally' without 'try'".to_owned(),
-            (Some(_), Message::CatchWithoutTry) => "'catch' without 'try'".to_owned(),
-            (_, Message::TryWithoutCatch) => {
+            Message::BadForInitializer => "bad initializer for for-loop".to_owned(),
+            Message::IllegalStartOfStatement => "illegal start of statement".to_owned(),
+            Message::ElseWithoutIf => "'else' without 'if'".to_owned(),
+            Message::FinallyWithoutTry => "'finally' without 'try'".to_owned(),
+            Message::CatchWithoutTry => "'catch' without 'try'".to_owned(),
+            Message::TryWithoutCatch => {
                 "'try' without 'catch', 'finally' or resource declarations".to_owned()
             }
-            (Some(_), Message::Orphaned(keyword)) => format!("orphaned {keyword}"),
-            (Some(_), Message::GuardNotAllowed) => {
+            Message::Orphaned(keyword) => format!("orphaned {keyword}"),
+            Message::GuardNotAllowed => {
                 "guards are only allowed for case with a pattern".to_owned()
             }
-            (_, Message::UnexpectedCaseStatement) => "unexpected statement in case, expected is an expression, a block or a throw statement".to_owned(),
-            (Some(_), Message::CaseDefaultOrBrace) => "case, default, or '}' expected".to_owned(),
-            (Some(_), Message::DefaultLabelNotAllowed) => {
+            Message::UnexpectedCaseStatement => "unexpected statement in case, expected is an expression, a block or a throw statement".to_owned(),
+            Message::CaseDefaultOrBrace => "case, default, or '}' expected".to_owned(),
+            Message::DefaultLabelNotAllowed => {
                 "default label not allowed here".to_owned()
             }
-            (_, Message::InvalidYield) => {
+            Message::InvalidYield => {
                 "invalid use of a restricted identifier 'yield' (...)".to_owned()
             }
-            (_, Message::ResourceNeedsVariable) => "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable".to_owned(),
-            (None, _) => super::PREMATURE_EOF.to_owned(),
+            Message::ResourceNeedsVariable => "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable".to_owned(),
+            },
         };
         ParseError::Diagnostic(Diagnostic { offset, message })
     }

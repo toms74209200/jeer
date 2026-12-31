@@ -265,7 +265,28 @@ fn definition<'a>(
                 })
             };
             let (member, rest) = member(Attempt::Speculated)
-                .or_else(|refused| member(Attempt::Trial).and(Err(refused)))
+                .or_else(|refused| {
+                    let trial = member(Attempt::Trial);
+                    let route = match &trial {
+                        Ok(_)
+                        | Err(Failure {
+                            reason: Reason::ReadPast(_),
+                            ..
+                        }) => Route::Reported,
+                        Err(Failure {
+                            reason: Reason::Reported(_),
+                            ..
+                        }) => Route::Logged,
+                        Err(Failure {
+                            reason: Reason::Failed(proposition) | Reason::Logged(proposition),
+                            ..
+                        }) => proposition.message.route(),
+                    };
+                    match route {
+                        Route::Logged => trial,
+                        Route::Reported => Err(refused),
+                    }
+                })
                 .map_err(|failure| Failure {
                     committed: failure.committed,
                     reason: Reason::ReadPast(input.scan.error(failure)),
@@ -1456,5 +1477,132 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn when_parse_with_an_error_behind_what_only_the_trial_reads_then_returns_the_logged_one_or_the_real_parse_s()
+     {
+        let cases: [Case; 20] = [
+            (
+                "void f(int @X((int a) -> 1) ... c) { return }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { enum E { , A } }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { enum E { A B } }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { enum E { A, ; B, } }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { enum E { int x; A } }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { record R(int a) { int b; } }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { x = new B; }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { g(1 2); }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { x = new int[]; }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { case 1: }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { switch (x) { case 1, default -> g(); } }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { @A({,) int y; }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { var x = 1, y; }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { g((int a.b) -> 1); }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { record R(int a.b) { } }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { class B { default { } } }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) throws { }",
+                Err((11, "illegal start of type")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { x = o instanceof @A R(int a); }",
+                Err((54, "annotations not allowed on record patterns")),
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c, static int d) { }",
+                Err((32, "varargs parameter must be the last parameter")),
+            ),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(
+                crate::parser::parse(source).map(|_| "accepted"),
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+        let unplaced = [
+            (
+                "void f(int @X((int a) -> 1) ... c) { record R(enum a) { } }",
+                "record components cannot have modifiers",
+            ),
+            (
+                "void f(int @X((int a) -> 1) ... c) { x = a instanceof @A B<T>[]::m; }",
+                "Unexpected type tree: B<T>[]::m (...)",
+            ),
+        ];
+        for (source, message) in unplaced {
+            assert_eq!(
+                crate::parser::parse(source).map(|_| "accepted"),
+                Err(ParseError::Unplaced(message.to_owned())),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_open_alone_then_returns_the_end_of_the_file() {
+        assert_eq!(
+            crate::parser::parse("open").map(|_| "accepted"),
+            Err(ParseError::Diagnostic(Diagnostic {
+                offset: 4,
+                message: "reached end of file while parsing".to_owned(),
+            }))
+        );
     }
 }
