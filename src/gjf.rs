@@ -14174,6 +14174,10 @@ mod tests {
                 "class A { void f(C[].x @Y ... p) { } }",
                 "class A {\n  void f(C[].x @Y ... p) {}\n}\n",
             ),
+            (
+                "class A { Object o = (void ... p) -> 1; }",
+                "class A {\n  Object o = (void... p) -> 1;\n}\n",
+            ),
         ];
         for (input, expected) in cases {
             let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
