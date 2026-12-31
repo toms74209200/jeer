@@ -274,11 +274,11 @@ fn definition<'a>(
                             ..
                         }) => Route::Reported,
                         Err(Failure {
-                            reason: Reason::Diagnosed(_),
+                            reason: Reason::Logged(_) | Reason::Diagnosed(_),
                             ..
                         }) => Route::Logged,
                         Err(Failure {
-                            reason: Reason::Failed(proposition) | Reason::Logged(proposition),
+                            reason: Reason::Failed(proposition),
                             ..
                         }) => proposition.message.route(),
                     };
