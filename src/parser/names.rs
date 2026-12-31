@@ -1,9 +1,8 @@
 use std::marker::PhantomData;
 
-use super::Parser;
 use super::grammar::{
     AT, Accept, Ahead, Alt, DOT, Fail, Fails, Failure, Grammar, Here, Input, Is, LEADING_NAME,
-    LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition,
+    LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, OneOf, Opt, Peek, Proposition, PushBack,
     RIGHT_BRACKET, Ran, Reason, Route, Rule, Seq,
 };
 use super::operators::Term;
@@ -16,6 +15,7 @@ use super::types::{
     ACCEPTED_TYPE_ARGUMENTS, ANNOTATIONS, DIMENSIONS, Dimension, PRIMITIVE, TYPE_ARGUMENTS,
     TypeArguments,
 };
+use super::{Parser, Scan};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 type Fields = Vec<(Lexeme, Lexeme)>;
@@ -337,14 +337,31 @@ impl Grammar for LoopAnnotations {
         };
         let ((), annotated) = Peek(AT).run(input)?;
         let (_, indexed) = ANNOTATIONS.run(annotated).map_err(commit)?;
-        let (_, stood) = Opt(OpenIndex).run(indexed).map_err(commit)?;
-        Fail(
-            Message::IllegalStartOfExpression,
-            Rule::Earlier(input.pos),
-            PhantomData,
-        )
-        .run(stood)
-        .map_err(commit)
+        match (
+            indexed.current().map(|lexeme| lexeme.token.kind),
+            indexed.scan.pushback,
+        ) {
+            (Some(TokenKind::Punct(Punct::Ellipsis)), PushBack::Permitted) => Ok((
+                (),
+                Input {
+                    scan: Scan {
+                        pushed: Some(input.pos),
+                        ..indexed.scan
+                    },
+                    ..indexed
+                },
+            )),
+            _ => {
+                let (_, stood) = Opt(OpenIndex).run(indexed).map_err(commit)?;
+                Fail(
+                    Message::IllegalStartOfExpression,
+                    Rule::Earlier(input.pos),
+                    PhantomData,
+                )
+                .run(stood)
+                .map_err(commit)
+            }
+        }
     }
 }
 
@@ -524,7 +541,9 @@ impl Grammar for BasicTermGrammar {
 
 #[cfg(test)]
 mod tests {
-    use crate::parser::operators::{Expression, NO_LAMBDA};
+    use super::NameTerm;
+    use crate::parser::grammar::{Any, Pushing};
+    use crate::parser::operators::{Expression, Mode, NO_LAMBDA, Term};
     use crate::parser::projection::Tree;
     use crate::parser::{Diagnostic, ParseError};
 
@@ -646,5 +665,73 @@ mod tests {
                 message: "']' expected".to_owned()
             }))
         );
+    }
+
+    #[test]
+    fn when_name_with_annotations_that_no_dimension_follows_then_returns_their_place_or_javac_s_error()
+     {
+        let permitted = |parser: &mut Parser| {
+            parser
+                .read(Pushing(Term(Mode::Lambdas, NameTerm)))
+                .map(|(_, pushed)| pushed)
+        };
+        let refused = |parser: &mut Parser| {
+            parser
+                .read(Term(Mode::Lambdas, NameTerm))
+                .map(|_| None::<usize>)
+        };
+        type Take<'c> = &'c dyn Fn(&mut Parser) -> Result<Option<usize>, ParseError>;
+        let cases: [(&str, Take, _); 9] = [
+            ("a @A ... c", &permitted, Ok((Some(2), "..."))),
+            ("a.b @A @B(1) ... c", &permitted, Ok((Some(4), "..."))),
+            ("a ... c", &permitted, Ok((None, "..."))),
+            (
+                "a @A c",
+                &permitted,
+                Err((2, "illegal start of expression")),
+            ),
+            (
+                "a @A [0] ...",
+                &permitted,
+                Err((2, "illegal start of expression")),
+            ),
+            (
+                "a.<T>b @A ... c",
+                &permitted,
+                Err((10, "illegal start of expression")),
+            ),
+            ("a @A(1 2) ... c", &permitted, Err((6, "')' expected"))),
+            (
+                "a @A ... c",
+                &refused,
+                Err((2, "illegal start of expression")),
+            ),
+            ("a ... c", &refused, Ok((None, "..."))),
+        ];
+        for (source, take, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read = take(&mut parser).map(|pushed| {
+                let next = parser.read(Any).expect("a token follows");
+                (
+                    pushed
+                        .and_then(|at| scanned.lexeme(at))
+                        .map(|lexeme| lexeme.token.start),
+                    &source[next.token.start..next.token.end],
+                )
+            });
+
+            assert_eq!(
+                read,
+                expected.map_err(|(offset, message): (usize, &str)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
     }
 }

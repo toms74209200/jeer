@@ -14489,6 +14489,78 @@ mod tests {
                 "class A { void f(int @X(x instanceof @A B<T>[]::m.super [0] @Y (y)) ... c) { } }",
                 Err((None, "Unexpected type tree: B<T>[]::m.super()[0] (...)")),
             ),
+            (
+                "class A { void f(int @X(B @C ...) [] ... c) { } }",
+                Err((Some((1, 29)), "')' expected")),
+            ),
+            (
+                "class A { void f(int @X(a.B @C ...) [] ... c) { } }",
+                Err((Some((1, 31)), "')' expected")),
+            ),
+            (
+                "class A { void f(int @X(B @C ... ) c) { } }",
+                Err((Some((1, 29)), "')' expected")),
+            ),
+            (
+                "class A { void f(int @X(B @C ...",
+                Err((Some((1, 29)), "')' expected")),
+            ),
+            (
+                "class A { void f(int @X(B<D> @C ...) [] ... c) { } }",
+                Err((Some((1, 33)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(B @C) [] ... c) { } }",
+                Err((Some((1, 27)), "illegal start of expression")),
+            ),
+            (
+                "class A { Object o = f(B @C ...); }",
+                Err((Some((1, 26)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(a.<T>b @C ...) [] ... c) { } }",
+                Err((Some((1, 35)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(@D B.@E F @C ...) c) { } }",
+                Err((Some((1, 27)), "')' expected")),
+            ),
+            (
+                "class A { void f(int @X(B @C((int d) -> 1) ...) c) { } }",
+                Err((Some((1, 27)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(B @C(D @E ...) ...) c) { } }",
+                Err((Some((1, 34)), "')' expected")),
+            ),
+            (
+                "class A { void f(int @X({B @C ...}) c) { } }",
+                Err((Some((1, 30)), "annotation is missing element value")),
+            ),
+            (
+                "class A { void f(int @X(f(B @C ...)) c) { } }",
+                Err((Some((1, 31)), "')' or ',' expected")),
+            ),
+            (
+                "class A { void f(int @X(a @C [0] ...) c) { } }",
+                Err((Some((1, 27)), "illegal start of expression")),
+            ),
+            (
+                "class A { Object o = (int @X(B @C ...) [] ... c) -> 1; }",
+                Err((Some((1, 34)), "')' expected")),
+            ),
+            (
+                "record R(int @X(B @C ...) c) { }",
+                Err((Some((1, 21)), "')' expected")),
+            ),
+            (
+                "class A { void f() { try { } catch (E @X(B @C ...) c) { } } }",
+                Err((Some((1, 44)), "illegal start of expression")),
+            ),
+            (
+                "class A { void f(int @X(B @C ... #",
+                Err((Some((1, 29)), "')' expected")),
+            ),
         ];
         for (input, expected) in cases {
             let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
