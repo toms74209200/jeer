@@ -2437,7 +2437,7 @@ impl<'a> Visitor<'a> {
             }
             Entry::Rule { arrow, body, .. } => {
                 self.builder.add(SPACE)?;
-                self.token(&arrow.token, ZERO, None)?;
+                self.op(&arrow.token)?;
                 match body {
                     RuleBody::Block(block) => {
                         self.builder.add(CLOSE)?;

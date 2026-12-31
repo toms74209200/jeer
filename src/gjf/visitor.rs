@@ -15,7 +15,7 @@ pub(super) mod types;
 use super::builder::{Builder, Op, Unformatted, rejected};
 use super::doc::{BreakMode, Indent};
 use super::escapes;
-use crate::lexer::token::{Token, TokenKind};
+use crate::lexer::token::Token;
 
 pub(super) const TEXT_BLOCK_DELIMITER: &str = "\"\"\"";
 
@@ -136,6 +136,19 @@ impl<'a> Visitor<'a> {
         visited
     }
 
+    fn op(&mut self, operator: &Token) -> Result<(), Unformatted> {
+        let text = &self.source[operator.start..operator.end];
+        let decoded = escapes::decoded(text, operator.start, self.decoded);
+        for (at, c) in decoded.char_indices() {
+            self.builder.add(Op::Token {
+                text: &decoded[at..at + c.len_utf8()],
+                comments_indent: ZERO,
+                trailing: None,
+            })?;
+        }
+        Ok(())
+    }
+
     fn token(
         &mut self,
         token: &Token,
@@ -143,24 +156,17 @@ impl<'a> Visitor<'a> {
         trailing: Option<Indent>,
     ) -> Result<(), Unformatted> {
         let text = &self.source[token.start..token.end];
-        match token.kind {
-            TokenKind::Punct(_) => {
-                let decoded = escapes::decoded(text, token.start, self.decoded);
-                for (at, c) in decoded.char_indices() {
-                    self.builder.add(Op::Token {
-                        text: &decoded[at..at + c.len_utf8()],
-                        comments_indent: comments_indent.clone(),
-                        trailing: trailing.clone(),
-                    })?;
-                }
-                Ok(())
-            }
-            TokenKind::Identifier | TokenKind::Keyword(_) => self.builder.add(Op::Token {
-                text: &escapes::name(text, token.start, self.decoded),
-                comments_indent,
-                trailing,
-            }),
-            TokenKind::TextBlock if text.starts_with(TEXT_BLOCK_DELIMITER) => {
+        self.builder.add(Op::Token {
+            text: &escapes::name(text, token.start, self.decoded),
+            comments_indent,
+            trailing,
+        })
+    }
+
+    fn literal(&mut self, literal: &Token) -> Result<(), Unformatted> {
+        let text = &self.source[literal.start..literal.end];
+        match text.starts_with(TEXT_BLOCK_DELIMITER) {
+            true => {
                 let java = |c: char| {
                     (c.is_whitespace()
                         && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
@@ -211,24 +217,11 @@ impl<'a> Visitor<'a> {
                     .collect();
                 self.builder.add(Op::Lines { text, lines })
             }
-            TokenKind::True
-            | TokenKind::False
-            | TokenKind::Null
-            | TokenKind::IntegerLiteral
-            | TokenKind::FloatingLiteral
-            | TokenKind::CharLiteral
-            | TokenKind::StringLiteral
-            | TokenKind::TextBlock => self.builder.add(Op::Token {
+            false => self.builder.add(Op::Token {
                 text,
-                comments_indent,
-                trailing,
+                comments_indent: ZERO,
+                trailing: None,
             }),
-            TokenKind::Whitespace
-            | TokenKind::Newline
-            | TokenKind::LineComment
-            | TokenKind::BlockComment
-            | TokenKind::JavadocComment
-            | TokenKind::Eof => Err(Unformatted::Deferred),
         }
     }
 
