@@ -1,8 +1,8 @@
 use std::marker::PhantomData;
 
 use super::grammar::{
-    Ahead, Alt, COMMA, Check, DOT, End, Expect, Failure, IDENTIFIER, Is, LEFT_BRACE, Lexeme, Many,
-    Map, Message, Name, Not, Opt, Proposition, RIGHT_BRACE, Reason, Refuse, Rule, SEMICOLON, STAR,
+    Ahead, Alt, COMMA, DOT, End, Expect, Fail, Failure, Grammar, IDENTIFIER, Input, Is, LEFT_BRACE,
+    Lexeme, Many, Map, Message, Name, Not, Opt, RIGHT_BRACE, Ran, Refuse, Rule, SEMICOLON, STAR,
     STATIC, Seq, Word,
 };
 use crate::lexer::token::{Punct, TokenKind};
@@ -167,10 +167,41 @@ pub(super) const IMPORT: Alt<ModuleImport, TypeImport> = Alt(
     ),
 );
 
-type RequiresModifiers = Check<
-    Many<Alt<Ahead<Ahead<Word, Not>, Not>, Is>>,
-    fn(Vec<Lexeme>) -> Result<Vec<Lexeme>, Failure>,
->;
+#[derive(Clone, Copy)]
+pub(super) struct RequiresModifiers;
+
+impl Grammar for RequiresModifiers {
+    type Output = Vec<Lexeme>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Vec<Lexeme>> {
+        requires_modifiers(Vec::new(), input)
+    }
+}
+
+fn requires_modifiers(mut read: Vec<Lexeme>, input: Input<'_>) -> Ran<'_, Vec<Lexeme>> {
+    let (word, rest) = Opt(Alt(
+        Ahead(
+            Ahead(Word("transitive"), Not(TokenKind::Punct(Punct::Semicolon))),
+            Not(TokenKind::Punct(Punct::Dot)),
+        ),
+        STATIC,
+    ))
+    .run(input)?;
+    match word {
+        None => Ok((read, rest)),
+        Some(modifier)
+            if read
+                .iter()
+                .any(|earlier| earlier.token.kind == modifier.token.kind) =>
+        {
+            Fail(Message::RepeatedModifier, Rule::Current, PhantomData).run(input)
+        }
+        Some(modifier) => {
+            read.push(modifier);
+            requires_modifiers(read, rest)
+        }
+    }
+}
 
 type Requires = Map<
     Seq<Seq<Word, RequiresModifiers>, Seq<QualifiedNameGrammar, Is>>,
@@ -213,37 +244,7 @@ type DirectiveGrammar = Alt<Requires, Alt<Exports, Alt<Provides, Alt<Uses, Refus
 const DIRECTIVE: DirectiveGrammar = Alt(
     Map(
         Seq(
-            Seq(
-                Word("requires"),
-                Check(
-                    Many(Alt(
-                        Ahead(
-                            Ahead(Word("transitive"), Not(TokenKind::Punct(Punct::Semicolon))),
-                            Not(TokenKind::Punct(Punct::Dot)),
-                        ),
-                        STATIC,
-                    )),
-                    |modifiers| {
-                        let repeated = modifiers.iter().enumerate().find(|(index, modifier)| {
-                            modifiers[..*index]
-                                .iter()
-                                .any(|earlier| earlier.token.kind == modifier.token.kind)
-                        });
-                        match repeated {
-                            Some((_, modifier)) => Err(Failure {
-                                reason: Reason::Failed(Proposition {
-                                    message: Message::RepeatedModifier,
-                                    rule: Rule::Current,
-                                    at: modifier.at,
-                                    severed: None,
-                                }),
-                                committed: true,
-                            }),
-                            None => Ok(modifiers),
-                        }
-                    },
-                ),
-            ),
+            Seq(Word("requires"), RequiresModifiers),
             Seq(QUALIFIED_NAME, SEMICOLON),
         ),
         |((word, modifiers), (name, semicolon))| Directive::Requires {
@@ -332,3 +333,69 @@ pub(super) const MODULE_BODY: ModuleBodyGrammar = Map(
         right,
     },
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::literals::Overflow;
+    use crate::parser::{Diagnostic, ParseError, Parser, Scanned};
+
+    type Read<'c> = (&'c [&'c str], usize);
+
+    #[test]
+    fn when_requires_modifiers_with_each_list_then_returns_its_words_or_the_repeated_one() {
+        let cases: [(&str, Result<Read, usize>); 18] = [
+            ("a;", Ok((&[], 0))),
+            ("", Ok((&[], 0))),
+            ("static", Ok((&["static"], 1))),
+            ("static a", Ok((&["static"], 1))),
+            ("transitive a", Ok((&["transitive"], 1))),
+            ("transitive", Ok((&["transitive"], 1))),
+            ("transitive;", Ok((&[], 0))),
+            ("transitive.a", Ok((&[], 0))),
+            ("static transitive a", Ok((&["static", "transitive"], 2))),
+            ("transitive static a", Ok((&["transitive", "static"], 2))),
+            ("static transitive;", Ok((&["static"], 1))),
+            ("transitive transitive;", Ok((&["transitive"], 1))),
+            ("transitive transitive.a", Ok((&["transitive"], 1))),
+            ("static static a", Err(7)),
+            ("static static static", Err(7)),
+            ("transitive static static", Err(18)),
+            ("static transitive static", Err(18)),
+            ("transitive transitive a", Err(11)),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let scan = Parser::from(&scanned).scan;
+
+            let ran = requires_modifiers(
+                Vec::new(),
+                Input {
+                    scan,
+                    pos: 0,
+                    severed: None,
+                    overflow: Overflow::Failing,
+                },
+            );
+
+            let read = ran
+                .map(|(words, rest)| {
+                    let texts: Vec<_> = words
+                        .iter()
+                        .map(|word| &source[word.token.start..word.token.end])
+                        .collect();
+                    (texts, rest.pos)
+                })
+                .map_err(|failure| scan.error(failure));
+            let expected = expected
+                .map(|(words, pos)| (words.to_vec(), pos))
+                .map_err(|offset| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: "repeated modifier".to_owned(),
+                    })
+                });
+            assert_eq!(read, expected, "{source}");
+        }
+    }
+}
