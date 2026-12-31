@@ -13,7 +13,7 @@ use super::modifiers::{
     Annotation, ElementValue, ElementValueGrammar, Flag, Modifier, Modifiers, ModifiersGrammar,
     OptFinalGrammar, TopLevelAnnotations,
 };
-use super::operators::{Assigned, Expression, Mode, Term};
+use super::operators::{Assigned, Expression, Mode, Term, illegal};
 use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::spelling::Spelling;
 use super::syntax::NodeKind;
@@ -423,12 +423,7 @@ fn declared(context: TypeContext, modifiers: Modifiers, input: Input<'_>) -> Ran
                 ) if Spelling(class.token, scanned)
                     == &*Cow::from(Spelling(name.token, scanned)) =>
                 {
-                    Fail(
-                        Message::IllegalStartOfType,
-                        Rule::Earlier(annotation.at.at),
-                        PhantomData,
-                    )
-                    .run(typed)
+                    Err(illegal(typed.scan.mode, annotation.at.at, typed))
                 }
                 (_, _) => {
                     let modifiers = Modifiers {
@@ -816,7 +811,7 @@ impl Grammar for ParameterTypeGrammar {
         input: Input<'a>,
     ) -> Ran<'a, (ArgumentType, VarargsAnnotations, Option<Lexeme>)> {
         let (((selection, unbracketed), in_type), after) =
-            Pushing(PushedSelection(Mode::Lambdas)).run(input)?;
+            Pushing(PushedSelection(Mode::Type)).run(input)?;
         let Unrestricted(ty) = match UNRESTRICTED_SELECTION(selection) {
             Ok(ty) => ty,
             Err(name) => {
@@ -862,7 +857,7 @@ pub(super) fn varargs<'a>(
             ) =>
         {
             let ((pushed, _), _) =
-                Term(Mode::Lambdas, Pushing(ANNOTATIONS)).run(Input { pos: at, ..after })?;
+                Term(Mode::Type, Pushing(ANNOTATIONS)).run(Input { pos: at, ..after })?;
             let (ellipsis, rest) = Any.run(after)?;
             Ok((
                 Some((VarargsAnnotations::PushedBack(pushed), ellipsis)),

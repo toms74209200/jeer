@@ -40,6 +40,8 @@ Errors of the parser that differ from the oracle without a bad token, and so in 
 | --- | --- | --- |
 | `class A { default { } }` | 1:11 expected token: 'default'; generated { instead | 1:19 illegal start of type |
 | `class A { default { } int 1; }` | 1:26 <identifier> expected | 1:19 illegal start of type |
+| `interface I { default { } }` | 1:23 initializers not allowed in interfaces | 1:23 illegal start of type |
+| `record R(int a) { default { } }` | 1:27 instance initializers not allowed in records | 1:27 illegal start of type |
 | `package a.b; record [ (int a) { char ch; }` | 1:22 ']' expected | 1:14 class, interface, enum, or record expected |
 | `_ x; class A { }` | 1:1 underscore not allowed here | 1:1 class, interface, annotation type, enum, record, method or field expected |
 | `assert x;` | 1:1 as of release 1.4, 'assert' is a keyword, and may not be used as an identifier | 1:1 statements not expected outside of methods and initializers |

@@ -2,7 +2,7 @@ use super::Scan;
 use super::annotated::{AnnotatedHead, AnnotatedName, AnnotatedReference, Monkeys};
 use super::grammar::{
     Accept, Alt, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message, Miss, OneOf,
-    Opt, Ran, Rule, Seq,
+    Opt, Proposition, Ran, Reason, Rule, Seq,
 };
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
@@ -184,8 +184,49 @@ pub(super) const FIX: fn((Operand, Vec<Lexeme>)) -> Operand = |(leaf, postfixes)
 
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
+    Type,
+    PatternType,
     Lambdas,
     NoLambda,
+}
+
+impl Mode {
+    fn expression(self) -> Mode {
+        match self {
+            Mode::Type | Mode::Lambdas => Mode::Lambdas,
+            Mode::PatternType | Mode::NoLambda => Mode::NoLambda,
+        }
+    }
+
+    pub(super) fn selected_type(self) -> Mode {
+        match self {
+            Mode::Type | Mode::Lambdas => Mode::Type,
+            Mode::PatternType | Mode::NoLambda => Mode::PatternType,
+        }
+    }
+}
+
+impl From<Mode> for Message {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Type | Mode::PatternType => Message::IllegalStartOfType,
+            Mode::Lambdas | Mode::NoLambda => Message::IllegalStartOfExpression,
+        }
+    }
+}
+
+#[inline(never)]
+pub(super) fn illegal(mode: Mode, first: usize, input: Input<'_>) -> Failure {
+    let Input { pos, severed, .. } = input;
+    Failure {
+        reason: Reason::Failed(Proposition {
+            message: Message::from(mode),
+            rule: Rule::Earlier(first),
+            at: pos,
+            severed,
+        }),
+        committed: true,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -226,6 +267,18 @@ impl<G: Grammar> Grammar for SetMode<G> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct SelectExpression<G>(pub(super) G);
+
+impl<G: Grammar> Grammar for SelectExpression<G> {
+    type Output = G::Output;
+    type Failure = G::Failure;
+    fn run<'a>(&self, mut input: Input<'a>) -> Ran<'a, G::Output, G::Failure> {
+        input.scan.mode = input.scan.mode.expression();
+        self.0.run(input)
+    }
+}
+
 pub(super) type SwitchExpressionGrammar = Cut<Map<SwitchGrammar, fn(Switch) -> Operand>>;
 
 pub(super) const SWITCH_EXPRESSION: SwitchExpressionGrammar =
@@ -260,7 +313,7 @@ impl Grammar for Term3 {
             ),
         );
         match input.scan.mode {
-            Mode::Lambdas => Alt(
+            Mode::Type | Mode::Lambdas => Alt(
                 Map(
                     Seq(SingleLambda, Many(POSTFIX)),
                     |((lambda, rest), postfixes)| FIX((Operand::Lambda(lambda, rest), postfixes)),
@@ -268,7 +321,7 @@ impl Grammar for Term3 {
                 rest,
             )
             .run(input),
-            Mode::NoLambda => rest.run(input),
+            Mode::PatternType | Mode::NoLambda => rest.run(input),
         }
     }
 }
@@ -734,7 +787,7 @@ mod tests {
     #[test]
     fn when_parse_with_a_lambda_in_an_annotation_then_returns_the_count_of_lambdas_or_javac_s_error()
      {
-        let cases: [Counted; 184] = [
+        let cases: [Counted; 185] = [
             (
                 "class A { boolean b = o instanceof R(A @X(a -> 1) [] c); }",
                 Err((43, "')' expected")),
@@ -1241,6 +1294,10 @@ mod tests {
                 Ok(1),
             ),
             (
+                "class A { void f() { switch (o) { case B b when B<C>.D @X(a -> 1) []::m -> { } } } }",
+                Err((59, "')' expected")),
+            ),
+            (
                 "class A { void f() { switch (o) { case B b when B @X(a -> 1) []::m -> { } } } }",
                 Err((54, "')' expected")),
             ),
@@ -1639,6 +1696,309 @@ mod tests {
                         message: message.to_owned(),
                     })
                 }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_an_illegal_start_in_a_declaration_then_returns_the_error_of_the_expression_around_it()
+     {
+        let cases = [
+            (
+                "class A { Object o = new B() { int x @A; }; }",
+                (37, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { int x = 1, y @A; }; }",
+                (44, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { int f() @A { } }; }",
+                (39, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { void f(int a @A) { } }; }",
+                (44, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { void f() { int x @A; } }; }",
+                (48, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { class C { int x @A; } }; }",
+                (47, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { enum E { X { int x @A; } } }; }",
+                (50, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { enum E { <T> X } }; }",
+                (40, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { class C { <T> @D C() { } } }; }",
+                (45, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { record R(int x @A) { } }; }",
+                (46, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = () -> { int x @A; }; }",
+                (35, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = () -> { for (int x @A : y) { } }; }",
+                (40, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = () -> { try (B x @A = y) { } }; }",
+                (38, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = () -> { try { } catch (B e @A) { } }; }",
+                (48, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = B<C>.D::m + new E() { int x @A; }; }",
+                (49, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = a instanceof B[] && new C() { int x @A; }; }",
+                (57, "illegal start of expression"),
+            ),
+            (
+                "enum E { X(new B() { int x @A; }) }",
+                (27, "illegal start of expression"),
+            ),
+            (
+                "class A { @X(new B() { int x @A; }) int z; }",
+                (29, "illegal start of expression"),
+            ),
+            (
+                "class A { void f(@X(() -> { class B { int x @A; } }) int a) { } }",
+                (44, "illegal start of expression"),
+            ),
+            (
+                "class A { B<@X(new C() { int x @A; }) D> y; }",
+                (31, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = switch (a) { default -> { int x @A; } }; }",
+                (53, "illegal start of expression"),
+            ),
+            (
+                "class A { void f() { switch (x) { case B b when new C() { int x @A; } -> { } } } }",
+                (64, "illegal start of expression"),
+            ),
+            (
+                "int x = new B() { int y @A; };",
+                (24, "illegal start of expression"),
+            ),
+            (
+                "class A { Object o = new B() { int x @A",
+                (37, "reached end of file while parsing"),
+            ),
+            (
+                "class A { Object o = new B() { int x @A; #",
+                (37, "illegal start of expression"),
+            ),
+            ("class A { int x @A; }", (16, "illegal start of type")),
+            (
+                "class A { void f() { int x @A; } }",
+                (27, "illegal start of type"),
+            ),
+            (
+                "class A { void f() { switch (x) { default: int x @A; } } }",
+                (49, "illegal start of type"),
+            ),
+            ("class A { <T> @X A() { } }", (14, "illegal start of type")),
+            (
+                "enum E { X(1) { int x @A; } }",
+                (22, "illegal start of type"),
+            ),
+            (
+                "enum E { X(() -> { }), <T> Y }",
+                (23, "illegal start of type"),
+            ),
+            ("void f() { int y @A; }", (17, "illegal start of type")),
+            (
+                "class A { Object o = new B() { }; int y @A; }",
+                (40, "illegal start of type"),
+            ),
+            (
+                "class A { void f() { a = () -> { }; int y @A; } }",
+                (42, "illegal start of type"),
+            ),
+            (
+                "class A { Object o = new B() { int x; @X(1) C y; }; int z @A; }",
+                (58, "illegal start of type"),
+            ),
+        ];
+        for (source, (offset, message)) in cases {
+            let error = crate::parser::parse(source).map(|_| "parsed");
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_an_illegal_start_behind_annotations_then_returns_the_error_of_the_mode_they_leave()
+     {
+        let cases = [
+            (
+                "class A { @X(1) int x @A; }",
+                (22, "illegal start of expression"),
+            ),
+            (
+                "class A { @X(1) int x; int y @A; }",
+                (29, "illegal start of expression"),
+            ),
+            (
+                "class A { @X(1) enum E { <T> Y } }",
+                (25, "illegal start of expression"),
+            ),
+            (
+                "class A { @X(1) void f() { } <T> @Y A() { } }",
+                (33, "illegal start of expression"),
+            ),
+            (
+                "class A { @X({1}) int x @A; }",
+                (24, "illegal start of expression"),
+            ),
+            (
+                "class A { @X(@Y(1)) int x @A; }",
+                (26, "illegal start of expression"),
+            ),
+            (
+                "class A { @X(a = 1) int x @A; }",
+                (26, "illegal start of expression"),
+            ),
+            (
+                "class A { @X(a = {}) int x @A; }",
+                (27, "illegal start of expression"),
+            ),
+            (
+                "class A { @X(a = @Y) int x @A; }",
+                (27, "illegal start of expression"),
+            ),
+            (
+                "class A { void f(@X(1) int x, int y @A) { } }",
+                (36, "illegal start of expression"),
+            ),
+            (
+                "class A { void f(@X(1) int x) { int y @A; } }",
+                (38, "illegal start of expression"),
+            ),
+            (
+                "class A { void f() { @X(1) int x = 1; int y @A; } }",
+                (44, "illegal start of expression"),
+            ),
+            (
+                "class A { void f() { for (@X(1) int a : b) { } int y @A; } }",
+                (53, "illegal start of expression"),
+            ),
+            (
+                "class A { void f() { try (@X(1) int a = b) { } int y @A; } }",
+                (53, "illegal start of expression"),
+            ),
+            (
+                "class A { void f() { try { } catch (@X(1) B a) { } int y @A; } }",
+                (57, "illegal start of expression"),
+            ),
+            (
+                "class A { void f() { switch (x) { case @X(1) B b -> { int x @A; } } } }",
+                (60, "illegal start of expression"),
+            ),
+            (
+                "record R(@X(1) int a, int b @A) { }",
+                (28, "illegal start of expression"),
+            ),
+            (
+                "@X(1) class A { } class B { int x @A; }",
+                (34, "illegal start of expression"),
+            ),
+            (
+                "@X(1) package a; class A { int x @A; }",
+                (33, "illegal start of expression"),
+            ),
+            (
+                "@X(1) void f() { int y @A; }",
+                (23, "illegal start of expression"),
+            ),
+            (
+                "<T> void f(@X(1) int x, int y @A) { }",
+                (30, "illegal start of expression"),
+            ),
+            (
+                "@interface A { int f() default 1; int y @A; }",
+                (40, "illegal start of expression"),
+            ),
+            ("class A { @X int x @A; }", (19, "illegal start of type")),
+            ("class A { @X() int x @A; }", (21, "illegal start of type")),
+            (
+                "class A { @X({}) int x @A; }",
+                (23, "illegal start of type"),
+            ),
+            (
+                "class A { @X(@Y({})) int x @A; }",
+                (27, "illegal start of type"),
+            ),
+            (
+                "class A { <T> @X(1) B f() { } int y @A; }",
+                (36, "illegal start of type"),
+            ),
+            (
+                "class A { int @X(1) [] f; int y @A; }",
+                (32, "illegal start of type"),
+            ),
+            (
+                "class A extends @X(1) B { int y @A; }",
+                (32, "illegal start of type"),
+            ),
+            (
+                "class A { void f() throws @X(1) B { int y @A; } }",
+                (42, "illegal start of type"),
+            ),
+            (
+                "enum E { @X(1) A { int y @A; } }",
+                (25, "illegal start of type"),
+            ),
+            (
+                "<T> @X(1) void f(int y @A) { }",
+                (23, "illegal start of type"),
+            ),
+            (
+                "class A { void f() { a = b instanceof @X(1) B c; int x @A; } }",
+                (55, "illegal start of type"),
+            ),
+            (
+                "class A { Object o = (@X(1) int a) -> { }; int y @A; }",
+                (49, "illegal start of type"),
+            ),
+            (
+                "@interface A { int f() default {}; int y @A; }",
+                (41, "illegal start of type"),
+            ),
+        ];
+        for (source, (offset, message)) in cases {
+            let error = crate::parser::parse(source).map(|_| "parsed");
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
                 "{source}"
             );
         }

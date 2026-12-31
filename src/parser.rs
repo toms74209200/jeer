@@ -213,7 +213,7 @@ impl<'a> From<&'a Scanned> for Parser<'a> {
                 pushed: None,
                 this: grammar::ThisIdent::Refused,
                 attempt: grammar::Attempt::Only,
-                mode: operators::Mode::Lambdas,
+                mode: operators::Mode::Type,
             },
             pos: 0,
             raw: 0,

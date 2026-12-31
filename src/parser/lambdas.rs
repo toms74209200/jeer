@@ -14,8 +14,8 @@ use super::operators::{Assigned, Expression, Mode};
 use super::parens::{Explicitly, Implicitly};
 use super::selectors::{Rest, RestSelectors};
 use super::types::{
-    ArgumentType, Arrayed, BracketsOpt, Dimension, Dimensions, PushedSelection, Refusing,
-    Restriction, Selection, TypeOrVoid, shape,
+    ArgumentType, Arrayed, DIMENSIONS, Dimension, Dimensions, PushedSelection, Restriction,
+    Selection, TypeOrVoid, shape,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -181,8 +181,7 @@ impl Grammar for ImplicitParameter {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Implicit> {
         let (name, rest) = ImplicitName.run(input)?;
-        let (dimensions, rest) =
-            Refusing(BracketsOpt, Message::IllegalStartOfExpression).run(rest)?;
+        let (dimensions, rest) = DIMENSIONS.run(rest)?;
         Ok((
             Implicit {
                 name,
@@ -273,7 +272,7 @@ impl Grammar for ExplicitParameter {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Explicit, Parameter)> {
         let deprecation = Deprecation::from(&input);
         let ((modifiers, ((selection, unbracketed), in_type)), rest) =
-            Seq(OptFinalGrammar, Pushing(PushedSelection(Mode::Lambdas))).run(input)?;
+            Seq(OptFinalGrammar, Pushing(PushedSelection(Mode::Type))).run(input)?;
         let declared = match &selection {
             Selection::Plain(ty) => match ty.restriction() {
                 Restriction::Unrestricted => Declared::Explicit,
@@ -324,15 +323,13 @@ impl Grammar for ExplicitParameter {
             .run(rest),
             None => Ok(((), rest)),
         }?;
-        let ((dimensions, next), rest) = Seq(
-            Refusing(BracketsOpt, Message::IllegalStartOfExpression),
-            Opt(Peek(COMMA)),
-        )
-        .run(rest)
-        .map_err(|failure| Failure {
-            committed: true,
-            ..failure
-        })?;
+        let ((dimensions, next), rest) =
+            Seq(DIMENSIONS, Opt(Peek(COMMA)))
+                .run(rest)
+                .map_err(|failure| Failure {
+                    committed: true,
+                    ..failure
+                })?;
         if let (Some(_), Some(())) = (&varargs, next) {
             return Err(Failure {
                 reason: Reason::Failed(Proposition {

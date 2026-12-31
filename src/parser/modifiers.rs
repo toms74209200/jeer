@@ -13,7 +13,7 @@ use super::lambdas::{LambdaHead, RecoveredExplicitParameters};
 use super::names::BasicTerm;
 use super::operators::{
     ASSIGN as ASSIGNMENT, COLON, Conditional, Conditioned, INSTANCEOF, Operating, Operator,
-    POSTFIX, PREFIX, QUESTION, Stepped, Unary, resolve,
+    POSTFIX, PREFIX, QUESTION, SelectExpression, Stepped, Term, Unary, resolve,
 };
 use super::parens::{Analyzed, Parens, RIGHT_PAREN};
 use super::projection::{Piece, Tree};
@@ -275,12 +275,15 @@ impl Grammar for TopLevelAnnotations {
     type Output = Vec<Annotation>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Vec<Annotation>> {
-        Many(Alt(
-            Ahead(UnclosedAnnotation, Ahead(IDENTIFIER, Is(Accept::LeftParen))),
-            Map(Seq(Peek(AT), AnnotationGrammar), |((), annotation)| {
-                annotation
-            }),
-        ))
+        Term(
+            input.scan.mode,
+            Many(Alt(
+                Ahead(UnclosedAnnotation, Ahead(IDENTIFIER, Is(Accept::LeftParen))),
+                Map(Seq(Peek(AT), AnnotationGrammar), |((), annotation)| {
+                    annotation
+                }),
+            )),
+        )
         .run(input)
     }
 }
@@ -296,7 +299,7 @@ impl Grammar for ArgumentGrammar {
             Map(
                 Seq(
                     Peek(Ahead(LAX_IDENTIFIER, ASSIGN)),
-                    Seq(Name, Seq(Any, ElementValueGrammar)),
+                    Seq(SelectExpression(Name), Seq(Any, ElementValueGrammar)),
                 ),
                 |((), (name, (assign, value)))| Argument::Pair {
                     name,
@@ -343,7 +346,7 @@ impl Grammar for ElementValueGrammar {
                     rest,
                 ))
             }
-            _ => Map(Conditional(Unary, Unary), |value| {
+            _ => Map(SelectExpression(Conditional(Unary, Unary)), |value| {
                 ElementValue::Expression(Box::new(value))
             })
             .run(input),
