@@ -4,7 +4,7 @@ use super::super::escapes;
 use super::super::input::{CommentKind, Token as InputToken};
 use super::super::output::BlankLine;
 use super::annotations::{AnnotationKind, Valued, valued};
-use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType, Typing, Var};
+use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType, Typing, Var, Varargs};
 use super::ends::annotation_end;
 use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
@@ -125,7 +125,7 @@ struct Formal<'a> {
 enum Named<'a> {
     Name {
         start: &'a Token,
-        varargs: Option<(&'a [Annotation], &'a Lexeme)>,
+        varargs: Varargs<'a>,
         name: &'a Lexeme,
         dimensions: &'a [Dimension],
     },
@@ -148,9 +148,7 @@ impl<'a> From<&'a Parameter> for Formal<'a> {
                 ty: DeclaredType::selected(ty, rest),
                 named: Named::Name {
                     start: declared_start(&modifiers.modifiers, ty.into()),
-                    varargs: ellipsis
-                        .as_ref()
-                        .map(|ellipsis| (annotations.as_slice(), ellipsis)),
+                    varargs: ellipsis.as_ref().map(|_| annotations.as_slice()),
                     name,
                     dimensions,
                 },
@@ -181,7 +179,7 @@ impl<'a> From<&'a Component> for Formal<'a> {
                 varargs: component
                     .ellipsis
                     .as_ref()
-                    .map(|ellipsis| (component.annotations.as_slice(), ellipsis)),
+                    .map(|_| component.annotations.as_slice()),
                 name,
                 dimensions,
             },
@@ -1506,36 +1504,16 @@ impl<'a> Visitor<'a> {
                 Var::Written,
             ) => self.token(&lexeme.token, ZERO, None)?,
             (ty, Named::Receiver(..), _) => self.typed_type_or_void(ty)?,
-            (ty, Named::Name { varargs, .. }, _) => {
-                match ty {
-                    DeclaredType::Selected(DeclaredHead::Type(ty)) => {
-                        self.typed_base(&ty.base)?;
-                        self.builder.add(OPEN_PLUS_FOUR)?;
-                        self.typed_dimensions(&ty.dimensions)?;
-                    }
-                    ty => {
-                        self.typed_type_or_void(ty)?;
-                        self.builder.add(OPEN_PLUS_FOUR)?;
-                    }
+            (ty, Named::Name { varargs, .. }, _) => match ty {
+                DeclaredType::Selected(DeclaredHead::Type(ty)) => {
+                    self.typed_base(&ty.base)?;
+                    self.split_dimensions(&ty.dimensions, varargs)?;
                 }
-                if let Some((annotations, ellipsis)) = varargs {
-                    match annotations.is_empty() {
-                        true => self.builder.add(FILL)?,
-                        false => {
-                            self.builder.add(FILL_SPACE)?;
-                            for (index, annotation) in annotations.iter().enumerate() {
-                                if index > 0 {
-                                    self.builder.add(FILL_SPACE)?;
-                                }
-                                self.typed_annotation(annotation, AnnotationKind::Type)?;
-                            }
-                            self.builder.add(FILL_SPACE)?;
-                        }
-                    }
-                    self.token(&ellipsis.token, ZERO, None)?;
+                ty => {
+                    self.typed_type_or_void(ty)?;
+                    self.split_dimensions(&[], varargs)?;
                 }
-                self.builder.add(CLOSE)?;
-            }
+            },
         }
         self.builder.add(CLOSE)?;
         self.builder.add(Op::Break {
@@ -1758,25 +1736,41 @@ impl<'a> Visitor<'a> {
     ) -> Result<(), Unformatted> {
         let annotated = dimensions
             .into_iter()
-            .filter(|dimension| !dimension.annotations.is_empty());
+            .map(|dimension| dimension.annotations.as_slice())
+            .filter(|annotations| !annotations.is_empty());
         self.dimension_tokens(FILL, annotated)
+    }
+
+    pub(super) fn split_dimensions(
+        &mut self,
+        dimensions: impl IntoIterator<Item = &'a Dimension>,
+        varargs: Varargs<'a>,
+    ) -> Result<(), Unformatted> {
+        let annotated = dimensions
+            .into_iter()
+            .map(|dimension| dimension.annotations.as_slice())
+            .chain(varargs)
+            .filter(|annotations| !annotations.is_empty());
+        self.builder.add(OPEN_PLUS_FOUR)?;
+        self.dimension_tokens(FILL, annotated)?;
+        self.builder.add(CLOSE)
     }
 
     fn dimension_tokens(
         &mut self,
         bracket_break: Op<'static>,
-        mut annotated: impl Iterator<Item = &'a Dimension>,
+        mut annotated: impl Iterator<Item = &'a [Annotation]>,
     ) -> Result<(), Unformatted> {
         let input = self.builder.input;
-        match input
-            .tokens
-            .get(self.builder.next)
-            .map(|next| next.tok.text)
-        {
-            Some("@") => match annotated.next() {
-                Some(dimension) => {
+        let peek = |skip: usize| {
+            let token = input.tokens.get(self.builder.next + skip)?;
+            Some(token.tok.text)
+        };
+        match (peek(0), peek(1)) {
+            (Some("@"), _) => match annotated.next() {
+                Some(annotations) => {
                     self.builder.add(FILL_SPACE)?;
-                    for (index, annotation) in dimension.annotations.iter().enumerate() {
+                    for (index, annotation) in annotations.iter().enumerate() {
                         if index > 0 {
                             self.builder.add(FILL_SPACE)?;
                         }
@@ -1786,11 +1780,22 @@ impl<'a> Visitor<'a> {
                 }
                 None => Ok(()),
             },
-            Some("[") => {
+            (Some("["), _) => {
                 self.builder.add(bracket_break)?;
                 for bracket in ["[", "]"] {
                     self.builder.add(Op::Token {
                         text: bracket,
+                        comments_indent: ZERO,
+                        trailing: None,
+                    })?;
+                }
+                self.dimension_tokens(FILL, annotated)
+            }
+            (Some("."), Some(".")) => {
+                self.builder.add(bracket_break)?;
+                for dot in [".", ".", "."] {
+                    self.builder.add(Op::Token {
+                        text: dot,
                         comments_indent: ZERO,
                         trailing: None,
                     })?;

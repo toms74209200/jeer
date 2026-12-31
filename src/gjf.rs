@@ -14147,6 +14147,42 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_a_dimension_or_a_comment_before_an_ellipsis_then_returns_the_oracle_layout()
+     {
+        let cases = [
+            (
+                "class A { void f(C[].x [] // c\n... p) { } }",
+                "class A {\n  void f(\n      C[].x[] // c\n              ...\n          p) {}\n}\n",
+            ),
+            (
+                "record R(C[].x [] // c\n... p) { }",
+                "record R(\n    C[].x[] // c\n            ...\n        p) {}\n",
+            ),
+            (
+                "class A { Object o = (C[].x [] // c\n... p) -> 1; }",
+                "class A {\n  Object o =\n      (C[].x[] // c\n                  ...\n              p) -> 1;\n}\n",
+            ),
+            (
+                "class A { void f(int [] // c\n@Y ... p) { } }",
+                "class A {\n  void f(\n      int[] // c\n              @Y ...\n          p) {}\n}\n",
+            ),
+            (
+                "class A { void f(int @Y [] ... p) { } }",
+                "class A {\n  void f(int @Y []... p) {}\n}\n",
+            ),
+            (
+                "class A { void f(C[].x @Y ... p) { } }",
+                "class A {\n  void f(C[].x @Y ... p) {}\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(formatted, Ok(expected.to_owned()), "{input:?}");
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_annotations_pushed_back_inside_the_type_of_a_parameter_then_returns_what_the_oracle_does()
      {
         let cases = [

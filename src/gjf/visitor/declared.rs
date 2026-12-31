@@ -1,13 +1,10 @@
 use super::super::builder::{Op, Unformatted, rejected};
 use super::super::doc::{BreakMode, Indent};
 use super::super::escapes;
-use super::annotations::AnnotationKind;
 use super::declarations::Declaration;
 use super::ends::{named_end, type_end};
 use super::types::{annotated_start, base_start};
-use super::{
-    CLOSE, Direction, FILL, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO,
-};
+use super::{CLOSE, Direction, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::{Referenced, TestedType, TypeRest};
@@ -231,7 +228,7 @@ impl<'a> DeclaredTree<'a> {
     }
 }
 
-type Varargs<'a> = Option<(&'a [Annotation], &'a Lexeme)>;
+pub(super) type Varargs<'a> = Option<&'a [Annotation]>;
 
 pub(super) enum Typing<'a> {
     Inferred,
@@ -450,10 +447,7 @@ impl<'a> Visitor<'a> {
                     _,
                 ) => {
                     self.typed_base(&typed.base)?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.typed_dimensions(&typed.dimensions)?;
-                    self.declared_varargs(varargs)?;
-                    self.builder.add(CLOSE)?;
+                    self.split_dimensions(&typed.dimensions, varargs)?;
                 }
                 (
                     Some((
@@ -467,18 +461,14 @@ impl<'a> Visitor<'a> {
                     _,
                 ) => {
                     self.typed_selected_type(Vec::new(), tested, arguments, &rest.selected)?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.typed_dimensions(rest.bracketed.iter().flat_map(|bracketed| {
+                    let dimensions = rest.bracketed.iter().flat_map(|bracketed| {
                         std::iter::once(&bracketed.first).chain(&bracketed.dimensions)
-                    }))?;
-                    self.declared_varargs(varargs)?;
-                    self.builder.add(CLOSE)?;
+                    });
+                    self.split_dimensions(dimensions, varargs)?;
                 }
                 (Some((void @ DeclaredType::Void { .. }, Written::Split(varargs))), _) => {
                     self.typed_type_or_void(void)?;
-                    self.builder.add(OPEN_PLUS_FOUR)?;
-                    self.declared_varargs(varargs)?;
-                    self.builder.add(CLOSE)?;
+                    self.split_dimensions(&[], varargs)?;
                 }
             }
             self.builder.add(CLOSE)?;
@@ -508,26 +498,6 @@ impl<'a> Visitor<'a> {
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
-        }
-        Ok(())
-    }
-
-    fn declared_varargs(&mut self, varargs: Varargs<'a>) -> Result<(), Unformatted> {
-        if let Some((annotations, ellipsis)) = varargs {
-            match annotations.is_empty() {
-                true => self.builder.add(FILL)?,
-                false => {
-                    self.builder.add(FILL_SPACE)?;
-                    for (index, annotation) in annotations.iter().enumerate() {
-                        if index > 0 {
-                            self.builder.add(FILL_SPACE)?;
-                        }
-                        self.typed_annotation(annotation, AnnotationKind::Type)?;
-                    }
-                    self.builder.add(FILL_SPACE)?;
-                }
-            }
-            self.token(&ellipsis.token, ZERO, None)?;
         }
         Ok(())
     }
