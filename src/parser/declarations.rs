@@ -106,7 +106,7 @@ pub(crate) enum Member {
     Type(Box<TypeDeclaration>),
     Initializer {
         static_: Option<Lexeme>,
-        block: Block,
+        block: InitializerBlock,
     },
     Compact {
         modifiers: Modifiers,
@@ -116,6 +116,19 @@ pub(crate) enum Member {
     },
     Method(Box<Method>),
     Field(Box<Field>),
+}
+
+#[derive(Clone)]
+pub(crate) struct InitializerBlock {
+    pub(crate) modifiers: Vec<Lexeme>,
+    block: Block,
+}
+
+impl std::ops::Deref for InitializerBlock {
+    type Target = Block;
+    fn deref(&self) -> &Block {
+        &self.block
+    }
 }
 
 type Throws = (Lexeme, Type, Vec<(Lexeme, Type)>);
@@ -211,15 +224,9 @@ pub(crate) struct VariableDeclaratorId<'a> {
 enum Start {
     Empty,
     Type,
-    Initializer(Leading),
+    Initializer(Vec<Lexeme>),
     Statement,
     Declared,
-}
-
-enum Leading {
-    Unmodified,
-    Static(Lexeme),
-    Defaulted,
 }
 
 enum Head {
@@ -269,44 +276,41 @@ impl Grammar for MemberGrammar {
             raw: 0,
             severed: after.severed,
         };
-        let leading = match modifiers.modifiers.as_slice() {
-            [] => Some(Leading::Unmodified),
-            [Modifier::Keyword(keyword)]
-                if keyword.token.kind == TokenKind::Keyword(Keyword::Static) =>
-            {
-                Some(Leading::Static(*keyword))
-            }
-            unannotated
-                if unannotated.iter().all(|modifier| {
-                    matches!(
-                        modifier,
-                        Modifier::Keyword(keyword) if matches!(
-                            keyword.token.kind,
-                            TokenKind::Keyword(Keyword::Static | Keyword::Default)
-                        )
-                    )
-                }) =>
-            {
-                Some(Leading::Defaulted)
-            }
-            _ => None,
-        };
         let scanned = view.scan.scanned;
-        let start = match (kind_at(input, 0), view.kind(0), leading) {
-            (TokenKind::Punct(Punct::Semicolon), _, _) => Start::Empty,
+        let start = match (kind_at(input, 0), view.kind(0)) {
+            (TokenKind::Punct(Punct::Semicolon), _) => Start::Empty,
             (
                 _,
                 TokenKind::Keyword(Keyword::Class | Keyword::Interface | Keyword::Enum)
                 | TokenKind::Punct(Punct::At),
-                _,
             ) => Start::Type,
-            (_, TokenKind::Identifier, _)
+            (_, TokenKind::Identifier)
                 if matches!(view.token(0), Some(word) if Spelling(word, scanned) == "record")
                     && view.kind(1) == TokenKind::Identifier =>
             {
                 Start::Type
             }
-            (_, TokenKind::Punct(Punct::LBrace), Some(leading)) => Start::Initializer(leading),
+            (_, TokenKind::Punct(Punct::LBrace)) => {
+                let standard = modifiers.flags.iter().any(|flag| {
+                    matches!(
+                        flag,
+                        Flag::Keyword(keyword)
+                            if !matches!(keyword, Keyword::Static | Keyword::Default)
+                    )
+                });
+                let unannotated: Option<Vec<Lexeme>> = modifiers
+                    .modifiers
+                    .iter()
+                    .map(|modifier| match modifier {
+                        Modifier::Keyword(word) => Some(*word),
+                        Modifier::Annotation(_) => None,
+                    })
+                    .collect();
+                match (standard, unannotated) {
+                    (false, Some(words)) => Start::Initializer(words),
+                    (true, _) | (_, None) => Start::Declared,
+                }
+            }
             (
                 _,
                 TokenKind::Keyword(
@@ -322,9 +326,8 @@ impl Grammar for MemberGrammar {
                     | Keyword::Continue
                     | Keyword::Throw,
                 ),
-                _,
             ) => Start::Statement,
-            (_, _, _) => Start::Declared,
+            (_, _) => Start::Declared,
         };
         match start {
             Start::Empty => Map(SEMICOLON, Member::Empty).run(input),
@@ -332,7 +335,7 @@ impl Grammar for MemberGrammar {
                 Member::Type(Box::new(declaration))
             })
             .run(input),
-            Start::Initializer(leading) => initializer(self.0, leading, after),
+            Start::Initializer(words) => initializer(self.0, &words, after),
             Start::Statement => {
                 let (_, rest) = BlockStatementGrammar.run(after)?;
                 Fail(
@@ -347,35 +350,27 @@ impl Grammar for MemberGrammar {
     }
 }
 
-fn initializer(context: TypeContext, leading: Leading, input: Input<'_>) -> Ran<'_, Member> {
-    match (context, leading) {
-        (_, Leading::Defaulted) => Fail(Message::IllegalStartOfType, Rule::Current, PhantomData)
-            .run(input)
-            .map_err(|failure| Failure {
-                committed: failure.committed,
-                reason: Reason::ReadPast(input.scan.error(failure)),
-            }),
-        (TypeContext::Interface, Leading::Unmodified | Leading::Static(_)) => {
+fn initializer<'a>(context: TypeContext, words: &[Lexeme], input: Input<'a>) -> Ran<'a, Member> {
+    let static_ = words
+        .iter()
+        .find(|word| word.token.kind == TokenKind::Keyword(Keyword::Static));
+    match (context, static_) {
+        (TypeContext::Interface, _) => {
             Fail(Message::InitializerInInterface, Rule::Current, PhantomData).run(input)
         }
-        (TypeContext::Record(_), Leading::Unmodified) => Fail(
+        (TypeContext::Record(_), None) => Fail(
             Message::InstanceInitializerInRecord,
             Rule::Current,
             PhantomData,
         )
         .run(input),
-        (
-            TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel,
-            Leading::Static(keyword),
-        ) => Map(BlockGrammar, |block| Member::Initializer {
-            static_: Some(keyword),
-            block,
-        })
-        .run(input),
-        (TypeContext::Class(_) | TypeContext::TopLevel, Leading::Unmodified) => {
+        (TypeContext::Record(_) | TypeContext::Class(_) | TypeContext::TopLevel, static_) => {
             Map(BlockGrammar, |block| Member::Initializer {
-                static_: None,
-                block,
+                static_: static_.copied(),
+                block: InitializerBlock {
+                    modifiers: words.to_vec(),
+                    block,
+                },
             })
             .run(input)
         }
@@ -1074,14 +1069,14 @@ impl From<Member> for Tree {
                 children: vec![Piece::Token(semicolon)],
             },
             Member::Type(declaration) => Tree::from(*declaration),
-            Member::Initializer { static_, block } => Tree {
+            Member::Initializer { block, .. } => Tree {
                 kind: NodeKind::Initializer,
                 children: vec![
                     Piece::Tree(Tree {
                         kind: NodeKind::Modifiers,
-                        children: static_.into_iter().map(Piece::Token).collect(),
+                        children: block.modifiers.into_iter().map(Piece::Token).collect(),
                     }),
-                    Piece::Tree(project(Construct::Block(block))),
+                    Piece::Tree(project(Construct::Block(block.block))),
                 ],
             },
             Member::Compact {
@@ -1355,17 +1350,182 @@ mod tests {
     use crate::parser::grammar::{Grammar, Input, Lexeme, Seq, ThisIdent};
     use crate::parser::literals::Overflow;
     use crate::parser::projection::Piece;
+    use crate::parser::syntax::{Element, Node, NodeKind};
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
     #[test]
+    fn when_parse_with_an_initializer_then_returns_its_modifiers_in_the_order_of_the_source() {
+        let cases = [
+            ("class A { { } }", ""),
+            ("class A {static { } }", "static"),
+            ("class A {default { } }", "default"),
+            ("class A {default static { } }", "default static"),
+            (
+                "class A {static /* a */ default { } }",
+                "static /* a */ default",
+            ),
+            (
+                "class A {default non-sealed static { } }",
+                "default non-sealed static",
+            ),
+        ];
+        for (source, expected) in cases {
+            let unit = crate::parser::parse(source).expect("the source parses");
+            let root = Node::from(&unit);
+            let nodes = |node: &Node| {
+                node.children
+                    .iter()
+                    .filter_map(|child| match child {
+                        Element::Node(node) => Some(node.clone()),
+                        Element::Token(_) => None,
+                    })
+                    .collect::<Vec<Node>>()
+            };
+
+            let modifiers = std::iter::successors(Some(root), |node| nodes(node).pop())
+                .find(|node| node.kind == NodeKind::Initializer)
+                .and_then(|initializer| nodes(&initializer).into_iter().next())
+                .expect("the initializer has modifiers");
+
+            let text: String = modifiers
+                .tokens()
+                .iter()
+                .map(|token| &source[token.start..token.end])
+                .collect();
+            assert_eq!(text, expected, "{source}");
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_member_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 128] = [
+        let cases: [Case; 152] = [
             (
                 "class A { default { } }",
-                Err((18, "illegal start of type")),
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "class A { default { int x = 1; } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block (LocalVariableDecl (Modifiers) (PrimitiveType) (VariableDeclarator (Literal))))))))",
+                ),
+            ),
+            (
+                "class A { default static { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "class A { static default { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "class A { sealed static { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "class A { non-sealed static { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "class A { default sealed non-sealed static { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "record R(int a) { default static { } }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader (RecordComponent (Modifiers) (PrimitiveType))) (ClassBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "enum E { ; default { } }",
+                Ok(
+                    "(CompilationUnit (EnumDecl (Modifiers) (EnumBody (Initializer (Modifiers) (Block)))))",
+                ),
+            ),
+            (
+                "class A { Object o = new B() { default { } }; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (NewClass (ClassType) (Arguments) (ClassBody (Initializer (Modifiers) (Block)))))))))",
+                ),
+            ),
+            (
+                "void f() { class B { default { } } }",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (VoidType) (FormalParameters) (Block (LocalClassDecl (ClassDecl (Modifiers) (ClassBody (Initializer (Modifiers) (Block))))))))",
+                ),
+            ),
+            (
+                "class A { default { } int 1; }",
+                Err((25, "<identifier> expected")),
+            ),
+            (
+                "interface I { default { } }",
+                Err((22, "initializers not allowed in interfaces")),
+            ),
+            (
+                "interface I { sealed static { } }",
+                Err((28, "initializers not allowed in interfaces")),
+            ),
+            (
+                "@interface I { default { } }",
+                Err((23, "initializers not allowed in interfaces")),
+            ),
+            (
+                "record R(int a) { default { } }",
+                Err((26, "instance initializers not allowed in records")),
+            ),
+            (
+                "class A { default {",
+                Err((19, "reached end of file while parsing")),
+            ),
+            (
+                "class A { default { int 1; } }",
+                Err((20, "not a statement")),
+            ),
+            (
+                "class A { default { int 1; } #",
+                Err((20, "not a statement")),
+            ),
+            (
+                "class A { @X default { } }",
+                Err((21, "illegal start of type")),
+            ),
+            (
+                "class A { default @X static { } }",
+                Err((28, "illegal start of type")),
+            ),
+            (
+                "class A { public default { } }",
+                Err((25, "illegal start of type")),
+            ),
+            (
+                "class A { default final { } }",
+                Err((24, "illegal start of type")),
+            ),
+            (
+                "class A { default default { } }",
+                Err((18, "repeated modifier")),
+            ),
+            (
+                "default { }",
+                Err((
+                    8,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
             ),
             (
                 "class A { non-x class B { } }",

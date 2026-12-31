@@ -914,6 +914,22 @@ mod tests {
                 "// c\r\n@A /* d */\n",
                 Ok("// c\r\n@A /* d */\n".to_owned()),
             ),
+            (
+                "class A { default { } }",
+                Ok("class A { default { } }".to_owned()),
+            ),
+            (
+                "class A { default static { } }",
+                Ok("class A { default static { } }".to_owned()),
+            ),
+            (
+                "class A { static /* a */ default { } }",
+                Ok("class A { static /* a */ default { } }".to_owned()),
+            ),
+            (
+                "class A { sealed non-sealed static default { } { } }",
+                Ok("class A { sealed non-sealed static default { } { } }".to_owned()),
+            ),
             ("class A { int x = 1 }", Err(Some((1, 20)))),
         ];
         for (source, expected) in cases {
