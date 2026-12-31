@@ -22,6 +22,15 @@ Measured at the head of 217z63 with the profile gjf. The numbers are the leading
 | `class A { void f() { Object o = (int.@X(new B() { int d; }) x []) y; } }` | as jeer | the same |
 | `class A { void f(int.@X x [] c) { } }` | as jeer | the same |
 
+The same type written on its own also keeps the annotations of an ellipsis out of its dimensions, so they are neither indented nor sorted with them. Measured at the head of 217z47c, a backslash with an n stands for a line feed:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `class A { void f(C[].x [] // c\n@Z ... p) { } }` | 14 `@Z ...` | 10 `@Z ...` |
+| `class A { void f(int[].D @X(f() @Y) [] @Z [] ... p) { } }` | 1:33 did not generate token "@" | 1:29 expected token: '@'; generated ) instead |
+
+A parameter of a lambda has both right already: it is written as its base, then its dimensions with the ellipsis.
+
 ## Done when
 - Every row is written as the oracle does, pinned by small tests, with an oracle fixture
 - No generated source that agrees with the oracle today differs

@@ -71,7 +71,7 @@ impl<'a> Visitor<'a> {
                             varargs: parameter
                                 .varargs
                                 .as_ref()
-                                .map(|(annotations, ellipsis)| (annotations.as_slice(), ellipsis)),
+                                .map(|(annotations, _)| annotations.as_slice()),
                         },
                         name: parameter.name.as_ref(),
                         dimensions: &parameter.dimensions,
