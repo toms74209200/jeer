@@ -377,9 +377,8 @@ fn format_cleaned<'s>(
         .iter()
         .filter_map(|tok| match tok.comment()? {
             CommentKind::Doc => {
-                let text = javadoc::text::classic_comment_text(tok.text).ok_or_else(|| {
-                    Thrown::Unclosed(tok.text.lines().next().unwrap_or_default().to_owned())
-                });
+                let text = javadoc::text::classic_comment_text(tok.text)
+                    .ok_or_else(|| Thrown::Unclosed(tok.text.to_owned()));
                 Some((tok.position, text))
             }
             CommentKind::MarkdownDoc | CommentKind::Line | CommentKind::Block => None,
@@ -408,9 +407,9 @@ fn format_cleaned<'s>(
             Ok(tokens) => javadoc::writer::render(tokens, flavor, column, max_width),
             Err(javadoc::lexer::Refused::Unbalanced) => text.to_owned(),
             Err(javadoc::lexer::Refused::Unverified) => throw(&Thrown::Unverified),
-            Err(javadoc::lexer::Refused::Unconsumed(token)) => throw(&Thrown::Unconsumed(
-                token.lines().next().unwrap_or_default().to_owned(),
-            )),
+            Err(javadoc::lexer::Refused::Unconsumed(token)) => {
+                throw(&Thrown::Unconsumed(token.clone()))
+            }
         };
         match visitor.markdown_positions.get(&position) {
             Some(Ok(Marked::Javadoc {
@@ -2316,7 +2315,7 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
+    fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
             (
                 include_str!("../tests/fixtures/gjf/reject-annotated-segment-call/input.java"),
@@ -4236,14 +4235,10 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let parsed = Parsed::try_from(input.to_owned()).ok();
-
-            let message = match parsed
-                .map(|parsed| format(Parse::ImportsUnread(Rc::new(parsed)), &Utf16::default()))
-            {
-                Some(Err(Refused::Rejected(Located { message, .. }))) => message,
-                Some(Ok(_) | Err(Refused::Deferred)) | None => String::new(),
-            };
+            let message = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .err()
+                .map(|rejection| rejection.message)
+                .unwrap_or_default();
 
             assert!(
                 !message.is_empty() && expected.contains(&message),
@@ -14217,6 +14212,11 @@ mod tests {
                 "class A { void f() { switch (a) { case - // c\n1: } } }",
                 (1, 40),
                 "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { void f() { a.@A(() -> { }) @x.B b\u{ad}(); } }",
+                (1, 22),
+                "java.lang.AssertionError: a.@A(()->{ (...)",
             ),
         ];
         for (input, place, message) in cases {
