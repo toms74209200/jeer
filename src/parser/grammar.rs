@@ -513,7 +513,7 @@ impl Scan<'_> {
             }
             (Some(_), Message::DotClassExpected) => "'.class' expected".to_owned(),
             (_, Message::RecordPatternAnnotations) => {
-                super::patterns::RECORD_ANNOTATIONS.to_owned()
+                "annotations not allowed on record patterns".to_owned()
             }
             (_, Message::NoAnnotationsOnDotClass(Route::Logged))
             | (Some(_), Message::NoAnnotationsOnDotClass(Route::Reported)) => {

@@ -3824,6 +3824,91 @@ import a.B;"#,
                 25,
                 "invalid use of a restricted identifier 'yield' (...)",
             ),
+            (
+                "class A { void f() { x = o instanceof @B R() #",
+                45,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B R()",
+                38,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B final R() #",
+                51,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R() #",
+                48,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R()",
+                38,
+                "modifier final not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R<B<C>>() #",
+                54,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof a.@B R() #",
+                47,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R #",
+                46,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B final R #",
+                49,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (o) { case @B R() #",
+                46,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (o) { case @B R()",
+                39,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(final Q(int y) #",
+                56,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(final Q(int y)",
+                41,
+                "modifier final not allowed here",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(a.@B Q() #",
+                50,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(@B Q(), 1 #",
+                41,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { switch (o) { case @B R() -> #",
+                39,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B R() ; #",
+                38,
+                "annotations not allowed on record patterns",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
