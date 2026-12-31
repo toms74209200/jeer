@@ -16,7 +16,7 @@ pub struct Lexed {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
-    Source,
+    Source(usize),
     BadToken(LexError),
 }
 
@@ -28,7 +28,7 @@ pub struct Read {
 
 enum Tokens {
     OfWholeText(Vec<Token>),
-    ToEndCharacter(Vec<Token>),
+    ToEndCharacter(Vec<Token>, usize),
 }
 
 struct Stopped {
@@ -41,7 +41,7 @@ pub fn scan(source: &str) -> Result<Lexed, LexError> {
     match read(source) {
         Read {
             lexed,
-            end: End::Source,
+            end: End::Source(_),
         } => Ok(lexed),
         Read {
             end: End::BadToken(error),
@@ -52,19 +52,17 @@ pub fn scan(source: &str) -> Result<Lexed, LexError> {
 
 pub fn read(source: &str) -> Read {
     match unicode_escapes::translate(source) {
-        Ok(text) => match tokens(source, &text) {
-            Ok(Tokens::OfWholeText(tokens) | Tokens::ToEndCharacter(tokens)) => Read {
+        Ok(text) => {
+            let (tokens, end) = match tokens(source, &text) {
+                Ok(Tokens::OfWholeText(tokens)) => (tokens, End::Source(source.len())),
+                Ok(Tokens::ToEndCharacter(tokens, at)) => (tokens, End::Source(at)),
+                Err(Stopped { before, error, .. }) => (before, End::BadToken(error)),
+            };
+            Read {
                 lexed: Lexed { tokens, text },
-                end: End::Source,
-            },
-            Err(Stopped { before, error, .. }) => Read {
-                lexed: Lexed {
-                    tokens: before,
-                    text,
-                },
-                end: End::BadToken(error),
-            },
-        },
+                end,
+            }
+        }
         Err(Malformed { before, offset }) => {
             let escape = LexError {
                 kind: LexErrorKind::IllegalUnicodeEscape,
@@ -81,7 +79,7 @@ pub fn read(source: &str) -> Read {
                     tokens.pop();
                     (tokens, End::BadToken(escape))
                 }
-                Ok(Tokens::ToEndCharacter(tokens)) => (tokens, End::Source),
+                Ok(Tokens::ToEndCharacter(tokens, at)) => (tokens, End::Source(at)),
             };
             Read {
                 lexed: Lexed {
@@ -125,7 +123,7 @@ fn tokens(source: &str, text: &Translated) -> Result<Tokens, Stopped> {
                     }
                 };
                 tokens.extend(lines(source, unread));
-                return Ok(Tokens::ToEndCharacter(tokens));
+                return Ok(Tokens::ToEndCharacter(tokens, start));
             }
             Ok((kind, end)) => {
                 tokens.push(Token {
@@ -959,6 +957,7 @@ mod tests {
                 "a \u{1a}\\u12",
                 "a \u{1a}",
                 vec![(identifier, 0, 1), (space, 1, 7)],
+                2,
             ),
             (
                 "a\u{ad} \u{1a} é\n\\u12 b",
@@ -969,6 +968,7 @@ mod tests {
                     (TokenKind::Newline, 8, 9),
                     (space, 9, 15),
                 ],
+                4,
             ),
             (
                 ";\u{1a}\\u",
@@ -978,9 +978,10 @@ mod tests {
                     (TokenKind::Eof, 1, 2),
                     (space, 2, 4),
                 ],
+                1,
             ),
         ];
-        for (source, well_formed, tokens) in cases {
+        for (source, well_formed, tokens, at) in cases {
             let expected = unicode_escapes::translate(well_formed).map(|text| Read {
                 lexed: Lexed {
                     tokens: tokens
@@ -989,12 +990,63 @@ mod tests {
                         .collect(),
                     text,
                 },
-                end: End::Source,
+                end: End::Source(at),
             });
 
             let read = read(source);
 
             assert_eq!(Ok(read), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_read_with_a_source_read_to_its_end_then_returns_the_place_of_its_end() {
+        let cases = [
+            ("", 0),
+            ("a", 1),
+            ("a ", 2),
+            ("\\u0061", 6),
+            ("a\u{1a}", 2),
+            ("/* \u{1a} */", 7),
+            ("\"\u{1a}\"", 3),
+            ("\u{1a}", 0),
+            (";\u{1a}", 1),
+            ("a \u{1a}", 2),
+            ("a/* c */\u{1a}", 8),
+            ("a// c\n\u{1a}", 6),
+            ("a\r\n\u{1a}", 3),
+            ("/* \u{1a} */ \u{1a}", 8),
+            ("; \u{1a} b\n\u{1a}\n", 2),
+            ("a \u{1a} #", 2),
+            (";\\u001a", 1),
+            ("a \\u001a", 2),
+            ("a/* c */\\u001a", 8),
+            ("a\n\\u001a b", 2),
+            ("é \\u0061 \\u001a b", 10),
+            ("\\u0061 \u{1a}", 7),
+            ("a \\u001a\\u12", 2),
+            ("\\u0061 \\u001a \\u12", 7),
+        ];
+        for (source, at) in cases {
+            let end = read(source).end;
+
+            assert_eq!(end, End::Source(at), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_read_with_a_bad_token_in_front_of_the_end_character_then_returns_the_bad_token() {
+        let illegal = LexErrorKind::IllegalCharacter('#');
+        let escape = LexErrorKind::IllegalUnicodeEscape;
+        let cases = [
+            ("a # \u{1a}", illegal, 2),
+            ("\\u0061 # \\u001a", illegal, 7),
+            ("a \\u12 \u{1a}", escape, 6),
+        ];
+        for (source, kind, offset) in cases {
+            let end = read(source).end;
+
+            assert_eq!(end, End::BadToken(LexError { kind, offset }), "{source:?}");
         }
     }
 
@@ -1048,7 +1100,7 @@ mod tests {
                         (tokens, start + text.len())
                     });
             let ended = match bad {
-                None => End::Source,
+                None => End::Source(length),
                 Some(kind) => End::BadToken(LexError {
                     kind,
                     offset: length,
