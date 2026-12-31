@@ -4023,6 +4023,57 @@ import a.B;"#,
                 13,
                 "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
             ),
+            (
+                "class A { void f() { g((int a .b) #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { g((int a .b) -> 1) #",
+                40,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { g((int a .b, int c) #",
+                41,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { g((int a .b []) #",
+                32,
+                "',', ')', or '[' expected",
+            ),
+            (
+                "class A { void f() { g((int a .b #",
+                33,
+                "illegal character: '#'",
+            ),
+            ("record R(int a.b) #", 18, "illegal character: '#'"),
+            (
+                "class A { void f(int a, A... b.c) #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f(int a, A... b.c; #",
+                32,
+                "',', ')', or '[' expected",
+            ),
+            (
+                "class A { void f() { try { } catch (E a.b) #",
+                43,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { try { } catch (E a.b[]) #",
+                41,
+                "')' expected",
+            ),
+            (
+                "class A { void f() { try { } catch (E a.b, #",
+                41,
+                "')' expected",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
