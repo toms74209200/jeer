@@ -3,6 +3,7 @@ use super::modifiers::Annotation;
 use super::type_declarations::{ClassBody, ClassBodyGrammar};
 use std::marker::PhantomData;
 
+use super::ParseError;
 use super::Scan;
 use super::TypeContext;
 use super::grammar::{
@@ -202,28 +203,34 @@ pub(super) const ARRAY_INITIALIZER: ArrayInitializerGrammar = Map(
 type Position = (usize, Option<usize>);
 
 #[derive(Clone, Copy)]
-pub(super) struct Brackets;
+enum ElementType {
+    Plain,
+    Annotated,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Brackets(ElementType);
 
 impl Grammar for Brackets {
     type Output = Vec<Dimension>;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Vec<Dimension>> {
-        brackets(Vec::new(), input)
+        brackets(self.0, Vec::new(), input)
     }
 }
 
-fn brackets(mut read: Vec<Dimension>, input: Input<'_>) -> Ran<'_, Vec<Dimension>> {
+const ERRONEOUS_ELEMENT_TYPE: &str = "class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)";
+
+fn brackets(
+    element: ElementType,
+    mut read: Vec<Dimension>,
+    input: Input<'_>,
+) -> Ran<'_, Vec<Dimension>> {
     match Peek(Alt(OPEN_BRACKET, AT)).run(input) {
         Err(_) => Ok((read, input)),
         Ok(_) => {
-            let (((start, _), (annotations, (pair, (at, split)))), rest) = Seq(
-                Here,
-                Seq(
-                    ANNOTATIONS,
-                    Seq(Opt(Seq(OPEN_BRACKET, RIGHT_BRACKET)), Here),
-                ),
-            )
-            .run(input)?;
+            let ((annotations, pair), rest) =
+                Seq(ANNOTATIONS, Opt(Seq(OPEN_BRACKET, RIGHT_BRACKET))).run(input)?;
             match (pair, rest.scan.pushback) {
                 (Some((open, close)), _) => {
                     read.push(Dimension {
@@ -231,33 +238,38 @@ fn brackets(mut read: Vec<Dimension>, input: Input<'_>) -> Ran<'_, Vec<Dimension
                         open,
                         close,
                     });
-                    brackets(read, rest)
+                    brackets(ElementType::Plain, read, rest)
                 }
                 (None, PushBack::Permitted) => Ok((
                     read,
                     Input {
                         scan: Scan {
-                            pushed: Some(start),
+                            pushed: Some(input.pos),
                             ..rest.scan
                         },
                         ..rest
                     },
                 )),
                 (None, PushBack::Refused) => Err(Failure {
-                    reason: Reason::Failed(Proposition {
-                        message: Message::IllegalStartOfExpression,
-                        rule: Rule::Earlier(start),
-                        at,
-                        severed: split,
-                    }),
+                    reason: match (element, rest.current().map(|lexeme| lexeme.token.kind)) {
+                        (ElementType::Annotated, Some(TokenKind::Punct(Punct::LBrace))) => {
+                            Reason::Diagnosed(ParseError::Unplaced(
+                                ERRONEOUS_ELEMENT_TYPE.to_owned(),
+                            ))
+                        }
+                        (_, _) => Reason::Failed(Proposition {
+                            message: Message::IllegalStartOfExpression,
+                            rule: Rule::Earlier(input.pos),
+                            at: rest.pos,
+                            severed: rest.severed,
+                        }),
+                    },
                     committed: true,
                 }),
             }
         }
     }
 }
-
-const BRACKETS: Brackets = Brackets;
 
 type SizedLevelGrammar = Map<
     Seq<
@@ -294,7 +306,10 @@ type EmptyLevelGrammar = Map<
 const EMPTY_LEVEL: EmptyLevelGrammar = Map(
     Seq(
         Peek(Alt(OPEN_BRACKET, AT)),
-        Seq(ANNOTATIONS, Seq(Any, Seq(RIGHT_BRACKET, BRACKETS))),
+        Seq(
+            ANNOTATIONS,
+            Seq(Any, Seq(RIGHT_BRACKET, Brackets(ElementType::Plain))),
+        ),
     ),
     |((), (annotations, (open, (close, more))))| {
         std::iter::once(Dimension {
@@ -314,80 +329,122 @@ const INITIALIZED: InitializedGrammar = Alt(
     Fail(Message::ArrayDimensionMissing, Rule::Current, PhantomData),
 );
 
-type BracketedGrammar = Alt<
-    Map<
-        Seq<OneOf, Seq<Brackets, InitializedGrammar>>,
-        fn((Lexeme, (Vec<Dimension>, ArrayInitializer))) -> Bracketed,
-    >,
-    Map<
+type SizedBracketsGrammar = Map<
+    Seq<
+        SizeGrammar,
         Seq<
-            SizeGrammar,
-            Seq<
-                Is,
-                Seq<
-                    Many<SizedLevelGrammar>,
-                    Seq<Opt<EmptyLevelGrammar>, Opt<ArrayInitializerGrammar>>,
-                >,
-            >,
+            Is,
+            Seq<Many<SizedLevelGrammar>, Seq<Opt<EmptyLevelGrammar>, Opt<ArrayInitializerGrammar>>>,
         >,
-        fn(
-            (
-                Box<Assigned>,
-                (
-                    Lexeme,
-                    (
-                        Vec<Sized>,
-                        (Option<Vec<Dimension>>, Option<ArrayInitializer>),
-                    ),
-                ),
-            ),
-        ) -> Bracketed,
     >,
->;
-
-const BRACKETED: BracketedGrammar = Alt(
-    Map(
-        Seq(CLOSE_BRACKET, Seq(BRACKETS, INITIALIZED)),
-        |(close, (more, initializer))| Bracketed::Empty {
-            close,
-            more,
-            initializer,
-        },
-    ),
-    Map(
-        Seq(
-            SIZE,
-            Seq(
-                RIGHT_BRACKET,
-                Seq(
-                    Many(SIZED_LEVEL),
-                    Seq(Opt(EMPTY_LEVEL), Opt(ARRAY_INITIALIZER)),
+    fn(
+        (
+            Box<Assigned>,
+            (
+                Lexeme,
+                (
+                    Vec<Sized>,
+                    (Option<Vec<Dimension>>, Option<ArrayInitializer>),
                 ),
             ),
         ),
-        |(size, (close, (more, (empty, initializer))))| Bracketed::Sized {
-            size,
-            close,
-            more,
-            empty: empty.unwrap_or_default(),
-            initializer,
-        },
+    ) -> Bracketed,
+>;
+
+const SIZED_BRACKETS: SizedBracketsGrammar = Map(
+    Seq(
+        SIZE,
+        Seq(
+            RIGHT_BRACKET,
+            Seq(
+                Many(SIZED_LEVEL),
+                Seq(Opt(EMPTY_LEVEL), Opt(ARRAY_INITIALIZER)),
+            ),
+        ),
+    ),
+    |(size, (close, (more, (empty, initializer))))| Bracketed::Sized {
+        size,
+        close,
+        more,
+        empty: empty.unwrap_or_default(),
+        initializer,
+    },
+);
+
+type EmptyRead = (Lexeme, (Vec<Dimension>, ArrayInitializer));
+
+const EMPTY: fn(EmptyRead) -> Bracketed = |(close, (more, initializer))| Bracketed::Empty {
+    close,
+    more,
+    initializer,
+};
+
+type BracketedGrammar = Seq<
+    Is,
+    Alt<
+        Map<Seq<OneOf, Seq<Brackets, InitializedGrammar>>, fn(EmptyRead) -> Bracketed>,
+        SizedBracketsGrammar,
+    >,
+>;
+
+const BRACKETED: BracketedGrammar = Seq(
+    LEFT_BRACKET,
+    Alt(
+        Map(
+            Seq(
+                CLOSE_BRACKET,
+                Seq(Brackets(ElementType::Plain), INITIALIZED),
+            ),
+            EMPTY,
+        ),
+        SIZED_BRACKETS,
     ),
 );
 
-type ArrayRestGrammar = Map<
-    Seq<AnnotationsGrammar, Seq<Is, BracketedGrammar>>,
-    fn((Vec<Annotation>, (Lexeme, Bracketed))) -> ArrayRest,
->;
+const ANNOTATED_BRACKETED: BracketedGrammar = Seq(
+    LEFT_BRACKET,
+    Alt(
+        Map(
+            Seq(
+                CLOSE_BRACKET,
+                Seq(Brackets(ElementType::Annotated), INITIALIZED),
+            ),
+            EMPTY,
+        ),
+        SIZED_BRACKETS,
+    ),
+);
 
-const ARRAY_REST: ArrayRestGrammar = Map(
-    Seq(ANNOTATIONS, Seq(LEFT_BRACKET, BRACKETED)),
-    |(annotations, (open, bracketed))| ArrayRest {
+#[derive(Clone, Copy)]
+pub(super) struct DimensionedGrammar;
+
+impl Grammar for DimensionedGrammar {
+    type Output = (Vec<Annotation>, (Lexeme, Bracketed));
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Self::Output> {
+        let (annotations, after) = ANNOTATIONS.run(input)?;
+        let grammar = match annotations.as_slice() {
+            [] => &BRACKETED,
+            [_, ..] => &ANNOTATED_BRACKETED,
+        };
+        let (bracketed, rest) = grammar.run(after).map_err(|failure| Failure {
+            committed: failure.committed || after.pos > input.pos,
+            ..failure
+        })?;
+        Ok(((annotations, bracketed), rest))
+    }
+}
+
+type ArrayRestGrammar =
+    Map<DimensionedGrammar, fn((Vec<Annotation>, (Lexeme, Bracketed))) -> ArrayRest>;
+
+const ARRAY_REST: ArrayRestGrammar = Map(DimensionedGrammar, |(annotations, (open, bracketed))| {
+    ArrayRest {
         annotations,
         open,
         bracketed,
-    },
-);
+    }
+});
 
 type SegmentArgumentsGrammar = Check<
     Seq<CreatorArgumentsGrammar, Opt<Peek<Is>>>,
@@ -839,6 +896,7 @@ mod tests {
                 "new A<B>.C<>[1];",
                 Err((10, "cannot create array with '<>'")),
             ),
+            ("new A @X { };", Err((8, "'[' expected"))),
             ("new int[] @A {};", Err((10, "illegal start of expression"))),
             (
                 "new int[1] {};",
@@ -954,6 +1012,59 @@ mod tests {
                             message: message.to_owned(),
                         })
                     }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_annotations_before_the_initializer_of_annotated_brackets_then_returns_javac_s_crash()
+     {
+        let cases = [
+            "class A { Object o = new int @X[] @Y { }; }",
+            "class A { Object o = new int @X[] @Y { 1 }; }",
+            "class A { Object o = new int @X[] @Y() { }; }",
+            "class A { Object o = new A @X[] @Y @Z { 1, 2 }; }",
+            "class A { Object o = new int @X[] @Y { } 1; }",
+            "class A { Object o = new int @X[] @Y { }",
+            "class A { Object o = new int @X[] @Y { # }; }",
+            "class A { Object o = new int @X[] { new int @X[] @Y { } }; }",
+            "class A { Object o = new B<> @X[] @Y { }; }",
+        ];
+        for source in cases {
+            let result = crate::parser::parse(source).map(|_| ());
+
+            assert_eq!(
+                result,
+                Err(ParseError::Unplaced(
+                    "class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)"
+                        .to_owned()
+                )),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_annotations_behind_other_brackets_of_a_creator_then_returns_the_illegal_start()
+     {
+        let cases = [
+            ("class A { Object o = new int [] @Y { }; }", 32),
+            ("class A { Object o = new int @X[] [] @Y { }; }", 37),
+            ("class A { Object o = new int @X[]@X[] @Y { }; }", 38),
+            ("class A { Object o = new int @X[] @Y; }", 34),
+            ("class A { Object o = new @Z int [] @Y { }; }", 35),
+            ("class A { Object o = new int @X[1] @Y [] @Z { }; }", 41),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source).map(|_| ());
+
+            assert_eq!(
+                result,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "illegal start of expression".to_owned(),
+                })),
                 "{source}"
             );
         }
