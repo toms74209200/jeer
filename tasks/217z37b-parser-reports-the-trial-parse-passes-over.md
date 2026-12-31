@@ -28,7 +28,7 @@ Weighed against it:
 - A separate reader over the tokens: smallest, but it would be a lookalike of the rows, not a port.
 - The second grammar is the largest (about 900 lines exist for expressions and annotations, the slices c to g add a production for each javac method they name) but is cold, follows javac method by method, and can be cut into slices.
 
-Measured at the head of 217z37a with the profile gjf: of 12,000 generated top level members with annotated parameters, one to three errors, cut off or with a bad token, 2,138 differ from the oracle, all but one refused by both: 1,383 at the top level where the oracle's error is a logged one and jeer's a syntax error, 127 where jeer gives the definition message, 599 with a bad token behind (217z25c), 14 nested (217z65e to g), 14 other. Of 6,000 sources with one late error 279 differ: 79 at the top level, 69 nested, 131 with a bad token. Of 1,500 in unused-imports 297 differ.
+Measured at the head of 217z37a with the profile gjf: of 12,000 generated top level members with annotated parameters, one to three errors, cut off or with a bad token, 2,138 differ from the oracle, all but one refused by both: 1,383 at the top level where the oracle's error is a logged one and jeer's a syntax error, 127 where jeer gives the definition message, 599 with a bad token behind (217z25d has corrected the logged errors of the member among them, 217z37c to e and h have the rest), 14 nested (217z65e to g), 14 other. Of 6,000 sources with one late error 279 differ: 79 at the top level, 69 nested, 131 with a bad token. Of 1,500 in unused-imports 297 differ.
 
 ## This task
 

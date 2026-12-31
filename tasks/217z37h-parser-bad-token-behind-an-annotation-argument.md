@@ -16,9 +16,21 @@ Measured at the head of 217z37a, profile gjf:
 | `<T> @X(() -> { if (x) int y; #` | 1:30 illegal character: '#' | 1:1 class, interface, annotation type, enum, record, method or field expected |
 | `<T> @X(() -> { switch (x) { case 1 -> ; #` | 1:41 illegal character: '#' | 1:1 class, interface, annotation type, enum, record, method or field expected |
 | `<@A((var[] a) #` | 1:15 illegal character: '#' | 1:1 class, interface, annotation type, enum, record, method or field expected |
-| `Object o = (var[] a) -> 1; #` | 1:19 'var' is not allowed as an element type of an array | 1:28 illegal character: '#' |
 
-Of 12,000 generated top level members 599 differ with a bad token behind them, most of them rows of 217z25c (an error of the member itself before the bad token); 16 of them have the definition message as jeer's answer.
+Of 12,000 generated top level members 599 differ with a bad token behind them, most of them errors of the member itself before the bad token (217z25d has corrected the ones javac logs, 217z37c to e have the others); 16 of them have the definition message as jeer's answer.
+
+The recovered productions also pass over a name, a literal, a parameter list or a call that javac logs an error for, where the strict ones refuse it: `LAX_IDENTIFIER`, `RECOVERED_NAME` and `LITERAL` in `src/parser/modifiers.rs`, `RecoveredExplicitParameters` in `src/parser/lambdas.rs`. Where the strict parse of the member is not reached, the error is lost, or a later one is reported. Measured at the head of 217z25d, the same in the profile unused-imports:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `<T> @X(09) x;` | 1:9 illegal digit in an octal literal | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X((B) 09) x;` | 1:13 illegal digit in an octal literal | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X(_) x;` | 1:8 underscore not allowed here | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X(enum) x;` | 1:8 as of release 5, 'enum' is a keyword, and may not be used as an identifier | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X((int... a, int b) -> 1) x;` | 1:16 varargs parameter must be the last parameter | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X(yield(1)) int x;` | 1:8 invalid use of a restricted identifier 'yield' (...) | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X(09) #` | 1:9 illegal digit in an octal literal | 1:12 illegal character: '#' |
+| `<T> @X(_) @X(() -> { 1; }) x;` | 1:8 underscore not allowed here | 1:22 not a statement |
 
 ## Done when
 - Every row is reported as the oracle does, pinned by small tests

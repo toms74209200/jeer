@@ -1,6 +1,6 @@
 # Report two dots in a row as javac's tokenizer does
 
-Bounded context: `lexer`. Prerequisite: the rows of 217z25c at the top level. Without them the parser's error in front of two dots, which is reported today, would give way to the lexer's.
+Bounded context: `lexer`. Prerequisites: 217z37c and 217z37e, whose rows `char ch = . ] ; int x; #` and `static a.b.*. #` stand for the last two rows of the table below. Without them the parser's error in front of two dots, which is reported today, would give way to the lexer's.
 
 `JavaTokenizer.readToken` (JDK 25) has one choice for a dot: with two more dots right behind it, it is an ellipsis; with just one more, "illegal '.'" at the second one; with a digit, a number; or else a dot. jeer reads two dots as two tokens, and the parser refuses one of them.
 
@@ -35,7 +35,7 @@ The rule is one arm for `'.'` in `src/lexer/scan.rs`, whose refusal has read up 
 | this task alone | 2,535 | 307 |
 | with 217z26a | 2,659 | 2 |
 
-The 2 are of the kind of the last two rows of the table above, which jeer cannot keep before the rows of 217z25c at the top level are done.
+The 2 are of the kind of the last two rows of the table above, which jeer cannot keep before 217z37c and 217z37e are done.
 
 ## Done when
 - Every row is reported as the oracle does, those of the lexer pinned by small tests

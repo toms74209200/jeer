@@ -33,6 +33,9 @@ A dot after a primitive type or after dimensions:
 | `class A { void f() { for (final int.x y : z) { } } }` | 1:36: <identifier> expected |
 | `class A { void f() { try { } catch (int.x y) { } } }` | 1:40: <identifier> expected |
 | `int.x f() { }` | 1:1: class, interface, annotation type, enum, record, method or field expected |
+| `int . x y;` | 1:1: class, interface, annotation type, enum, record, method or field expected |
+| `A[] . x y;` | 1:1: class, interface, annotation type, enum, record, method or field expected |
+| `A[] . x f() { }` | 1:1: class, interface, annotation type, enum, record, method or field expected |
 
 Measured at the head of 217z63, the same in the profile unused-imports:
 
