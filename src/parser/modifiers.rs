@@ -298,7 +298,7 @@ impl Grammar for ArgumentGrammar {
         Alt(
             Map(
                 Seq(
-                    Peek(Ahead(LAX_IDENTIFIER, ASSIGN)),
+                    Peek(Ahead(OneOf(&[TokenKind::Identifier]), ASSIGN)),
                     Seq(SelectExpression(Name), Seq(Any, ElementValueGrammar)),
                 ),
                 |((), (name, (assign, value)))| Argument::Pair {

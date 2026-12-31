@@ -3977,6 +3977,52 @@ import a.B;"#,
             ),
             ("<T> @A(() -> { 1 #", 17, "illegal character: '#'"),
             ("<T> @A(() -> { return; 1 #", 25, "illegal character: '#'"),
+            (
+                "class A { void f() { x = o instanceof R(D[] @X(@Y(_ #",
+                50,
+                "underscore not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(_ #",
+                45,
+                "underscore not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(assert #",
+                45,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(enum #",
+                45,
+                "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(_ = #",
+                45,
+                "underscore not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(a #",
+                47,
+                "illegal character: '#'",
+            ),
+            ("class A { @X(_ #", 15, "illegal character: '#'"),
+            (
+                "class A { @X(_ = 1) int x; }",
+                13,
+                "underscore not allowed here",
+            ),
+            (
+                "class A { @X(assert = 1) int x; }",
+                13,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "class A { @X(enum = 1) int x; }",
+                13,
+                "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
