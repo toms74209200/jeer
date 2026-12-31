@@ -44,6 +44,18 @@ Measured at the head of 217z38. The type of a field at the top level is illegal,
 
 Measured at the head of 217z28: of 80,000 sources generated for the bodies of anonymous classes and enum constants, 406 differ by a "not a statement" javac reports before another error, nearly all of them at the top level.
 
+Measured at the head of 217z35, a late error in an annotation argument in front of a refused member and a bad token behind it. `RecoveredArgument` in `src/parser/modifiers.rs` asks for the token behind any name to find the equals sign, where `ArgumentGrammar` does so behind an identifier alone:
+
+| source | oracle | jeer |
+| --- | --- | --- |
+| `<T> @X(_ = 1) #` | 1:8 underscore not allowed here | 1:15 illegal character: '#' |
+| `<T> @X(_ a #` | 1:8 underscore not allowed here | 1:12 illegal character: '#' |
+| `<T> @X(yield(1) a #` | 1:8 invalid use of a restricted identifier 'yield' (...) | 1:19 illegal character: '#' |
+| `<T> @X(o instanceof final R() #` | 1:31 illegal character: '#' | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X((int a.b) #` | 1:18 illegal character: '#' | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X(() -> { if (x) int y; #` | 1:30 illegal character: '#' | 1:1 class, interface, annotation type, enum, record, method or field expected |
+| `<T> @X(() -> { switch (x) { case 1 -> ; #` | 1:41 illegal character: '#' | 1:1 class, interface, annotation type, enum, record, method or field expected |
+
 ## Done when
 - Every row is reported as the oracle does, pinned by small tests
 - No generated source and no prefix of a fixture that agrees with the oracle today differs, compared by message, line and column
