@@ -266,24 +266,9 @@ fn definition<'a>(
             };
             let (member, rest) = member(Attempt::Speculated).or_else(|refused| {
                 let trial = member(Attempt::Trial);
-                let route = match &trial {
-                    Ok(_)
-                    | Err(Failure {
-                        reason: Reason::ReadPast(_),
-                        ..
-                    }) => Route::Reported,
-                    Err(Failure {
-                        reason: Reason::Logged(_) | Reason::Diagnosed(_),
-                        ..
-                    }) => Route::Logged,
-                    Err(Failure {
-                        reason: Reason::Failed(proposition),
-                        ..
-                    }) => proposition.message.route(),
-                };
-                match route {
-                    Route::Logged => trial,
-                    Route::Reported => Err(Failure {
+                match trial.as_ref().map_err(|failure| failure.reason.route()) {
+                    Err(Route::Logged) => trial,
+                    Ok(_) | Err(Route::Reported) => Err(Failure {
                         committed: refused.committed,
                         reason: Reason::ReadPast(input.scan.error(refused)),
                     }),
@@ -427,6 +412,7 @@ fn speculated(input: Input<'_>) -> Result<Start, Failure> {
                 }
                 (_, _) => Start::Refused,
             },
+            (Err(failure), _) if let Route::Logged = failure.reason.route() => return Err(failure),
             (Err(_), TokenKind::Identifier) => Start::Recovered,
             (Err(_), TokenKind::Punct(Punct::Lt)) if kind(after, 1) == TokenKind::Eof => {
                 Start::Recovered
@@ -1640,6 +1626,59 @@ mod tests {
                 "record components cannot have modifiers".to_owned()
             ))
         );
+    }
+
+    #[test]
+    fn when_parse_with_a_top_level_type_that_javac_logs_an_error_in_then_returns_that_error() {
+        let cases = [
+            ("_ x; class A { }", 0, "underscore not allowed here"),
+            ("_;", 0, "underscore not allowed here"),
+            ("@X({1, 2}) _ ;", 11, "underscore not allowed here"),
+            ("<T> _ x;", 4, "underscore not allowed here"),
+            (
+                "assert x;",
+                0,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "assert 1 @A",
+                0,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "enum E { ; } assert #",
+                13,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "< assert",
+                2,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "< enum",
+                2,
+                "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "class A { } @X a.enum",
+                17,
+                "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+            ),
+            ("a<_> b; #", 2, "underscore not allowed here"),
+            ("int @X(09) x;", 8, "illegal digit in an octal literal"),
+            ("return ; #", 9, "illegal character: '#'"),
+        ];
+        for (source, offset, message) in cases {
+            assert_eq!(
+                crate::parser::parse(source).map(|_| "accepted"),
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
     }
 
     #[test]
