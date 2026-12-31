@@ -1,0 +1,1 @@
+LINE_UNDEFINED google-java-format(java.lang.ClassCastException) class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
