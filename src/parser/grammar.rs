@@ -167,7 +167,7 @@ pub(super) enum Message {
     DefaultLabelNotAllowed,
     ExtraneousSemicolon,
     ExpectedModule,
-    StatementNotExpected,
+    StatementNotExpected(Route),
     TypeDeclarationExpected,
     DefinitionExpected,
     CompactSourcePackage,
@@ -419,7 +419,8 @@ impl Scan<'_> {
             (_, Message::ExpectedWord(word)) => format!("'{word}' expected"),
             (Some(_), Message::ExtraneousSemicolon) => "extraneous semicolon".to_owned(),
             (Some(_), Message::ExpectedModule) => "expected 'module'".to_owned(),
-            (Some(_), Message::StatementNotExpected) => {
+            (_, Message::StatementNotExpected(Route::Logged))
+            | (Some(_), Message::StatementNotExpected(Route::Reported)) => {
                 "statements not expected outside of methods and initializers".to_owned()
             }
             (Some(_), Message::TypeDeclarationExpected) => {

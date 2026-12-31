@@ -5,8 +5,8 @@ use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
     Accept, Alt, Any, Attempt, COMMA, Cut, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input,
-    Is, Lexeme, Many, Map, Message, Name, OneOf, Opt, Proposition, Pushing, Ran, Reason, Rule,
-    SEMICOLON, Seq, ThisIdent,
+    Is, Lexeme, Many, Map, Message, Name, OneOf, Opt, Proposition, Pushing, Ran, Reason, Route,
+    Rule, SEMICOLON, Seq, ThisIdent,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{
@@ -334,13 +334,13 @@ impl Grammar for MemberGrammar {
             .run(input),
             Start::Initializer(leading) => initializer(self.0, leading, after),
             Start::Statement => {
-                BlockStatementGrammar.run(after)?;
+                let (_, rest) = BlockStatementGrammar.run(after)?;
                 Fail(
-                    Message::StatementNotExpected,
+                    Message::StatementNotExpected(Route::Reported),
                     Rule::Earlier(after.pos),
                     PhantomData,
                 )
-                .run(after)
+                .run(rest)
             }
             Start::Declared => declared(self.0, modifiers, after),
         }

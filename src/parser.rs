@@ -3784,6 +3784,26 @@ import a.B;"#,
                 44,
                 "unexpected statement in case, expected is an expression, a block or a throw statement",
             ),
+            ("class A { return; #", 18, "illegal character: '#'"),
+            ("class A { return;", 10, "reached end of file while parsing"),
+            (
+                "class A { return; }",
+                10,
+                "statements not expected outside of methods and initializers",
+            ),
+            ("class A { while (x) { } #", 24, "illegal character: '#'"),
+            ("return; #", 8, "illegal character: '#'"),
+            (
+                "return;",
+                0,
+                "statements not expected outside of methods and initializers",
+            ),
+            ("package a; return; #", 19, "illegal character: '#'"),
+            (
+                "package a; return;",
+                11,
+                "statements not expected outside of methods and initializers",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
