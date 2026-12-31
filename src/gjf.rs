@@ -14171,6 +14171,31 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_a_line_break_between_a_sign_and_its_number_then_returns_the_oracle_layout()
+     {
+        let cases = [
+            ("class A { int x = -\n1; }", "class A {\n  int x = -1;\n}\n"),
+            (
+                "class A { double x = - // c\n1.0; }",
+                "class A {\n  double x = - // c\n      1.0;\n}\n",
+            ),
+            (
+                "class A { int x = - // c\n0x1; }",
+                "class A {\n  int x = - // c\n      0x1;\n}\n",
+            ),
+            (
+                "class A { int x = + // c\n1; }",
+                "class A {\n  int x = + // c\n      1;\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(formatted, Ok(expected.to_owned()), "{input:?}");
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_a_message_over_lines_then_returns_its_first_line() {
         let cases = [
             (
@@ -14234,7 +14259,7 @@ mod tests {
     }
 
     #[test]
-    fn when_gjf_pipeline_with_a_comment_over_lines_inside_an_import_then_returns_the_first_line_of_the_message()
+    fn when_gjf_pipeline_with_an_import_error_over_lines_then_returns_the_first_line_of_the_message()
      {
         let cases = [
             (
