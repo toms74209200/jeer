@@ -265,21 +265,7 @@ impl Scanned {
                 at,
             })
             .collect();
-        let end_of_file = tokens
-            .iter()
-            .rev()
-            .take_while(|token| matches!(token.kind.class(), TokenClass::Trivia))
-            .filter_map(|token| match token.kind {
-                TokenKind::Eof => Some(token.start),
-                TokenKind::Whitespace => source[token.start..token.end]
-                    .match_indices(['\u{1a}', '\\'])
-                    .map(|(within, _)| token.start + within)
-                    .find(|&at| text.decoded(at, at + 1) == "\u{1a}"),
-                _ => None,
-            })
-            .last()
-            .unwrap_or(source.len());
-        let scanned = Scanned {
+        let scanned = |end_of_file| Scanned {
             source: source.to_owned(),
             text: text.clone(),
             tokens,
@@ -291,11 +277,11 @@ impl Scanned {
             asked: Cell::new(Asked::Within),
         };
         match end {
+            lexer::End::Source(at) => Ok((scanned(at), text)),
             lexer::End::BadToken(error) => Err(Stopped {
-                before: Box::new(scanned),
+                before: Box::new(scanned(error.offset)),
                 error,
             }),
-            _ => Ok((scanned, text)),
         }
     }
 }
