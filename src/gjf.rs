@@ -185,7 +185,16 @@ fn settle(text: &str, result: Result<String, Refused>) -> Result<String, Located
     match result {
         Ok(formatted) => Ok(formatted),
         Err(Refused::Deferred) => Ok(text.to_owned()),
-        Err(Refused::Rejected(located)) => Err(located),
+        Err(Refused::Rejected(Located {
+            line_column,
+            message,
+        })) => Err(Located {
+            line_column,
+            message: match message.split_once('\n') {
+                Some((first, _)) => format!("{first} (...)"),
+                None => message,
+            },
+        }),
     }
 }
 
@@ -4938,6 +4947,26 @@ mod tests {
                 Err(Located {
                     line_column: Some(LineColumn { line: 1, column: 2 }),
                     message: "m".to_owned(),
+                }),
+            ),
+            (
+                Err(Refused::Rejected(Located {
+                    line_column: None,
+                    message: "m // a\nb\nc".to_owned(),
+                })),
+                Err(Located {
+                    line_column: None,
+                    message: "m // a (...)".to_owned(),
+                }),
+            ),
+            (
+                Err(Refused::Rejected(Located {
+                    line_column: None,
+                    message: "m\n".to_owned(),
+                })),
+                Err(Located {
+                    line_column: None,
+                    message: "m (...)".to_owned(),
                 }),
             ),
         ];
@@ -14143,6 +14172,86 @@ mod tests {
             let answer = crate::pipeline::Profile::UnusedImports.pipeline()(input);
 
             assert_eq!(answer.as_deref().ok(), Some(expected), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_message_over_lines_then_returns_its_first_line() {
+        let cases = [
+            (
+                "class A { int x = - /* c */ 1; }",
+                (1, 19),
+                "expected token: '1'; generated /* c */ 1 instead",
+            ),
+            (
+                "class A { int x = - // c\n1; }",
+                (1, 19),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { int x = -\n// c\n1; }",
+                (1, 19),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { int x = - // c\n/* d */ 1; }",
+                (1, 19),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { int x = - /* c\n d */ 1L; }",
+                (1, 19),
+                "expected token: '1L'; generated /* c (...)",
+            ),
+            (
+                "class A { int x = - /** c\n */ 1 + 2; }",
+                (1, 19),
+                "expected token: '1'; generated /** c (...)",
+            ),
+            (
+                "class A { @X(- // c\n1) int x; }",
+                (1, 14),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { void f() { switch (a) { case - // c\n1: } } }",
+                (1, 40),
+                "expected token: '1'; generated // c (...)",
+            ),
+        ];
+        for (input, place, message) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input).err();
+
+            assert_eq!(
+                rejection.map(|rejection| (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message
+                )),
+                Some((Some(place), message.to_owned())),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_comment_over_lines_inside_an_import_then_returns_the_first_line_of_the_message()
+     {
+        let cases = [
+            (
+                "import /* a\n b */ a.B; class A { B b; }",
+                "Unexpected token after import: /* a (...)",
+            ),
+            (
+                "import a./* a */B; class A { B b; }",
+                "Could not parse imported name, at:  (...)",
+            ),
+        ];
+        for (input, expected) in cases {
+            let message = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .err()
+                .map(|rejection| rejection.message);
+
+            assert_eq!(message.as_deref(), Some(expected), "{input:?}");
         }
     }
 
