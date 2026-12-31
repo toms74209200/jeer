@@ -8,7 +8,7 @@ use super::grammar::{
     Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, PushBack, RIGHT_BRACKET, Ran,
     Rule, Seq,
 };
-use super::literals::{Constant, Literal, Negated};
+use super::literals::{Constant, Negated};
 use super::names::{LoopAnnotations, TypedStart};
 use super::operators::{
     Assigned, Assignment, Expression, FIX, Mode, Operand, POSTFIX, SWITCH_EXPRESSION, SetMode,
@@ -704,18 +704,15 @@ impl Grammar for HeadGrammar {
     type Failure = Miss;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Head, Miss> {
         Alt(
-            Map(Literal, Head::Literal),
+            Map(
+                Seq(THIS, Opt(CallGrammar(Expression))),
+                |(keyword, call)| Head::This(keyword, call),
+            ),
             Alt(
-                Map(
-                    Seq(THIS, Opt(CallGrammar(Expression))),
-                    |(keyword, call)| Head::This(keyword, call),
-                ),
-                Alt(
-                    Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
-                        Head::Super(keyword, suffix)
-                    }),
-                    Map(CREATOR, |creator| Head::Created(Box::new(creator))),
-                ),
+                Map(Seq(SUPER, SUPER_SUFFIX), |(keyword, suffix)| {
+                    Head::Super(keyword, suffix)
+                }),
+                Map(CREATOR, |creator| Head::Created(Box::new(creator))),
             ),
         )
         .run(input)

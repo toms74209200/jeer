@@ -1,8 +1,8 @@
 # Report a text block before dropped annotations as the oracle does
 
-Bounded context: `gjf` first, then `parser`; slice the task, one branch for each. Prerequisite: 217z47e. Both refuse every one of these sources; only the message differs.
+Bounded context: `gjf` first, then `parser`; slice the task, one branch for each. Prerequisite: none. Both refuse every one of these sources; only the message differs.
 
-217z47e ends a literal behind the annotations that javac read after it, but leaves a text block at the end of its own token, because gjf takes its last line to end with the delimiter and cuts it there: a later end would crash it. A backslash with an n stands for a line feed. Measured with the profile gjf at the head of 217z47c:
+`LiteralTerm` in `src/parser/operators.rs` ends a literal behind the annotations that javac read after it, but leaves a text block at the end of its own token, because gjf takes its last line to end with the delimiter and cuts it there: a later end would crash it. A backslash with an n stands for a line feed. Measured with the profile gjf at the head of 217z47c:
 
 | source | oracle | jeer |
 | --- | --- | --- |

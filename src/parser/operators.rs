@@ -7,12 +7,12 @@ use super::grammar::{
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
 use super::lambdas::SingleLambda;
-use super::literals::{Constant, Negative, Signed};
+use super::literals::{Constant, Literal, Negated, Negative, Signed, Value};
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
 use super::selectors::{Head, HeadGrammar, InvocationGrammar, Rest, RestSelectors};
 use super::switch::{Switch, SwitchGrammar, Switching};
-use crate::lexer::token::{Keyword, Punct, TokenKind};
+use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use std::marker::PhantomData;
 
 #[derive(Clone)]
@@ -287,6 +287,36 @@ pub(super) const SWITCH_EXPRESSION: SwitchExpressionGrammar =
     }));
 
 #[derive(Clone, Copy)]
+struct LiteralTerm<G>(G);
+
+impl<T, G: Grammar<Output = (Lexeme, T), Failure = Miss> + Copy> Grammar for LiteralTerm<G> {
+    type Output = ((Lexeme, T), Vec<Rest>);
+    type Failure = Miss;
+    #[inline(never)]
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Self::Output, Miss> {
+        let (((literal, value), rest), after) = Seq(self.0, RestSelectors).run(input)?;
+        let end = after
+            .scan
+            .pushed
+            .filter(|&at| {
+                at == literal.at + 1
+                    && literal.token.kind != TokenKind::TextBlock
+                    && POSTFIX.run(after).is_err()
+            })
+            .and_then(|_| after.scan.scanned.lexeme(after.pos - 1))
+            .map_or(literal.token.end, |last| last.token.end);
+        let ended = Lexeme {
+            token: Token {
+                end,
+                ..literal.token
+            },
+            ..literal
+        };
+        Ok((((ended, value), rest), after))
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Term3;
 
 impl Grammar for Term3 {
@@ -299,9 +329,17 @@ impl Grammar for Term3 {
                 Map(NameTerm, |named| Operand::Named(Box::new(named))),
                 Alt(
                     Map(BasicTermGrammar, |basic| Operand::Basic(Box::new(basic))),
-                    Map(Seq(HeadGrammar, RestSelectors), |(head, rest)| {
-                        Operand::Headed(Box::new(head), rest)
-                    }),
+                    Alt(
+                        Map(LiteralTerm(Literal), |((lexeme, value), rest)| {
+                            Operand::Headed(
+                                Box::new(Head::Literal(Constant { lexeme, value })),
+                                rest,
+                            )
+                        }),
+                        Map(Seq(HeadGrammar, RestSelectors), |(head, rest)| {
+                            Operand::Headed(Box::new(head), rest)
+                        }),
+                    ),
                 ),
             ),
         );
@@ -353,11 +391,16 @@ impl Grammar for Unary {
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
         Alt(
             Map(
-                Seq(Negative, Seq(RestSelectors, Many(POSTFIX))),
-                |(signed, (rest, postfixes))| {
+                Seq(LiteralTerm(Negative), Many(POSTFIX)),
+                |(((lexeme, signed), rest), postfixes)| {
                     let negative = match signed {
-                        Signed::Negated(minus, literal) => Head::Negative(minus, literal),
-                        Signed::Logged(literal) => Head::Literal(Constant::Logged(literal)),
+                        Signed::Negated(minus, value) => {
+                            Head::Negative(minus, Negated(lexeme, value))
+                        }
+                        Signed::Logged => Head::Literal(Constant {
+                            lexeme,
+                            value: Value::Logged,
+                        }),
                     };
                     FIX((Operand::Headed(Box::new(negative), rest), postfixes))
                 },
@@ -542,6 +585,9 @@ impl Grammar for Expression {
 
 #[cfg(test)]
 mod tests {
+    use super::LiteralTerm;
+    use crate::parser::grammar::{Opt, Pushing};
+    use crate::parser::literals::{Integral, Literal, Negative, Signed, Value};
     use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
     use crate::parser::{Diagnostic, ParseError};
@@ -550,6 +596,73 @@ mod tests {
     type Case<'c> = (&'c str, Result<&'c str, (usize, &'c str)>);
 
     type Counted<'c> = (&'c str, Result<usize, (usize, &'c str)>);
+
+    #[test]
+    fn when_literal_term_with_each_lexeme_behind_it_then_returns_the_text_up_to_javac_s_end() {
+        let cases = [
+            ("'c' )", ("'c'", "'c'", 0)),
+            ("null @A )", ("null @A", "null", 0)),
+            ("\"s\" @A @b.C(1) )", ("\"s\" @A @b.C(1)", "\"s\"", 0)),
+            ("true /* c */ @A /* d */ )", ("true /* c */ @A", "true", 0)),
+            ("\"s\" @A() .b )", ("\"s\"", "\"s\"", 1)),
+            ("\"s\" .b @A )", ("\"s\"", "\"s\"", 1)),
+            ("null @A ++ )", ("null", "null", 0)),
+            (
+                "\"\"\"\n  s\"\"\" @A )",
+                ("\"\"\"\n  s\"\"\"", "\"\"\"\n  s\"\"\"", 0),
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let (read, _) = parser
+                .read(Pushing(Opt(LiteralTerm(Literal))))
+                .expect("the literal reads");
+
+            let ((lexeme, value), rest) = read.expect("a literal starts the source");
+            let Value::Other(spelled) = value else {
+                panic!("the literal is a number: {source}");
+            };
+            assert_eq!(
+                (
+                    &source[lexeme.token.start..lexeme.token.end],
+                    &source[spelled.token.start..spelled.token.end],
+                    rest.len()
+                ),
+                expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_literal_term_with_a_negative_then_returns_the_text_of_the_number_up_to_javac_s_end() {
+        let cases = [
+            ("- 1 )", "1"),
+            ("-1 @A(2) )", "1 @A(2)"),
+            ("-1 @A() .b )", "1"),
+            ("-1 @A -- )", "1"),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let (read, _) = parser
+                .read(Pushing(Opt(LiteralTerm(Negative))))
+                .expect("the negative reads");
+
+            let ((lexeme, signed), _) = read.expect("a negative starts the source");
+            assert_eq!(
+                (&source[lexeme.token.start..lexeme.token.end], signed),
+                (
+                    expected,
+                    Signed::Negated(scanned.lexemes[0], Integral::Int(-1))
+                ),
+                "{source}"
+            );
+        }
+    }
 
     #[test]
     fn when_expression_with_each_operator_then_returns_its_tree_or_javac_s_error() {

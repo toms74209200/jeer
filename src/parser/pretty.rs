@@ -13,7 +13,7 @@ use crate::parser::declarations::Initializer;
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
 use crate::parser::lambdas::{Body, Enclosed, Explicit, Implicit, Kind, Lambda, Parameters};
-use crate::parser::literals::{Constant, Integral, Negated};
+use crate::parser::literals::{Constant, Integral, Negated, Value};
 use crate::parser::modifiers::{
     Annotation, Argued, Argument, Arguments, ElementValue, Elements, Modifier, Modifiers,
 };
@@ -719,15 +719,26 @@ fn qualident(
 
 fn head(head: &Head, decoded: &Translated) -> String {
     match head {
-        Head::Literal(Constant::Logged(_)) => "(ERROR)".to_owned(),
-        Head::Literal(Constant::Floating(_, value)) => floating::printed(*value),
-        Head::Literal(Constant::Integral(_, value)) | Head::Negative(_, Negated(_, value)) => {
-            match value {
-                Integral::Int(value) => value.to_string(),
-                Integral::Long(value) => format!("{value}L"),
-            }
-        }
-        Head::Literal(literal) => match literal.token.kind {
+        Head::Literal(Constant {
+            value: Value::Logged,
+            ..
+        }) => "(ERROR)".to_owned(),
+        Head::Literal(Constant {
+            value: Value::Floating(value),
+            ..
+        }) => floating::printed(*value),
+        Head::Literal(Constant {
+            value: Value::Integral(value),
+            ..
+        })
+        | Head::Negative(_, Negated(_, value)) => match value {
+            Integral::Int(value) => value.to_string(),
+            Integral::Long(value) => format!("{value}L"),
+        },
+        Head::Literal(Constant {
+            value: Value::Other(literal),
+            ..
+        }) => match literal.token.kind {
             TokenKind::True => "true".to_owned(),
             TokenKind::False => "false".to_owned(),
             TokenKind::Null => "null".to_owned(),
