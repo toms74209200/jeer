@@ -97,12 +97,12 @@ pub(crate) enum Executable {
 pub(crate) enum Statement {
     Class {
         declaration: Box<TypeDeclaration>,
-        at: Spot,
+        at: usize,
     },
     Variable {
         variable: Box<LocalVariable>,
         semicolon: Lexeme,
-        at: Spot,
+        at: usize,
     },
     Executable(Executable),
 }
@@ -518,7 +518,7 @@ fn variable(modifiers: Modifiers, ty: TypeOrVoid, input: Input<'_>) -> Ran<'_, S
         Statement::Variable {
             variable: Box::new(variable),
             semicolon,
-            at: (input.pos, input.severed),
+            at: input.pos,
         },
         rest,
     ))
@@ -530,7 +530,7 @@ fn class(input: Input<'_>) -> Ran<'_, Statement> {
     Ok((
         Statement::Class {
             declaration: Box::new(declaration),
-            at: (after.pos, after.severed),
+            at: after.pos,
         },
         rest,
     ))
@@ -879,13 +879,13 @@ impl Grammar for BlockStatementGrammar {
     }
 }
 
-fn embeddable(statement: Statement) -> Result<Executable, Failure> {
-    let refused = |message: Message, (at, split): Spot| Failure {
+fn embeddable(statement: Statement, rest: Input<'_>) -> Result<Executable, Failure> {
+    let refused = |message: Message, at: usize| Failure {
         reason: Reason::Failed(Proposition {
             message,
-            rule: Rule::Current,
-            at,
-            severed: split,
+            rule: Rule::Earlier(at),
+            at: rest.pos,
+            severed: rest.severed,
         }),
         committed: true,
     };
@@ -918,9 +918,10 @@ impl Grammar for Embedded {
             (Some(_), Err(_)) => {}
         }
         match BlockStatementGrammar.run(input)? {
-            (BlockStatement::Read(statement), rest) => {
-                Ok((EmbeddedStatement::Executable(embeddable(statement)?), rest))
-            }
+            (BlockStatement::Read(statement), rest) => Ok((
+                EmbeddedStatement::Executable(embeddable(statement, rest)?),
+                rest,
+            )),
             (BlockStatement::Simple(simple), rest) => Ok((EmbeddedStatement::Simple(simple), rest)),
         }
     }

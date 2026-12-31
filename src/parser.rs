@@ -3736,6 +3736,70 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_an_error_javac_reports_behind_its_place_then_returns_what_javac_meets_first()
+    {
+        let cases = [
+            (
+                "class A { void f() { if (x) int y; #",
+                35,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { if (x) int y;",
+                32,
+                "variable declaration not allowed here",
+            ),
+            (
+                "class A { void f() { if (x) int y; } int z = #",
+                32,
+                "variable declaration not allowed here",
+            ),
+            (
+                "class A { void f() { if (x) class B { } #",
+                40,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { if (x) final class B { }",
+                34,
+                "class, interface or enum declaration not allowed here",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> ; #",
+                46,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> ;",
+                44,
+                "unexpected statement in case, expected is an expression, a block or a throw statement",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> a: b(); #",
+                52,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> a: b();",
+                44,
+                "unexpected statement in case, expected is an expression, a block or a throw statement",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_bad_token_javac_peeks_at_before_its_parser_reports_then_returns_the_bad_token()
      {
         let cases = [
