@@ -14873,6 +14873,264 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_annotations_behind_an_expression_before_an_ellipsis_then_returns_the_error_of_the_oracle()
+     {
+        let cases = [
+            (
+                "class A { void f(int @X(\"s\" @C .length()) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '\"s\"'; generated \"s\" @C .length instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(\"s\" @C) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '\"s\"'; generated \"s\" @C instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(1 @C) [] ... c) { } }",
+                (Some((1, 25)), "expected token: '1'; generated 1 @C instead"),
+            ),
+            (
+                "class A { void f(int @X(null @C) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: 'null'; generated null @C instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(true @C) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: 'true'; generated true @C instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X('c' @C) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: ''c''; generated 'c' @C instead",
+                ),
+            ),
+            (
+                "class A { void f(int[] @X(\"s\" @a.D) ... p) { } }",
+                (
+                    Some((1, 27)),
+                    "expected token: '\"s\"'; generated \"s\" @a.D instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(1.5f @B) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '1.5f'; generated 1.5f @B instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(1L @B @C(2)) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '1L'; generated 1L @B @C(2) instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(\"s\" @B() ) ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '\"s\"'; generated \"s\" @B() instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(1 /* a */ @B /* b */ (1)) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '1'; generated 1 /* a */ @B /* b */ (1) instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(\"s\"\n@B) ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '\"s\"'; generated \"s\" (...)",
+                ),
+            ),
+            (
+                "class A { void f(int @X(-1 @B) [] ... c) { } }",
+                (Some((1, 25)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(- 1L @B) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '1L'; generated 1L @B instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(-/* c */1 @B) [] ... c) { } }",
+                (
+                    Some((1, 25)),
+                    "expected token: '1'; generated /* c */1 @B instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(-1.0 @B) [] ... c) { } }",
+                (
+                    Some((1, 26)),
+                    "expected token: '1.0'; generated 1.0 @B instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(+1 @B) [] ... c) { } }",
+                (Some((1, 26)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(~1 @B) [] ... c) { } }",
+                (Some((1, 26)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(- -1 @B) [] ... c) { } }",
+                (Some((1, 27)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X((int) -1 @B) [] ... c) { } }",
+                (Some((1, 31)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X((1 @B)) [] ... c) { } }",
+                (Some((1, 26)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(f(1 @B, 2)) [] ... c) { } }",
+                (Some((1, 27)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X({1 @B, 2 @C}) [] ... c) { } }",
+                (Some((1, 26)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(new int[1 @B]) ... c) { } }",
+                (Some((1, 33)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(a ? 1 @B : 2) [] ... c) { } }",
+                (Some((1, 29)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(\"a\" + \"b\" @B + \"c\") [] ... c) { } }",
+                (
+                    Some((1, 31)),
+                    "expected token: '\"b\"'; generated \"b\" @B instead",
+                ),
+            ),
+            (
+                "class A { void f(int @X(() -> 1 @B) [] ... c) { } }",
+                (Some((1, 31)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(switch (1) { case -1 @B -> 2; }) ... c) { } }",
+                (Some((1, 43)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { Object o = (int @X(1 @B) [] ... c) -> 1; }",
+                (Some((1, 30)), "expected token: '1'; generated 1 @B instead"),
+            ),
+            (
+                "class A { void f(int @X(this @C) [] ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated ) instead"),
+            ),
+            (
+                "class A { void f(int @X((1) @B) [] ... c) { } }",
+                (Some((1, 26)), "expected token: '@'; generated ) instead"),
+            ),
+            (
+                "class A { void f(int @X(int.class @B) [] ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated ) instead"),
+            ),
+            (
+                "class A { void f(int @X(A.this @B) [] ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated ) instead"),
+            ),
+            (
+                "class A { void f(int @X(super.a @B) [] ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated ) instead"),
+            ),
+            (
+                "class A { void f(int @X(\"s\".length() @B) ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated ) instead"),
+            ),
+            (
+                "class A { void f(int @X(\"s\"[0] @B) ... c) { } }",
+                (Some((1, 29)), "expected token: '@'; generated ) instead"),
+            ),
+            (
+                "class A { void f(int @X(1 @B ++) [] ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated + instead"),
+            ),
+            (
+                "class A { void f(int @X(\"s\" @B() .a) ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated . instead"),
+            ),
+            (
+                "class A { void f(int @X(\"s\" @B() [0]) ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated [ instead"),
+            ),
+            (
+                "class A { void f(int @X(\"s\" @B() ::a) ... c) { } }",
+                (Some((1, 25)), "expected token: '@'; generated : instead"),
+            ),
+            (
+                "class A { void f(int @X(\"s\" @a.D) p) { } }",
+                (Some((1, 22)), "illegal start of type"),
+            ),
+            (
+                "class A { void f(int @X(new C() { void g() { a.@A(\"s\" @D) b(); } }) ... p) { } }",
+                (
+                    Some((1, 46)),
+                    "java.lang.AssertionError: a.@A(\"s\") b (...)",
+                ),
+            ),
+            (
+                "class A { void f(int @X(new C() { void g() { a.@A('c' @D) b(); } }) ... p) { } }",
+                (Some((1, 46)), "java.lang.AssertionError: a.@A('c') b (...)"),
+            ),
+            (
+                "class A { void f(int @X(new C() { void g() { a.@A(\"s\" @D ++) b(); } }) ... p) { } }",
+                (
+                    Some((1, 46)),
+                    "java.lang.AssertionError: a.@A(\"s\"++) b (...)",
+                ),
+            ),
+            (
+                "class A { void f(int @X(a instanceof @A B<T>.@C(\"s\" @D) D[]::m) ... p) { } }",
+                (None, "Unexpected type tree: B<T>.@C(\"s\") D[]::m (...)"),
+            ),
+            (
+                "class A { void f(int @X(a instanceof @A B<T>[]::m.n(\"s\" @D)) ... p) { } }",
+                (None, "Unexpected type tree: B<T>[]::m.n(\"s\") (...)"),
+            ),
+            (
+                "class A { void f(int @X(a instanceof @A B<T>[]::m + -1 @D) ... p) { } }",
+                (None, "Unexpected type tree: B<T>[]::m + -1 (...)"),
+            ),
+        ];
+        for (input, (place, message)) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input).err();
+
+            assert_eq!(
+                rejection.map(|rejection| (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message
+                )),
+                Some((place, message.to_owned())),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_unused_imports_pipeline_with_annotations_pushed_back_inside_the_type_of_a_parameter_then_returns_what_the_oracle_does()
      {
         let cases = [

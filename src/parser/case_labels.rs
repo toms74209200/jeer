@@ -97,13 +97,16 @@ impl Grammar for CaseLabelGrammar {
                             } if selectors.is_empty()
                                 && matches!(
                                     **head,
-                                    Head::Literal(Constant::Other(Lexeme {
-                                        token: Token {
-                                            kind: TokenKind::Null,
+                                    Head::Literal(Constant {
+                                        lexeme: Lexeme {
+                                            token: Token {
+                                                kind: TokenKind::Null,
+                                                ..
+                                            },
                                             ..
                                         },
                                         ..
-                                    }))
+                                    })
                                 ) =>
                             {
                                 Ok((CaseLabel::Null(constant), rest))

@@ -98,11 +98,17 @@ impl<T> Fit<T> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Constant {
-    Integral(Lexeme, Integral),
-    Floating(Lexeme, Floating),
+pub(crate) struct Constant {
+    pub(crate) lexeme: Lexeme,
+    pub(crate) value: Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Value {
+    Integral(Integral),
+    Floating(Floating),
     Other(Lexeme),
-    Logged(Lexeme),
+    Logged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,8 +122,8 @@ pub(crate) struct Negated(pub(crate) Lexeme, pub(crate) Integral);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Signed {
-    Negated(Lexeme, Negated),
-    Logged(Lexeme),
+    Negated(Lexeme, Integral),
+    Logged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -129,12 +135,7 @@ pub(crate) enum Floating {
 impl std::ops::Deref for Constant {
     type Target = Lexeme;
     fn deref(&self) -> &Lexeme {
-        match self {
-            Constant::Integral(lexeme, _)
-            | Constant::Floating(lexeme, _)
-            | Constant::Other(lexeme)
-            | Constant::Logged(lexeme) => lexeme,
-        }
+        &self.lexeme
     }
 }
 
@@ -329,7 +330,12 @@ fn binary<T>(
     }
 }
 
-fn checked<'a, T>(rest: Input<'a>, literal: Lexeme, fit: Fit<T>, logged: T) -> Ran<'a, T, Miss> {
+fn checked<'a, T>(
+    rest: Input<'a>,
+    literal: Lexeme,
+    fit: Fit<T>,
+    logged: T,
+) -> Ran<'a, (Lexeme, T), Miss> {
     let proposition = |message, rule| Proposition {
         message,
         rule,
@@ -337,10 +343,10 @@ fn checked<'a, T>(rest: Input<'a>, literal: Lexeme, fit: Fit<T>, logged: T) -> R
         severed: None,
     };
     match (fit, rest.overflow) {
-        (Fit::Fits(output), _) => Ok((output, rest)),
+        (Fit::Fits(output), _) => Ok(((literal, output), rest)),
         (Fit::Refused(message, rule), Overflow::Logging(log)) => {
             log.set(log.get().or(Some(proposition(message, rule))));
-            Ok((logged, rest))
+            Ok(((literal, logged), rest))
         }
         (Fit::Refused(message, rule), Overflow::Failing) => Err(Miss::Failed(Failure {
             reason: Reason::Failed(proposition(message, rule)),
@@ -353,11 +359,11 @@ fn checked<'a, T>(rest: Input<'a>, literal: Lexeme, fit: Fit<T>, logged: T) -> R
 pub(super) struct Literal;
 
 impl Grammar for Literal {
-    type Output = Constant;
+    type Output = (Lexeme, Value);
     type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Constant, Miss> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Value), Miss> {
         let ((literal, fit), rest) = Fitted.run(input)?;
-        checked(rest, literal, fit, Constant::Logged(literal))
+        checked(rest, literal, fit, Value::Logged)
     }
 }
 
@@ -365,20 +371,21 @@ impl Grammar for Literal {
 struct Fitted;
 
 impl Grammar for Fitted {
-    type Output = (Lexeme, Fit<Constant>);
+    type Output = (Lexeme, Fit<Value>);
     type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Fit<Constant>), Miss> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Fit<Value>), Miss> {
         let (literal, rest) = LITERAL.run(input)?;
-        let constant = |value| Constant::Integral(literal, value);
         let fit = match literal.token.kind {
             TokenKind::IntegerLiteral => match integral(&spelled(input, literal)) {
-                (width, Radix::Decimal, digits) => decimal(width, digits, Hyphen::Absent, constant),
-                (width, Radix::Power(base), digits) => unsigned(width, base, digits, constant),
+                (width, Radix::Decimal, digits) => {
+                    decimal(width, digits, Hyphen::Absent, Value::Integral)
+                }
+                (width, Radix::Power(base), digits) => {
+                    unsigned(width, base, digits, Value::Integral)
+                }
             },
-            TokenKind::FloatingLiteral => floating(&spelled(input, literal), |value| {
-                Constant::Floating(literal, value)
-            }),
-            _ => Fit::Fits(Constant::Other(literal)),
+            TokenKind::FloatingLiteral => floating(&spelled(input, literal), Value::Floating),
+            _ => Fit::Fits(Value::Other(literal)),
         };
         Ok(((literal, fit), rest))
     }
@@ -388,11 +395,11 @@ impl Grammar for Fitted {
 pub(super) struct Negative;
 
 impl Grammar for Negative {
-    type Output = Signed;
+    type Output = (Lexeme, Signed);
     type Failure = Miss;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Signed, Miss> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Signed), Miss> {
         let ((literal, fit), rest) = Hyphened.run(input)?;
-        checked(rest, literal, fit, Signed::Logged(literal))
+        checked(rest, literal, fit, Signed::Logged)
     }
 }
 
@@ -410,7 +417,7 @@ impl Grammar for Hyphened {
                 (
                     literal,
                     decimal(width, digits, Hyphen::Present, |value| {
-                        Signed::Negated(minus, Negated(literal, value))
+                        Signed::Negated(minus, value)
                     }),
                 ),
                 rest,
@@ -481,7 +488,7 @@ impl Grammar for Logged {
 
 #[cfg(test)]
 mod tests {
-    use super::{Constant, Floating, Integral, Literal, Negated, Negative, Signed, clamped};
+    use super::{Floating, Integral, Literal, Negative, Signed, Value, clamped};
     use crate::parser::grammar::Opt;
     use crate::parser::operators::Expression;
     use crate::parser::projection::Tree;
@@ -763,17 +770,16 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let constant = parser
+            let (lexeme, value) = parser
                 .read(Opt(Literal))
                 .expect("the literal reads")
                 .expect("a literal starts the source");
 
-            let lexeme = *constant;
             let carried = match expected {
-                Some(value) => Constant::Floating(lexeme, value),
-                None => Constant::Other(lexeme),
+                Some(value) => Value::Floating(value),
+                None => Value::Other(lexeme),
             };
-            assert_eq!(constant, carried, "{source}");
+            assert_eq!(value, carried, "{source}");
         }
     }
 
@@ -810,14 +816,14 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let constant = parser
+            let (_, constant) = parser
                 .read(Opt(Literal))
                 .expect("the literal reads")
                 .expect("a literal starts the source");
 
             let value = match constant {
-                Constant::Integral(_, value) => Some(value),
-                Constant::Floating(..) | Constant::Other(_) | Constant::Logged(_) => None,
+                Value::Integral(value) => Some(value),
+                Value::Floating(_) | Value::Other(_) | Value::Logged => None,
             };
             assert_eq!(value, expected, "{source}");
         }
@@ -838,14 +844,14 @@ mod tests {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
             let mut parser = Parser::from(&scanned);
 
-            let negative = parser
+            let (_, negative) = parser
                 .read(Opt(Negative))
                 .expect("the negative reads")
                 .expect("a negative starts the source");
 
             let value = match negative {
-                Signed::Negated(_, Negated(_, value)) => Some(value),
-                Signed::Logged(_) => None,
+                Signed::Negated(_, value) => Some(value),
+                Signed::Logged => None,
             };
             assert_eq!(value, Some(expected), "{source}");
         }
