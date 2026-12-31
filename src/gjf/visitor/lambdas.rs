@@ -82,7 +82,7 @@ impl<'a> Visitor<'a> {
         }
         self.builder.add(CLOSE)?;
         self.builder.add(SPACE)?;
-        self.token(&lambda.arrow.token, ZERO, None)?;
+        self.op(&lambda.arrow.token)?;
         for point in self
             .hug_points
             .remove(&std::ptr::from_ref(lambda).addr())

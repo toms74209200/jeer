@@ -65,7 +65,6 @@ pub struct Document<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unformatted {
-    Deferred,
     Rejected { offset: usize, message: String },
     Unsynced,
     RejectedAt(Located),

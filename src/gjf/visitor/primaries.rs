@@ -366,7 +366,7 @@ impl<'a> Visitor<'a> {
             }
             Operand::Prefix(operator, operand) => {
                 self.builder.add(Op::Sync(operator.token.start))?;
-                self.token(&operator.token, ZERO, None)?;
+                self.op(&operator.token)?;
                 let signed = matches!(
                     operator.token.kind,
                     TokenKind::Punct(Punct::Minus | Punct::Plus)
@@ -386,7 +386,7 @@ impl<'a> Visitor<'a> {
             Operand::Postfix(operand, operator) => {
                 self.builder.add(Op::Sync(operand_start(operand).start))?;
                 self.typed_operand(operand)?;
-                self.token(&operator.token, ZERO, None)
+                self.op(&operator.token)
             }
             Operand::Cast(cast) => {
                 self.builder.add(Op::Sync(cast.open.token.start))?;
@@ -575,7 +575,7 @@ impl<'a> Visitor<'a> {
         match *primary {
             Primary::Literal(literal) => {
                 self.builder.add(Op::Sync(literal.token.start))?;
-                self.token(&literal.token, ZERO, None)
+                self.literal(&literal.token)
             }
             Primary::Switch(switch) => {
                 self.builder.add(Op::Sync(switch.keyword.token.start))?;

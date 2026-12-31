@@ -65,12 +65,6 @@ enum Stepped {
     Unparsed(String),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Refused {
-    Deferred,
-    Rejected(Located),
-}
-
 impl TryFrom<String> for Parsed {
     type Error = Located;
 
@@ -168,64 +162,51 @@ pub fn step(options: Options) -> Step<impl Fn(&str, &Utf16) -> Result<String, Lo
             true => ordered.and_then(|ordered| reflow_strings(ordered, utf16)),
             false => ordered,
         };
-        let formatted = match stepped {
+        match stepped {
             Ok(Stepped::Parsed(parse)) => {
                 let formatted = parse.text.clone();
                 last.set(Some(parse));
                 Ok(formatted)
             }
             Ok(Stepped::Unparsed(formatted)) => Ok(formatted),
-            Err(refused) => Err(refused),
-        };
-        settle(text, formatted)
+            Err(Located {
+                line_column,
+                message,
+            }) => Err(Located {
+                line_column,
+                message: match message.split_once('\n') {
+                    Some((first, _)) => format!("{first} (...)"),
+                    None => message,
+                },
+            }),
+        }
     })
 }
 
-fn settle(text: &str, result: Result<String, Refused>) -> Result<String, Located> {
-    match result {
-        Ok(formatted) => Ok(formatted),
-        Err(Refused::Deferred) => Ok(text.to_owned()),
-        Err(Refused::Rejected(Located {
-            line_column,
-            message,
-        })) => Err(Located {
-            line_column,
-            message: match message.split_once('\n') {
-                Some((first, _)) => format!("{first} (...)"),
-                None => message,
-            },
-        }),
-    }
-}
-
-fn pass<'s>(cleaned: &'s Parse, input: Input<'s>, utf16: &Utf16) -> Result<Stepped, Refused> {
+fn pass<'s>(cleaned: &'s Parse, input: Input<'s>, utf16: &Utf16) -> Result<Stepped, Located> {
     let formatted =
         format_cleaned(cleaned, input, utf16).map_err(|error| located_in(&cleaned.text, error))?;
-    let replacements = formatted
-        .replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))
-        .map_err(Refused::Rejected)?;
+    let replacements =
+        formatted.replacements(&cleaned.text, std::iter::once((0, cleaned.text.len())))?;
     let text = reflow::apply(&cleaned.text, &replacements);
     match (text == cleaned.text, cleaned) {
         (true, Parse::ImportsOrdered(ordered)) => {
             Ok(Stepped::Parsed(Parse::ImportsOrdered(ordered.clone())))
         }
-        (true, Parse::ImportsUnread(unread)) => {
-            order_imports(unread, || formatted.input.toks).map_err(Refused::Rejected)
-        }
+        (true, Parse::ImportsUnread(unread)) => order_imports(unread, || formatted.input.toks),
         (false, Parse::ImportsOrdered(_) | Parse::ImportsUnread(_)) => {
-            let reparsed = Rc::new(Parsed::try_from(text).map_err(Refused::Rejected)?);
+            let reparsed = Rc::new(Parsed::try_from(text)?);
             order_imports(&reparsed, || {
                 let (toks, _, _) = input::toks(&reparsed.text, &reparsed.tokens);
                 toks
             })
-            .map_err(Refused::Rejected)
         }
     }
 }
 
 const TERRIBLY_WRONG: &str = "Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because";
 
-fn reflow_strings(ordered: Stepped, utf16: &Utf16) -> Result<Stepped, Refused> {
+fn reflow_strings(ordered: Stepped, utf16: &Utf16) -> Result<Stepped, Located> {
     let text = match &ordered {
         Stepped::Parsed(parse) => &parse.text,
         Stepped::Unparsed(text) => text,
@@ -234,7 +215,7 @@ fn reflow_strings(ordered: Stepped, utf16: &Utf16) -> Result<Stepped, Refused> {
     if !too_long {
         return Ok(ordered);
     }
-    let parse = Parse::try_from(ordered).map_err(Refused::Rejected)?;
+    let parse = Parse::try_from(ordered)?;
     let replacements = reflow::wrap(&parse.text, &parse.unit.unit);
     if replacements.is_empty() {
         return Ok(Stepped::Parsed(parse));
@@ -244,13 +225,12 @@ fn reflow_strings(ordered: Stepped, utf16: &Utf16) -> Result<Stepped, Refused> {
         &parse.text,
         &format_cleaned(&parse, input::build(&parse.text, &parse.tokens), utf16)
             .map_err(|error| located_in(&parse.text, error))?
-            .replacements(&parse.text, ranges)
-            .map_err(Refused::Rejected)?,
+            .replacements(&parse.text, ranges)?,
     );
     let (parse, replacements) = match parse.stepped(first_pass) {
         Stepped::Parsed(parse) => (parse, replacements),
         Stepped::Unparsed(first_pass) => {
-            let parsed = Parsed::try_from(first_pass).map_err(Refused::Rejected)?;
+            let parsed = Parsed::try_from(first_pass)?;
             let replacements = reflow::wrap(&parsed.text, &parsed.unit.unit);
             (Parse::ImportsUnread(Rc::new(parsed)), replacements)
         }
@@ -268,23 +248,23 @@ fn reflow_strings(ordered: Stepped, utf16: &Utf16) -> Result<Stepped, Refused> {
                 message: format!("error: {message}"),
             },
         );
-        Refused::Rejected(Located {
+        Located {
             line_column: None,
             message: format!(
                 "{TERRIBLY_WRONG} it would produce code that does not parse ({diagnostic}). (...)"
             ),
-        })
+        }
     })?;
     match reflow::folded(&parse.text, &parse.unit) == reflow::folded(&wrapped, &reparsed) {
         true => Ok(Stepped::Unparsed(wrapped)),
-        false => Err(Refused::Rejected(Located {
+        false => Err(Located {
             line_column: None,
             message: format!("{TERRIBLY_WRONG} it would unexpectedly change the AST. (...)"),
-        })),
+        }),
     }
 }
 
-fn located_in(text: &str, unformatted: Unformatted) -> Refused {
+fn located_in(text: &str, unformatted: Unformatted) -> Located {
     let lines = text
         .strip_suffix("\r\n")
         .or_else(|| text.strip_suffix(['\n', '\r']))
@@ -299,31 +279,29 @@ fn located_in(text: &str, unformatted: Unformatted) -> Refused {
                     message,
                 },
             );
-            Refused::Rejected(Located {
+            Located {
                 line_column: located.line_column.map(|place| LineColumn {
                     column: place.column + (offset - within),
                     ..place
                 }),
                 ..located
-            })
+            }
         }
         Unformatted::Unsynced => {
             let breaks = lines.matches(['\n', '\r']).count() - lines.matches("\r\n").count();
-            Refused::Rejected(Located {
+            Located {
                 line_column: None,
                 message: format!("Index -1 out of bounds for length {} (...)", breaks + 1),
-            })
+            }
         }
-        Unformatted::Deferred => Refused::Deferred,
-        Unformatted::RejectedAt(located) => Refused::Rejected(located),
+        Unformatted::RejectedAt(located) => located,
     }
 }
 
-fn format(parse: Parse, utf16: &Utf16) -> Result<Stepped, Refused> {
+fn format(parse: Parse, utf16: &Utf16) -> Result<Stepped, Located> {
     let clean = cleanups::ast_cleanups(&parse.text, &parse.unit, &parse.tokens);
-    let reparsed = |text: String| -> Result<Stepped, Refused> {
-        let cleaned =
-            Parse::ImportsUnread(Rc::new(Parsed::try_from(text).map_err(Refused::Rejected)?));
+    let reparsed = |text: String| -> Result<Stepped, Located> {
+        let cleaned = Parse::ImportsUnread(Rc::new(Parsed::try_from(text)?));
         pass(
             &cleaned,
             input::build(&cleaned.text, &cleaned.tokens),
@@ -4636,10 +4614,10 @@ mod tests {
                 .strip_prefix("LINE_UNDEFINED google-java-format(com.google.googlejavaformat.java.FormatterException) error: ")
                 .and_then(|message| message.strip_suffix('\n'))
                 .map(|message| {
-                    Refused::Rejected(Located {
+                    Located {
                         line_column: None,
                         message: message.to_owned(),
-                    })
+                    }
                 });
             assert_eq!(reflowed.err(), expected, "{input:?}");
         }
@@ -4653,13 +4631,13 @@ mod tests {
 
         assert_eq!(
             reflowed,
-            Some(Refused::Rejected(Located {
+            Some(Located {
                 line_column: Some(LineColumn {
                     line: 1,
                     column: 19
                 }),
                 message: "illegal start of expression".to_owned(),
-            }))
+            })
         );
     }
 
@@ -4930,69 +4908,25 @@ mod tests {
     }
 
     #[test]
-    fn when_settle_with_each_result_then_returns_the_text_or_its_rejection() {
-        let cases = [
-            (Ok("formatted".to_owned()), Ok("formatted".to_owned())),
-            (Err(Refused::Deferred), Ok("source".to_owned())),
-            (
-                Err(Refused::Rejected(Located {
-                    line_column: Some(LineColumn { line: 1, column: 2 }),
-                    message: "m".to_owned(),
-                })),
-                Err(Located {
-                    line_column: Some(LineColumn { line: 1, column: 2 }),
-                    message: "m".to_owned(),
-                }),
-            ),
-            (
-                Err(Refused::Rejected(Located {
-                    line_column: None,
-                    message: "m // a\nb\nc".to_owned(),
-                })),
-                Err(Located {
-                    line_column: None,
-                    message: "m // a (...)".to_owned(),
-                }),
-            ),
-            (
-                Err(Refused::Rejected(Located {
-                    line_column: None,
-                    message: "m\n".to_owned(),
-                })),
-                Err(Located {
-                    line_column: None,
-                    message: "m (...)".to_owned(),
-                }),
-            ),
-        ];
-        for (result, expected) in cases {
-            let settled = settle("source", result);
-
-            assert_eq!(settled, expected);
-        }
-    }
-
-    #[test]
     fn when_located_in_with_each_unformatted_then_returns_its_offset_as_a_place_in_the_text() {
         let text = "class A {}\n  #\n";
         let cases = [
             (
                 cleanups::reorder_modifiers("", &[], text).err(),
-                Some(Refused::Rejected(Located {
+                Some(Located {
                     line_column: Some(LineColumn { line: 2, column: 3 }),
                     message: "illegal character: '#'".to_owned(),
-                })),
+                }),
             ),
-            (Some(Unformatted::Deferred), Some(Refused::Deferred)),
             (
                 Some(Unformatted::RejectedAt(Located {
                     line_column: None,
                     message: "m".to_owned(),
                 })),
-                Some(Refused::Rejected(Located {
+                Some(Located {
                     line_column: None,
                     message: "m".to_owned(),
-                })),
+                }),
             ),
         ];
         for (unformatted, expected) in cases {
@@ -5016,10 +4950,10 @@ mod tests {
 
             assert_eq!(
                 located,
-                Refused::Rejected(Located {
+                Located {
                     line_column: None,
                     message: format!("Index -1 out of bounds for length {length} (...)"),
-                }),
+                },
                 "{text:?}"
             );
         }
@@ -5087,10 +5021,10 @@ mod tests {
 
             assert_eq!(
                 refused,
-                Some(Refused::Rejected(Located {
+                Some(Located {
                     line_column,
                     message: message.to_owned(),
-                })),
+                }),
                 "{input}"
             );
         }
@@ -5137,10 +5071,10 @@ mod tests {
 
             assert_eq!(
                 refused,
-                Some(Refused::Rejected(Located {
+                Some(Located {
                     line_column: Some(LineColumn { line, column }),
                     message: message.to_owned(),
-                })),
+                }),
                 "{source:?}"
             );
         }
@@ -5271,10 +5205,10 @@ mod tests {
 
             assert_eq!(
                 refused,
-                Some(Refused::Rejected(Located {
+                Some(Located {
                     line_column: Some(LineColumn { line, column }),
                     message: "did not generate token \"@\"".to_owned(),
-                })),
+                }),
                 "{source:?}"
             );
         }
@@ -5306,10 +5240,10 @@ mod tests {
 
             assert_eq!(
                 refused,
-                Some(Refused::Rejected(Located {
+                Some(Located {
                     line_column: Some(LineColumn { line: 1, column }),
                     message: "did not generate token \"@\"".to_owned(),
-                })),
+                }),
                 "{expression}"
             );
         }
@@ -5522,8 +5456,8 @@ mod tests {
             let message = match parsed
                 .map(|parsed| format(Parse::ImportsUnread(Rc::new(parsed)), &Utf16::default()))
             {
-                Some(Err(Refused::Rejected(Located { message, .. }))) => message,
-                Some(Ok(_) | Err(Refused::Deferred)) | None => String::new(),
+                Some(Err(Located { message, .. })) => message,
+                Some(Ok(_)) | None => String::new(),
             };
 
             assert_eq!(message, expected, "{input}");
@@ -5812,7 +5746,7 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_gjf_fixture_inputs_formatted_as_given_then_returns_no_deferral() {
+    fn when_gjf_pipeline_with_gjf_fixture_inputs_formatted_as_given_then_returns_them() {
         let inputs = [
             include_str!("../tests/fixtures/gjf/accept-yield-statement-outside-switch/input.java"),
             include_str!(
@@ -5995,15 +5929,10 @@ mod tests {
             include_str!("../tests/fixtures/gjf/void-interface-extends-after-comment/input.java"),
         ];
         for input in inputs {
-            let parsed = Parsed::try_from(input.to_owned()).ok();
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .map_err(|rejection| rejection.message);
 
-            let formatted = parsed
-                .map(|parsed| format(Parse::ImportsUnread(Rc::new(parsed)), &Utf16::default()));
-
-            assert!(
-                !matches!(formatted, Some(Err(Refused::Deferred))),
-                "{input}"
-            );
+            assert_eq!(formatted.as_deref(), Ok(input), "{input}");
         }
     }
 
@@ -15860,10 +15789,10 @@ mod tests {
 
             assert_eq!(
                 formatted,
-                Err(Refused::Rejected(Located {
+                Err(Located {
                     line_column: Some(LineColumn { line, column }),
                     message: "java.lang.NullPointerException: Cannot invoke \"com.sun.source.tree.Tree.getKind()\" because \"node\" is null (...)".to_owned(),
-                })),
+                }),
                 "{input:?} {bracketed:?}"
             );
         }

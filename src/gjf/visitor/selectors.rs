@@ -801,7 +801,7 @@ impl<'a> Visitor<'a> {
         self.builder.add(OPEN_PLUS_FOUR)?;
         qualifier(self)?;
         self.builder.add(BREAK)?;
-        self.token(&reference.colons.token, ZERO, None)?;
+        self.op(&reference.colons.token)?;
         if let Some(arguments) = &reference.arguments {
             self.typed_type_argument_list(arguments, OPEN_PLUS_FOUR)?;
         }

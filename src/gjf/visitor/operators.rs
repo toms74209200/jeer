@@ -251,7 +251,7 @@ impl<'a> Visitor<'a> {
                 self.builder.add(OPEN_PLUS_FOUR)?;
                 self.typed_conditioned(target)?;
                 self.builder.add(SPACE)?;
-                self.token(&operator.token, ZERO, None)?;
+                self.op(&operator.token)?;
                 self.builder.add(SPACE_BREAK)?;
                 self.typed_expression(value)?;
                 self.builder.add(CLOSE)
@@ -302,7 +302,7 @@ impl<'a> Visitor<'a> {
                 referenced
                     .postfixes
                     .iter()
-                    .try_for_each(|operator| self.token(&operator.token, ZERO, None))
+                    .try_for_each(|operator| self.op(&operator.token))
             }
             Shape::Binary(left, operator, right) => {
                 let root = PRECEDENCE
@@ -328,7 +328,7 @@ impl<'a> Visitor<'a> {
                         plus_indent: ZERO,
                         tag: None,
                     })?;
-                    self.token(&operator.token, ZERO, None)?;
+                    self.op(&operator.token)?;
                     self.builder.add(SPACE)?;
                     self.typed_operation(operand)?;
                 }
