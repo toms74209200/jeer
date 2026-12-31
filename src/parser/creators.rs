@@ -203,13 +203,13 @@ pub(super) const ARRAY_INITIALIZER: ArrayInitializerGrammar = Map(
 type Position = (usize, Option<usize>);
 
 #[derive(Clone, Copy)]
-enum ElementType {
-    Plain,
-    Annotated,
+enum Behind {
+    AnnotatedFirst,
+    Other,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Brackets(ElementType);
+pub(super) struct Brackets(Behind);
 
 impl Grammar for Brackets {
     type Output = Vec<Dimension>;
@@ -221,11 +221,7 @@ impl Grammar for Brackets {
 
 const ERRONEOUS_ELEMENT_TYPE: &str = "class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)";
 
-fn brackets(
-    element: ElementType,
-    mut read: Vec<Dimension>,
-    input: Input<'_>,
-) -> Ran<'_, Vec<Dimension>> {
+fn brackets(behind: Behind, mut read: Vec<Dimension>, input: Input<'_>) -> Ran<'_, Vec<Dimension>> {
     match Peek(Alt(OPEN_BRACKET, AT)).run(input) {
         Err(_) => Ok((read, input)),
         Ok(_) => {
@@ -238,7 +234,7 @@ fn brackets(
                         open,
                         close,
                     });
-                    brackets(ElementType::Plain, read, rest)
+                    brackets(Behind::Other, read, rest)
                 }
                 (None, PushBack::Permitted) => Ok((
                     read,
@@ -251,8 +247,8 @@ fn brackets(
                     },
                 )),
                 (None, PushBack::Refused) => Err(Failure {
-                    reason: match (element, rest.current().map(|lexeme| lexeme.token.kind)) {
-                        (ElementType::Annotated, Some(TokenKind::Punct(Punct::LBrace))) => {
+                    reason: match (behind, rest.current().map(|lexeme| lexeme.token.kind)) {
+                        (Behind::AnnotatedFirst, Some(TokenKind::Punct(Punct::LBrace))) => {
                             Reason::Diagnosed(ParseError::Unplaced(
                                 ERRONEOUS_ELEMENT_TYPE.to_owned(),
                             ))
@@ -308,7 +304,7 @@ const EMPTY_LEVEL: EmptyLevelGrammar = Map(
         Peek(Alt(OPEN_BRACKET, AT)),
         Seq(
             ANNOTATIONS,
-            Seq(Any, Seq(RIGHT_BRACKET, Brackets(ElementType::Plain))),
+            Seq(Any, Seq(RIGHT_BRACKET, Brackets(Behind::Other))),
         ),
     ),
     |((), (annotations, (open, (close, more))))| {
@@ -391,10 +387,7 @@ const BRACKETED: BracketedGrammar = Seq(
     LEFT_BRACKET,
     Alt(
         Map(
-            Seq(
-                CLOSE_BRACKET,
-                Seq(Brackets(ElementType::Plain), INITIALIZED),
-            ),
+            Seq(CLOSE_BRACKET, Seq(Brackets(Behind::Other), INITIALIZED)),
             EMPTY,
         ),
         SIZED_BRACKETS,
@@ -407,7 +400,7 @@ const ANNOTATED_BRACKETED: BracketedGrammar = Seq(
         Map(
             Seq(
                 CLOSE_BRACKET,
-                Seq(Brackets(ElementType::Annotated), INITIALIZED),
+                Seq(Brackets(Behind::AnnotatedFirst), INITIALIZED),
             ),
             EMPTY,
         ),
