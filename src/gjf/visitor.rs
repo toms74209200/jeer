@@ -96,11 +96,11 @@ pub enum Thrown {
 impl From<&Thrown> for Unformatted {
     fn from(thrown: &Thrown) -> Self {
         let message = match thrown {
-            Thrown::Unclosed(line) => format!("Missing */: {line} (...)"),
+            Thrown::Unclosed(text) => format!("Missing */: {text} (...)"),
             Thrown::WithoutSlashes(line) => format!("Line does not contain ///: {line} (...)"),
             Thrown::Unverified => "com.google.common.base.VerifyException (...)".to_owned(),
             Thrown::PastEnd => "start (...)".to_owned(),
-            Thrown::Unconsumed(line) => format!("Did not consume markdown token: {line} (...)"),
+            Thrown::Unconsumed(text) => format!("Did not consume markdown token: {text} (...)"),
         };
         Unformatted::RejectedAt(crate::pipeline::Located {
             line_column: None,

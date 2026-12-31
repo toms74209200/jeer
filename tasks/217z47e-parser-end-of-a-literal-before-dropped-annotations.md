@@ -1,6 +1,6 @@
 # End a literal behind the annotations that javac read after it
 
-Bounded context: `parser`. Prerequisite: 217z47f, since the message of a mismatched token may now hold several lines. Both refuse every source of the tables with the profile gjf; only the message differs. The profile unused-imports accepts the sources of the first table in both and must not change.
+Bounded context: `parser`. Prerequisite: none. Both refuse every source of the tables with the profile gjf; only the message differs. The profile unused-imports accepts the sources of the first table in both and must not change.
 
 javac keeps the annotations that no `[` follows inside the type of a parameter in `typeAnnotationsPushedBack`. They are in no tree, but they move the end of the expression before them: `term3Rest` reads the annotations, finds no selector behind them and ends with `return toP(t)`, which stores the end of the last token it read as the end of `t`. If `t` is still the literal, the literal ends behind the annotations. google-java-format takes the text of a literal from its start to its end (`visitLiteral`, `getSourceForNode`) and generates it as one token, which the next token of the input does not equal. jeer ends the literal at its own token and reports the `@` behind it:
 
@@ -62,7 +62,7 @@ Measured with the profile gjf at the head of 217z47c. Of 6,000 generated sources
 - The lexeme of a literal ends where javac's tree ends it: when `RestSelectors` reads annotations but no selector, and no `++` or `--` follows, the token of the literal gets the end of the last lexeme read. That goes for `Head::Literal` and for the number of `Head::Negative`
 - The end of a text block is not moved: gjf takes its last line to end with the delimiter and cuts it there, so a later end would crash it. The token of a text block keeps the end it has
 - gjf reads the literal from the start to the end of its token already, so nothing changes there
-- gjf cuts the message of a mismatched token at its first line since 217z47f, which the row with a line feed needs
+- gjf cuts every message at its first line already, which the row with a line feed needs
 - The position of the lexeme among the tokens does not change, so the tree of the profile cst-roundtrip has to keep every token as it is
 
 ## Done when

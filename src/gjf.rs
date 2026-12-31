@@ -185,7 +185,16 @@ fn settle(text: &str, result: Result<String, Refused>) -> Result<String, Located
     match result {
         Ok(formatted) => Ok(formatted),
         Err(Refused::Deferred) => Ok(text.to_owned()),
-        Err(Refused::Rejected(located)) => Err(located),
+        Err(Refused::Rejected(Located {
+            line_column,
+            message,
+        })) => Err(Located {
+            line_column,
+            message: match message.split_once('\n') {
+                Some((first, _)) => format!("{first} (...)"),
+                None => message,
+            },
+        }),
     }
 }
 
@@ -368,9 +377,8 @@ fn format_cleaned<'s>(
         .iter()
         .filter_map(|tok| match tok.comment()? {
             CommentKind::Doc => {
-                let text = javadoc::text::classic_comment_text(tok.text).ok_or_else(|| {
-                    Thrown::Unclosed(tok.text.lines().next().unwrap_or_default().to_owned())
-                });
+                let text = javadoc::text::classic_comment_text(tok.text)
+                    .ok_or_else(|| Thrown::Unclosed(tok.text.to_owned()));
                 Some((tok.position, text))
             }
             CommentKind::MarkdownDoc | CommentKind::Line | CommentKind::Block => None,
@@ -399,9 +407,9 @@ fn format_cleaned<'s>(
             Ok(tokens) => javadoc::writer::render(tokens, flavor, column, max_width),
             Err(javadoc::lexer::Refused::Unbalanced) => text.to_owned(),
             Err(javadoc::lexer::Refused::Unverified) => throw(&Thrown::Unverified),
-            Err(javadoc::lexer::Refused::Unconsumed(token)) => throw(&Thrown::Unconsumed(
-                token.lines().next().unwrap_or_default().to_owned(),
-            )),
+            Err(javadoc::lexer::Refused::Unconsumed(token)) => {
+                throw(&Thrown::Unconsumed(token.clone()))
+            }
         };
         match visitor.markdown_positions.get(&position) {
             Some(Ok(Marked::Javadoc {
@@ -2307,7 +2315,7 @@ mod tests {
     }
 
     #[test]
-    fn when_format_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
+    fn when_gjf_pipeline_with_oracle_rejected_fixtures_then_returns_the_oracle_message() {
         let cases = [
             (
                 include_str!("../tests/fixtures/gjf/reject-annotated-segment-call/input.java"),
@@ -4227,14 +4235,10 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let parsed = Parsed::try_from(input.to_owned()).ok();
-
-            let message = match parsed
-                .map(|parsed| format(Parse::ImportsUnread(Rc::new(parsed)), &Utf16::default()))
-            {
-                Some(Err(Refused::Rejected(Located { message, .. }))) => message,
-                Some(Ok(_) | Err(Refused::Deferred)) | None => String::new(),
-            };
+            let message = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .err()
+                .map(|rejection| rejection.message)
+                .unwrap_or_default();
 
             assert!(
                 !message.is_empty() && expected.contains(&message),
@@ -4938,6 +4942,26 @@ mod tests {
                 Err(Located {
                     line_column: Some(LineColumn { line: 1, column: 2 }),
                     message: "m".to_owned(),
+                }),
+            ),
+            (
+                Err(Refused::Rejected(Located {
+                    line_column: None,
+                    message: "m // a\nb\nc".to_owned(),
+                })),
+                Err(Located {
+                    line_column: None,
+                    message: "m // a (...)".to_owned(),
+                }),
+            ),
+            (
+                Err(Refused::Rejected(Located {
+                    line_column: None,
+                    message: "m\n".to_owned(),
+                })),
+                Err(Located {
+                    line_column: None,
+                    message: "m (...)".to_owned(),
                 }),
             ),
         ];
@@ -14143,6 +14167,116 @@ mod tests {
             let answer = crate::pipeline::Profile::UnusedImports.pipeline()(input);
 
             assert_eq!(answer.as_deref().ok(), Some(expected), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_line_break_between_a_sign_and_its_number_then_returns_the_oracle_layout()
+     {
+        let cases = [
+            ("class A { int x = -\n1; }", "class A {\n  int x = -1;\n}\n"),
+            (
+                "class A { double x = - // c\n1.0; }",
+                "class A {\n  double x = - // c\n      1.0;\n}\n",
+            ),
+            (
+                "class A { int x = - // c\n0x1; }",
+                "class A {\n  int x = - // c\n      0x1;\n}\n",
+            ),
+            (
+                "class A { int x = + // c\n1; }",
+                "class A {\n  int x = + // c\n      1;\n}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(formatted, Ok(expected.to_owned()), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_a_message_over_lines_then_returns_its_first_line() {
+        let cases = [
+            (
+                "class A { int x = - /* c */ 1; }",
+                (1, 19),
+                "expected token: '1'; generated /* c */ 1 instead",
+            ),
+            (
+                "class A { int x = - // c\n1; }",
+                (1, 19),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { int x = -\n// c\n1; }",
+                (1, 19),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { int x = - // c\n/* d */ 1; }",
+                (1, 19),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { int x = - /* c\n d */ 1L; }",
+                (1, 19),
+                "expected token: '1L'; generated /* c (...)",
+            ),
+            (
+                "class A { int x = - /** c\n */ 1 + 2; }",
+                (1, 19),
+                "expected token: '1'; generated /** c (...)",
+            ),
+            (
+                "class A { @X(- // c\n1) int x; }",
+                (1, 14),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { void f() { switch (a) { case - // c\n1: } } }",
+                (1, 40),
+                "expected token: '1'; generated // c (...)",
+            ),
+            (
+                "class A { void f() { a.@A(() -> { }) @x.B b\u{ad}(); } }",
+                (1, 22),
+                "java.lang.AssertionError: a.@A(()->{ (...)",
+            ),
+        ];
+        for (input, place, message) in cases {
+            let rejection = crate::pipeline::Profile::Gjf.pipeline()(input).err();
+
+            assert_eq!(
+                rejection.map(|rejection| (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message
+                )),
+                Some((Some(place), message.to_owned())),
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_gjf_pipeline_with_an_import_error_over_lines_then_returns_the_first_line_of_the_message()
+     {
+        let cases = [
+            (
+                "import /* a\n b */ a.B; class A { B b; }",
+                "Unexpected token after import: /* a (...)",
+            ),
+            (
+                "import a./* a */B; class A { B b; }",
+                "Could not parse imported name, at:  (...)",
+            ),
+        ];
+        for (input, expected) in cases {
+            let message = crate::pipeline::Profile::Gjf.pipeline()(input)
+                .err()
+                .map(|rejection| rejection.message);
+
+            assert_eq!(message.as_deref(), Some(expected), "{input:?}");
         }
     }
 
