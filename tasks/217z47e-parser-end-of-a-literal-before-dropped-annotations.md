@@ -36,7 +36,7 @@ javac keeps the annotations that no `[` follows inside the type of a parameter i
 | `class A { void f(int @X(switch (1) { case -1 @B -> 2; }) ... c) { } }` | 1:43 expected token: '1'; generated 1 @B instead | 1:43 expected token: '@'; generated - instead |
 | `class A { Object o = (int @X(1 @B) [] ... c) -> 1; }` | 1:30 expected token: '1'; generated 1 @B instead | 1:30 expected token: '@'; generated ) instead |
 
-A backslash with an n stands for a line feed. The rule is the same for every kind of literal but a text block (see below) and behind every operator: a minus sign before a decimal integer belongs to the literal, and google-java-format writes it as a token of its own; every other prefix operator, a cast, parentheses and a call hold the literal inside them. Empty parentheses of an annotation that the ellipsis takes are gone before the text is compared, since the cleanups remove them; the parentheses of one that is in no tree stay, as in the row with `@B() )`.
+A backslash with an n stands for a line feed. The rule is the same for every kind of literal but a text block, which 217z82 is about, and behind every operator: a minus sign before a decimal integer belongs to the literal, and google-java-format writes it as a token of its own; every other prefix operator, a cast, parentheses and a call hold the literal inside them. Empty parentheses of an annotation that the ellipsis takes are gone before the text is compared, since the cleanups remove them; the parentheses of one that is in no tree stay, as in the row with `@B() )`.
 
 A selector or a postfix operator behind the annotations makes a new tree, so the literal keeps its own end. An expression that is no literal is written from its parts. These rows are right already and have to stay so:
 
@@ -56,18 +56,7 @@ A selector or a postfix operator behind the annotations makes a new tree, so the
 | `class A { void f(int @Z("s" @X) [] @B [] ... c) { } }` | 1:29 did not generate token "@" |
 | `class A { void f(int @X("s" @a.D) p) { } }` | 1:22 illegal start of type |
 
-Measured with the profile gjf at the head of 217z47c. Of 6,000 generated sources with such annotations 491 still differ, all of them in the message of a literal; 74 of them are text blocks, which this task leaves.
-
-## Left: text blocks
-A text block before such annotations still differs in its message behind this task, for example:
-
-| source | oracle | jeer |
-| --- | --- | --- |
-| `class A { void f(int @X("""\n  s\n  """ @B) ... c) { } }` | 1:25 expected token: '""" (...) | 1:25 expected token: '@'; generated ) instead |
-| `class A { void f(int @X("""\n  s\n  """\n @B) ... c) { } }` | 1:25 java.lang.StringIndexOutOfBoundsException: Range [0, -1) out of bounds for length 2 (...) | 1:25 expected token: '@'; generated ) instead |
-| `class A { void f(int @X("""\n  s\n  """\n @\nB) ... c) { } }` | 1:25 java.lang.StringIndexOutOfBoundsException: Range [0, -2) out of bounds for length 1 (...) | 1:25 expected token: '@'; generated ) instead |
-
-Both refuse every one of these sources. google-java-format takes the last line of the text without its last three characters, whatever they are, and crashes if the line has fewer. gjf would have to write that crash before any source reaches it, for no source that is accepted.
+Measured with the profile gjf at the head of 217z47c. Of 6,000 generated sources with such annotations 491 still differ, all of them in the message of a literal; 74 of them are text blocks, which are left to 217z82.
 
 ## Design
 - The lexeme of a literal ends where javac's tree ends it: when `RestSelectors` reads annotations but no selector, and no `++` or `--` follows, the token of the literal gets the end of the last lexeme read. That goes for `Head::Literal` and for the number of `Head::Negative`
