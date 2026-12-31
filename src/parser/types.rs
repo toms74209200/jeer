@@ -5,8 +5,8 @@ use super::declarations::{Compound, VariableType};
 use super::grammar::{
     AT, Accept, Ahead, Alt, COMMA, Close, Closing, Cut, DOT, Fail, Failure, Grammar, Here,
     IDENT_OR_UNDERSCORE, IDENTIFIER, Input, Is, LEFT_BRACKET, Lexeme, Many, Map, Message, Miss,
-    Name, OneOf, Opt, Peek, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Refuse, Rule, Seq,
-    Underscore,
+    Name, OneOf, Opt, Peek, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Refuse, Route, Rule,
+    Seq, Underscore,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
 use super::modifiers::{Annotation, AnnotationGrammar, SWITCH};
@@ -30,7 +30,7 @@ impl DeclaratorShape {
             (VariableType::Restricted(word, at), _) => Err((Message::NotAllowedHere(word), at)),
             (VariableType::Var(at), Dimensions::Plain)
             | (VariableType::VarArray(at), Dimensions::Absent | Dimensions::Plain) => {
-                Err((Message::VarArrayElement, at))
+                Err((Message::VarArrayElement(Route::Reported), at))
             }
             (VariableType::Var(at), Dimensions::Absent | Dimensions::Annotated)
             | (VariableType::VarArray(at), Dimensions::Annotated) => Ok(Compound::Var(at)),

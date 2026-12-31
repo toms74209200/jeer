@@ -6,7 +6,7 @@ use super::deprecation::Deprecation;
 use super::grammar::{
     Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input,
     Is, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, Pushing, Ran,
-    Reason, Refuse, Rule, Seq, ThisIdent, Underscore,
+    Reason, Refuse, Route, Rule, Seq, ThisIdent, Underscore,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Modified, Modifiers, OptFinalGrammar};
@@ -98,14 +98,14 @@ pub(crate) enum Kind {
 
 enum Parameter {
     Kind(Kind),
-    VarArray(Position),
+    VarArray(usize),
 }
 
 enum Classified {
     Empty,
     Uniform(Kind),
     Mixed,
-    VarArray(Position),
+    VarArray(usize),
 }
 
 enum Declared {
@@ -354,7 +354,7 @@ impl Grammar for ExplicitParameter {
             name.is_some(),
         ) {
             Some(kind) => Parameter::Kind(kind),
-            None => Parameter::VarArray(at),
+            None => Parameter::VarArray(at.0),
         };
         Ok((
             (
@@ -425,6 +425,15 @@ impl Grammar for ExplicitParameters {
                 (classified, Some((first, more)))
             }
         };
+        let refused = |message: Message, place: usize| Failure {
+            reason: Reason::Failed(Proposition {
+                message,
+                rule: Rule::Earlier(place),
+                at: rest.pos,
+                severed: rest.severed,
+            }),
+            committed: true,
+        };
         match classified {
             Classified::Empty => Ok((
                 Parameters::Explicit(Box::new(Declarations {
@@ -442,24 +451,8 @@ impl Grammar for ExplicitParameters {
                 })),
                 rest,
             )),
-            Classified::Mixed => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::InvalidLambdaParameters,
-                    rule: Rule::Current,
-                    at: open.at,
-                    severed: None,
-                }),
-                committed: true,
-            }),
-            Classified::VarArray(at) => Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::VarArrayElement,
-                    rule: Rule::Current,
-                    at: at.0,
-                    severed: at.1,
-                }),
-                committed: true,
-            }),
+            Classified::Mixed => Err(refused(Message::InvalidLambdaParameters, open.at)),
+            Classified::VarArray(at) => Err(refused(Message::VarArrayElement(Route::Logged), at)),
         }
     }
 }
@@ -514,19 +507,19 @@ impl<R: Grammar<Output = Option<Lexeme>, Failure = Failure> + Copy> Grammar
                 |classified, (_, next)| classify(classified, next),
             )
         });
-        let logged = |message, (at, split): Position| Failure {
+        let logged = |message, place| Failure {
             reason: Reason::Logged(Proposition {
                 message,
-                rule: Rule::Current,
-                at,
-                severed: split,
+                rule: Rule::Earlier(place),
+                at: rest.pos,
+                severed: rest.severed,
             }),
             committed: true,
         };
         match classified {
             Classified::Empty | Classified::Uniform(_) => Ok(((), rest)),
-            Classified::Mixed => Err(logged(Message::InvalidLambdaParameters, (open.at, None))),
-            Classified::VarArray(at) => Err(logged(Message::VarArrayElement, at)),
+            Classified::Mixed => Err(logged(Message::InvalidLambdaParameters, open.at)),
+            Classified::VarArray(at) => Err(logged(Message::VarArrayElement(Route::Logged), at)),
         }
     }
 }

@@ -3909,6 +3909,74 @@ import a.B;"#,
                 38,
                 "annotations not allowed on record patterns",
             ),
+            (
+                "class A { void f() { x = (var[] a) #",
+                35,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = (var[] a)",
+                32,
+                "'var' is not allowed as an element type of an array",
+            ),
+            (
+                "class A { void f() { x = (var... a) #",
+                36,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = (a, b c) #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = (a, b c)",
+                25,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "class A { void f() { x = (a, b c) } #",
+                25,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "class A { void f() { var[] a",
+                21,
+                "reached end of file while parsing",
+            ),
+            ("@A((var[] a) #", 13, "illegal character: '#'"),
+            (
+                "@A((var[] a)",
+                10,
+                "'var' is not allowed as an element type of an array",
+            ),
+            ("@A((a, b c) #", 12, "illegal character: '#'"),
+            (
+                "@A((a, b c)",
+                3,
+                "invalid lambda parameter declaration (...)",
+            ),
+            ("@A(() -> { 1 #", 13, "illegal character: '#'"),
+            ("@A(() -> { 1 ; #", 11, "not a statement"),
+            ("<T> @A((var[] a) #", 17, "illegal character: '#'"),
+            (
+                "<T> @A((var[] a)",
+                14,
+                "'var' is not allowed as an element type of an array",
+            ),
+            ("<T> @A((a, b c) #", 16, "illegal character: '#'"),
+            (
+                "<T> @A((a, b c)",
+                7,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "<T> @A((a, b c) -> 1) #",
+                7,
+                "invalid lambda parameter declaration (...)",
+            ),
+            ("<T> @A(() -> { 1 #", 17, "illegal character: '#'"),
+            ("<T> @A(() -> { return; 1 #", 25, "illegal character: '#'"),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());

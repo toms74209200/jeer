@@ -140,7 +140,7 @@ pub(super) enum Message {
     ModifierNotAllowed(&'static str),
     VarargsNotLast,
     InvalidLambdaParameters,
-    VarArrayElement,
+    VarArrayElement(Route),
     VarCompound,
     ExpectedCommaParenOrBracket,
     VarargsLegacyArray,
@@ -496,7 +496,8 @@ impl Scan<'_> {
             (_, Message::InvalidLambdaParameters) => {
                 "invalid lambda parameter declaration (...)".to_owned()
             }
-            (Some(_), Message::VarArrayElement) => {
+            (_, Message::VarArrayElement(Route::Logged))
+            | (Some(_), Message::VarArrayElement(Route::Reported)) => {
                 "'var' is not allowed as an element type of an array".to_owned()
             }
             (Some(_), Message::VarCompound) => {
