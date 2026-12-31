@@ -3784,6 +3784,11 @@ import a.B;"#,
                 44,
                 "unexpected statement in case, expected is an expression, a block or a throw statement",
             ),
+            (
+                "class A { void f() { finally { } #",
+                33,
+                "illegal character: '#'",
+            ),
             ("class A { return; #", 18, "illegal character: '#'"),
             ("class A { return;", 10, "reached end of file while parsing"),
             (
@@ -3943,6 +3948,11 @@ import a.B;"#,
                 "class A { void f() { var[] a",
                 21,
                 "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = (a [], b) -> 1; #",
+                41,
+                "illegal character: '#'",
             ),
             ("@A((var[] a) #", 13, "illegal character: '#'"),
             (
