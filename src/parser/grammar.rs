@@ -377,7 +377,7 @@ pub(super) struct Proposition {
 pub(super) enum Reason {
     Failed(Proposition),
     Logged(Proposition),
-    Reported(ParseError),
+    Diagnosed(ParseError),
     ReadPast(ParseError),
 }
 
@@ -447,13 +447,13 @@ impl Scan<'_> {
     pub(super) fn error(&self, failure: Failure) -> ParseError {
         match failure.reason {
             Reason::Failed(proposition) | Reason::Logged(proposition) => self.diagnose(proposition),
-            Reason::Reported(error) | Reason::ReadPast(error) => error,
+            Reason::Diagnosed(error) | Reason::ReadPast(error) => error,
         }
     }
 
     pub(super) fn reading(&self, failure: Failure) -> Reading {
         match failure.reason {
-            Reason::Failed(_) | Reason::Logged(_) | Reason::Reported(_) => {
+            Reason::Failed(_) | Reason::Logged(_) | Reason::Diagnosed(_) => {
                 let reported = self.error(failure);
                 match self.scanned.asked.get() {
                     Asked::Within => Reading::Short(reported),

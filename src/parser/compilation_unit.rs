@@ -274,7 +274,7 @@ fn definition<'a>(
                             ..
                         }) => Route::Reported,
                         Err(Failure {
-                            reason: Reason::Reported(_),
+                            reason: Reason::Diagnosed(_),
                             ..
                         }) => Route::Logged,
                         Err(Failure {

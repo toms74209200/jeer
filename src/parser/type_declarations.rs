@@ -846,7 +846,7 @@ impl Grammar for ComponentGrammar {
             }
             Flagged::Unplaced => {
                 return Err(Failure {
-                    reason: Reason::Reported(ParseError::Unplaced(
+                    reason: Reason::Diagnosed(ParseError::Unplaced(
                         RECORD_COMPONENT_MODIFIERS.to_owned(),
                     )),
                     committed: true,
