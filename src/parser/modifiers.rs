@@ -298,7 +298,7 @@ impl Grammar for ArgumentGrammar {
         Alt(
             Map(
                 Seq(
-                    Peek(Ahead(LAX_IDENTIFIER, ASSIGN)),
+                    Peek(Ahead(OneOf(&[TokenKind::Identifier]), ASSIGN)),
                     Seq(SelectExpression(Name), Seq(Any, ElementValueGrammar)),
                 ),
                 |((), (name, (assign, value)))| Argument::Pair {
@@ -1513,7 +1513,7 @@ impl Modifiers {
     fn classified(self, after: Input<'_>) -> Ran<'_, (PatternModifiers, Modifiers)> {
         let modifiers = self.final_only(after)?;
         let annotation = modifiers.flags.iter().find_map(|flag| match flag {
-            Flag::Annotation(offset) => Some(*offset),
+            Flag::Annotation(at) => Some(*at),
             Flag::Keyword(_) | Flag::Sealed | Flag::NonSealed | Flag::Enum | Flag::Interface => {
                 None
             }
@@ -1522,8 +1522,8 @@ impl Modifiers {
             annotation,
             modifiers.flags.contains(&Flag::Keyword(Keyword::Final)),
         ) {
-            (Some(offset), true) => PatternModifiers::Annotated(offset, Finality::Final),
-            (Some(offset), false) => PatternModifiers::Annotated(offset, Finality::NotFinal),
+            (Some(at), true) => PatternModifiers::Annotated(at, Finality::Final),
+            (Some(at), false) => PatternModifiers::Annotated(at, Finality::NotFinal),
             (None, true) => PatternModifiers::Final,
             (None, false) => PatternModifiers::None,
         };
@@ -1559,13 +1559,10 @@ fn gathered(mut read: Modifiers, input: Input<'_>) -> Ran<'_, Modifiers> {
         TokenKind::Punct(Punct::At) => match parser.kind(1) {
             TokenKind::Keyword(Keyword::Interface) => return Ok((read, input)),
             _ => {
-                let start = input
-                    .current()
-                    .map_or(input.scan.scanned.source.len(), |at| at.token.start);
                 let (annotation, rest) = AnnotationGrammar.run(input)?;
                 read.modifiers
                     .push(Modifier::Annotation(Box::new(annotation)));
-                read.flags.push(Flag::Annotation(start));
+                read.flags.push(Flag::Annotation(input.pos));
                 return gathered(read, rest);
             }
         },

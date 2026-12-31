@@ -11,7 +11,7 @@ use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
 use super::operators::{Mode, POSTFIX, illegal};
-use super::patterns::{Components, ComponentsGrammar, RECORD_ANNOTATIONS};
+use super::patterns::{Components, ComponentsGrammar};
 use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
 use super::selectors::{Rest, RestSelectors};
@@ -19,7 +19,7 @@ use super::types::{
     ANNOTATIONS, BaseKind, BracketsOpt, Dimension, Ending, Restriction, TYPE_ARGUMENTS,
     TYPE_OR_VOID, TYPE_REST, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed, Unrestricted,
 };
-use super::{Diagnostic, ParseError, Scan};
+use super::{ParseError, Scan};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone)]
@@ -202,7 +202,7 @@ impl Grammar for TypeTestTarget {
             committed: true,
             ..failure
         };
-        let ((modifiers_at, (modifiers, ((at, split), ty))), rest) =
+        let (((modifiers_at, _), (modifiers, ((at, split), ty))), rest) =
             Seq(Here, Seq(PatternModifiersGrammar, Seq(Here, TYPE_OR_VOID))).run(input)?;
         let ty = match (
             rest.current().map(|lexeme| lexeme.token.kind),
@@ -459,22 +459,16 @@ impl Grammar for TypeTestTarget {
                     } => rest.annotated(ty.as_ref(), arguments.as_deref()),
                 };
                 match (modified, annotated) {
-                    (PatternModifiers::Annotated(offset, _), _) => Err(Failure {
-                        reason: Reason::Reported(ParseError::Diagnostic(Diagnostic {
-                            offset,
-                            message: RECORD_ANNOTATIONS.to_owned(),
-                        })),
-                        committed: true,
-                    }),
-                    (PatternModifiers::Final, _) => Err(failed(
-                        Message::ModifierNotAllowed("final"),
-                        Rule::Current,
-                        modifiers_at,
-                    )),
-                    (PatternModifiers::None, Some(annotated)) => Err(failed(
+                    (PatternModifiers::Annotated(annotated, _), _)
+                    | (PatternModifiers::None, Some(annotated)) => Err(failed(
                         Message::RecordPatternAnnotations,
                         Rule::Earlier(annotated),
-                        (at, split),
+                        (components.close.at + 1, None),
+                    )),
+                    (PatternModifiers::Final, _) => Err(failed(
+                        Message::ModifierNotAllowed("final"),
+                        Rule::Earlier(modifiers_at),
+                        (components.close.at + 1, None),
                     )),
                     (PatternModifiers::None, None) => {
                         Ok((Target::Record(tested, Box::new(components)), rest))

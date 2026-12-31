@@ -11,7 +11,6 @@ use super::types::{
     Annotated, ArgumentType, Base, BaseKind, ClassType, NameKind, PushedSelection, Refusing,
     Restriction, Selection, Type, TypeName, TypeOrVoid,
 };
-use super::{Diagnostic, ParseError};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 #[derive(Clone, Copy)]
@@ -50,8 +49,6 @@ pub(super) type Modified = (Spot, (PatternModifiers, Modifiers));
 
 type Spot = (usize, Option<usize>);
 
-pub(super) const RECORD_ANNOTATIONS: &str = "annotations not allowed on record patterns";
-
 const PATTERN_TYPE: Refusing<PushedSelection> = Refusing(PushedSelection(Mode::PatternType));
 
 #[derive(Clone, Copy)]
@@ -89,17 +86,17 @@ impl Grammar for ComponentsGrammar {
 }
 
 pub(super) fn patterned<'a>(
-    ((pattern_at, pattern_split), modified): Modified,
+    ((pattern_at, _), modified): Modified,
     position: PatternPosition,
     input: Input<'a>,
 ) -> Ran<'a, Pattern> {
     let (classified, read) = modified;
-    let failed = |message: Message, rule: Rule| Failure {
+    let failed = |message: Message, place: usize, close: Lexeme| Failure {
         reason: Reason::Failed(Proposition {
             message,
-            rule,
-            at: pattern_at,
-            severed: pattern_split,
+            rule: Rule::Earlier(place),
+            at: close.at + 1,
+            severed: None,
         }),
         committed: true,
     };
@@ -129,7 +126,7 @@ pub(super) fn patterned<'a>(
             }
             match after.current().map(|lexeme| lexeme.token.kind) {
                 Some(TokenKind::Punct(Punct::LParen)) => {
-                    let (components, rest) = ComponentsGrammar.run(after)?;
+                    let (components, rest) = Map(ComponentsGrammar, Box::new).run(after)?;
                     let annotated = match &read_type.ty {
                         TypeOrVoid::Type(Type {
                             base:
@@ -150,26 +147,23 @@ pub(super) fn patterned<'a>(
                         TypeOrVoid::Void { .. } | TypeOrVoid::Type(_) => read_type.annotated(),
                     };
                     match (classified, annotated) {
-                        (PatternModifiers::Annotated(offset, _), _) => Err(Failure {
-                            reason: Reason::Reported(ParseError::Diagnostic(Diagnostic {
-                                offset,
-                                message: RECORD_ANNOTATIONS.to_owned(),
-                            })),
-                            committed: true,
-                        }),
-                        (PatternModifiers::Final, _) => {
-                            Err(failed(Message::ModifierNotAllowed("final"), Rule::Current))
-                        }
-                        (PatternModifiers::None, Some(annotated)) => Err(failed(
+                        (PatternModifiers::Annotated(annotated, _), _)
+                        | (PatternModifiers::None, Some(annotated)) => Err(failed(
                             Message::RecordPatternAnnotations,
-                            Rule::Earlier(annotated),
+                            annotated,
+                            components.close,
+                        )),
+                        (PatternModifiers::Final, _) => Err(failed(
+                            Message::ModifierNotAllowed("final"),
+                            pattern_at,
+                            components.close,
                         )),
                         (PatternModifiers::None, None) => Ok((
                             Pattern::Record {
                                 modifiers: read,
                                 ty: read_type.ty,
                                 rest: read_type.rest,
-                                components: Box::new(components),
+                                components,
                             },
                             rest,
                         )),

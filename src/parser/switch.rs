@@ -245,12 +245,12 @@ impl Grammar for RuleGrammar {
     type Output = RuleBody;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, RuleBody> {
-        let unexpected = Failure {
+        let unexpected = |rest: Input<'a>| Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::UnexpectedCaseStatement,
-                rule: Rule::Current,
-                at: input.pos,
-                severed: input.severed,
+                rule: Rule::Earlier(input.pos),
+                at: rest.pos,
+                severed: rest.severed,
             }),
             committed: true,
         };
@@ -272,7 +272,7 @@ impl Grammar for RuleGrammar {
                 (EmbeddedStatement::Simple(simple), rest) => match *simple {
                     Simple::Block(block) => Ok((RuleBody::Block(block), rest)),
                     Simple::Throw(thrown) => Ok((RuleBody::Throw(thrown), rest)),
-                    _ => Err(unexpected),
+                    _ => Err(unexpected(rest)),
                 },
                 (
                     EmbeddedStatement::Executable(Executable::Expression {
@@ -287,7 +287,9 @@ impl Grammar for RuleGrammar {
                     },
                     rest,
                 )),
-                (EmbeddedStatement::Executable(Executable::Labeled(_)), _) => Err(unexpected),
+                (EmbeddedStatement::Executable(Executable::Labeled(_)), rest) => {
+                    Err(unexpected(rest))
+                }
             },
         }
     }

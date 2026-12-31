@@ -5,8 +5,8 @@ use super::blocks::{Block, BlockGrammar, BlockStatementGrammar};
 use super::creators::{ARRAY_INITIALIZER, ArrayInitializer};
 use super::grammar::{
     Accept, Alt, Any, Attempt, COMMA, Cut, DOT, Fail, Failure, Grammar, IDENT_OR_UNDERSCORE, Input,
-    Is, Lexeme, Many, Map, Message, Name, OneOf, Opt, Proposition, Pushing, Ran, Reason, Rule,
-    SEMICOLON, Seq, ThisIdent,
+    Is, Lexeme, Many, Map, Message, Name, OneOf, Opt, Proposition, Pushing, Ran, Reason, Route,
+    Rule, SEMICOLON, Seq, ThisIdent,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{
@@ -334,13 +334,13 @@ impl Grammar for MemberGrammar {
             .run(input),
             Start::Initializer(leading) => initializer(self.0, leading, after),
             Start::Statement => {
-                BlockStatementGrammar.run(after)?;
+                let (_, rest) = BlockStatementGrammar.run(after)?;
                 Fail(
-                    Message::StatementNotExpected,
+                    Message::StatementNotExpected(Route::Reported),
                     Rule::Earlier(after.pos),
                     PhantomData,
                 )
-                .run(after)
+                .run(rest)
             }
             Start::Declared => declared(self.0, modifiers, after),
         }
@@ -665,6 +665,29 @@ fn parameters(
 }
 
 #[derive(Clone, Copy)]
+struct QualifiedParameter<T>(PhantomData<fn() -> T>);
+
+impl<T> Grammar for QualifiedParameter<T> {
+    type Output = T;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
+        let refused = Fail(
+            Message::ExpectedCommaParenOrBracket,
+            Rule::PreviousEnd,
+            PhantomData,
+        )
+        .run(input);
+        match kind_at(input, 0) {
+            TokenKind::Punct(Punct::Comma | Punct::RParen) => refused.map_err(|failure| Failure {
+                committed: failure.committed,
+                reason: Reason::ReadPast(input.scan.error(failure)),
+            }),
+            _ => refused,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct VariableName;
 
 impl Grammar for VariableName {
@@ -674,12 +697,7 @@ impl Grammar for VariableName {
         let ((name, fields), rest) = Seq(Name, Many(Seq(DOT, Name))).run(input)?;
         match fields.as_slice() {
             [] => Ok((name, rest)),
-            [_, ..] => Fail(
-                Message::ExpectedCommaParenOrBracket,
-                Rule::PreviousEnd,
-                PhantomData,
-            )
-            .run(rest),
+            [_, ..] => QualifiedParameter(PhantomData).run(rest),
         }
     }
 }
@@ -717,12 +735,7 @@ impl Grammar for NameOrReceiver {
         ) {
             (TokenKind::Identifier, [], _, _, _) => Ok((Identified::Variable(last), rest)),
             (_, _, Some(_), ThisIdent::Allowed, _) => refused(Message::VarargsReceiver),
-            (_, _, Some(_), ThisIdent::Refused, _) => Fail(
-                Message::ExpectedCommaParenOrBracket,
-                Rule::PreviousEnd,
-                PhantomData,
-            )
-            .run(rest),
+            (_, _, Some(_), ThisIdent::Refused, _) => QualifiedParameter(PhantomData).run(rest),
             (_, _, None, ThisIdent::Allowed, TokenKind::Punct(Punct::LBracket)) => {
                 refused(Message::ArrayReceiver)
             }

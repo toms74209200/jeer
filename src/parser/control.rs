@@ -236,12 +236,21 @@ impl Grammar for CatchName {
             Identified::Receiver { qualifier, this } if qualifier.is_empty() => {
                 Ok(((this, Vec::new()), rest))
             }
-            Identified::Receiver { .. } => Fail(
-                Message::Expected(Accept::RightParen),
-                Rule::PreviousEnd,
-                PhantomData,
-            )
-            .run(rest),
+            Identified::Receiver { .. } => {
+                let refused = Fail(
+                    Message::Expected(Accept::RightParen),
+                    Rule::PreviousEnd,
+                    PhantomData,
+                )
+                .run(rest);
+                match rest.current().map(|lexeme| lexeme.token.kind) {
+                    Some(TokenKind::Punct(Punct::RParen)) => refused.map_err(|failure| Failure {
+                        committed: failure.committed,
+                        reason: Reason::ReadPast(rest.scan.error(failure)),
+                    }),
+                    _ => refused,
+                }
+            }
         }
     }
 }

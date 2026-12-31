@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 
 use super::grammar::{
     Ahead, Any, Attempt, Fail, Failure, Grammar, IDENTIFIER, Input, Lexeme, Message, Opt, Peek,
-    Ran, Reason, Rule, Word,
+    Ran, Reason, Route, Rule, Word,
 };
 use super::modifiers::{Modifiers, ModifiersGrammar, RecoveredAnnotations};
 use super::projection::{Construct, Piece, Tree, project};
@@ -280,13 +280,13 @@ fn definition<'a>(
             }
         }
         Start::Statement => {
-            BlockStatementGrammar.run(declared)?;
+            let (_, rest) = BlockStatementGrammar.run(declared)?;
             return Fail(
-                Message::StatementNotExpected,
+                Message::StatementNotExpected(Route::Logged),
                 Rule::Earlier(declared.pos),
                 PhantomData,
             )
-            .run(declared);
+            .run(rest);
         }
         Start::Empty => {
             let (semicolon, rest) = Any.run(declared)?;

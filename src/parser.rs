@@ -3736,6 +3736,370 @@ import a.B;"#,
     }
 
     #[test]
+    fn when_parse_with_an_error_javac_reports_behind_its_place_then_returns_what_javac_meets_first()
+    {
+        let cases = [
+            (
+                "class A { void f() { if (x) int y; #",
+                35,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { if (x) int y;",
+                32,
+                "variable declaration not allowed here",
+            ),
+            (
+                "class A { void f() { if (x) int y; } int z = #",
+                32,
+                "variable declaration not allowed here",
+            ),
+            (
+                "class A { void f() { if (x) class B { } #",
+                40,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { if (x) final class B { }",
+                34,
+                "class, interface or enum declaration not allowed here",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> ; #",
+                46,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> ;",
+                44,
+                "unexpected statement in case, expected is an expression, a block or a throw statement",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> a: b(); #",
+                52,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (x) { case 1 -> a: b();",
+                44,
+                "unexpected statement in case, expected is an expression, a block or a throw statement",
+            ),
+            (
+                "class A { void f() { finally { } #",
+                33,
+                "illegal character: '#'",
+            ),
+            ("class A { return; #", 18, "illegal character: '#'"),
+            ("class A { return;", 10, "reached end of file while parsing"),
+            (
+                "class A { return; }",
+                10,
+                "statements not expected outside of methods and initializers",
+            ),
+            ("class A { while (x) { } #", 24, "illegal character: '#'"),
+            ("return; #", 8, "illegal character: '#'"),
+            (
+                "return;",
+                0,
+                "statements not expected outside of methods and initializers",
+            ),
+            ("package a; return; #", 19, "illegal character: '#'"),
+            (
+                "package a; return;",
+                11,
+                "statements not expected outside of methods and initializers",
+            ),
+            ("enum E<T> #", 10, "illegal character: '#'"),
+            ("enum E<T>", 7, "enums cannot be generic"),
+            ("enum E<@A T> #", 13, "illegal character: '#'"),
+            ("enum E<> #", 9, "illegal character: '#'"),
+            ("enum E<>", 6, "enums cannot be generic"),
+            (
+                "class A { void f() { x = yield(1) #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = yield(1)",
+                25,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
+            (
+                "class A { void f() { x = yield(1).a #",
+                25,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B R() #",
+                45,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B R()",
+                38,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B final R() #",
+                51,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R() #",
+                48,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R()",
+                38,
+                "modifier final not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R<B<C>>() #",
+                54,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof a.@B R() #",
+                47,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof final R #",
+                46,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B final R #",
+                49,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (o) { case @B R() #",
+                46,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (o) { case @B R()",
+                39,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(final Q(int y) #",
+                56,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(final Q(int y)",
+                41,
+                "modifier final not allowed here",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(a.@B Q() #",
+                50,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { switch (o) { case R(@B Q(), 1 #",
+                41,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { switch (o) { case @B R() -> #",
+                39,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { x = o instanceof @B R() ; #",
+                38,
+                "annotations not allowed on record patterns",
+            ),
+            (
+                "class A { void f() { x = (var[] a) #",
+                35,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = (var[] a)",
+                32,
+                "'var' is not allowed as an element type of an array",
+            ),
+            (
+                "class A { void f() { x = (var... a) #",
+                36,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = (a, b c) #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = (a, b c)",
+                25,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "class A { void f() { x = (a, b c) } #",
+                25,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "class A { void f() { var[] a",
+                21,
+                "reached end of file while parsing",
+            ),
+            (
+                "class A { void f() { x = (a [], b) -> 1; #",
+                41,
+                "illegal character: '#'",
+            ),
+            ("@A((var[] a) #", 13, "illegal character: '#'"),
+            (
+                "@A((var[] a)",
+                10,
+                "'var' is not allowed as an element type of an array",
+            ),
+            ("@A((a, b c) #", 12, "illegal character: '#'"),
+            (
+                "@A((a, b c)",
+                3,
+                "invalid lambda parameter declaration (...)",
+            ),
+            ("@A(() -> { 1 #", 13, "illegal character: '#'"),
+            ("@A(() -> { 1 ; #", 11, "not a statement"),
+            ("<T> @A((var[] a) #", 17, "illegal character: '#'"),
+            (
+                "<T> @A((var[] a)",
+                14,
+                "'var' is not allowed as an element type of an array",
+            ),
+            ("<T> @A((a, b c) #", 16, "illegal character: '#'"),
+            (
+                "<T> @A((a, b c)",
+                7,
+                "invalid lambda parameter declaration (...)",
+            ),
+            (
+                "<T> @A((a, b c) -> 1) #",
+                7,
+                "invalid lambda parameter declaration (...)",
+            ),
+            ("<T> @A(() -> { 1 #", 17, "illegal character: '#'"),
+            ("<T> @A(() -> { return; 1 #", 25, "illegal character: '#'"),
+            (
+                "class A { void f() { x = o instanceof R(D[] @X(@Y(_ #",
+                50,
+                "underscore not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(_ #",
+                45,
+                "underscore not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(assert #",
+                45,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(enum #",
+                45,
+                "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(_ = #",
+                45,
+                "underscore not allowed here",
+            ),
+            (
+                "class A { void f() { x = o instanceof R(D @X(a #",
+                47,
+                "illegal character: '#'",
+            ),
+            ("class A { @X(_ #", 15, "illegal character: '#'"),
+            (
+                "class A { @X(_ = 1) int x; }",
+                13,
+                "underscore not allowed here",
+            ),
+            (
+                "class A { @X(assert = 1) int x; }",
+                13,
+                "as of release 1.4, 'assert' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "class A { @X(enum = 1) int x; }",
+                13,
+                "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+            ),
+            (
+                "class A { void f() { g((int a .b) #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { g((int a .b) -> 1) #",
+                40,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { g((int a .b, int c) #",
+                41,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { g((int a .b []) #",
+                32,
+                "',', ')', or '[' expected",
+            ),
+            (
+                "class A { void f() { g((int a .b #",
+                33,
+                "illegal character: '#'",
+            ),
+            ("record R(int a.b) #", 18, "illegal character: '#'"),
+            (
+                "class A { void f(int a, A... b.c) #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f(int a, A... b.c; #",
+                32,
+                "',', ')', or '[' expected",
+            ),
+            (
+                "class A { void f() { try { } catch (E a.b) #",
+                43,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { try { } catch (E a.b[]) #",
+                41,
+                "')' expected",
+            ),
+            (
+                "class A { void f() { try { } catch (E a.b, #",
+                41,
+                "')' expected",
+            ),
+        ];
+        for (source, offset, message) in cases {
+            let error = parse(source).map(|_| ());
+
+            assert_eq!(
+                error,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned()
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_parse_with_a_bad_token_javac_peeks_at_before_its_parser_reports_then_returns_the_bad_token()
      {
         let cases = [

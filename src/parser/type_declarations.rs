@@ -346,12 +346,15 @@ fn without_type_parameters(input: Input<'_>) -> Result<Input<'_>, Failure> {
             .map(|l| l.token.kind)
         {
             Some(TokenKind::Punct(Punct::Gt)) => {
-                Fail(Message::GenericEnum, Rule::Current, PhantomData)
-                    .run(input)
+                Fail(Message::GenericEnum, Rule::Earlier(input.pos), PhantomData)
+                    .run(Input {
+                        pos: input.pos + 2,
+                        ..input
+                    })
                     .map(|((), rest)| rest)
             }
             _ => {
-                let (parameters, _) = TypeParametersGrammar.run(input)?;
+                let (parameters, after) = TypeParametersGrammar.run(input)?;
                 let first = parameters.map_or(input.pos, |parameters| {
                     parameters
                         .first
@@ -360,7 +363,7 @@ fn without_type_parameters(input: Input<'_>) -> Result<Input<'_>, Failure> {
                         .map_or(parameters.first.name.at, |annotation| annotation.at.at)
                 });
                 Fail(Message::GenericEnum, Rule::Earlier(first), PhantomData)
-                    .run(input)
+                    .run(after)
                     .map(|((), rest)| rest)
             }
         },

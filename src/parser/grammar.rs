@@ -140,7 +140,7 @@ pub(super) enum Message {
     ModifierNotAllowed(&'static str),
     VarargsNotLast,
     InvalidLambdaParameters,
-    VarArrayElement,
+    VarArrayElement(Route),
     VarCompound,
     ExpectedCommaParenOrBracket,
     VarargsLegacyArray,
@@ -167,7 +167,7 @@ pub(super) enum Message {
     DefaultLabelNotAllowed,
     ExtraneousSemicolon,
     ExpectedModule,
-    StatementNotExpected,
+    StatementNotExpected(Route),
     TypeDeclarationExpected,
     DefinitionExpected,
     CompactSourcePackage,
@@ -419,7 +419,8 @@ impl Scan<'_> {
             (_, Message::ExpectedWord(word)) => format!("'{word}' expected"),
             (Some(_), Message::ExtraneousSemicolon) => "extraneous semicolon".to_owned(),
             (Some(_), Message::ExpectedModule) => "expected 'module'".to_owned(),
-            (Some(_), Message::StatementNotExpected) => {
+            (_, Message::StatementNotExpected(Route::Logged))
+            | (Some(_), Message::StatementNotExpected(Route::Reported)) => {
                 "statements not expected outside of methods and initializers".to_owned()
             }
             (Some(_), Message::TypeDeclarationExpected) => {
@@ -495,7 +496,8 @@ impl Scan<'_> {
             (_, Message::InvalidLambdaParameters) => {
                 "invalid lambda parameter declaration (...)".to_owned()
             }
-            (Some(_), Message::VarArrayElement) => {
+            (_, Message::VarArrayElement(Route::Logged))
+            | (Some(_), Message::VarArrayElement(Route::Reported)) => {
                 "'var' is not allowed as an element type of an array".to_owned()
             }
             (Some(_), Message::VarCompound) => {
@@ -512,7 +514,7 @@ impl Scan<'_> {
             }
             (Some(_), Message::DotClassExpected) => "'.class' expected".to_owned(),
             (_, Message::RecordPatternAnnotations) => {
-                super::patterns::RECORD_ANNOTATIONS.to_owned()
+                "annotations not allowed on record patterns".to_owned()
             }
             (_, Message::NoAnnotationsOnDotClass(Route::Logged))
             | (Some(_), Message::NoAnnotationsOnDotClass(Route::Reported)) => {
