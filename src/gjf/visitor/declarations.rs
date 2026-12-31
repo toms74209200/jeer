@@ -25,8 +25,8 @@ use crate::parser::compilation_unit::{CompilationUnit, Item, Module, Package};
 use crate::parser::control::{Catch, Handled, If, Resources, Simple};
 use crate::parser::creators::ArrayInitializer;
 use crate::parser::declarations::{
-    Body, Declarator as TypedDeclarator, Field, Initializer, LocalDeclarators, Member, Method,
-    Parameter, Returns, VariableDeclaratorId,
+    Body, Declarator as TypedDeclarator, Field, Initializer, InitializerBlock, LocalDeclarators,
+    Member, Method, Parameter, Returns, VariableDeclaratorId,
 };
 use crate::parser::grammar::Lexeme;
 use crate::parser::modifiers::{Annotation, AnnotationArguments, Arguments, Modifier};
@@ -195,8 +195,8 @@ pub(super) fn declared_start<'t>(modifiers: &'t [Modifier], ty: DeclaredType<'t>
     }
 }
 
-fn initializer_start<'t>(static_: Option<&'t Lexeme>, block: &'t Block) -> &'t Token {
-    match static_ {
+fn initializer_start(block: &InitializerBlock) -> &Token {
+    match block.modifiers.first() {
         Some(keyword) => &keyword.token,
         None => &block.open.token,
     }
@@ -252,7 +252,7 @@ pub(in crate::gjf) fn member_start(member: &Member) -> &Token {
     match member {
         Member::Empty(semicolon) => &semicolon.token,
         Member::Type(declaration) => type_declaration_start(declaration),
-        Member::Initializer { static_, block } => initializer_start(static_.as_ref(), block),
+        Member::Initializer { block, .. } => initializer_start(block),
         Member::Compact {
             modifiers,
             parameters,
@@ -315,13 +315,18 @@ enum Appended {
     Twice,
 }
 
+pub(super) enum BlockNode<'a> {
+    Statements(&'a Block),
+    Initializer(Option<&'a Lexeme>, &'a InitializerBlock),
+}
+
 #[derive(Clone, Copy)]
 enum BodyMember<'a> {
     Empty(&'a Lexeme),
     Type(&'a TypeDeclaration),
     Field(&'a Field),
     Method(&'a Method, Appended),
-    Initializer(Option<&'a Lexeme>, &'a Block),
+    Initializer(Option<&'a Lexeme>, &'a InitializerBlock),
     Compact(
         &'a [Modifier],
         Option<&'a TypeParameters>,
@@ -1227,13 +1232,8 @@ impl<'a> Visitor<'a> {
                 }
                 BodyMember::Initializer(static_, block) => {
                     let gets_blank = self.member_blank_line(false, last, first_blank_line)?;
-                    self.builder
-                        .add(Op::Sync(initializer_start(static_, block).start))?;
-                    if let Some(keyword) = static_ {
-                        self.token(&keyword.token, ZERO, None)?;
-                        self.builder.add(SPACE)?;
-                    }
-                    self.typed_block(block, Collapse::Never, BlankLine::No, BlankLine::No)?;
+                    let node = BlockNode::Initializer(static_, block);
+                    self.typed_block(node, Collapse::Never, BlankLine::No, BlankLine::No)?;
                     Ok(Some(gets_blank))
                 }
                 BodyMember::Compact(modifiers, parameters, name, block) => {
@@ -1891,9 +1891,12 @@ impl<'a> Visitor<'a> {
         };
         self.builder.add(Op::Sync(start.token.start))?;
         match simple {
-            Simple::Block(block) => {
-                self.typed_block(block, Collapse::Never, BlankLine::No, BlankLine::No)
-            }
+            Simple::Block(block) => self.typed_block(
+                BlockNode::Statements(block),
+                Collapse::Never,
+                BlankLine::No,
+                BlankLine::No,
+            ),
             Simple::Synchronized {
                 keyword,
                 lock,
@@ -1912,7 +1915,12 @@ impl<'a> Visitor<'a> {
                 self.token(&lock.close.token, ZERO, None)?;
                 self.builder.add(SPACE)?;
                 self.builder.add(Op::Sync(body.open.token.start))?;
-                self.typed_block(body, Collapse::Never, BlankLine::No, BlankLine::No)
+                self.typed_block(
+                    BlockNode::Statements(body),
+                    Collapse::Never,
+                    BlankLine::No,
+                    BlankLine::No,
+                )
             }
             Simple::Return {
                 keyword,
@@ -2147,7 +2155,12 @@ impl<'a> Visitor<'a> {
                     0 => (Collapse::Empty, BlankLine::No),
                     _ => (Collapse::Never, BlankLine::Preserve),
                 };
-                self.typed_block(&typed.body, collapse, BlankLine::Preserve, trailing)?;
+                self.typed_block(
+                    BlockNode::Statements(&typed.body),
+                    collapse,
+                    BlankLine::Preserve,
+                    trailing,
+                )?;
                 for (index, catch) in catches.iter().enumerate() {
                     let trailing = match index + 1 < clauses {
                         true => BlankLine::Preserve,
@@ -2159,7 +2172,12 @@ impl<'a> Visitor<'a> {
                     self.builder.add(SPACE)?;
                     self.token(&word.token, ZERO, None)?;
                     self.builder.add(SPACE)?;
-                    self.typed_block(block, Collapse::Never, BlankLine::Preserve, BlankLine::No)?;
+                    self.typed_block(
+                        BlockNode::Statements(block),
+                        Collapse::Never,
+                        BlankLine::Preserve,
+                        BlankLine::No,
+                    )?;
                 }
                 self.builder.add(CLOSE)
             }
@@ -2212,12 +2230,25 @@ impl<'a> Visitor<'a> {
 
     pub(super) fn typed_block(
         &mut self,
-        block: &'a Block,
+        node: BlockNode<'a>,
         collapse: Collapse,
         leading: BlankLine,
         trailing: BlankLine,
     ) -> Result<(), Unformatted> {
-        self.builder.add(Op::Sync(block.open.token.start))?;
+        let block = match node {
+            BlockNode::Statements(block) => {
+                self.builder.add(Op::Sync(block.open.token.start))?;
+                block
+            }
+            BlockNode::Initializer(static_, block) => {
+                self.builder.add(Op::Sync(initializer_start(block).start))?;
+                if let Some(keyword) = static_ {
+                    self.token(&keyword.token, ZERO, None)?;
+                    self.builder.add(SPACE)?;
+                }
+                block
+            }
+        };
         match (collapse, block.statements.is_empty()) {
             (Collapse::Empty, true) => {
                 self.token(&block.open.token, ZERO, Some(PLUS_TWO))?;
@@ -2307,7 +2338,12 @@ impl<'a> Visitor<'a> {
         self.builder.add(CLOSE)?;
         self.token(&catch.close.token, ZERO, None)?;
         self.builder.add(SPACE)?;
-        self.typed_block(&catch.body, Collapse::Never, BlankLine::Preserve, trailing)
+        self.typed_block(
+            BlockNode::Statements(&catch.body),
+            Collapse::Never,
+            BlankLine::Preserve,
+            trailing,
+        )
     }
 
     pub(super) fn typed_switch(&mut self, switch: &'a Switch) -> Result<(), Unformatted> {
@@ -2406,7 +2442,12 @@ impl<'a> Visitor<'a> {
                     RuleBody::Block(block) => {
                         self.builder.add(CLOSE)?;
                         self.builder.add(SPACE)?;
-                        self.typed_block(block, Collapse::Empty, BlankLine::No, BlankLine::No)?;
+                        self.typed_block(
+                            BlockNode::Statements(block),
+                            Collapse::Empty,
+                            BlankLine::No,
+                            BlankLine::No,
+                        )?;
                     }
                     RuleBody::Expression {
                         expression: StatementExpression(value),
@@ -2748,7 +2789,12 @@ impl<'a> Visitor<'a> {
                 Simple::Block(block) => {
                     self.builder.add(Op::Sync(block.open.token.start))?;
                     self.builder.add(SPACE)?;
-                    self.typed_block(block, collapse, BlankLine::Preserve, trailing)
+                    self.typed_block(
+                        BlockNode::Statements(block),
+                        collapse,
+                        BlankLine::Preserve,
+                        trailing,
+                    )
                 }
                 other => {
                     self.builder.add(OPEN_PLUS_TWO)?;
@@ -3164,6 +3210,7 @@ mod tests {
             ("class A { @interface B {} }", "@"),
             ("class A { {} }", "{"),
             ("class A { static {} }", "static"),
+            ("class A { default static {} }", "default"),
             ("record R() { R {} }", "R"),
             ("record R() { <T> R {} }", "<"),
             ("class A { A() {} }", "A"),
@@ -3382,8 +3429,15 @@ mod tests {
     }
 
     #[test]
-    fn when_initializer_start_with_and_without_static_then_returns_its_first_token() {
-        let cases = [("class A { {} }", "{"), ("class A { static {} }", "static")];
+    fn when_initializer_start_with_and_without_modifiers_then_returns_its_first_token() {
+        let cases = [
+            ("class A { {} }", "{"),
+            ("class A { static {} }", "static"),
+            ("class A { default {} }", "default"),
+            ("class A { default static {} }", "default"),
+            ("class A { static /* c */ default {} }", "static"),
+            ("class A { /** d */ default /* c */ {} }", "default"),
+        ];
         for (source, expected) in cases {
             let unit = crate::parser::parse(source).expect("the source parses");
             let [Item::Declaration(declaration)] = unit.unit.items.as_slice() else {
@@ -3392,11 +3446,11 @@ mod tests {
             let Form::Class { body, .. } = &declaration.form else {
                 panic!("{source}");
             };
-            let [Member::Initializer { static_, block }] = body.members.as_slice() else {
+            let [Member::Initializer { block, .. }] = body.members.as_slice() else {
                 panic!("{source}");
             };
 
-            let start = initializer_start(static_.as_ref(), block);
+            let start = initializer_start(block);
 
             assert_eq!(&source[start.start..start.end], expected, "{source}");
         }

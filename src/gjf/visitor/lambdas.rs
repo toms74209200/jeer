@@ -1,6 +1,6 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::output::BlankLine;
-use super::declarations::{Declaration, field_annotation_direction};
+use super::declarations::{BlockNode, Declaration, field_annotation_direction};
 use super::declared::{Declared, DeclaredType, Typing};
 use super::expressions::lambda_start;
 use super::statements::Collapse;
@@ -95,7 +95,12 @@ impl<'a> Visitor<'a> {
                 self.builder.add(OPEN_ZERO)?;
                 self.builder.add(SPACE)?;
                 self.in_expression(|visitor| {
-                    visitor.typed_block(block, Collapse::Empty, BlankLine::No, BlankLine::No)
+                    visitor.typed_block(
+                        BlockNode::Statements(block),
+                        Collapse::Empty,
+                        BlankLine::No,
+                        BlankLine::No,
+                    )
                 })?;
             }
             Body::Expression(expression) => {
