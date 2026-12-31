@@ -51,8 +51,12 @@ pub enum Construct<'a> {
     CompilationUnit(&'a CompilationUnit),
     Module(&'a Module),
     Name(&'a Lexeme),
+    TopLevelType {
+        semicolon: Option<&'a Lexeme>,
+        declaration: &'a TypeDeclaration,
+    },
     TopLevelMember {
-        unit: &'a CompilationUnit,
+        semicolon: Option<&'a Lexeme>,
         member: &'a Member,
     },
     Member(&'a Member),
@@ -98,16 +102,30 @@ impl Walk for CompilationUnit {
                 .name
                 .walk(reader, package.modifiers.walk(reader, found))
         });
-        self.items.iter().fold(found, |found, item| match item {
-            Item::Import { .. } => found,
-            Item::Empty(semicolon) => reader.read(Construct::EmptyItem(semicolon), found),
-            Item::Module(module) => module.walk(reader, found),
-            Item::Declaration(declaration) => declaration.walk(reader, found),
-            Item::Member(member) => {
-                let read = Construct::TopLevelMember { unit: self, member };
-                member.walk(reader, reader.read(read, found))
-            }
-        })
+        let semicolon = match (&self.package, self.items.first()) {
+            (None, Some(Item::Empty(semicolon))) => Some(semicolon),
+            (_, _) => None,
+        };
+        let (_, found) = self
+            .items
+            .iter()
+            .fold((semicolon, found), |(semicolon, found), item| match item {
+                Item::Import { .. } => (semicolon, found),
+                Item::Empty(empty) => (semicolon, reader.read(Construct::EmptyItem(empty), found)),
+                Item::Module(module) => (semicolon, module.walk(reader, found)),
+                Item::Declaration(declaration) => {
+                    let read = Construct::TopLevelType {
+                        semicolon,
+                        declaration,
+                    };
+                    (None, declaration.walk(reader, reader.read(read, found)))
+                }
+                Item::Member(member) => {
+                    let read = Construct::TopLevelMember { semicolon, member };
+                    (None, member.walk(reader, reader.read(read, found)))
+                }
+            });
+        found
     }
 }
 
@@ -218,7 +236,6 @@ impl Walk for ElementValue {
 
 impl Walk for TypeDeclaration {
     fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
-        let found = reader.read(Construct::TypeDeclaration(self), found);
         let found = self.modifiers.walk(reader, found);
         match &self.form {
             Form::Class {
@@ -399,7 +416,10 @@ impl Walk for Member {
     fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
             Member::Empty(_) => found,
-            Member::Type(declaration) => declaration.walk(reader, found),
+            Member::Type(declaration) => {
+                let read = Construct::TypeDeclaration(declaration);
+                declaration.walk(reader, reader.read(read, found))
+            }
             Member::Initializer { block, .. } => block.walk(reader, found),
             Member::Compact {
                 modifiers,
@@ -580,7 +600,10 @@ impl Walk for BlockStatement {
 impl Walk for Statement {
     fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
         match self {
-            Statement::Class { declaration, .. } => declaration.walk(reader, found),
+            Statement::Class { declaration, .. } => {
+                let read = Construct::TypeDeclaration(declaration);
+                declaration.walk(reader, reader.read(read, found))
+            }
             Statement::Variable { variable, .. } => variable.walk(reader, found),
             Statement::Executable(executable) => executable.walk(reader, found),
         }

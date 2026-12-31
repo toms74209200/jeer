@@ -129,35 +129,34 @@ impl<'a> Reader for Used<'a> {
                 found
             }
             Construct::CompilationUnit(unit) => {
-                match (&unit.package, unit.items.last(), unit_start(unit)) {
-                    (None, Some(Item::Module(_)), _) | (_, _, None) => found,
-                    (_, _, Some(start)) => self.documented(self.comment(start), found),
+                match (&unit.package, unit.items.as_slice(), unit_start(unit)) {
+                    (None, [Item::Import { .. }, .., Item::Module(_)], _) => found,
+                    (Some(_), _, Some(start)) | (None, [Item::Import { .. }, ..], Some(start)) => {
+                        self.documented(self.comment(start), found)
+                    }
+                    (_, _, _) => found,
                 }
             }
             Construct::Module(module) => self.documented(self.comment(module_start(module)), found),
-            Construct::TypeDeclaration(declaration) => {
+            Construct::TopLevelType {
+                semicolon: Some(semicolon),
+                ..
+            } => self.documented(self.comment(&semicolon.token), found),
+            Construct::TopLevelType {
+                semicolon: None,
+                declaration,
+            }
+            | Construct::TypeDeclaration(declaration) => {
                 self.documented(self.comment(type_declaration_start(declaration)), found)
             }
             Construct::EnumConstant(constant) => self.documented(
                 self.comment(annotated_start(&constant.annotations, &constant.name)),
                 found,
             ),
-            Construct::TopLevelMember { unit, member } => {
-                let start = member_start(member);
-                let declared = unit
-                    .items
-                    .iter()
-                    .find(|item| !matches!(item, Item::Empty(_)));
-                let front = match (declared, unit_start(unit)) {
-                    (Some(Item::Member(first)), Some(unit_start))
-                        if member_start(first).start == start.start =>
-                    {
-                        unit_start
-                    }
-                    (_, _) => start,
-                };
+            Construct::TopLevelMember { semicolon, member } => {
+                let start = semicolon.map_or(member_start(member), |semicolon| &semicolon.token);
                 let comment = self
-                    .comment(front)
+                    .comment(start)
                     .or_else(|| self.comment(unmodified_start(member)));
                 self.documented(comment, found)
             }
@@ -932,6 +931,61 @@ mod tests {
             ";\n/// -\ta\nint x;\n",
             "int y;\n;\n@X\n/// -\ta\nint x;\n",
             ";\nclass A {}\n@X\n/// -\ta\nint x;\n",
+        ];
+        for source in cases {
+            let removed = remove(source);
+
+            assert_eq!(
+                removed,
+                Err(Rejection {
+                    position: Position::Placed(None),
+                    message: "Range [4, 3) out of bounds for length 3 (...)".to_owned(),
+                }),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_javac_throws_on_that_no_type_has_then_returns_the_source() {
+        let cases = [
+            ";\n/// -\ta\nclass A {}\n",
+            ";\n;\n/// -\ta\n@X enum A {}\n",
+            "/** c */\n;\n/// -\ta\ninterface A {}\n",
+            ";\n@X\n/// -\ta\nclass A {}\n",
+            ";\n/// -\ta\n;\nclass A {}\n",
+            ";\nclass A {}\n/// -\ta\n;\nclass B {}\n",
+            "import a.*;\n/// -\ta\n;\nclass A {}\n",
+            "package p;\n/// -\ta\n;\nclass A {}\n",
+            "/// -\ta\n;\n",
+            "/// -\ta\n;\n;\n",
+            "import a.*;\n/// -\ta\n;\n",
+            "package p;\n/// -\ta\n;\n",
+        ];
+        for source in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn when_remove_with_a_doc_comment_javac_throws_on_that_a_type_or_the_file_has_then_returns_its_rejection()
+     {
+        let cases = [
+            "/// -\ta\n;\nclass A {}\n",
+            "/// -\ta\n;\n;\nclass A {}\n",
+            "/// -\ta\n;\n/** c */\nclass A {}\n",
+            "/// -\ta\n;\nint x;\n",
+            ";\nclass A {}\n/// -\ta\nclass B {}\n",
+            ";\nint x;\n/// -\ta\nclass A {}\n",
+            ";\nclass A {}\n/// -\ta\nint x;\n",
+            ";\nclass A {\n  /// -\ta\n  class B {}\n}\n",
+            ";\nclass A {\n  void f() {\n    /// -\ta\n    class B {}\n  }\n}\n",
+            "import a.*;\n;\n/// -\ta\nclass A {}\n",
+            "package p;\n;\n/// -\ta\nclass A {}\n",
+            "/// -\ta\nimport a.*;\n;\n",
+            "/// -\ta\npackage p;\n;\n",
         ];
         for source in cases {
             let removed = remove(source);
