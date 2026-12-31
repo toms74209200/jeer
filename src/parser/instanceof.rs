@@ -361,7 +361,7 @@ impl Grammar for TypeTestTarget {
                 )),
             };
             Failure {
-                reason: Reason::Reported(ParseError::Unplaced(format!(
+                reason: Reason::Diagnosed(ParseError::Unplaced(format!(
                     "Unexpected type tree: {} (...)",
                     printed
                         .split_once('\n')
