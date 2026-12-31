@@ -338,7 +338,6 @@ fn start(carried: Carried, input: Input<'_>, declared: Input<'_>) -> Result<Star
                     | Keyword::Return
                     | Keyword::Try
                     | Keyword::For
-                    | Keyword::Assert
                     | Keyword::Break
                     | Keyword::Continue
                     | Keyword::Throw,
