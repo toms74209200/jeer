@@ -356,24 +356,18 @@ impl Grammar for NameTerm {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Named> {
         let ((name, Qualident { segments, end }), rest) = Seq(LEADING_NAME, Qualify).run(input)?;
-        if segments.is_empty()
-            && let Some(End::Call(_)) = &end
-            && Spelling(name.token, input.scan.scanned) == "yield"
-        {
-            return Err(Failure {
-                reason: Reason::Failed(Proposition {
-                    message: Message::InvalidYield,
-                    rule: Rule::Earlier(name.at),
-                    at: input.pos,
-                    severed: input.severed,
-                }),
-                committed: true,
-            });
-        }
         let commit = |failure: Failure| Failure {
             committed: true,
             ..failure
         };
+        if segments.is_empty()
+            && let Some(End::Call(_)) = &end
+            && Spelling(name.token, input.scan.scanned) == "yield"
+        {
+            return Fail(Message::InvalidYield, Rule::Earlier(name.at), PhantomData)
+                .run(rest)
+                .map_err(commit);
+        }
         let illegal = |at: usize, split| Failure {
             reason: Reason::Failed(Proposition {
                 message: Message::IllegalStartOfExpression,

@@ -3804,6 +3804,26 @@ import a.B;"#,
                 11,
                 "statements not expected outside of methods and initializers",
             ),
+            ("enum E<T> #", 10, "illegal character: '#'"),
+            ("enum E<T>", 7, "enums cannot be generic"),
+            ("enum E<@A T> #", 13, "illegal character: '#'"),
+            ("enum E<> #", 9, "illegal character: '#'"),
+            ("enum E<>", 6, "enums cannot be generic"),
+            (
+                "class A { void f() { x = yield(1) #",
+                34,
+                "illegal character: '#'",
+            ),
+            (
+                "class A { void f() { x = yield(1)",
+                25,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
+            (
+                "class A { void f() { x = yield(1).a #",
+                25,
+                "invalid use of a restricted identifier 'yield' (...)",
+            ),
         ];
         for (source, offset, message) in cases {
             let error = parse(source).map(|_| ());
