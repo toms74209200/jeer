@@ -12489,6 +12489,146 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_modifiers_before_an_initializer_then_returns_the_oracle_answer() {
+        let cases = [
+            (
+                "class A { default { } }",
+                Err((
+                    Some((1, 11)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A { default { int x = 1; } }",
+                Err((
+                    Some((1, 11)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "enum E { ; default { } }",
+                Err((
+                    Some((1, 12)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "enum E { A { default { } } }",
+                Err((
+                    Some((1, 14)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A { Object o = new B() { default { } }; }",
+                Err((
+                    Some((1, 32)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A { void f() { class B { default { } } } }",
+                Err((
+                    Some((1, 32)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A { default static { } }",
+                Err((
+                    Some((1, 11)),
+                    "expected token: 'default'; generated static instead",
+                )),
+            ),
+            (
+                "class A { static default { } }",
+                Err((
+                    Some((1, 11)),
+                    "expected token: 'default'; generated static instead",
+                )),
+            ),
+            (
+                "record R(int a) { default static { } }",
+                Err((
+                    Some((1, 19)),
+                    "expected token: 'default'; generated static instead",
+                )),
+            ),
+            (
+                "class A { default /** @deprecated */ { } }",
+                Err((
+                    Some((1, 11)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A { /** d */ default { } }",
+                Err((
+                    Some((1, 20)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A { static /* c */ default /* d */ { } }",
+                Err((
+                    Some((1, 11)),
+                    "expected token: 'default'; generated static instead",
+                )),
+            ),
+            (
+                "class A { ; default { } }",
+                Err((
+                    Some((1, 10)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A { { } default { } }",
+                Err((
+                    Some((1, 15)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A {\n\n  default\n\n  {\n  }\n}",
+                Err((
+                    Some((3, 3)),
+                    "expected token: 'default'; generated { instead",
+                )),
+            ),
+            (
+                "class A { static { } }",
+                Ok("class A {\n  static {\n  }\n}\n"),
+            ),
+            (
+                "class A { static /* c */ { } }",
+                Ok("class A {\n  static /* c */ {\n  }\n}\n"),
+            ),
+            (
+                "class A { int x; static { int y; } { } }",
+                Ok("class A {\n  int x;\n\n  static {\n    int y;\n  }\n\n  {\n  }\n}\n"),
+            ),
+        ];
+        for (input, expected) in cases {
+            let answer = crate::pipeline::Profile::Gjf.pipeline()(input).map_err(|rejection| {
+                (
+                    rejection.line_column.map(|at| (at.line, at.column)),
+                    rejection.message,
+                )
+            });
+
+            assert_eq!(
+                answer
+                    .as_ref()
+                    .map(|output| output.as_ref())
+                    .map_err(|(at, message)| (*at, message.as_str())),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_brackets_behind_a_variable_name_then_returns_the_oracle_answer() {
         let cases = [
             (
