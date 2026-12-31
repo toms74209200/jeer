@@ -973,6 +973,7 @@ pub(super) struct BlockGrammar;
 impl Grammar for BlockGrammar {
     type Output = Block;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Block> {
         let ((open, (statements, close)), rest) = Seq(
             LEFT_BRACE,

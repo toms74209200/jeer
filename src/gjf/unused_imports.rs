@@ -746,6 +746,49 @@ mod tests {
     }
 
     #[test]
+    fn when_remove_with_other_modifiers_of_an_initializer_than_static_then_returns_them_kept() {
+        let cases = [
+            (
+                "import a.B; class A { default { } }",
+                "class A { default { } }",
+            ),
+            (
+                "import a.B; class A { default { B b; } }",
+                "import a.B; class A { default { B b; } }",
+            ),
+            (
+                "import a.B; class A { /** {@link B} */ default static { } }",
+                "class A { /** {@link B} */ default static { } }",
+            ),
+            (
+                "import a.B; class A { static /* c */ default { } }",
+                "class A { static /* c */ default { } }",
+            ),
+            (
+                "import a.B; class A { sealed static { } }",
+                "class A { sealed static { } }",
+            ),
+            (
+                "import a.B; class A { sealed non-sealed static default { } }",
+                "class A { sealed non-sealed static default { } }",
+            ),
+            (
+                "import a.B; enum E { A { default { } }; non-sealed static { B.f(); } }",
+                "import a.B; enum E { A { default { } }; non-sealed static { B.f(); } }",
+            ),
+            (
+                "import a.B; record R(int a) { default static { } }",
+                "record R(int a) { default static { } }",
+            ),
+        ];
+        for (source, expected) in cases {
+            let removed = remove(source).ok();
+
+            assert_eq!(removed.as_deref(), Some(expected), "{source:?}");
+        }
+    }
+
+    #[test]
     fn when_remove_with_a_doc_comment_on_each_construct_then_returns_the_imports_it_references_kept()
      {
         let cases = [

@@ -12373,6 +12373,22 @@ mod tests {
                 Err((Some((1, 18)), "'sealed' is not allowed here")),
             ),
             (
+                "class A { sealed static { } }",
+                Err((Some((1, 18)), "'sealed' is not allowed here")),
+            ),
+            (
+                "class A { default sealed static { } }",
+                Err((Some((1, 26)), "'sealed' is not allowed here")),
+            ),
+            (
+                "class A { non-sealed static { } }",
+                Err((Some((1, 21)), "<identifier> expected")),
+            ),
+            (
+                "class A { sealed non-sealed static { } }",
+                Err((Some((1, 28)), "<identifier> expected")),
+            ),
+            (
                 "non-sealed sealed() { }",
                 Err((
                     Some((1, 8)),
