@@ -4661,6 +4661,29 @@ mod tests {
     }
 
     #[test]
+    fn when_reflow_strings_with_a_surrogate_as_code_of_the_text_then_returns_the_error_naming_it() {
+        let view = View::avoiding(&Text::from(vec![0xDE00]), &[]).ok();
+        let utf16 = Utf16 {
+            view: view.as_ref(),
+            ..Utf16::default()
+        };
+        let input = format!("class A {{ \u{E600} }} // {}\n", "y".repeat(100));
+
+        let reflowed = reflow_strings(Stepped::Unparsed(input), &utf16).err();
+
+        assert_eq!(
+            reflowed,
+            Some(Located {
+                line_column: Some(LineColumn {
+                    line: 1,
+                    column: 11,
+                }),
+                message: r"illegal character: '\ude00'".to_owned(),
+            })
+        );
+    }
+
+    #[test]
     fn when_format_with_a_text_then_returns_its_output_parsed_if_its_last_parse_read_it() {
         let cases = [
             ("class A {}\n", true, "class A {}\n"),
@@ -4910,6 +4933,16 @@ mod tests {
                         column: 19,
                     }),
                     message: "illegal start of expression".to_owned(),
+                }),
+            ),
+            (
+                "class A { \u{2460} }\n".to_owned(),
+                Err(Located {
+                    line_column: Some(LineColumn {
+                        line: 1,
+                        column: 11,
+                    }),
+                    message: r"illegal character: '\ude00'".to_owned(),
                 }),
             ),
             (fenced(&every_block), Ok(fenced(&every_block))),
