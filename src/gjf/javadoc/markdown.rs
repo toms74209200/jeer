@@ -611,6 +611,12 @@ enum Block {
     Html(Ending),
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Release {
+    Jdk,
+    GoogleJavaFormat,
+}
+
 enum Event {
     Started { block: Block, at: usize },
     Defined,
@@ -665,6 +671,7 @@ const ORIGINAL: fn(&[usize], usize) -> usize =
 
 struct Parser<'a> {
     text: &'a str,
+    release: Release,
     open: Vec<Open>,
     events: Vec<Event>,
     line: &'a str,
@@ -791,7 +798,7 @@ impl<'a> Parser<'a> {
                 }
             }
             Some(Open {
-                block: Block::Heading | Block::Fence { .. },
+                block: Block::Heading | Block::Fence { .. } | Block::Table { .. },
                 lines,
                 ..
             }) => lines.push(span),
@@ -817,8 +824,7 @@ impl<'a> Parser<'a> {
                     | Block::Quote
                     | Block::SetextHeading
                     | Block::IndentedCode
-                    | Block::ThematicBreak
-                    | Block::Table { .. },
+                    | Block::ThematicBreak,
                 ..
             })
             | None => {}
@@ -889,14 +895,19 @@ impl<'a> Parser<'a> {
             (_, true) => Some(('~', tildes)),
             (true, _) | (false, false) => None,
         };
-        let underlined = |marker: char| {
-            content.strip_prefix(marker).is_some_and(|rest| {
+        let underlined = |first: char, marker: char| {
+            content.strip_prefix(first).is_some_and(|rest| {
                 rest.trim_start_matches(marker)
                     .trim_start_matches([' ', '\t'])
                     .is_empty()
             })
         };
-        let underline = underlined('=') || underlined('-');
+        let underline = underlined('=', '=')
+            || underlined('-', '-')
+            || match self.release {
+                Release::Jdk => underlined('=', '-'),
+                Release::GoogleJavaFormat => false,
+            };
         let html = match (html_block(content), LAZY(active)) {
             (Some(HtmlStart::Interrupting(ending)), _) => Some(ending),
             (Some(HtmlStart::NotInterrupting), false) => Some(Ending::BlankLine),
@@ -911,7 +922,12 @@ impl<'a> Parser<'a> {
             (Block::Paragraph { .. }, Some(open)) => open.lines.as_slice(),
             (_, Some(_) | None) => &[],
         };
-        let header = lines.last().map(|&(from, to)| &self.text[from..to]);
+        let header = match (self.release, lines) {
+            (Release::Jdk, &[(from, to)]) | (Release::GoogleJavaFormat, &[.., (from, to)]) => {
+                Some(&self.text[from..to])
+            }
+            (Release::Jdk | Release::GoogleJavaFormat, _) => None,
+        };
         let table = header
             .filter(|header| header.contains('|'))
             .is_some_and(|header| {
@@ -1146,28 +1162,37 @@ impl<'a> Parser<'a> {
                 vec![block]
             }
             Start::SetextHeading => {
-                self.open.pop();
-                vec![Block::SetextHeading]
+                let lines = self.open.pop().map(|paragraph| paragraph.lines);
+                self.add_child(Block::SetextHeading, source);
+                self.open
+                    .iter_mut()
+                    .last()
+                    .into_iter()
+                    .zip(lines)
+                    .for_each(|(heading, lines)| heading.lines = lines);
+                Vec::new()
             }
             Start::Table => {
                 let paragraph = self.open.pop();
-                let span = paragraph.and_then(|mut paragraph| {
-                    let span = paragraph.spans.pop();
-                    paragraph.lines.pop();
+                let header = paragraph.and_then(|mut paragraph| {
+                    let header = paragraph.spans.pop().zip(paragraph.lines.pop());
                     paragraph.end = paragraph.spans.last().map_or(0, |&(_, end)| end);
                     if !paragraph.lines.is_empty() {
                         self.open.push(paragraph);
                         self.close(1);
                     }
-                    span
+                    header
                 });
                 self.add_child(Block::Table { lazy: true }, source);
                 self.open
                     .iter_mut()
                     .last()
                     .into_iter()
-                    .zip(span)
-                    .for_each(|(table, span)| table.start = Some(span.0));
+                    .zip(header)
+                    .for_each(|(table, (span, line))| {
+                        table.start = Some(span.0);
+                        table.lines.push(line);
+                    });
                 Vec::new()
             }
         };
@@ -1331,9 +1356,10 @@ fn separator(rest: &str, pipes: usize, valid: bool, columns: usize) -> Option<us
     }
 }
 
-fn blocks(text: &str) -> Vec<Event> {
+fn blocks(text: &str, release: Release) -> Vec<Event> {
     let mut parser = Parser {
         text,
+        release,
         open: vec![Open {
             block: Block::Document,
             source: 0,
@@ -1360,6 +1386,29 @@ fn blocks(text: &str) -> Vec<Event> {
         .for_each(|(offset, line)| parser.parse_line(line, offset));
     parser.close(parser.open.len());
     parser.events
+}
+
+pub fn texts(text: &str) -> Vec<Vec<(usize, usize)>> {
+    let closed = blocks(text, Release::Jdk)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Closed(open) => Some(open),
+            Event::Started { .. } | Event::Defined => None,
+        });
+    closed
+        .flat_map(|Open { block, lines, .. }| match block {
+            Block::Paragraph { .. } | Block::Heading | Block::SetextHeading => vec![lines],
+            Block::Table { .. } => lines.into_iter().map(|row| vec![row]).collect(),
+            Block::Document
+            | Block::List { .. }
+            | Block::Item { .. }
+            | Block::Quote
+            | Block::Fence { .. }
+            | Block::IndentedCode
+            | Block::ThematicBreak
+            | Block::Html(_) => Vec::new(),
+        })
+        .collect()
 }
 
 struct Comment<'a> {
@@ -1519,7 +1568,7 @@ pub fn parse(text: &str, utf16: &Utf16) -> Result<Positions, Refused> {
         replaced: &replaced,
         utf16,
     };
-    let tokens = blocks(&prepared)
+    let tokens = blocks(&prepared, Release::GoogleJavaFormat)
         .into_iter()
         .map(|event| match event {
             Event::Started { block, at } => comment
@@ -2508,6 +2557,131 @@ mod tests {
                 .collect(),
             );
             assert_eq!(positions, Ok(expected), "{info:?}");
+        }
+    }
+
+    #[test]
+    fn when_texts_with_each_container_then_returns_the_text_of_each_paragraph_and_heading() {
+        let cases: [(&str, &[&str]); 23] = [
+            ("", &[]),
+            ("a\n\n b \n\tc", &["a", "b \nc"]),
+            ("a\n    b", &["a\nb"]),
+            ("- a\n\tb", &["a\nb"]),
+            ("- a\nb", &["a\nb"]),
+            ("-\ta\n\n\tb", &["a", "b"]),
+            ("-\ta\n\n  b", &["a", "b"]),
+            ("-   a\n\n   b", &["a", "b"]),
+            ("- a\n- b\n+ c", &["a", "b", "c"]),
+            ("- a\n  - b\n    c", &["a", "b\nc"]),
+            ("10) a\n\n    b", &["a", "b"]),
+            ("a\n1. b", &["a", "b"]),
+            ("a\n2. b", &["a\n2. b"]),
+            ("a\n- ", &["a"]),
+            ("-\n  a", &["a"]),
+            ("-\n\n  a", &["a"]),
+            ("> a\n> b\nc", &["a\nb\nc"]),
+            (">\ta", &["a"]),
+            ("> a\n\nb", &["a", "b"]),
+            ("> - a\n> b\n\n> c", &["a\nb", "c"]),
+            ("a\n    > b", &["a\n> b"]),
+            ("> # a\nb", &[" a", "b"]),
+            ("   ## a\nb", &[" a", "b"]),
+        ];
+        for (text, expected) in cases {
+            let texts: Vec<String> = texts(text)
+                .iter()
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .map(|&(from, to)| &text[from..to])
+                        .collect::<Vec<&str>>()
+                        .join("\n")
+                })
+                .collect();
+
+            assert_eq!(texts, expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_texts_with_each_leaf_block_then_returns_no_text_of_code_html_or_a_thematic_break() {
+        let cases: [(&str, &[&str]); 28] = [
+            ("a\n===\nb", &["a", "b"]),
+            ("a\nb\n--- \nc", &["a\nb", "c"]),
+            ("a\n=--\nb", &["a", "b"]),
+            ("a\n=-=\nb", &["a\n=-=\nb"]),
+            ("> a\n===", &["a\n==="]),
+            ("===\na", &["===\na"]),
+            ("***\na", &["a"]),
+            ("a\n***\nb", &["a", "b"]),
+            ("- a\n***\nb", &["a", "b"]),
+            ("    a\nb", &["b"]),
+            ("# a\n    b\n\n\t c\nd", &[" a", "d"]),
+            ("    a\n\n  \n     b\n   c", &["c"]),
+            ("-     a", &[]),
+            ("- \ta\n\n      b", &["a", "b"]),
+            (">\t    a", &[]),
+            ("> a\n>\n>     b", &["a"]),
+            ("    > a\nb", &["b"]),
+            ("```\na\n```\nb", &["b"]),
+            ("~~~ a\nb\n\nc", &[]),
+            ("- ```\n  a\nb", &["b"]),
+            ("<div>\na\n\nb", &["b"]),
+            ("<!--\n\na\n-->\nb", &["b"]),
+            ("a\n<a>\nb", &["a\n<a>\nb"]),
+            ("<a>\nb\n\nc", &["c"]),
+            (
+                "| a |\n|---|\n| c | d |\ne\n\nf",
+                &["| a |", "|---|", "| c | d |", "e", "f"],
+            ),
+            ("a\n|b|\n|-|\nc", &["a\n|b|\n|-|\nc"]),
+            ("|a|\n|-|\n    b", &["|a|", "|-|"]),
+            ("|a|\n|-|\n|\nb", &["|a|", "|-|", "|\nb"]),
+        ];
+        for (text, expected) in cases {
+            let texts: Vec<String> = texts(text)
+                .iter()
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .map(|&(from, to)| &text[from..to])
+                        .collect::<Vec<&str>>()
+                        .join("\n")
+                })
+                .collect();
+
+            assert_eq!(texts, expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_texts_with_link_reference_definitions_then_returns_the_paragraph_behind_them() {
+        let cases: [(&str, &[&str]); 11] = [
+            ("[a]: b\nc", &["c"]),
+            ("[a]: b\n\"c\"\nd", &["d"]),
+            ("[a]: b\n\"c\nd", &["\"c\nd"]),
+            ("[a]: b\n\"c\" d", &["\"c\" d"]),
+            ("[a]: b\n===", &["==="]),
+            ("[a]: b\n- c", &["", "c"]),
+            ("[a]: b\n2. c", &["", "c"]),
+            ("[a]:\nb\n[c]: d \"e\"\nf", &["f"]),
+            ("[a]: b\n|c|\n|-|\n|d|", &["|c|", "|-|", "|d|"]),
+            ("- [a]: b\n\n  c", &["", "c"]),
+            ("[a]: b c", &["[a]: b c"]),
+        ];
+        for (text, expected) in cases {
+            let texts: Vec<String> = texts(text)
+                .iter()
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .map(|&(from, to)| &text[from..to])
+                        .collect::<Vec<&str>>()
+                        .join("\n")
+                })
+                .collect();
+
+            assert_eq!(texts, expected, "{text:?}");
         }
     }
 }
