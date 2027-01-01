@@ -1276,7 +1276,7 @@ impl<M: Markup> Parser<'_, M> {
     }
 }
 
-pub fn parse(lines: &[&str]) -> Result<Vec<Found>, Thrown> {
+pub fn parse(lines: &[&str]) -> Result<Vec<Result<Found, Thrown>>, Thrown> {
     let skipped = |line: &str| line.len() - line.trim_start_matches([' ', '\t', '\u{c}']).len();
     let indent = lines
         .iter()
@@ -1291,30 +1291,32 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Found>, Thrown> {
         .join("\n")
         .encode_utf16()
         .collect();
-    match Parser::parse(
+    let parsed = Parser::parse(
         &body,
         Markdown {
             containers: Vec::new(),
             leaf: Leaf::Absent,
             block: 0,
         },
-    )? {
-        Parsed::Transformable(trees) => Ok(trees
-            .into_iter()
-            .filter_map(|tree| match tree {
-                Tree::Reference(signature) => Some(Found::Reference(signature)),
-                Tree::Text(texts) => {
-                    let texts: Vec<String> = texts
-                        .into_iter()
-                        .map(|text| String::from_utf16_lossy(body.get(text).unwrap_or_default()))
-                        .collect();
-                    Some(Found::Markdown(texts.join(PLACEHOLDER)))
-                }
-                Tree::UndescribedSerialField => None,
-            })
-            .collect()),
-        Parsed::Untransformable(_) => Err(Thrown::NullDescription),
-    }
+    )?;
+    let (trees, thrown) = match parsed {
+        Parsed::Transformable(trees) => (trees, None),
+        Parsed::Untransformable(trees) => (trees, Some(Thrown::NullDescription)),
+    };
+    Ok(trees
+        .into_iter()
+        .filter_map(|tree| match tree {
+            Tree::Reference(signature) => Some(Ok(Found::Reference(signature))),
+            Tree::Text(texts) => {
+                let texts: Vec<String> = texts
+                    .into_iter()
+                    .map(|text| String::from_utf16_lossy(body.get(text).unwrap_or_default()))
+                    .collect();
+                Some(Ok(Found::Markdown(texts.join(PLACEHOLDER))))
+            }
+            Tree::UndescribedSerialField => thrown.clone().map(Err),
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -1924,8 +1926,8 @@ mod tests {
                 found
                     .into_iter()
                     .filter_map(|found| match found {
-                        Found::Reference(signature) => Some(signature),
-                        Found::Markdown(_) => None,
+                        Ok(Found::Reference(signature)) => Some(signature),
+                        Ok(Found::Markdown(_)) | Err(_) => None,
                     })
                     .flatten()
                     .collect::<Vec<String>>()
@@ -1995,8 +1997,8 @@ mod tests {
                 found
                     .into_iter()
                     .filter_map(|found| match found {
-                        Found::Markdown(text) => Some(text),
-                        Found::Reference(_) => None,
+                        Ok(Found::Markdown(text)) => Some(text),
+                        Ok(Found::Reference(_)) | Err(_) => None,
                     })
                     .collect::<Vec<String>>()
             });
@@ -2462,7 +2464,9 @@ mod tests {
         for (lines, expected) in cases {
             let lines = [lines, &["@serialField x B"]].concat();
 
-            let parsed = parse(&lines).map(drop);
+            let parsed = parse(&lines)
+                .and_then(|found| found.into_iter().collect::<Result<Vec<Found>, Thrown>>())
+                .map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }
@@ -2485,7 +2489,9 @@ mod tests {
         for (lines, expected) in cases {
             let lines = [&["Text.", ""], lines].concat();
 
-            let parsed = parse(&lines).map(drop);
+            let parsed = parse(&lines)
+                .and_then(|found| found.into_iter().collect::<Result<Vec<Found>, Thrown>>())
+                .map(drop);
 
             assert_eq!(parsed, expected, "{lines:?}");
         }

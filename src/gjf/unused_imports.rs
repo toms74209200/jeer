@@ -94,7 +94,7 @@ impl<'a> Used<'a> {
                     .and_then(|found| {
                         found
                             .into_iter()
-                            .map(|found| match found {
+                            .map(|found| match found? {
                                 Found::Reference(signature) => Ok(signature.into_iter().collect()),
                                 Found::Markdown(markdown) => references(&markdown),
                             })
@@ -1219,6 +1219,10 @@ mod tests {
             ),
             (
                 "import a.B;\n/// [B\n/// ]\nclass A {}\n",
+                "java.util.NoSuchElementException (...)",
+            ),
+            (
+                "import a.B;\n/// [B\n/// ]\n/// @serialField x B\nclass A {}\n",
                 "java.util.NoSuchElementException (...)",
             ),
             (
