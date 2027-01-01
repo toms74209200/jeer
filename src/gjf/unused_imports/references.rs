@@ -1,14 +1,14 @@
-use super::super::javadoc::markdown::{Inline, Label, inlines, texts};
-use super::doc_comment_parser::{Members, Signature, split};
+use super::super::javadoc::markdown::{Children, Inline, Label, LastBlock, inlines, texts};
+use super::doc_comment_parser::{Members, Signature, Thrown, split};
 
 enum Target {
     Definition,
     Element(Signature),
 }
 
-pub(super) fn references(markdown: &str) -> Vec<String> {
+pub(super) fn references(markdown: &str) -> Result<Vec<String>, Thrown> {
     let comment = markdown.replace('\0', "\u{fffd}");
-    let (contents, definitions) = texts(&comment);
+    let (contents, definitions, last) = texts(&comment);
     let reference = |label: &str| {
         let label = label.replace(r"\[\]", "[]");
         match definitions.contains(&Label::from(label.as_str())) {
@@ -21,23 +21,33 @@ pub(super) fn references(markdown: &str) -> Vec<String> {
             }
         }
     };
-    contents
+    let signatures = contents
         .into_iter()
-        .flat_map(|content| {
+        .map(|content| {
             inlines(&content, reference)
                 .into_iter()
                 .filter_map(|inline| match inline {
-                    Inline::Reference(Target::Element(signature)) => Some(signature),
-                    Inline::Reference(Target::Definition) | Inline::CodeSpan { .. } => None,
+                    Inline::Reference(Target::Element(signature), children) => {
+                        Some(match children {
+                            Children::Spanned => Ok(signature),
+                            Children::Absent => Err(Thrown::NullNode),
+                            Children::Unspanned => Err(Thrown::NoSourceSpan),
+                        })
+                    }
+                    Inline::Reference(Target::Definition, _) | Inline::CodeSpan { .. } => None,
                 })
-                .flatten()
-                .collect::<Vec<String>>()
+                .collect::<Result<Vec<Signature>, Thrown>>()
         })
-        .collect()
+        .collect::<Result<Vec<Vec<Signature>>, Thrown>>()?;
+    match last {
+        LastBlock::Unspanned => Err(Thrown::NoSourceSpan),
+        LastBlock::Other => Ok(signatures.into_iter().flatten().flatten().collect()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::doc_comment_parser::Thrown;
     use super::references;
 
     #[test]
@@ -84,7 +94,7 @@ mod tests {
             (" a | b\n ---|---\n c | [B#f(C,\n D)] | d", &[]),
         ];
         for (markdown, expected) in cases {
-            let names = references(markdown);
+            let names = references(markdown).expect("the comment holds no crash");
 
             assert_eq!(names, expected, "{markdown:?}");
         }
@@ -141,7 +151,7 @@ mod tests {
             (" [x](<a `b>) [B]`", &["B"]),
         ];
         for (markdown, expected) in cases {
-            let names = references(markdown);
+            let names = references(markdown).expect("the comment holds no crash");
 
             assert_eq!(names, expected, "{markdown:?}");
         }
@@ -166,7 +176,7 @@ mod tests {
             (" | a |\n |---|\n [B] | [C]", &["B"]),
         ];
         for (markdown, expected) in cases {
-            let names = references(markdown);
+            let names = references(markdown).expect("the comment holds no crash");
 
             assert_eq!(names, expected, "{markdown:?}");
         }
@@ -227,7 +237,7 @@ mod tests {
             (" [B][](<`>) [C]`", &["B"]),
         ];
         for (markdown, expected) in cases {
-            let names = references(markdown);
+            let names = references(markdown).expect("the comment holds no crash");
 
             assert_eq!(names, expected, "{markdown:?}");
         }
@@ -246,7 +256,7 @@ mod tests {
             let label = format!("B#f(C {first}{})", "a".repeat(more));
             let markdown = format!(" [x][{label}]");
 
-            let names = references(&markdown);
+            let names = references(&markdown).expect("the comment holds no crash");
 
             assert_eq!(names, expected, "{first:?} {more}");
         }
@@ -287,9 +297,85 @@ mod tests {
             (" [B]: x\n\n | ` | [B] ` |\n |---|---|", &[]),
         ];
         for (markdown, expected) in cases {
-            let names = references(markdown);
+            let names = references(markdown).expect("the comment holds no crash");
 
             assert_eq!(names, expected, "{markdown:?}");
+        }
+    }
+
+    #[test]
+    fn when_references_with_a_link_at_whose_ends_no_node_has_a_source_span_then_returns_what_the_jdk_throws()
+     {
+        let cases = [
+            (" [][B]", Some(Thrown::NullNode)),
+            (" [](B)", None),
+            (" ![][B]", None),
+            (" [ ][B]", None),
+            (" []: x\n\n [][B]", Some(Thrown::NullNode)),
+            (" [][B]\n\n [B]: x", None),
+            (" *[][B]*", Some(Thrown::NullNode)),
+            (" ![ [][B] ](x)", Some(Thrown::NullNode)),
+            (" | a |\n |---|\n | [][B] |", Some(Thrown::NullNode)),
+            (" [B\n ]", Some(Thrown::NoSourceSpan)),
+            (" [\n B]", Some(Thrown::NoSourceSpan)),
+            (" [x\n ][B]", Some(Thrown::NoSourceSpan)),
+            (" [\n x][B]", Some(Thrown::NoSourceSpan)),
+            (" [\n ][B]", Some(Thrown::NoSourceSpan)),
+            (" [x\n y][B]", None),
+            (" [x\n ](y)", None),
+            (" ![x\n ][B]", None),
+            (" [x\n ][B]\n\n [B]: x", None),
+            (" [ \n x][B]", None),
+            (" [x  \n ][B]", Some(Thrown::NoSourceSpan)),
+            (" [x\\\n ][B]", None),
+            (" [\\\n ][B]", None),
+            (" [x\\\\\n ][B]", Some(Thrown::NoSourceSpan)),
+            (" [\\\n x][B]", None),
+            (" [`x`\n ][B]", Some(Thrown::NoSourceSpan)),
+            (" [`x\n `][B]", None),
+            (" [*x*\n ][B]", Some(Thrown::NoSourceSpan)),
+            (" [*x\n *][B]", None),
+            (" [_\n B_][B]", None),
+            (" [B\n ]\n ===", Some(Thrown::NoSourceSpan)),
+            (" [B\n ][C]", Some(Thrown::NoSourceSpan)),
+            (" [x\n ][B] [][C]", Some(Thrown::NoSourceSpan)),
+            (" [][B] [x\n ][C]", Some(Thrown::NullNode)),
+        ];
+        for (markdown, expected) in cases {
+            let thrown = references(markdown).err();
+
+            assert_eq!(thrown, expected, "{markdown:?}");
+        }
+    }
+
+    #[test]
+    fn when_references_with_a_definition_that_takes_the_source_spans_of_the_last_paragraph_then_returns_what_the_jdk_throws()
+     {
+        let cases = [
+            (" [C]: x\n \"y", Some(Thrown::NoSourceSpan)),
+            (" [C]: x\n \"y\n w", Some(Thrown::NoSourceSpan)),
+            (" [C]: x\n \"y\" z", Some(Thrown::NoSourceSpan)),
+            (" [C]: x\n \"y\n z\" w", Some(Thrown::NoSourceSpan)),
+            (" [C]: x\n \"y\" z\n w", Some(Thrown::NoSourceSpan)),
+            (" z\n\n [C]: x\n \"y\n\n", Some(Thrown::NoSourceSpan)),
+            (" [C]: x \"y\"\n [D]: y\n \"z", Some(Thrown::NoSourceSpan)),
+            (" [C]: x\n \"[][B]", Some(Thrown::NullNode)),
+            (" [C]: x\n \"y\"", None),
+            (" [C]: x\n w", None),
+            (" [C]: x \"y\" z", None),
+            (" [C]: x \"y\n z", None),
+            (" [C]: x \"y\"\n \"z", None),
+            (" [C]: x\n [D]: y \"z", None),
+            (" [C]: x\n \"y\n\n z", None),
+            (" [C]: x\n \"y\n ===", None),
+            (" [C]: x\n \"y | z\n |---|---|", None),
+            (" > [C]: x\n > \"y", None),
+            (" - [C]: x\n   \"y", None),
+        ];
+        for (markdown, expected) in cases {
+            let thrown = references(markdown).err();
+
+            assert_eq!(thrown, expected, "{markdown:?}");
         }
     }
 }

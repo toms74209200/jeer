@@ -282,6 +282,8 @@ pub enum Thrown {
     OutOfBounds { begin: usize, length: usize },
     Endless,
     NullDescription,
+    NullNode,
+    NoSourceSpan,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
