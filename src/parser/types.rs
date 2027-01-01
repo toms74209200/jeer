@@ -9,8 +9,8 @@ use super::grammar::{
     Seq, Underscore,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
-use super::modifiers::{Annotation, AnnotationGrammar, SWITCH};
-use super::operators::{Mode, Term, illegal};
+use super::modifiers::{Annotation, AnnotationGrammar};
+use super::operators::{Mode, Term, Unary, illegal};
 use super::projection::Construct;
 use super::spelling::Spelling;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -1020,12 +1020,12 @@ impl<T> Grammar for Untyped<T> {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
         let refused = Fail(Message::IllegalStartOfType, Rule::Current, PhantomData);
-        match SWITCH.run(input) {
-            Ok((_, selector)) => match Is(Accept::LeftParen).run(selector) {
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Switch)) => match Unary.run(input) {
                 Ok(_) => refused.run(input),
                 Err(failure) => Err(failure),
             },
-            Err(_) => refused.run(input),
+            _ => refused.run(input),
         }
     }
 }
@@ -2306,6 +2306,92 @@ mod tests {
                         message: message.to_owned(),
                     })
                 }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_type_with_a_switch_expression_then_returns_javac_s_error_in_it_or_refuses_it_at_its_start()
+     {
+        let cases = [
+            ("switch (a) { } x", (0, "illegal start of type")),
+            (
+                "switch (a) { case 1 -> 2; default -> 3; } x",
+                (0, "illegal start of type"),
+            ),
+            ("@A switch (a) { } x", (3, "illegal start of type")),
+            ("switch a x", (6, "'(' expected")),
+            ("switch (a) x", (10, "'{' expected")),
+            ("switch (a) { x; }", (13, "case, default, or '}' expected")),
+            (
+                "switch (final switch (b) { } c) { } x",
+                (8, "illegal start of expression"),
+            ),
+        ];
+        for (source, (offset, message)) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read = parser.read(super::TYPE).map(|_| ());
+
+            assert_eq!(
+                read,
+                Err(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_an_error_in_a_switch_expression_read_as_a_type_then_returns_javac_s_error() {
+        let cases = [
+            (
+                "class A { void f() { final switch (a) x; } }",
+                (37, "'{' expected"),
+            ),
+            (
+                "class A { void f() { final switch (a) { x; } }",
+                (40, "case, default, or '}' expected"),
+            ),
+            (
+                "class A { void f() { final switch (final switch (b) { } c) { } x; } }",
+                (35, "illegal start of expression"),
+            ),
+            (
+                "class A { void f() { final switch a x; } }",
+                (33, "'(' expected"),
+            ),
+            (
+                "class A { void f() { @A switch () { } x; } }",
+                (32, "illegal start of expression"),
+            ),
+            ("class A { void f(switch (a) x) { } }", (27, "'{' expected")),
+            (
+                "class A { B<switch (a) { case }> x; }",
+                (30, "illegal start of expression"),
+            ),
+            (
+                "class A { void f() { x = a instanceof switch (a) { case 1 -> } b; } }",
+                (61, "illegal start of expression"),
+            ),
+            (
+                "class A extends switch (a) { default -> { yield; } } { }",
+                (47, "illegal start of expression"),
+            ),
+        ];
+        for (source, (offset, message)) in cases {
+            let error = crate::parser::parse(source).err();
+
+            assert_eq!(
+                error,
+                Some(ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
                 "{source}"
             );
         }
