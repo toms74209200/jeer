@@ -2753,7 +2753,7 @@ mod tests {
 
     #[test]
     fn when_texts_with_a_table_then_returns_the_cells_of_its_header_and_rows() {
-        let cases: [(&str, &[&str]); 22] = [
+        let cases: [(&str, &[&str]); 24] = [
             ("|a|b|\n|-|-|\n|c|d|", &["a", "b", "c", "d"]),
             ("a|b\n-|-\nc|d", &["a", "b", "c", "d"]),
             ("  | a\t|\tb | \t\n|-|-|", &["a", "b"]),
@@ -2776,6 +2776,8 @@ mod tests {
             ("|a|\n|-|\n|b|c|\n|\n", &["a", "b", "|"]),
             ("|a|\n|:-:|\n\n|b|c|", &["a", "|b|c|"]),
             ("|\n|-|\n|a|", &[]),
+            ("|\n|", &["|\n|"]),
+            ("|a|\n|-|\n\t|b|c|", &["a", "b"]),
         ];
         for (text, expected) in cases {
             let texts = texts(text);
