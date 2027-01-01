@@ -133,10 +133,17 @@ where
         let formatted = self.0(string, &utf16);
         match utf16.claimed.into_inner() {
             Some(claimed) => self.placed(text, [avoided, claimed].concat()),
-            None => formatted.map(|formatted| match view {
-                None => Text::Paired(formatted),
-                Some(view) => view.back()(&formatted),
-            }),
+            None => match view {
+                None => formatted.map(Text::Paired),
+                Some(view) => {
+                    formatted
+                        .map(|formatted| view.back()(&formatted))
+                        .map_err(|located| Located {
+                            message: view.back()(&located.message).to_string(),
+                            ..located
+                        })
+                }
+            },
         }
     }
 }
@@ -14419,6 +14426,39 @@ mod tests {
                     .to_owned(),
             })
         );
+    }
+
+    #[test]
+    fn when_gjf_reflow_pipeline_with_a_surrogate_in_the_tokens_of_a_message_then_returns_it_as_a_question_mark()
+     {
+        let cases = [
+            (
+                "int x = -/* &#xDE00; */1; // ",
+                "expected token: '1'; generated /* ? */1 instead",
+            ),
+            (
+                "int x = - /* &#xE000;&#xD83D; */ 1; // ",
+                "expected token: '1'; generated /* \u{E000}? */ 1 instead",
+            ),
+        ];
+        for (code, message) in cases {
+            let input = format!(
+                "class A {{\n/// ```a&#10;{code}\nvoid f() {{}}\n  String s = \"{} {}\";\n}}\n",
+                "x".repeat(60),
+                "y".repeat(60)
+            );
+
+            let rejection = crate::pipeline::Profile::GjfReflow.pipeline()(&input).err();
+
+            assert_eq!(
+                rejection,
+                Some(Located {
+                    line_column: Some(LineColumn { line: 3, column: 9 }),
+                    message: message.to_owned(),
+                }),
+                "{input:?}"
+            );
+        }
     }
 
     #[test]
