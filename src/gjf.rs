@@ -30,7 +30,7 @@ use utf16::Utf16;
 use visitor::{Marked, Thrown, Visitor};
 
 use crate::lexer::token::Token;
-use crate::parser::{self, Unit};
+use crate::parser::{self, ParseError, Unit};
 use crate::pipeline::{LineColumn, Located, Position, Rejection, Text, TextStep, View};
 
 #[derive(Debug, Clone, Copy)]
@@ -60,30 +60,36 @@ impl Deref for Parse {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Refused {
+    text: String,
+    error: ParseError,
+}
+
 enum Stepped {
     Parsed(Parse),
     Unparsed(String),
 }
 
 impl TryFrom<String> for Parsed {
-    type Error = Located;
+    type Error = Refused;
 
-    fn try_from(text: String) -> Result<Self, Located> {
+    fn try_from(text: String) -> Result<Self, Refused> {
         match parser::parse(&text) {
             Ok(unit) => Ok(Parsed {
                 tokens: unit.tokens(),
                 text,
                 unit,
             }),
-            Err(error) => Err(Located::at(&text, Rejection::from(error))),
+            Err(error) => Err(Refused { text, error }),
         }
     }
 }
 
 impl TryFrom<Stepped> for Parse {
-    type Error = Located;
+    type Error = Refused;
 
-    fn try_from(stepped: Stepped) -> Result<Self, Located> {
+    fn try_from(stepped: Stepped) -> Result<Self, Refused> {
         match stepped {
             Stepped::Parsed(parse) => Ok(parse),
             Stepped::Unparsed(text) => {
@@ -157,7 +163,10 @@ pub fn step(options: Options) -> Step<impl Fn(&str, &Utf16) -> Result<String, Lo
             Some(parse) => parse.stepped(text.to_owned()),
             None => Stepped::Unparsed(text.to_owned()),
         };
-        let ordered = format(Parse::try_from(entering)?, utf16);
+        let ordered = format(
+            Parse::try_from(entering).map_err(|refused| utf16.located(refused))?,
+            utf16,
+        );
         let stepped = match reflow_long_strings {
             true => ordered.and_then(|ordered| reflow_strings(ordered, utf16)),
             false => ordered,
@@ -195,7 +204,8 @@ fn pass<'s>(cleaned: &'s Parse, input: Input<'s>, utf16: &Utf16) -> Result<Stepp
         }
         (true, Parse::ImportsUnread(unread)) => order_imports(unread, || formatted.input.toks),
         (false, Parse::ImportsOrdered(_) | Parse::ImportsUnread(_)) => {
-            let reparsed = Rc::new(Parsed::try_from(text)?);
+            let reparsed =
+                Rc::new(Parsed::try_from(text).map_err(|refused| utf16.located(refused))?);
             order_imports(&reparsed, || {
                 let (toks, _, _) = input::toks(&reparsed.text, &reparsed.tokens);
                 toks
@@ -215,7 +225,7 @@ fn reflow_strings(ordered: Stepped, utf16: &Utf16) -> Result<Stepped, Located> {
     if !too_long {
         return Ok(ordered);
     }
-    let parse = Parse::try_from(ordered)?;
+    let parse = Parse::try_from(ordered).map_err(|refused| utf16.located(refused))?;
     let replacements = reflow::wrap(&parse.text, &parse.unit.unit);
     if replacements.is_empty() {
         return Ok(Stepped::Parsed(parse));
@@ -230,7 +240,7 @@ fn reflow_strings(ordered: Stepped, utf16: &Utf16) -> Result<Stepped, Located> {
     let (parse, replacements) = match parse.stepped(first_pass) {
         Stepped::Parsed(parse) => (parse, replacements),
         Stepped::Unparsed(first_pass) => {
-            let parsed = Parsed::try_from(first_pass)?;
+            let parsed = Parsed::try_from(first_pass).map_err(|refused| utf16.located(refused))?;
             let replacements = reflow::wrap(&parsed.text, &parsed.unit.unit);
             (Parse::ImportsUnread(Rc::new(parsed)), replacements)
         }
@@ -240,14 +250,14 @@ fn reflow_strings(ordered: Stepped, utf16: &Utf16) -> Result<Stepped, Located> {
         return Ok(Stepped::Parsed(parse));
     }
     let reparsed = parser::parse(&wrapped).map_err(|error| {
-        let Rejection { position, message } = Rejection::from(error);
-        let diagnostic = Located::at(
-            &wrapped,
-            Rejection {
-                position,
-                message: format!("error: {message}"),
-            },
-        );
+        let located = utf16.located(Refused {
+            text: wrapped.clone(),
+            error,
+        });
+        let diagnostic = Located {
+            message: format!("error: {}", located.message),
+            ..located
+        };
         Located {
             line_column: None,
             message: format!(
@@ -301,7 +311,9 @@ fn located_in(text: &str, unformatted: Unformatted) -> Located {
 fn format(parse: Parse, utf16: &Utf16) -> Result<Stepped, Located> {
     let clean = cleanups::ast_cleanups(&parse.text, &parse.unit, &parse.tokens);
     let reparsed = |text: String| -> Result<Stepped, Located> {
-        let cleaned = Parse::ImportsUnread(Rc::new(Parsed::try_from(text)?));
+        let cleaned = Parse::ImportsUnread(Rc::new(
+            Parsed::try_from(text).map_err(|refused| utf16.located(refused))?,
+        ));
         pass(
             &cleaned,
             input::build(&cleaned.text, &cleaned.tokens),
@@ -13984,12 +13996,12 @@ mod tests {
             ),
             (
                 Some(Stepped::Unparsed("class A { int x = ; }\n".to_owned())),
-                Err(Located {
-                    line_column: Some(LineColumn {
-                        line: 1,
-                        column: 19,
+                Err(Refused {
+                    text: "class A { int x = ; }\n".to_owned(),
+                    error: ParseError::Diagnostic(parser::Diagnostic {
+                        offset: 18,
+                        message: "illegal start of expression".to_owned(),
                     }),
-                    message: "illegal start of expression".to_owned(),
                 }),
             ),
         ];
@@ -14349,6 +14361,64 @@ mod tests {
                 "{input:?}"
             );
         }
+    }
+
+    #[test]
+    fn when_pipelines_with_a_fence_info_decoding_a_surrogate_into_code_then_returns_the_oracle_error()
+     {
+        let cases = [
+            ("&#10;&#xDE00;b", (3, 1), r"'\ude00'"),
+            ("&#10;int &#xDE00;b; // ", (3, 5), r"'\ude00'"),
+            ("&NewLine;&#xD83D;", (3, 1), r"'\ud83d'"),
+            (
+                "&#10;int x = \"&#xDE00;\" + &#xDE00;; // ",
+                (3, 15),
+                r"'\ude00'",
+            ),
+            ("&#10;&#xE000;&#xDE00;b", (3, 1), r"'\ue000'"),
+            ("&#10;/* &#xDE00; */ \\ue600 // ", (3, 9), r"'\ue600'"),
+        ];
+        for (info, (line, column), character) in cases {
+            for profile in [
+                crate::pipeline::Profile::Gjf,
+                crate::pipeline::Profile::GjfReflow,
+                crate::pipeline::Profile::GjfTrim,
+            ] {
+                let input = format!("class A {{\n/// ```a{info}\nvoid f() {{}}\n}}\n");
+
+                let rejection = profile.pipeline()(&input).err();
+
+                assert_eq!(
+                    rejection,
+                    Some(Located {
+                        line_column: Some(LineColumn { line, column }),
+                        message: format!("illegal character: {character}"),
+                    }),
+                    "{input:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn when_gjf_reflow_pipeline_with_a_wrap_that_leaves_a_surrogate_as_code_then_returns_the_oracle_error()
+     {
+        let input = format!(
+            "class A {{\n/// ```a&#10;String s = \"zzzz {}\\n\" + \"\"\"&#10;{} \"\" b\" &#xDE00; cccccccccccccccccccc\"\"\"; // \nvoid f() {{}}\n}}\n",
+            "z".repeat(88),
+            "a".repeat(78)
+        );
+
+        let rejection = crate::pipeline::Profile::GjfReflow.pipeline()(&input).err();
+
+        assert_eq!(
+            rejection,
+            Some(Located {
+                line_column: None,
+                message: r"Something has gone terribly wrong. We planned to make the below formatting change, but have aborted because it would produce code that does not parse (8:18: error: illegal character: '\ude00'). (...)"
+                    .to_owned(),
+            })
+        );
     }
 
     #[test]
