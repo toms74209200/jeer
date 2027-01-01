@@ -1,7 +1,7 @@
 use super::super::builder::{Op, Unformatted};
 use super::super::output::BlankLine;
 use super::declarations::{BlockNode, Declaration, field_annotation_direction};
-use super::declared::{Declared, DeclaredType, Typing};
+use super::declared::{Declared, DeclaredName, DeclaredType, Typing};
 use super::expressions::lambda_start;
 use super::statements::Collapse;
 use super::{CLOSE, OPEN_PLUS_FOUR, OPEN_ZERO, SPACE, SPACE_BREAK, Visitor, ZERO};
@@ -17,8 +17,9 @@ impl<'a> Visitor<'a> {
                     kind: Declaration::Local,
                     modifiers: None,
                     ty: Typing::Inferred,
-                    name: Some(name),
+                    name: Some(DeclaredName::Simple(name)),
                     dimensions: &[],
+                    comma: None,
                 })?;
             }
             Parameters::Implicit(enclosed) => {
@@ -38,8 +39,9 @@ impl<'a> Visitor<'a> {
                         kind: Declaration::Local,
                         modifiers: None,
                         ty: Typing::Inferred,
-                        name: parameter.name.as_ref(),
+                        name: parameter.name.as_ref().map(DeclaredName::Simple),
                         dimensions: &parameter.dimensions,
+                        comma: None,
                     })?;
                 }
                 self.token(&enclosed.close.token, ZERO, None)?;
@@ -73,8 +75,9 @@ impl<'a> Visitor<'a> {
                                 .as_ref()
                                 .map(|(annotations, _)| annotations.as_slice()),
                         },
-                        name: parameter.name.as_ref(),
+                        name: parameter.name.as_ref().map(DeclaredName::Simple),
                         dimensions: (&parameter.dimensions).into(),
+                        comma: None,
                     })?;
                 }
                 self.token(&enclosed.close.token, ZERO, None)?;

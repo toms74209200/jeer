@@ -4,7 +4,9 @@ use super::super::escapes;
 use super::super::input::{CommentKind, Token as InputToken};
 use super::super::output::BlankLine;
 use super::annotations::{AnnotationKind, Valued, valued};
-use super::declared::{Declared, DeclaredHead, DeclaredTree, DeclaredType, Typing, Var, Varargs};
+use super::declared::{
+    Declared, DeclaredHead, DeclaredName, DeclaredTree, DeclaredType, Typing, Var, Varargs,
+};
 use super::ends::annotation_end;
 use super::expressions::{Parent, operation_start};
 use super::primaries::Class;
@@ -1423,132 +1425,36 @@ impl<'a> Visitor<'a> {
             if let Named::Name { start, .. } = formal.named {
                 self.builder.add(Op::Sync(start.start))?;
             }
-            self.typed_parameter(formal, comma)?;
+            let (ty, name, dimensions) = match formal.named {
+                Named::Name {
+                    varargs,
+                    name,
+                    dimensions,
+                    ..
+                } => (
+                    Typing::Split {
+                        ty: formal.ty,
+                        varargs,
+                    },
+                    DeclaredName::Simple(name),
+                    dimensions,
+                ),
+                Named::Receiver(qualifier, this) => (
+                    Typing::Whole(formal.ty),
+                    DeclaredName::Receiver(qualifier, this),
+                    &[][..],
+                ),
+            };
+            self.typed_declared(Declared {
+                kind: Declaration::Parameter,
+                modifiers: Some((formal.modifiers, Direction::Horizontal)),
+                ty,
+                name: Some(name),
+                dimensions,
+                comma,
+            })?;
         }
         self.builder.add(CLOSE)
-    }
-
-    fn typed_parameter(
-        &mut self,
-        formal: Formal<'a>,
-        comma: Option<&'a Lexeme>,
-    ) -> Result<(), Unformatted> {
-        let ty = formal.ty;
-        let type_break = self.builder.tag();
-        let annotation_break = self.builder.tag();
-        match self
-            .split_modifiers(formal.modifiers)
-            .0
-            .iter()
-            .filter(|modifier| matches!(modifier, Modifier::Annotation(_)))
-            .count()
-        {
-            0 => self.builder.add(OPEN_ZERO)?,
-            _ => self.builder.add(OPEN_PLUS_FOUR)?,
-        }
-        let annotations = self.typed_modifiers(
-            formal.modifiers,
-            Direction::Horizontal,
-            Some(annotation_break),
-        )?;
-        self.builder.add(OPEN_PLUS_FOUR)?;
-        self.builder.add(OPEN_ZERO)?;
-        self.builder.add(OPEN_ZERO)?;
-        let (Named::Name { name, .. } | Named::Receiver(_, name)) = formal.named;
-        let var = self.var(Some(name));
-        self.inline_annotations(&annotations)?;
-        if !annotations.is_empty() {
-            self.builder.add(FILL_SPACE)?;
-        }
-        match (ty, formal.named, var) {
-            (
-                DeclaredType::Selected(
-                    DeclaredHead::Type(Type {
-                        base:
-                            Base {
-                                kind:
-                                    BaseKind::Class(ClassType {
-                                        name:
-                                            TypeName {
-                                                lexeme,
-                                                kind: NameKind::Var,
-                                            },
-                                        ..
-                                    }),
-                                ..
-                            },
-                        ..
-                    })
-                    | DeclaredHead::Tested {
-                        ty:
-                            Type {
-                                base:
-                                    Base {
-                                        kind:
-                                            BaseKind::Class(ClassType {
-                                                name:
-                                                    TypeName {
-                                                        lexeme,
-                                                        kind: NameKind::Var,
-                                                    },
-                                                ..
-                                            }),
-                                        ..
-                                    },
-                                ..
-                            },
-                        ..
-                    },
-                ),
-                _,
-                Var::Written,
-            ) => self.token(&lexeme.token, ZERO, None)?,
-            (ty, Named::Receiver(..), _) => self.typed_type_or_void(ty)?,
-            (ty, Named::Name { varargs, .. }, _) => match ty {
-                DeclaredType::Selected(DeclaredHead::Type(ty)) => {
-                    self.typed_base(&ty.base)?;
-                    self.split_dimensions(&ty.dimensions, varargs)?;
-                }
-                ty => {
-                    self.typed_type_or_void(ty)?;
-                    self.split_dimensions(&[], varargs)?;
-                }
-            },
-        }
-        self.builder.add(CLOSE)?;
-        self.builder.add(Op::Break {
-            mode: BreakMode::Fill,
-            flat: " ",
-            plus_indent: ZERO,
-            tag: Some(type_break),
-        })?;
-        self.builder.add(Op::Open(Indent::If(
-            type_break,
-            Box::new(PLUS_FOUR),
-            Box::new(ZERO),
-        )))?;
-        match formal.named {
-            Named::Name {
-                name, dimensions, ..
-            } => {
-                self.token(&name.token, ZERO, None)?;
-                self.typed_dimensions(dimensions)?;
-            }
-            Named::Receiver(qualifier, this) => {
-                let first = qualifier.first().map_or(this, |(name, _)| name);
-                let names = qualifier.iter().map(|(name, _)| name).chain([this]);
-                let dots = qualifier.iter().map(|(_, dot)| dot);
-                self.typed_names(&first.token, dots.zip(names.skip(1)))?;
-            }
-        }
-        self.builder.add(CLOSE)?;
-        self.builder.add(CLOSE)?;
-        if let Some(comma) = comma {
-            self.token(&comma.token, ZERO, None)?;
-        }
-        self.builder.add(CLOSE)?;
-        self.builder.add(CLOSE)?;
-        Ok(())
     }
 
     fn typed_field(&mut self, field: &'a Field) -> Result<(), Unformatted> {
@@ -2300,8 +2206,9 @@ impl<'a> Visitor<'a> {
                         },
                         [_, ..] => Typing::Union(first),
                     },
-                    name: Some(&catch.name),
+                    name: Some(DeclaredName::Simple(&catch.name)),
                     dimensions,
+                    comma: None,
                 })?;
                 self.builder.add(CLOSE)?;
             }
@@ -2329,8 +2236,9 @@ impl<'a> Visitor<'a> {
                     kind: Declaration::Local,
                     modifiers: None,
                     ty: Typing::Whole(last_type.as_ref().into()),
-                    name: Some(&catch.name),
+                    name: Some(DeclaredName::Simple(&catch.name)),
                     dimensions,
+                    comma: None,
                 })?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;

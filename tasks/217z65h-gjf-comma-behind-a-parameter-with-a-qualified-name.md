@@ -2,7 +2,7 @@
 
 Bounded context: `gjf`. Prerequisite: none.
 
-google-java-format writes a method parameter or a record component with its last name alone. In `declareOne` of `JavaInputAstVisitor` it then writes the comma only when the comma is the next token of the source. When the last name is the same as the first, a dot is next. So no comma is written, and the parameter behind it reports the dot as not generated, at its own start. `typed_parameter` of `src/gjf/visitor/declarations.rs` always writes the comma, and reports that one.
+google-java-format writes a method parameter or a record component with its last name alone. In `declareOne` of `JavaInputAstVisitor` it then writes the comma only when the comma is the next token of the source. When the last name is the same as the first, a dot is next. So no comma is written, and the parameter behind it reports the dot as not generated, at its own start. `typed_declared` of `src/gjf/visitor/declared.rs` always writes the comma it is given, and reports that one.
 
 The oracle writes the comma of a lambda without looking at the source, and jeer does the same.
 
