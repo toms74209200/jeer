@@ -21,7 +21,7 @@ The oracle leaves each accepted source as it is but for its line breaks. Measure
 | `class A { void f() { switch (x) { } a; } }` | 1:37 not a statement | the same |
 | `class A { void f() { x = q -> q a; } }` | 1:32 ';' expected | the same |
 
-The tree that holds an expression where a type stands comes with 217z3b (parser) and is written by `src/gjf` with 217z3c; a lambda needs the same alternative, so take this task after them. The rows with a switch expression behind `for (` and `try (` stay here: they are read with `term(EXPR | TYPE)`, while 217z3d has the places that read a type. Errors inside such a switch expression are javac's already (`Untyped` in `src/parser/types.rs` reads it).
+The tree that holds an expression where a type stands comes with 217z3b (parser) and is written by `src/gjf` with 217z3c; a lambda needs the same alternative, so take this task after them. The rows with a switch expression behind `for (` and `try (` stay here: they are read with `term(EXPR | TYPE)`, while 217z3d has the places that read a type. Errors inside such a switch expression are javac's already (the grammar of an expression reads it).
 
 ## Done when
 - Every accepted source of the table has an oracle fixture, and every rejection its message, line and column in a small test

@@ -271,7 +271,8 @@ other:
 In a generated set of 7,936 sources (a whole or broken switch expression, with what may stand behind it, at 286 places) 2,582 differ after the first slice: the oracle formats 727 of them, 146 are the crash, and the rest have their error behind the switch expression.
 
 ## Done when
-- Every row that the oracle formats has an oracle fixture in gjf, the rows of 217z3c for `unused-imports` have one there, and every rejection has its message, line and column in a small test
+- Every row that the oracle formats has an oracle fixture in gjf, except the two that 217z78 has (a switch expression right behind `for (` and `try (`), and the rows of 217z3c for `unused-imports` have one there
+- Every rejection has its message, line and column in a small test, and every crash its message
 - No generated source and no fixture text that agrees with the oracle today differs
 - `Untyped` refuses no well-formed switch expression any more, and the `Deref` that 217z3b added for `src/gjf` is gone
 - No nesting shape takes more stack, ordinary sources are parsed no more slowly, and a switch expression nested in the type of its own cases stays linear
