@@ -217,11 +217,14 @@ impl TypeOrVoid {
     }
 }
 
-pub(super) trait Annotated {
+pub(crate) trait Annotated {
     fn annotated(&self) -> Option<usize>;
 }
 
-fn annotated_dimension(term: Option<&Dimension>, continued: &[Dimension]) -> Option<usize> {
+pub(super) fn annotated_dimension(
+    term: Option<&Dimension>,
+    continued: &[Dimension],
+) -> Option<usize> {
     match term.and_then(|dimension| dimension.annotations.first()) {
         Some(annotation) => Some(annotation.at.at),
         None => continued
@@ -232,16 +235,27 @@ fn annotated_dimension(term: Option<&Dimension>, continued: &[Dimension]) -> Opt
 }
 
 impl TypeRest {
-    pub(super) fn annotated(&self, ty: &Type, arguments: Option<&TypeArguments>) -> Option<usize> {
+    pub(super) fn annotated_dimension(&self, ty: &Type) -> Option<usize> {
+        match (&self.bracketed, self.selected.as_slice()) {
+            (Some(bracketed), _) => {
+                annotated_dimension(Some(&bracketed.first), &bracketed.dimensions)
+            }
+            (None, []) => ty.annotated_dimension(),
+            (None, [_, ..]) => None,
+        }
+    }
+
+    pub(super) fn annotated(
+        &self,
+        base: Option<&Annotation>,
+        ty: &Type,
+        arguments: Option<&TypeArguments>,
+    ) -> Option<usize> {
         let innermost = match self.selected.as_slice() {
             [] => None,
-            [_, ..] => ty.base.annotations.first(),
+            [_, ..] => base,
         };
-        self.bracketed
-            .as_ref()
-            .and_then(|bracketed| {
-                annotated_dimension(Some(&bracketed.first), &bracketed.dimensions)
-            })
+        self.annotated_dimension(ty)
             .or_else(|| {
                 self.selected
                     .iter()
@@ -250,7 +264,7 @@ impl TypeRest {
                     .or(innermost)
                     .map(|annotation| annotation.at.at)
             })
-            .or_else(|| ty.annotated())
+            .or_else(|| ty.annotated(base))
             .or_else(|| {
                 arguments
                     .into_iter()
@@ -264,46 +278,69 @@ impl TypeRest {
     }
 }
 
-impl Annotated for Type {
-    fn annotated(&self) -> Option<usize> {
-        let base = self.base.annotations.first();
-        match &self.base.kind {
-            BaseKind::Primitive(_) => annotated_dimension(None, &self.dimensions)
-                .or_else(|| base.map(|annotation| annotation.at.at)),
-            BaseKind::Class(class) => self
-                .dimensions
-                .split_first()
-                .and_then(|(first, later)| annotated_dimension(Some(first), later))
-                .or_else(|| {
-                    class
-                        .members
-                        .iter()
-                        .rev()
-                        .find_map(|member| member.annotations.first())
-                        .or(base)
-                        .map(|annotation| annotation.at.at)
-                })
-                .or_else(|| {
-                    class
-                        .arguments
-                        .iter()
-                        .chain(
-                            class
-                                .members
-                                .iter()
-                                .filter_map(|member| member.arguments.as_ref()),
-                        )
-                        .find_map(Annotated::annotated)
-                }),
+impl Type {
+    fn annotated_dimension(&self) -> Option<usize> {
+        match (&self.base.kind, self.dimensions.split_first()) {
+            (BaseKind::Class(_), Some((first, later))) => annotated_dimension(Some(first), later),
+            (BaseKind::Primitive(_), _) | (BaseKind::Class(_), None) => {
+                annotated_dimension(None, &self.dimensions)
+            }
         }
+    }
+
+    pub(super) fn annotated(&self, base: Option<&Annotation>) -> Option<usize> {
+        let element = match &self.base.kind {
+            BaseKind::Primitive(_) => base.map(|annotation| annotation.at.at),
+            BaseKind::Class(class) => class.annotated(base),
+        };
+        self.annotated_dimension().or(element)
     }
 }
 
-impl Annotated for TypeArguments {
+impl<A: Annotated> ClassType<A> {
+    pub(super) fn annotated(&self, base: Option<&Annotation>) -> Option<usize> {
+        let named = self
+            .members
+            .iter()
+            .rev()
+            .find_map(|member| member.annotations.first())
+            .or(base);
+        let arguments = self.arguments.iter().chain(
+            self.members
+                .iter()
+                .filter_map(|member| member.arguments.as_ref()),
+        );
+        named
+            .map(|annotation| annotation.at.at)
+            .or_else(|| arguments.into_iter().find_map(Annotated::annotated))
+    }
+}
+
+impl<A: Annotated> Annotated for TypeArguments<A> {
     fn annotated(&self) -> Option<usize> {
         std::iter::once(self.first.as_ref())
             .chain(self.rest.iter().map(|(_, argument)| argument))
             .find_map(Annotated::annotated)
+    }
+}
+
+impl<A: Annotated> Annotated for CreatorArguments<A> {
+    fn annotated(&self) -> Option<usize> {
+        match self {
+            CreatorArguments::Diamond { .. } => None,
+            CreatorArguments::Arguments(arguments) => arguments.annotated(),
+        }
+    }
+}
+
+impl Annotated for TypeOrVoid {
+    fn annotated(&self) -> Option<usize> {
+        match self {
+            TypeOrVoid::Void { annotations, .. } => {
+                annotations.first().map(|annotation| annotation.at.at)
+            }
+            TypeOrVoid::Type(ty) => ty.annotated(ty.base.annotations.first()),
+        }
     }
 }
 
@@ -324,10 +361,8 @@ impl Annotated for Argument {
 impl Annotated for ArgumentType {
     fn annotated(&self) -> Option<usize> {
         match &self.ty {
-            TypeOrVoid::Void { annotations, .. } => {
-                annotations.first().map(|annotation| annotation.at.at)
-            }
-            TypeOrVoid::Type(ty) => self.rest.annotated(ty, None),
+            TypeOrVoid::Void { .. } => self.ty.annotated(),
+            TypeOrVoid::Type(ty) => self.rest.annotated(ty.base.annotations.first(), ty, None),
         }
     }
 }

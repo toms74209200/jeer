@@ -24,6 +24,7 @@ mod spelling;
 pub(crate) mod switch;
 pub mod syntax;
 pub(crate) mod type_declarations;
+mod type_scan;
 pub(crate) mod types;
 pub(crate) mod units;
 
