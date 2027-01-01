@@ -9,12 +9,7 @@ pub(super) fn references(markdown: &str) -> Vec<String> {
     };
     texts(&comment)
         .into_iter()
-        .flat_map(|lines| {
-            let content = lines
-                .iter()
-                .map(|&(from, to)| &comment[from..to])
-                .collect::<Vec<&str>>()
-                .join("\n");
+        .flat_map(|content| {
             inlines(&content, reference)
                 .into_iter()
                 .filter_map(|inline| match inline {
@@ -130,6 +125,31 @@ mod tests {
             (" [a <b c=']'>][B]", &["B"]),
             (" [B#f(`C`)]", &[]),
             (" [x](<a `b>) [B]`", &["B"]),
+        ];
+        for (markdown, expected) in cases {
+            let names = references(markdown);
+
+            assert_eq!(names, expected, "{markdown:?}");
+        }
+    }
+
+    #[test]
+    fn when_references_with_a_table_then_returns_the_names_of_the_links_in_each_cell_of_its_columns()
+     {
+        let cases: [(&str, &[&str]); 13] = [
+            (" | ` | [B] ` |\n |---|---|", &["B"]),
+            (" | a | b |\n |---|---|\n | ` | [B] ` |", &["B"]),
+            (" | ` | [B] ` |\n |---|", &[]),
+            (" | a | b |\n |---|---|\n | ![x | ][B] |", &["B"]),
+            (" | a | b |\n |---|---|\n | [x | ]([B]) |", &["B"]),
+            (" | a | b |\n |---|---|\n | <a b=\" | [B]\"> |", &["B"]),
+            (" | a | b |\n |---|---|\n | <!-- | [B] --> |", &["B"]),
+            (" | a | b |\n |---|---|\n | [x](y | [B]) |", &["x", "B"]),
+            (" | a | b |\n |---|---|\n | [x][C | [B] |", &["x", "B"]),
+            (" | a |\n |---|\n | x | [B] |", &[]),
+            (" | a |\n |---|\n | [x\\|y][B] |", &["B"]),
+            (" | a |\n |---|\n | `[x\\|` [B] |", &["B"]),
+            (" | a |\n |---|\n [B] | [C]", &["B"]),
         ];
         for (markdown, expected) in cases {
             let names = references(markdown);
