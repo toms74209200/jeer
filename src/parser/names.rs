@@ -173,7 +173,7 @@ impl Grammar for UnboundMemberRef {
 
 const CLASS: Is = Is(Accept::Class);
 
-const CLOSE_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::RBracket)]);
+pub(super) const CLOSE_BRACKET: OneOf = OneOf(&[TokenKind::Punct(Punct::RBracket)]);
 
 const VOID: OneOf = OneOf(&[TokenKind::Keyword(Keyword::Void)]);
 

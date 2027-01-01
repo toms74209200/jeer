@@ -1742,7 +1742,8 @@ mod tests {
     use super::super::lambdas::Declarations;
     use super::super::literals::Overflow;
     use super::super::modifiers::AnnotationGrammar;
-    use super::super::operators::{STATEMENT_OPERAND, Unary};
+    use super::super::operators::{StartOperand, Unary};
+    use super::super::selectors::Place;
     use super::super::{Parser, Scanned};
     use super::*;
 
@@ -2072,7 +2073,7 @@ mod tests {
                 severed: None,
                 overflow: Overflow::Failing,
             };
-            let Ok((read, _)) = STATEMENT_OPERAND.run(input) else {
+            let Ok((read, _)) = StartOperand(Place::Statement).run(input) else {
                 panic!("the operand reads: {source}");
             };
 
