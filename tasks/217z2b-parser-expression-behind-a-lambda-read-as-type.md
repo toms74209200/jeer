@@ -11,9 +11,14 @@ javac (`JavacParser` of JDK 25) reads the start of a statement, the first part o
 | `b -> { }[]::g++;` | accepted | 1:22 not a statement |
 | `b -> { }[]::g = a;` | accepted | 1:22 not a statement |
 | `b -> { }[]::g.h();` | accepted | 1:22 not a statement |
+| `b -> { }[]::g.new C();` | accepted | 1:22 not a statement |
+| `b -> { }[]::g.super();` | accepted | 1:22 not a statement |
 | `b -> { }.@A g++;` | accepted | 1:31 not a statement |
 | `b -> { }.@A g[0] = a;` | accepted | 1:35 not a statement |
 | `b -> { }.@A g.h();` | accepted | 1:22 not a statement |
+| `b -> { }.@A g.<D>h();` | accepted | 1:22 not a statement |
+| `b -> { }.@A g.new C();` | accepted | 1:22 not a statement |
+| `b -> { }.@A g.super();` | accepted | 1:22 not a statement |
 | `b -> { }.@A g();` | java.lang.AssertionError: (b)->{ (...) | 1:31 not a statement |
 | `for (b -> { }[]::g++; ; ) { }` | accepted | 1:27 not a statement |
 | `try (b -> { }[]::g.h) { }` | accepted | 1:40 the message of a resource that is no variable |
@@ -23,6 +28,8 @@ javac (`JavacParser` of JDK 25) reads the start of a statement, the first part o
 | `b -> { }.@A g instanceof D;` | 1:36 not a statement | 1:31 not a statement |
 | `b -> { }[]::g = ;` | 1:38 illegal start of expression | 1:22 not a statement |
 | `b -> { }[]::g++ }` | 1:37 ';' expected | 1:22 not a statement |
+| `for (b -> { }.@A g.h() : c) { }` | 1:44 ';' expected | 1:27 not a statement |
+| `for (b -> { }.@A g::h++ : c) { }` | 1:45 ';' expected | 1:27 not a statement |
 
 Very rare: no corpus file has one.
 
