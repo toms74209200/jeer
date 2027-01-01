@@ -9,8 +9,8 @@ use super::grammar::{
     Seq, Underscore,
 };
 use super::instanceof::{TypeRest, TypeRestGrammar};
-use super::modifiers::{Annotation, AnnotationGrammar, SWITCH};
-use super::operators::{Mode, SWITCH_EXPRESSION, Term, illegal};
+use super::modifiers::{Annotation, AnnotationGrammar};
+use super::operators::{Mode, Term, Unary, illegal};
 use super::projection::Construct;
 use super::spelling::Spelling;
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -1020,11 +1020,12 @@ impl<T> Grammar for Untyped<T> {
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, T> {
         let refused = Fail(Message::IllegalStartOfType, Rule::Current, PhantomData);
-        match Peek(SWITCH).run(input) {
-            Ok(_) => SWITCH_EXPRESSION
-                .run(input)
-                .and_then(|_| refused.run(input)),
-            Err(_) => refused.run(input),
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Keyword(Keyword::Switch)) => match Unary.run(input) {
+                Ok(_) => refused.run(input),
+                Err(failure) => Err(failure),
+            },
+            _ => refused.run(input),
         }
     }
 }
