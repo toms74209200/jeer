@@ -1,3 +1,5 @@
+use std::ops::ControlFlow;
+
 use super::blocks::{
     self, Block, BlockStatement, EmbeddedStatement, Executable, ForInit, ForUpdate, LocalVariable,
     Resource, Statement, StatementExpressions,
@@ -63,7 +65,22 @@ enum Step<'t> {
     Created(&'t Inner),
 }
 
-pub(super) fn annotated_type<'t>(ty: &'t TestedType) -> Option<usize> {
+pub(super) fn annotated_type(ty: &TestedType) -> Option<usize> {
+    let scan =
+        std::iter::repeat(()).try_fold(vec![Node::Type(ty)], |mut pending, ()| {
+            match pending.pop().map(below) {
+                None => ControlFlow::Break(None),
+                Some(ControlFlow::Break(at)) => ControlFlow::Break(Some(at)),
+                Some(ControlFlow::Continue(nodes)) => {
+                    pending.extend(nodes.into_iter().rev());
+                    ControlFlow::Continue(pending)
+                }
+            }
+        });
+    scan.break_value().flatten()
+}
+
+fn below<'t>(node: Node<'t>) -> ControlFlow<usize, Vec<Node<'t>>> {
     let dimensions = |read: &'t DimensionsOrQualifier| match read {
         DimensionsOrQualifier::Dimensions(dimensions) => dimensions.as_slice(),
         DimensionsOrQualifier::Qualifier(_) => &[],
@@ -106,494 +123,472 @@ pub(super) fn annotated_type<'t>(ty: &'t TestedType) -> Option<usize> {
             .filter_map(Annotated::annotated)
             .map(Node::Annotated)
     };
-    let mut pending = vec![Node::Type(ty)];
-    while let Some(node) = pending.pop() {
-        let scanned: Vec<Node> = match node {
-            Node::Annotated(at) => return Some(at),
-            Node::Type(TestedType::Void(_)) => Vec::new(),
-            Node::Type(TestedType::Type {
-                ty: Unrestricted(ty),
-                arguments,
-                rest,
-                referenced,
-            }) => {
-                let annotated = rest
-                    .annotated(None, ty, arguments.as_deref())
-                    .map(Node::Annotated);
-                let steps = referenced.iter().flat_map(|referenced| &referenced.rest);
-                let (enclosings, branches, value) = match referenced
-                    .as_ref()
-                    .and_then(|referenced| referenced.continued.as_deref())
-                {
-                    None => (Vec::new(), None, None),
-                    Some(Operated::Conditioned(
-                        Conditioning::Stepped(first, rest, forks),
-                        value,
-                    )) => (
-                        std::iter::once(first).chain(rest).collect(),
-                        forks.as_ref(),
-                        value.as_ref(),
-                    ),
-                    Some(Operated::Conditioned(Conditioning::Branched(forks), value)) => {
-                        (Vec::new(), Some(forks), value.as_ref())
-                    }
-                    Some(Operated::Assigned(value)) => (Vec::new(), None, Some(value)),
-                };
-                stepped(
-                    annotated.into_iter().collect(),
-                    steps.filter_map(selected).collect(),
-                )
-                .into_iter()
-                .chain(enclosings.into_iter().map(|enclosing| match enclosing {
-                    Enclosing::Binary(_, operation) => Node::Operation(operation),
-                    Enclosing::TypeTest(_, target) => Node::Target(target),
-                }))
-                .chain(branches.map(Node::Branches))
-                .chain(value.map(|(_, value)| Node::Assigned(value)))
-                .collect()
-            }
-            Node::Annotation(annotation) => match &annotation.arguments {
-                AnnotationArguments::Bare | AnnotationArguments::Unclosed(_) => Vec::new(),
-                AnnotationArguments::Closed(arguments) => arguments
-                    .listed
-                    .iter()
-                    .flat_map(|(first, rest)| {
-                        std::iter::once(first).chain(rest.iter().map(|(_, argument)| argument))
-                    })
-                    .map(|argument| match argument {
-                        Argument::Pair { value, .. } | Argument::Value(value) => Node::Value(value),
-                    })
-                    .collect(),
-            },
-            Node::Value(ElementValue::Annotation(annotation)) => vec![Node::Annotation(annotation)],
-            Node::Value(ElementValue::Expression(expression)) => {
-                vec![Node::Conditioned(expression)]
-            }
-            Node::Value(ElementValue::Array { elements, .. }) => match elements {
-                modifiers::Elements::Empty | modifiers::Elements::Comma(_) => Vec::new(),
-                modifiers::Elements::Values { first, rest, .. } => std::iter::once(first.as_ref())
-                    .chain(rest.iter().map(|(_, value)| value))
-                    .map(Node::Value)
-                    .collect(),
-            },
-            Node::Assigned(assigned) => std::iter::once(Node::Conditioned(&assigned.target))
-                .chain(
-                    assigned
-                        .value
-                        .iter()
-                        .map(|(_, value)| Node::Assigned(value)),
-                )
-                .collect(),
-            Node::Conditioned(conditioned) => {
-                std::iter::once(Node::Operation(&conditioned.condition))
-                    .chain(conditioned.branches.iter().map(Node::Branches))
-                    .collect()
-            }
-            Node::Branches(branches) => vec![
-                Node::Assigned(&branches.then),
-                Node::Conditioned(&branches.otherwise),
-            ],
-            Node::Operation(Operation::Operand(operand)) => vec![Node::Operand(operand)],
-            Node::Operation(Operation::Binary(left, _, _, right)) => {
-                vec![Node::Operation(left), Node::Operation(right)]
-            }
-            Node::Operation(Operation::TypeTest(operand, _, target)) => {
-                vec![Node::Operation(operand), Node::Target(target)]
-            }
-            Node::Operand(operand) => {
-                let (base, rest): (Vec<Node>, &[Rest]) = match operand {
-                    Operand::Lambda(lambda, rest) => (vec![Node::Lambda(lambda)], rest),
-                    Operand::Cast(cast) => (
-                        std::iter::once(&cast.ty)
-                            .chain(cast.bounds.iter().map(|(_, ty)| ty))
-                            .filter_map(|ty| ty.0.annotated())
-                            .map(Node::Annotated)
-                            .chain([Node::Operand(&cast.operand)])
-                            .collect(),
-                        &[],
-                    ),
-                    Operand::Named(named) => (self::read(&named.read), &named.rest),
-                    Operand::Basic(basic) => match basic.as_ref() {
-                        BasicTerm::Primitive {
-                            dimensions, rest, ..
-                        } => (
-                            annotated_dimension(None, dimensions)
-                                .map(Node::Annotated)
-                                .into_iter()
-                                .collect(),
-                            rest,
-                        ),
-                        BasicTerm::Void { rest, .. } => (Vec::new(), rest),
-                    },
-                    Operand::Parenthesized(parenthesized, rest) => {
-                        (vec![Node::Assigned(&parenthesized.expression)], rest)
-                    }
-                    Operand::Headed(head, rest) => (vec![Node::Head(head)], rest),
-                    Operand::Annotated(reference) => {
-                        (vec![Node::Annotated(reference.annotations.0.at.at)], &[])
-                    }
-                    Operand::AnnotatedName(named) => (
-                        stepped(
-                            named
-                                .class
-                                .iter()
-                                .rev()
-                                .find_map(|(_, (annotations, _))| annotations.first())
-                                .map(|annotation| Node::Annotated(annotation.at.at))
-                                .into_iter()
-                                .collect(),
-                            qualified(&named.qualident).into_iter().collect(),
-                        ),
-                        &named.rest,
-                    ),
-                    Operand::Prefix(_, operand) | Operand::Postfix(operand, _) => {
-                        (vec![Node::Operand(operand)], &[])
-                    }
-                };
-                stepped(base, rest.iter().filter_map(selected).collect())
-            }
-            Node::Head(head) => match head {
-                Head::Literal(_) | Head::Negative(..) | Head::This(_, None) => Vec::new(),
-                Head::This(_, Some(call)) => passed(call).collect(),
-                Head::Super(_, suffix) => {
-                    stepped(Vec::new(), supered(suffix).into_iter().collect())
+    let nodes: Vec<Node> = match node {
+        Node::Annotated(at) => return ControlFlow::Break(at),
+        Node::Type(TestedType::Void(_)) => Vec::new(),
+        Node::Type(TestedType::Type {
+            ty: Unrestricted(ty),
+            arguments,
+            rest,
+            referenced,
+        }) => {
+            let annotated = rest
+                .annotated(None, ty, arguments.as_deref())
+                .map(Node::Annotated);
+            let steps = referenced.iter().flat_map(|referenced| &referenced.rest);
+            let (enclosings, branches, value) = match referenced
+                .as_ref()
+                .and_then(|referenced| referenced.continued.as_deref())
+            {
+                None => (Vec::new(), None, None),
+                Some(Operated::Conditioned(Conditioning::Stepped(first, rest, forks), value)) => (
+                    std::iter::once(first).chain(rest).collect(),
+                    forks.as_ref(),
+                    value.as_ref(),
+                ),
+                Some(Operated::Conditioned(Conditioning::Branched(forks), value)) => {
+                    (Vec::new(), Some(forks), value.as_ref())
                 }
-                Head::Created(creator) => created(creator),
-                Head::Invocation {
-                    arguments, call, ..
-                } => stepped(Vec::new(), vec![Step::Call(Some(arguments), call)]),
-                Head::Switch(switch) => vec![
-                    Node::Assigned(&switch.selector.expression),
-                    Node::Switch(&switch.block),
-                ],
-            },
-            Node::Target(Target::Type(tested)) => {
-                match (tested.modifiers.modifiers.first(), &tested.ty) {
-                    (
-                        Some(Modifier::Annotation(annotation)),
-                        TestedType::Type {
-                            ty: Unrestricted(ty),
-                            arguments,
-                            rest,
-                            ..
-                        },
-                    ) => rest
-                        .annotated(Some(annotation), ty, arguments.as_deref())
-                        .map(Node::Annotated)
-                        .into_iter()
-                        .collect(),
-                    (Some(Modifier::Annotation(annotation)), TestedType::Void(_)) => {
-                        vec![Node::Annotated(annotation.at.at)]
-                    }
-                    (Some(Modifier::Keyword(_)) | None, ty) => vec![Node::Type(ty)],
-                }
-            }
-            Node::Target(Target::Binding(tested, _)) => {
-                declared(Some(&tested.modifiers), &[], None)
-                    .chain([Node::Type(&tested.ty)])
-                    .collect()
-            }
-            Node::Target(Target::Record(_, components))
-            | Node::Pattern(Pattern::Record { components, .. }) => components
+                Some(Operated::Assigned(value)) => (Vec::new(), None, Some(value)),
+            };
+            stepped(
+                annotated.into_iter().collect(),
+                steps.filter_map(selected).collect(),
+            )
+            .into_iter()
+            .chain(enclosings.into_iter().map(|enclosing| match enclosing {
+                Enclosing::Binary(_, operation) => Node::Operation(operation),
+                Enclosing::TypeTest(_, target) => Node::Target(target),
+            }))
+            .chain(branches.map(Node::Branches))
+            .chain(value.map(|(_, value)| Node::Assigned(value)))
+            .collect()
+        }
+        Node::Annotation(annotation) => match &annotation.arguments {
+            AnnotationArguments::Bare | AnnotationArguments::Unclosed(_) => Vec::new(),
+            AnnotationArguments::Closed(arguments) => arguments
                 .listed
                 .iter()
                 .flat_map(|(first, rest)| {
-                    std::iter::once(first).chain(rest.iter().map(|(_, pattern)| pattern))
+                    std::iter::once(first).chain(rest.iter().map(|(_, argument)| argument))
                 })
-                .map(Node::Pattern)
+                .map(|argument| match argument {
+                    Argument::Pair { value, .. } | Argument::Value(value) => Node::Value(value),
+                })
                 .collect(),
-            Node::Pattern(Pattern::Any { .. }) => Vec::new(),
-            Node::Pattern(Pattern::Binding {
-                modifiers,
-                ty,
-                rest,
-                ..
-            }) => declared(Some(modifiers), &[], varied(ty, rest, &[])).collect(),
-            Node::Lambda(lambda) => {
-                let parameters: Vec<Node> = match &lambda.parameters {
-                    Parameters::Single(_) => Vec::new(),
-                    Parameters::Implicit(enclosed) => std::iter::once(&enclosed.listed.0)
-                        .chain(enclosed.listed.1.iter().map(|(_, parameter)| parameter))
-                        .filter_map(|parameter| annotated_dimension(None, &parameter.dimensions))
+        },
+        Node::Value(ElementValue::Annotation(annotation)) => vec![Node::Annotation(annotation)],
+        Node::Value(ElementValue::Expression(expression)) => {
+            vec![Node::Conditioned(expression)]
+        }
+        Node::Value(ElementValue::Array { elements, .. }) => match elements {
+            modifiers::Elements::Empty | modifiers::Elements::Comma(_) => Vec::new(),
+            modifiers::Elements::Values { first, rest, .. } => std::iter::once(first.as_ref())
+                .chain(rest.iter().map(|(_, value)| value))
+                .map(Node::Value)
+                .collect(),
+        },
+        Node::Assigned(assigned) => std::iter::once(Node::Conditioned(&assigned.target))
+            .chain(
+                assigned
+                    .value
+                    .iter()
+                    .map(|(_, value)| Node::Assigned(value)),
+            )
+            .collect(),
+        Node::Conditioned(conditioned) => std::iter::once(Node::Operation(&conditioned.condition))
+            .chain(conditioned.branches.iter().map(Node::Branches))
+            .collect(),
+        Node::Branches(branches) => vec![
+            Node::Assigned(&branches.then),
+            Node::Conditioned(&branches.otherwise),
+        ],
+        Node::Operation(Operation::Operand(operand)) => vec![Node::Operand(operand)],
+        Node::Operation(Operation::Binary(left, _, _, right)) => {
+            vec![Node::Operation(left), Node::Operation(right)]
+        }
+        Node::Operation(Operation::TypeTest(operand, _, target)) => {
+            vec![Node::Operation(operand), Node::Target(target)]
+        }
+        Node::Operand(operand) => {
+            let (base, rest): (Vec<Node>, &[Rest]) = match operand {
+                Operand::Lambda(lambda, rest) => (vec![Node::Lambda(lambda)], rest),
+                Operand::Cast(cast) => (
+                    std::iter::once(&cast.ty)
+                        .chain(cast.bounds.iter().map(|(_, ty)| ty))
+                        .filter_map(|ty| ty.0.annotated())
                         .map(Node::Annotated)
+                        .chain([Node::Operand(&cast.operand)])
                         .collect(),
-                    Parameters::Explicit(declarations) => declarations
-                        .listed
-                        .iter()
-                        .flat_map(|(_, (first, rest))| {
-                            std::iter::once(first)
-                                .chain(rest.iter().map(|(_, parameter)| parameter))
-                        })
-                        .flat_map(|parameter| {
-                            let varargs = match &parameter.varargs {
-                                Some((annotations, _)) => annotations.as_slice(),
-                                None => &[],
-                            };
-                            declared(
-                                Some(&parameter.modifiers),
-                                dimensions(&parameter.dimensions),
-                                varied(&parameter.declared, &parameter.rest, varargs),
-                            )
-                        })
-                        .collect(),
-                };
-                parameters
+                    &[],
+                ),
+                Operand::Named(named) => (self::read(&named.read), &named.rest),
+                Operand::Basic(basic) => match basic.as_ref() {
+                    BasicTerm::Primitive {
+                        dimensions, rest, ..
+                    } => (
+                        annotated_dimension(None, dimensions)
+                            .map(Node::Annotated)
+                            .into_iter()
+                            .collect(),
+                        rest,
+                    ),
+                    BasicTerm::Void { rest, .. } => (Vec::new(), rest),
+                },
+                Operand::Parenthesized(parenthesized, rest) => {
+                    (vec![Node::Assigned(&parenthesized.expression)], rest)
+                }
+                Operand::Headed(head, rest) => (vec![Node::Head(head)], rest),
+                Operand::Annotated(reference) => {
+                    (vec![Node::Annotated(reference.annotations.0.at.at)], &[])
+                }
+                Operand::AnnotatedName(named) => (
+                    stepped(
+                        named
+                            .class
+                            .iter()
+                            .rev()
+                            .find_map(|(_, (annotations, _))| annotations.first())
+                            .map(|annotation| Node::Annotated(annotation.at.at))
+                            .into_iter()
+                            .collect(),
+                        qualified(&named.qualident).into_iter().collect(),
+                    ),
+                    &named.rest,
+                ),
+                Operand::Prefix(_, operand) | Operand::Postfix(operand, _) => {
+                    (vec![Node::Operand(operand)], &[])
+                }
+            };
+            stepped(base, rest.iter().filter_map(selected).collect())
+        }
+        Node::Head(head) => match head {
+            Head::Literal(_) | Head::Negative(..) | Head::This(_, None) => Vec::new(),
+            Head::This(_, Some(call)) => passed(call).collect(),
+            Head::Super(_, suffix) => stepped(Vec::new(), supered(suffix).into_iter().collect()),
+            Head::Created(creator) => created(creator),
+            Head::Invocation {
+                arguments, call, ..
+            } => stepped(Vec::new(), vec![Step::Call(Some(arguments), call)]),
+            Head::Switch(switch) => vec![
+                Node::Assigned(&switch.selector.expression),
+                Node::Switch(&switch.block),
+            ],
+        },
+        Node::Target(Target::Type(tested)) => {
+            match (tested.modifiers.modifiers.first(), &tested.ty) {
+                (
+                    Some(Modifier::Annotation(annotation)),
+                    TestedType::Type {
+                        ty: Unrestricted(ty),
+                        arguments,
+                        rest,
+                        ..
+                    },
+                ) => rest
+                    .annotated(Some(annotation), ty, arguments.as_deref())
+                    .map(Node::Annotated)
                     .into_iter()
-                    .chain([match &lambda.body {
-                        lambdas::Body::Block(block) => Node::Block(block),
-                        lambdas::Body::Expression(expression) => Node::Assigned(expression),
-                    }])
-                    .collect()
+                    .collect(),
+                (Some(Modifier::Annotation(annotation)), TestedType::Void(_)) => {
+                    vec![Node::Annotated(annotation.at.at)]
+                }
+                (Some(Modifier::Keyword(_)) | None, ty) => vec![Node::Type(ty)],
             }
-            Node::Initializer(Initializer::Expression(expression)) => {
-                vec![Node::Assigned(expression)]
-            }
-            Node::Initializer(Initializer::Array(array)) => elements(array).collect(),
-            Node::Switch(block) => block
-                .entries
-                .iter()
-                .flat_map(|entry| {
-                    let (label, body): (&Label, Vec<Node>) = match entry {
-                        Entry::Rule { label, body, .. } => (
-                            label,
-                            vec![match body {
-                                RuleBody::Block(block) => Node::Block(block),
-                                RuleBody::Throw(thrown) => Node::Assigned(&thrown.value),
-                                RuleBody::Expression { expression, .. } => {
-                                    Node::Assigned(&expression.0)
-                                }
-                                RuleBody::Value { value, .. } => Node::Assigned(value),
-                            }],
-                        ),
-                        Entry::Group {
-                            label, statements, ..
-                        } => (label, statements.iter().map(Node::BlockStatement).collect()),
-                    };
-                    let (labels, guard) = match label {
-                        Label::Default(_) => (None, None),
-                        Label::Case { labels, guard, .. } => (Some(labels), guard.as_ref()),
-                    };
-                    labels
-                        .into_iter()
-                        .flat_map(|labels| {
-                            std::iter::once(&labels.first)
-                                .chain(labels.rest.iter().map(|(_, label)| label))
-                        })
-                        .filter_map(|label| match label {
-                            CaseLabel::Default(_) => None,
-                            CaseLabel::Null(constant) | CaseLabel::Constant(constant) => {
-                                Some(Node::Assigned(constant))
-                            }
-                            CaseLabel::Pattern(pattern) => Some(Node::Pattern(pattern)),
-                        })
-                        .chain(guard.map(|guard| Node::Assigned(&guard.condition)))
-                        .chain(body)
-                })
-                .collect(),
-            Node::Block(block) => block.statements.iter().map(Node::BlockStatement).collect(),
-            Node::BlockStatement(BlockStatement::Simple(simple))
-            | Node::Embedded(EmbeddedStatement::Simple(simple)) => statement(simple),
-            Node::BlockStatement(BlockStatement::Read(Statement::Class {
-                declaration, ..
-            }))
-            | Node::Member(Member::Type(declaration)) => vec![Node::Declaration(declaration)],
-            Node::BlockStatement(BlockStatement::Read(Statement::Variable {
-                variable, ..
-            })) => {
-                vec![Node::Variable(variable)]
-            }
-            Node::BlockStatement(BlockStatement::Read(Statement::Executable(executable)))
-            | Node::Embedded(EmbeddedStatement::Executable(executable)) => vec![match executable {
-                Executable::Labeled(labeled) => Node::Embedded(&labeled.statement),
-                Executable::Expression { expression, .. } => Node::Assigned(&expression.0),
-            }],
-            Node::Variable(variable) => {
-                let modifiers = match &variable.modifiers {
-                    blocks::Modifiers::Absent => None,
-                    blocks::Modifiers::Read(modifiers) => Some(modifiers),
-                };
-                let first = match &variable.declarators {
-                    LocalDeclarators::Listed(declarators) => &declarators.first,
-                    LocalDeclarators::Bare(declarator) => declarator,
-                };
-                let rest = match &variable.declarators {
-                    LocalDeclarators::Listed(declarators) => declarators.rest.as_slice(),
-                    LocalDeclarators::Bare(_) => &[],
-                };
-                declared(modifiers, &first.dimensions, variable.ty.annotated())
-                    .chain(declarators(first, rest))
-                    .collect()
-            }
-            Node::Resource(Resource::Variable(variable)) => vec![Node::Variable(variable)],
-            Node::Resource(Resource::Expression(expression)) => vec![Node::Assigned(expression)],
-            Node::Resource(Resource::Type(class)) => class
-                .annotated(None)
-                .map(Node::Annotated)
+        }
+        Node::Target(Target::Binding(tested, _)) => declared(Some(&tested.modifiers), &[], None)
+            .chain([Node::Type(&tested.ty)])
+            .collect(),
+        Node::Target(Target::Record(_, components))
+        | Node::Pattern(Pattern::Record { components, .. }) => components
+            .listed
+            .iter()
+            .flat_map(|(first, rest)| {
+                std::iter::once(first).chain(rest.iter().map(|(_, pattern)| pattern))
+            })
+            .map(Node::Pattern)
+            .collect(),
+        Node::Pattern(Pattern::Any { .. }) => Vec::new(),
+        Node::Pattern(Pattern::Binding {
+            modifiers,
+            ty,
+            rest,
+            ..
+        }) => declared(Some(modifiers), &[], varied(ty, rest, &[])).collect(),
+        Node::Lambda(lambda) => {
+            let parameters: Vec<Node> = match &lambda.parameters {
+                Parameters::Single(_) => Vec::new(),
+                Parameters::Implicit(enclosed) => std::iter::once(&enclosed.listed.0)
+                    .chain(enclosed.listed.1.iter().map(|(_, parameter)| parameter))
+                    .filter_map(|parameter| annotated_dimension(None, &parameter.dimensions))
+                    .map(Node::Annotated)
+                    .collect(),
+                Parameters::Explicit(declarations) => declarations
+                    .listed
+                    .iter()
+                    .flat_map(|(_, (first, rest))| {
+                        std::iter::once(first).chain(rest.iter().map(|(_, parameter)| parameter))
+                    })
+                    .flat_map(|parameter| {
+                        let varargs = match &parameter.varargs {
+                            Some((annotations, _)) => annotations.as_slice(),
+                            None => &[],
+                        };
+                        declared(
+                            Some(&parameter.modifiers),
+                            dimensions(&parameter.dimensions),
+                            varied(&parameter.declared, &parameter.rest, varargs),
+                        )
+                    })
+                    .collect(),
+            };
+            parameters
                 .into_iter()
-                .collect(),
-            Node::Catch(catch) => declared(
-                Some(&catch.modifiers),
-                dimensions(&catch.dimensions),
-                std::iter::once(&catch.first)
-                    .chain(catch.rest.iter().map(|(_, ty)| ty))
-                    .find_map(|ty| ty.0.annotated()),
-            )
-            .chain([Node::Block(&catch.body)])
-            .collect(),
-            Node::Declaration(declaration) => {
-                let modifiers = declared(Some(&declaration.modifiers), &[], None);
-                let rest: Vec<Node> = match &declaration.form {
-                    Form::Class {
-                        parameters,
-                        extends,
-                        implements,
-                        body,
-                        ..
-                    } => parameterized(parameters.as_ref())
-                        .chain(
-                            extends
-                                .iter()
-                                .filter_map(|superclass| superclass.ty.annotated())
-                                .map(Node::Annotated),
-                        )
-                        .chain(listed(implements))
-                        .chain(body.members.iter().map(Node::Member))
-                        .collect(),
-                    Form::Interface {
-                        parameters,
-                        extends,
-                        body,
-                        ..
-                    } => parameterized(parameters.as_ref())
-                        .chain(listed(extends))
-                        .chain(body.members.iter().map(Node::Member))
-                        .collect(),
-                    Form::Enum { implements, body } => listed(implements)
-                        .chain(body.items.iter().flat_map(|item| {
-                            match item {
-                                EnumItem::Separator(_) => Vec::new(),
-                                EnumItem::Member(member) => vec![Node::Member(member)],
-                                EnumItem::Constant(constant) => constant
-                                    .annotations
-                                    .iter()
-                                    .map(Node::Annotation)
-                                    .chain(constant.arguments.iter().flat_map(passed))
-                                    .chain(
-                                        constant
-                                            .body
-                                            .iter()
-                                            .flat_map(|body| &body.members)
-                                            .map(Node::Member),
-                                    )
-                                    .collect(),
+                .chain([match &lambda.body {
+                    lambdas::Body::Block(block) => Node::Block(block),
+                    lambdas::Body::Expression(expression) => Node::Assigned(expression),
+                }])
+                .collect()
+        }
+        Node::Initializer(Initializer::Expression(expression)) => {
+            vec![Node::Assigned(expression)]
+        }
+        Node::Initializer(Initializer::Array(array)) => elements(array).collect(),
+        Node::Switch(block) => block
+            .entries
+            .iter()
+            .flat_map(|entry| {
+                let (label, body): (&Label, Vec<Node>) = match entry {
+                    Entry::Rule { label, body, .. } => (
+                        label,
+                        vec![match body {
+                            RuleBody::Block(block) => Node::Block(block),
+                            RuleBody::Throw(thrown) => Node::Assigned(&thrown.value),
+                            RuleBody::Expression { expression, .. } => {
+                                Node::Assigned(&expression.0)
                             }
-                        }))
-                        .collect(),
-                    Form::Record {
-                        parameters,
-                        header,
-                        implements,
-                        body,
-                    } => parameterized(parameters.as_ref())
-                        .chain(listed(implements))
-                        .chain(
-                            header
-                                .components
-                                .iter()
-                                .flat_map(|(first, rest)| {
-                                    std::iter::once(first)
-                                        .chain(rest.iter().map(|(_, component)| component))
-                                })
-                                .flat_map(|component| {
-                                    declared(
-                                        Some(&component.modifiers),
-                                        dimensions(&component.dimensions),
-                                        varied(
-                                            &component.ty,
-                                            &component.rest,
-                                            component.annotations.as_slice(),
-                                        ),
-                                    )
-                                }),
-                        )
-                        .chain(body.members.iter().map(Node::Member))
-                        .collect(),
+                            RuleBody::Value { value, .. } => Node::Assigned(value),
+                        }],
+                    ),
+                    Entry::Group {
+                        label, statements, ..
+                    } => (label, statements.iter().map(Node::BlockStatement).collect()),
                 };
-                modifiers.chain(rest).collect()
-            }
-            Node::Member(Member::Empty(_)) => Vec::new(),
-            Node::Member(Member::Initializer { block, .. }) => vec![Node::Block(block)],
-            Node::Member(Member::Compact {
-                modifiers,
-                parameters,
-                block,
-                ..
-            }) => declared(Some(modifiers), &[], None)
-                .chain(parameterized(parameters.as_deref()))
-                .chain([Node::Block(block)])
-                .collect(),
-            Node::Member(Member::Field(field)) => declared(
-                Some(&field.modifiers),
-                &field.declarators.first.dimensions,
-                field.ty.annotated(field.ty.base.annotations.first()),
-            )
-            .chain(declarators(
-                &field.declarators.first,
-                &field.declarators.rest,
-            ))
+                let (labels, guard) = match label {
+                    Label::Default(_) => (None, None),
+                    Label::Case { labels, guard, .. } => (Some(labels), guard.as_ref()),
+                };
+                labels
+                    .into_iter()
+                    .flat_map(|labels| {
+                        std::iter::once(&labels.first)
+                            .chain(labels.rest.iter().map(|(_, label)| label))
+                    })
+                    .filter_map(|label| match label {
+                        CaseLabel::Default(_) => None,
+                        CaseLabel::Null(constant) | CaseLabel::Constant(constant) => {
+                            Some(Node::Assigned(constant))
+                        }
+                        CaseLabel::Pattern(pattern) => Some(Node::Pattern(pattern)),
+                    })
+                    .chain(guard.map(|guard| Node::Assigned(&guard.condition)))
+                    .chain(body)
+            })
             .collect(),
-            Node::Member(Member::Method(method)) => {
-                let (annotations, returned): (&[Annotation], _) = match &method.returns {
-                    Returns::Constructor => (&[], None),
-                    Returns::Void { annotations, .. } => (annotations, None),
-                    Returns::Value(ty) => (&ty.base.annotations, ty.annotated(None)),
-                };
-                let formals = method.formals.parameters.iter().flat_map(|(first, rest)| {
-                    std::iter::once(first).chain(rest.iter().map(|(_, parameter)| parameter))
-                });
-                let throws = method.throws.iter().flat_map(|(_, first, rest)| {
-                    std::iter::once(first).chain(rest.iter().map(|(_, ty)| ty))
-                });
-                declared(Some(&method.modifiers), &[], None)
-                    .chain(annotations.iter().map(Node::Annotation))
-                    .chain(declared(None, &method.dimensions, returned))
-                    .chain(parameterized(method.parameters.as_ref()))
-                    .chain(formals.flat_map(|parameter| match parameter {
-                        Parameter::Formal {
-                            modifiers,
-                            ty,
-                            rest,
-                            annotations,
-                            dimensions,
-                            ..
-                        } => declared(
-                            Some(modifiers),
-                            dimensions,
-                            varied(ty, rest, annotations.as_slice()),
-                        ),
-                        Parameter::Receiver {
-                            modifiers,
-                            ty,
-                            rest,
-                            ..
-                        } => declared(Some(modifiers), &[], varied(ty, rest, &[])),
-                    }))
+        Node::Block(block) => block.statements.iter().map(Node::BlockStatement).collect(),
+        Node::BlockStatement(BlockStatement::Simple(simple))
+        | Node::Embedded(EmbeddedStatement::Simple(simple)) => statement(simple),
+        Node::BlockStatement(BlockStatement::Read(Statement::Class { declaration, .. }))
+        | Node::Member(Member::Type(declaration)) => vec![Node::Declaration(declaration)],
+        Node::BlockStatement(BlockStatement::Read(Statement::Variable { variable, .. })) => {
+            vec![Node::Variable(variable)]
+        }
+        Node::BlockStatement(BlockStatement::Read(Statement::Executable(executable)))
+        | Node::Embedded(EmbeddedStatement::Executable(executable)) => vec![match executable {
+            Executable::Labeled(labeled) => Node::Embedded(&labeled.statement),
+            Executable::Expression { expression, .. } => Node::Assigned(&expression.0),
+        }],
+        Node::Variable(variable) => {
+            let modifiers = match &variable.modifiers {
+                blocks::Modifiers::Absent => None,
+                blocks::Modifiers::Read(modifiers) => Some(modifiers),
+            };
+            let (first, rest): (_, &[_]) = match &variable.declarators {
+                LocalDeclarators::Listed(declarators) => (&declarators.first, &declarators.rest),
+                LocalDeclarators::Bare(declarator) => (declarator, &[]),
+            };
+            declared(modifiers, &first.dimensions, variable.ty.annotated())
+                .chain(declarators(first, rest))
+                .collect()
+        }
+        Node::Resource(Resource::Variable(variable)) => vec![Node::Variable(variable)],
+        Node::Resource(Resource::Expression(expression)) => vec![Node::Assigned(expression)],
+        Node::Resource(Resource::Type(class)) => class
+            .annotated(None)
+            .map(Node::Annotated)
+            .into_iter()
+            .collect(),
+        Node::Catch(catch) => declared(
+            Some(&catch.modifiers),
+            dimensions(&catch.dimensions),
+            std::iter::once(&catch.first)
+                .chain(catch.rest.iter().map(|(_, ty)| ty))
+                .find_map(|ty| ty.0.annotated()),
+        )
+        .chain([Node::Block(&catch.body)])
+        .collect(),
+        Node::Declaration(declaration) => {
+            let modifiers = declared(Some(&declaration.modifiers), &[], None);
+            let rest: Vec<Node> = match &declaration.form {
+                Form::Class {
+                    parameters,
+                    extends,
+                    implements,
+                    body,
+                    ..
+                } => parameterized(parameters.as_ref())
                     .chain(
-                        throws
-                            .filter_map(|ty| ty.annotated(ty.base.annotations.first()))
+                        extends
+                            .iter()
+                            .filter_map(|superclass| superclass.ty.annotated())
                             .map(Node::Annotated),
                     )
-                    .chain(match &method.body {
-                        Body::Block(block) => Some(Node::Block(block)),
-                        Body::Default { value, .. } => Some(Node::Value(value)),
-                        Body::Abstract(_) => None,
-                    })
-                    .collect()
-            }
-        };
-        pending.extend(scanned.into_iter().rev());
-    }
-    None
+                    .chain(listed(implements))
+                    .chain(body.members.iter().map(Node::Member))
+                    .collect(),
+                Form::Interface {
+                    parameters,
+                    extends,
+                    body,
+                    ..
+                } => parameterized(parameters.as_ref())
+                    .chain(listed(extends))
+                    .chain(body.members.iter().map(Node::Member))
+                    .collect(),
+                Form::Enum { implements, body } => listed(implements)
+                    .chain(body.items.iter().flat_map(|item| {
+                        match item {
+                            EnumItem::Separator(_) => Vec::new(),
+                            EnumItem::Member(member) => vec![Node::Member(member)],
+                            EnumItem::Constant(constant) => constant
+                                .annotations
+                                .iter()
+                                .map(Node::Annotation)
+                                .chain(constant.arguments.iter().flat_map(passed))
+                                .chain(
+                                    constant
+                                        .body
+                                        .iter()
+                                        .flat_map(|body| &body.members)
+                                        .map(Node::Member),
+                                )
+                                .collect(),
+                        }
+                    }))
+                    .collect(),
+                Form::Record {
+                    parameters,
+                    header,
+                    implements,
+                    body,
+                } => parameterized(parameters.as_ref())
+                    .chain(listed(implements))
+                    .chain(
+                        header
+                            .components
+                            .iter()
+                            .flat_map(|(first, rest)| {
+                                std::iter::once(first)
+                                    .chain(rest.iter().map(|(_, component)| component))
+                            })
+                            .flat_map(|component| {
+                                declared(
+                                    Some(&component.modifiers),
+                                    dimensions(&component.dimensions),
+                                    varied(
+                                        &component.ty,
+                                        &component.rest,
+                                        component.annotations.as_slice(),
+                                    ),
+                                )
+                            }),
+                    )
+                    .chain(body.members.iter().map(Node::Member))
+                    .collect(),
+            };
+            modifiers.chain(rest).collect()
+        }
+        Node::Member(Member::Empty(_)) => Vec::new(),
+        Node::Member(Member::Initializer { block, .. }) => vec![Node::Block(block)],
+        Node::Member(Member::Compact {
+            modifiers,
+            parameters,
+            block,
+            ..
+        }) => declared(Some(modifiers), &[], None)
+            .chain(parameterized(parameters.as_deref()))
+            .chain([Node::Block(block)])
+            .collect(),
+        Node::Member(Member::Field(field)) => declared(
+            Some(&field.modifiers),
+            &field.declarators.first.dimensions,
+            field.ty.annotated(field.ty.base.annotations.first()),
+        )
+        .chain(declarators(
+            &field.declarators.first,
+            &field.declarators.rest,
+        ))
+        .collect(),
+        Node::Member(Member::Method(method)) => {
+            let (annotations, returned): (&[Annotation], _) = match &method.returns {
+                Returns::Constructor => (&[], None),
+                Returns::Void { annotations, .. } => (annotations, None),
+                Returns::Value(ty) => (&ty.base.annotations, ty.annotated(None)),
+            };
+            let formals = method.formals.parameters.iter().flat_map(|(first, rest)| {
+                std::iter::once(first).chain(rest.iter().map(|(_, parameter)| parameter))
+            });
+            let throws = method.throws.iter().flat_map(|(_, first, rest)| {
+                std::iter::once(first).chain(rest.iter().map(|(_, ty)| ty))
+            });
+            declared(Some(&method.modifiers), &[], None)
+                .chain(annotations.iter().map(Node::Annotation))
+                .chain(declared(None, &method.dimensions, returned))
+                .chain(parameterized(method.parameters.as_ref()))
+                .chain(formals.flat_map(|parameter| match parameter {
+                    Parameter::Formal {
+                        modifiers,
+                        ty,
+                        rest,
+                        annotations,
+                        dimensions,
+                        ..
+                    } => declared(
+                        Some(modifiers),
+                        dimensions,
+                        varied(ty, rest, annotations.as_slice()),
+                    ),
+                    Parameter::Receiver {
+                        modifiers,
+                        ty,
+                        rest,
+                        ..
+                    } => declared(Some(modifiers), &[], varied(ty, rest, &[])),
+                }))
+                .chain(
+                    throws
+                        .filter_map(|ty| ty.annotated(ty.base.annotations.first()))
+                        .map(Node::Annotated),
+                )
+                .chain(match &method.body {
+                    Body::Block(block) => Some(Node::Block(block)),
+                    Body::Default { value, .. } => Some(Node::Value(value)),
+                    Body::Abstract(_) => None,
+                })
+                .collect()
+        }
+    };
+    ControlFlow::Continue(nodes)
 }
 
 fn passed<'t>(call: &'t Call) -> impl Iterator<Item = Node<'t>> {
