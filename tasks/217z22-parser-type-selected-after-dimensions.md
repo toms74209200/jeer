@@ -59,6 +59,15 @@ Type arguments after dimensions:
 | `class A { B<C[]<D>> y; }` | 1:16: > or ',' expected |
 | `record A(B[]<D> y) { }` | 1:13: <identifier> expected |
 
+## Shared with 217z3b to 217z3d and 217z78
+
+A switch expression and a lambda stand where javac reads a type as well (`case SWITCH` and the lambda of `term3` return in any mode). 217z3b puts such an expression beside `Void` and `Type` in `TypeOrVoid`, so that every field that holds a `TypeOrVoid` gets it at once. Two things follow for this task:
+
+- Widen a field to a type with its `TypeRest` by keeping its `TypeOrVoid` (as `ArgumentType`, `Parameter::Formal` and `Component` do), not by a type of its own. `LocalVariable`, `Superclass`, `Clause`, `Bound` and `Catch` hold a `TypeOrVoid` already (measured at 202b03ff0); `Field::ty` and `Returns::Value` hold a `Type`, and both tasks need them widened: `switch (a) { } x;` and `switch (a) { } f() { }` at the top level of a file are formatted by the oracle. Whichever task comes first widens the two
+- `src/gjf` reads these fields through `DeclaredType` (`typed_type_or_void`, `typed_declared` in `src/gjf/visitor/declared.rs`). One slice that makes every reader of a declared type go through it serves both tasks, and 217z3c can then add the expression in that one place
+
+The tables below were measured long before; measure them again first.
+
 ## Done when
 - Every row has an oracle fixture and passes
 - An error after such a type is reported at javac's line and column, such as 1:18 for `class A { int.x y z; }`
