@@ -67,7 +67,7 @@ const UNQUOTED_ENDS: [u16; 10] = [
 
 enum Tail {
     Description(Option<Tree>),
-    DescriptionBehind(Option<Tree>),
+    DescriptionBehind(Tree),
     Erroneous,
     Tags(Vec<Tree>),
 }
@@ -917,7 +917,9 @@ impl<M: Markup> Parser<'_, M> {
                     Some(&LESS) => Tail::Description(None),
                     Some(&c) if identifier(Alphabet::Java, c) == Identifier::Start || c == HASH => {
                         match self.reference(Members::Optional) {
-                            Ok(reference) => Tail::DescriptionBehind(reference),
+                            Ok(reference) => {
+                                reference.map_or(Tail::Description(None), Tail::DescriptionBehind)
+                            }
                             Err(Invalid) => Tail::Erroneous,
                         }
                     }
@@ -993,9 +995,8 @@ impl<M: Markup> Parser<'_, M> {
             }
             Tail::DescriptionBehind(reference) => {
                 self.indent(0);
-                let before = reference.as_ref().map(|_| self.bp..self.bp);
-                let description = self.content(Phase::Body, before)?;
-                Ok(Some(reference.into_iter().chain(description).collect()))
+                let description = self.content(Phase::Body, Some(self.bp..self.bp))?;
+                Ok(Some([reference].into_iter().chain(description).collect()))
             }
             Tail::Erroneous => {
                 self.indent(0);
