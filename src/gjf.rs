@@ -14557,6 +14557,98 @@ mod tests {
     }
 
     #[test]
+    fn when_gjf_pipeline_with_dimensions_behind_a_selected_type_of_a_parameter_then_returns_the_oracle_layout()
+     {
+        let cases = [
+            (
+                "class A { void f(int.@X(new B() { int d; }) x [] c) { } }",
+                "class A {\n  void f(\n      int.@X(\n              new B() {\n                int d;\n              })\n          x[]\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(int.@X(new B() { int d; }) x [] ... c) { } }",
+                "class A {\n  void f(\n      int.@X(\n              new B() {\n                int d;\n              })\n          x[]...\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(int.@X(new B() { int d; }) x.y [] c) { } }",
+                "class A {\n  void f(\n      int.@X(\n                  new B() {\n                    int d;\n                  })\n              x\n              .y[]\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(int.@X(new B() { int d; }) x<B> [] c) { } }",
+                "class A {\n  void f(\n      int.@X(\n                  new B() {\n                    int d;\n                  })\n              x<\n              B>[]\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(C[].@X(new B() { int d; }) x [] c) { } }",
+                "class A {\n  void f(\n      C[].@X(\n              new B() {\n                int d;\n              })\n          x[]\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(C[].@X(new B() { int d; }) x [] ... c) { } }",
+                "class A {\n  void f(\n      C[].@X(\n              new B() {\n                int d;\n              })\n          x[]...\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(C[].@X(new B() { int d; }) x.y [] c) { } }",
+                "class A {\n  void f(\n      C[].@X(\n                  new B() {\n                    int d;\n                  })\n              x\n              .y[]\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(C @X(new B() { int d; }) [].x [] c) { } }",
+                "class A {\n  void f(\n      C\n                  @X(\n                      new B() {\n                        int d;\n                      })\n                  []\n              .x[]\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(C[].@X(new B() { int d; }) x c) { } }",
+                "class A {\n  void f(\n      C[].@X(\n              new B() {\n                int d;\n              })\n          x\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(A.@X(new B() { int d; }) x [] c) { } }",
+                "class A {\n  void f(\n      A.@X(\n              new B() {\n                int d;\n              })\n          x[]\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(int.@X(new B() { int d; }) x c) { } }",
+                "class A {\n  void f(\n      int.@X(\n              new B() {\n                int d;\n              })\n          x\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f(int.@X x [] c) { } }",
+                "class A {\n  void f(int.@X x[] c) {}\n}\n",
+            ),
+            (
+                "class A { void f(C[].x [] // c\n@Z ... p) { } }",
+                "class A {\n  void f(\n      C[].x[] // c\n              @Z ...\n          p) {}\n}\n",
+            ),
+            (
+                "class A { void f(int.@X(new B() { int d; }) x [] c, int d) { } }",
+                "class A {\n  void f(\n      int.@X(\n              new B() {\n                int d;\n              })\n          x[]\n          c,\n      int d) {}\n}\n",
+            ),
+            (
+                "class A { void f(int.@X(new B() { int d; }) x [] this, int d) { } }",
+                "class A {\n  void f(\n      int.@X(\n                  new B() {\n                    int d;\n                  })\n              x[]\n          this,\n      int d) {}\n}\n",
+            ),
+            (
+                "class A { class C { C(int.@X(new B() { int d; }) x [] A.this) { } } }",
+                "class A {\n  class C {\n    C(\n        int.@X(\n                    new B() {\n                      int d;\n                    })\n                x[]\n            A.this) {}\n  }\n}\n",
+            ),
+            (
+                "class A { A(C[].@X(new B() { int d; }) x [] c) { } }",
+                "class A {\n  A(\n      C[].@X(\n              new B() {\n                int d;\n              })\n          x[]\n          c) {}\n}\n",
+            ),
+            (
+                "class A { void f() { Object o = (int.@X(new B() { int d; }) x []) y; } }",
+                "class A {\n  void f() {\n    Object o =\n        (int.@X(\n                    new B() {\n                      int d;\n                    })\n                x[])\n            y;\n  }\n}\n",
+            ),
+            (
+                "record R(C[].x [] // c\n@Z ... p) { }",
+                "record R(\n    C[].x[] // c\n            @Z ...\n        p) {}\n",
+            ),
+            (
+                "record R(C[] // c\n.x [] c, int d) { }",
+                "record R(\n    C[] // c\n            .x[]\n        c,\n    int d) {}\n",
+            ),
+        ];
+        for (input, expected) in cases {
+            let formatted = crate::pipeline::Profile::Gjf.pipeline()(input);
+
+            assert_eq!(formatted, Ok(expected.to_owned()), "{input:?}");
+        }
+    }
+
+    #[test]
     fn when_gjf_pipeline_with_annotations_pushed_back_inside_the_type_of_a_parameter_then_returns_what_the_oracle_does()
      {
         let cases = [
@@ -14974,6 +15066,14 @@ mod tests {
             (
                 "class A { Object o = (int[].D @X(f() @Y) [] @Z [] ... p) -> 1; }",
                 Err((Some((1, 38)), "did not generate token \"@\"")),
+            ),
+            (
+                "class A { void f(int[].D @X(f() @Y) [] @Z [] ... p) { } }",
+                Err((Some((1, 33)), "did not generate token \"@\"")),
+            ),
+            (
+                "record R(int[].D @X(f() @Y) [] @Z [] ... p) { }",
+                Err((Some((1, 25)), "did not generate token \"@\"")),
             ),
             (
                 "class A { void f(var @X(f() @Y) [] @Z [] ... p) { } }",

@@ -249,12 +249,19 @@ enum Written<'a> {
     Union,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum DeclaredName<'a> {
+    Simple(&'a Lexeme),
+    Receiver(&'a [(Lexeme, Lexeme)], &'a Lexeme),
+}
+
 pub(super) struct Declared<'a> {
     pub(super) kind: Declaration,
     pub(super) modifiers: Option<(&'a [Modifier], Direction)>,
     pub(super) ty: Typing<'a>,
-    pub(super) name: Option<&'a Lexeme>,
+    pub(super) name: Option<DeclaredName<'a>>,
     pub(super) dimensions: &'a [Dimension],
+    pub(super) comma: Option<&'a Lexeme>,
 }
 
 impl<'a> From<&'a DimensionsOrQualifier> for &'a [Dimension] {
@@ -322,7 +329,11 @@ impl<'a> Visitor<'a> {
                 }
                 None => Vec::new(),
             };
-            let var = self.var(declared.name);
+            let var = self.var(
+                declared
+                    .name
+                    .map(|(DeclaredName::Simple(name) | DeclaredName::Receiver(_, name))| name),
+            );
             let (typed, trailing) = match (declared.ty, var) {
                 (Typing::Inferred, _) => (None, declared.dimensions),
                 (Typing::Split { ty, varargs }, _) => {
@@ -496,7 +507,13 @@ impl<'a> Visitor<'a> {
                 Box::new(ZERO),
             )))?;
             match declared.name {
-                Some(name) => self.token(&name.token, ZERO, None)?,
+                Some(DeclaredName::Simple(name)) => self.token(&name.token, ZERO, None)?,
+                Some(DeclaredName::Receiver(qualifier, this)) => {
+                    let first = qualifier.first().map_or(this, |(name, _)| name);
+                    let names = qualifier.iter().map(|(name, _)| name).chain([this]);
+                    let dots = qualifier.iter().map(|(_, dot)| dot);
+                    self.typed_names(&first.token, dots.zip(names.skip(1)))?;
+                }
                 None => self.builder.add(Op::Token {
                     text: UNNAMED,
                     comments_indent: ZERO,
@@ -506,6 +523,9 @@ impl<'a> Visitor<'a> {
             self.typed_dimensions(trailing)?;
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
+            if let Some(comma) = declared.comma {
+                self.token(&comma.token, ZERO, None)?;
+            }
             self.builder.add(CLOSE)?;
             self.builder.add(CLOSE)?;
         }
