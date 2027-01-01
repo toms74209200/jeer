@@ -26,6 +26,21 @@ pub(super) enum Overflow<'a> {
     Logging(&'a Cell<Option<Proposition>>),
 }
 
+impl Overflow<'_> {
+    pub(super) fn refused<T>(self, refused: Proposition, read: T) -> Result<T, Failure> {
+        match self {
+            Overflow::Failing => Err(Failure {
+                reason: Reason::Failed(refused),
+                committed: true,
+            }),
+            Overflow::Logging(log) => {
+                log.set(log.take().or(Some(refused)));
+                Ok(read)
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Hyphen {
     Absent,
@@ -336,22 +351,20 @@ fn checked<'a, T>(
     fit: Fit<T>,
     logged: T,
 ) -> Ran<'a, (Lexeme, T), Miss> {
-    let proposition = |message, rule| Proposition {
-        message,
-        rule,
-        at: literal.at,
-        severed: None,
-    };
-    match (fit, rest.overflow) {
-        (Fit::Fits(output), _) => Ok(((literal, output), rest)),
-        (Fit::Refused(message, rule), Overflow::Logging(log)) => {
-            log.set(log.get().or(Some(proposition(message, rule))));
-            Ok(((literal, logged), rest))
-        }
-        (Fit::Refused(message, rule), Overflow::Failing) => Err(Miss::Failed(Failure {
-            reason: Reason::Failed(proposition(message, rule)),
-            committed: true,
-        })),
+    match fit {
+        Fit::Fits(output) => Ok(((literal, output), rest)),
+        Fit::Refused(message, rule) => rest
+            .overflow
+            .refused(
+                Proposition {
+                    message,
+                    rule,
+                    at: literal.at,
+                    severed: None,
+                },
+                ((literal, logged), rest),
+            )
+            .map_err(Miss::Failed),
     }
 }
 

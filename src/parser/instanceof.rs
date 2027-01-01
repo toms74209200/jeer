@@ -6,7 +6,7 @@ use super::grammar::{
     Lexeme, Many, Map, Message, Name, Opt, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Rule,
     Seq,
 };
-use super::literals::{LoggingOverflow, Overflow};
+use super::literals::LoggingOverflow;
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
@@ -453,24 +453,15 @@ impl Grammar for TypeTestTarget {
                 let annotated = annotated_type(&tested.ty);
                 match (modified, annotated) {
                     (PatternModifiers::Annotated(annotated, _), _)
-                    | (PatternModifiers::None, Some(annotated)) => match rest.overflow {
-                        Overflow::Failing => Err(failed(
-                            Message::RecordPatternAnnotations,
-                            Rule::Earlier(annotated),
-                            (components.close.at + 1, None),
-                        )),
-                        Overflow::Logging(log) => {
-                            log.set(log.take().or_else(|| {
-                                Some(Proposition {
-                                    message: Message::RecordPatternAnnotations,
-                                    rule: Rule::Earlier(annotated),
-                                    at: components.close.at + 1,
-                                    severed: None,
-                                })
-                            }));
-                            Ok((Target::Record(tested, Box::new(components)), rest))
-                        }
-                    },
+                    | (PatternModifiers::None, Some(annotated)) => rest.overflow.refused(
+                        Proposition {
+                            message: Message::RecordPatternAnnotations,
+                            rule: Rule::Earlier(annotated),
+                            at: components.close.at + 1,
+                            severed: None,
+                        },
+                        (Target::Record(tested, Box::new(components)), rest),
+                    ),
                     (PatternModifiers::Final, _) => Err(failed(
                         Message::ModifierNotAllowed("final"),
                         Rule::Earlier(modifiers_at),
