@@ -67,6 +67,7 @@ const UNQUOTED_ENDS: [u16; 10] = [
 
 enum Tail {
     Description(Option<Tree>),
+    DescriptionBehind(Tree),
     Erroneous,
     Tags(Vec<Tree>),
 }
@@ -405,7 +406,7 @@ impl<'a, M: Markup> Parser<'a, M> {
             newline: true,
             markup,
         };
-        let body = parser.content(Phase::Body)?;
+        let body = parser.content(Phase::Body, None)?;
         let tags = std::iter::from_fn(|| parser.block_tag().transpose())
             .collect::<Result<Vec<Vec<Tree>>, M::Failure>>()?;
         let trees: Vec<Tree> = body.into_iter().chain(tags.into_iter().flatten()).collect();
@@ -872,7 +873,7 @@ impl<M: Markup> Parser<'_, M> {
                         self.advance(1);
                         Ok(Vec::new())
                     }
-                    _ => self.content(Phase::Inline(NonZeroUsize::MIN)),
+                    _ => self.content(Phase::Inline(NonZeroUsize::MIN), None),
                 }
             }
             Word::Missing => Ok(Vec::new()),
@@ -916,7 +917,9 @@ impl<M: Markup> Parser<'_, M> {
                     Some(&LESS) => Tail::Description(None),
                     Some(&c) if identifier(Alphabet::Java, c) == Identifier::Start || c == HASH => {
                         match self.reference(Members::Optional) {
-                            Ok(reference) => Tail::Description(reference),
+                            Ok(reference) => {
+                                reference.map_or(Tail::Description(None), Tail::DescriptionBehind)
+                            }
                             Err(Invalid) => Tail::Erroneous,
                         }
                     }
@@ -987,19 +990,28 @@ impl<M: Markup> Parser<'_, M> {
         match tail {
             Tail::Description(reference) => {
                 self.indent(0);
-                let description = self.content(Phase::Body)?;
+                let description = self.content(Phase::Body, None)?;
                 Ok(Some(reference.into_iter().chain(description).collect()))
+            }
+            Tail::DescriptionBehind(reference) => {
+                self.indent(0);
+                let description = self.content(Phase::Body, Some(self.bp..self.bp))?;
+                Ok(Some([reference].into_iter().chain(description).collect()))
             }
             Tail::Erroneous => {
                 self.indent(0);
-                self.content(Phase::Body)?;
+                self.content(Phase::Body, None)?;
                 Ok(Some(Vec::new()))
             }
             Tail::Tags(trees) => Ok(Some(trees)),
         }
     }
 
-    fn content(&mut self, phase: Phase) -> Result<Vec<Tree>, M::Failure> {
+    fn content(
+        &mut self,
+        phase: Phase,
+        before: Option<Range<usize>>,
+    ) -> Result<Vec<Tree>, M::Failure> {
         let from = self.bp;
         let start = Step::Text(phase, M::line_start(self)?);
         let (outer, read, _) =
@@ -1014,7 +1026,14 @@ impl<M: Markup> Parser<'_, M> {
                 Ok((Step::Closed(_) | Step::Unterminated, _)) | Err(_) => None,
             })
             .try_fold(
-                (None::<Vec<Tree>>, Read::default(), from..from),
+                (
+                    None::<Vec<Tree>>,
+                    Read {
+                        trees: Vec::new(),
+                        texts: before.into_iter().collect(),
+                    },
+                    from..from,
+                ),
                 |(outer, mut read, text), step| {
                     let (step, bp) = step?;
                     Ok(match step {
@@ -1094,7 +1113,7 @@ impl<M: Markup> Parser<'_, M> {
                             self.skip_whitespace();
                             match reader {
                                 Reader::Content => {
-                                    self.content(Phase::Inline(NonZeroUsize::MIN))?
+                                    self.content(Phase::Inline(NonZeroUsize::MIN), None)?
                                 }
                                 Reader::Snippet => {
                                     self.snippet();
@@ -1109,7 +1128,7 @@ impl<M: Markup> Parser<'_, M> {
                                     Ok(reference) => {
                                         self.skip_whitespace();
                                         let label =
-                                            self.content(Phase::Inline(NonZeroUsize::MIN))?;
+                                            self.content(Phase::Inline(NonZeroUsize::MIN), None)?;
                                         reference.into_iter().chain(label).collect()
                                     }
                                     Err(Invalid) => Vec::new(),
@@ -1921,7 +1940,7 @@ mod tests {
     #[test]
     fn when_parse_with_each_content_then_returns_the_markdown_text_of_its_list_with_its_trees_replaced()
      {
-        let cases: [(&[&str], &[&str]); 38] = [
+        let cases: [(&[&str], &[&str]); 46] = [
             (&[" a [B]"], &["a [B]"]),
             (&["a \t", " "], &["a"]),
             (&["a", "", "    [B]", ""], &["a\n\n    [B]"]),
@@ -1958,6 +1977,14 @@ mod tests {
             (&["@see 1 [B]"], &[]),
             (&["@see [B]x"], &[]),
             (&["@see \"x\" [B]"], &[]),
+            (&["@see C # [B]"], &["\u{fffc}# [B]"]),
+            (&["@see #f", "    [B]"], &["\u{fffc}\n    [B]"]),
+            (&["@see C"], &[]),
+            (&["@see C {@code x}"], &[]),
+            (&["@see C {@code x} a"], &["\u{fffc}\u{fffc} a"]),
+            (&["@see C {@link D [B]}"], &["[B]"]),
+            (&["@see <a> [B]"], &["<a> [B]"]),
+            (&["@throws C # [B]"], &["# [B]"]),
             (&["@param x [B]"], &["[B]"]),
             (&["@code [B]"], &[]),
         ];

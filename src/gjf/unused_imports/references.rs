@@ -1,3 +1,4 @@
+use super::super::javadoc::markdown::texts;
 use super::doc_comment_parser::{Members, split};
 use super::reference_parser::Invalid;
 
@@ -19,46 +20,56 @@ fn label(text: &str) -> Option<&str> {
 }
 
 pub(super) fn references(markdown: &str) -> Vec<String> {
-    let comment = markdown
-        .replace('\0', "\u{fffd}")
-        .split('\n')
-        .map(|line| line.trim_start_matches(|c: char| c.is_whitespace() || c == '>'))
-        .collect::<Vec<&str>>()
-        .join("\n");
-    let (_, starts) = comment
-        .char_indices()
-        .zip(std::iter::once(' ').chain(comment.chars()))
-        .fold(
-            (false, Vec::new()),
-            |(code, starts), ((at, c), previous)| match (c, code) {
-                ('`', _) => (!code, starts),
-                ('[', false) if previous != '\\' => {
-                    (code, starts.into_iter().chain([at]).collect())
-                }
-                _ => (code, starts),
-            },
-        );
-    starts
+    let comment = markdown.replace('\0', "\u{fffd}");
+    let backticks: Vec<usize> = comment.match_indices('`').map(|(at, _)| at).collect();
+    texts(&comment)
         .into_iter()
-        .filter_map(|at| {
-            let text = label(&comment[at + 1..])?;
-            let rest = &comment[at + 1 + text.len() + 1..];
-            let reference = rest
-                .strip_prefix('[')
-                .and_then(label)
-                .filter(|reference| reference.encode_utf16().count() <= LABEL_LIMIT);
-            match reference {
-                _ if rest.starts_with('(') => None,
-                None | Some("") => Some(text),
-                Some(reference) => Some(reference),
-            }
-        })
-        .flat_map(|reference| {
-            let signature: Vec<u16> = reference.replace(r"\[\]", "[]").encode_utf16().collect();
-            match split(&signature, Members::Optional) {
-                Ok(signature) => signature.into_iter().collect(),
-                Err(Invalid) => Vec::new(),
-            }
+        .flat_map(|lines| {
+            let content = lines
+                .iter()
+                .map(|&(from, to)| &comment[from..to])
+                .collect::<Vec<&str>>()
+                .join("\n");
+            let starts = lines
+                .iter()
+                .scan(0, |next, &(from, to)| {
+                    let start = *next;
+                    *next += to - from + 1;
+                    Some((start, from, &comment[from..to]))
+                })
+                .flat_map(|(start, from, line)| {
+                    line.match_indices('[')
+                        .filter(|&(at, _)| {
+                            let before =
+                                backticks.partition_point(|&backtick| backtick < from + at);
+                            before.is_multiple_of(2) && !line[..at].ends_with('\\')
+                        })
+                        .map(|(at, _)| start + at)
+                        .collect::<Vec<usize>>()
+                });
+            starts
+                .filter_map(|at| {
+                    let text = label(&content[at + 1..])?;
+                    let rest = &content[at + 1 + text.len() + 1..];
+                    let reference = rest
+                        .strip_prefix('[')
+                        .and_then(label)
+                        .filter(|reference| reference.encode_utf16().count() <= LABEL_LIMIT);
+                    match reference {
+                        _ if rest.starts_with('(') => None,
+                        None | Some("") => Some(text),
+                        Some(reference) => Some(reference),
+                    }
+                })
+                .flat_map(|reference| {
+                    let signature: Vec<u16> =
+                        reference.replace(r"\[\]", "[]").encode_utf16().collect();
+                    match split(&signature, Members::Optional) {
+                        Ok(signature) => signature.into_iter().collect(),
+                        Err(Invalid) => Vec::new(),
+                    }
+                })
+                .collect::<Vec<String>>()
         })
         .collect()
 }
@@ -87,7 +98,7 @@ mod tests {
 
     #[test]
     fn when_references_with_a_markdown_text_then_returns_the_names_of_its_links() {
-        let cases: [(&str, &[&str]); 21] = [
+        let cases: [(&str, &[&str]); 36] = [
             (
                 " See [Doc] and [text][Other] but not `[Code]` or \\[1].",
                 &["Doc", "Other", "Other"],
@@ -112,6 +123,21 @@ mod tests {
             (" [m/#f]", &[]),
             (" a\n   [B]", &["B"]),
             (" [B\0] [C] [D\0][] [x][E\0]", &["C"]),
+            (" [B#f(C,\n > D)]", &[]),
+            (" [B#f(C,\n\n D)]", &[]),
+            (" # [B#f(C,\n D)]", &[]),
+            (" [B#f(C,\n - D)]", &[]),
+            (" - [B#f(C,\n D)]", &["B", "C", "D"]),
+            (" [B#f(C,\n     > D)]", &[]),
+            (" a\n\n >  [B] [C]\n - b [D]", &["B", "C", "D"]),
+            (" a\n\n     [B]\n\n [C]", &["C"]),
+            (" `a\n\n b` [B]", &["B"]),
+            (" a\n\n     `\n\n b` [B]", &["B"]),
+            (" \u{e9}`\u{e9}`\n\n \u{e9} [B]\n \u{e9} [C]", &["B", "C"]),
+            (" a\\\n [B]", &["B"]),
+            (r" \[B] [C]", &["C"]),
+            (" a | b\n ---|---\n [B] | [C]", &["B", "C"]),
+            (" a | b\n ---|---\n c | [B#f(C,\n D)] | d", &[]),
         ];
         for (markdown, expected) in cases {
             let names = references(markdown);
