@@ -2,7 +2,7 @@
 
 Bounded context: `parser`. Prerequisite: 217z65d.
 
-`variableDeclaratorId` of `JavacParser` (JDK 25) returns a parameter with a qualified name without an error where `allowThisIdent` does not hold. While it holds, it refuses a name that is no receiver, so a catch parameter in an annotation of the first formal parameter may be `a.this`. jeer refuses every qualified name there. The tree holds the names since 217z65c, and `src/gjf` reads them since 217z65d. What is left is to remove the refusal. The first parameter of a lambda or a record header is another matter: javac takes it out of the list. It is 217z65g.
+`variableDeclaratorId` of `JavacParser` (JDK 25) returns a parameter with a qualified name without an error where `allowThisIdent` does not hold. While it holds, it refuses a name that is no receiver, so a catch parameter in an annotation of the first formal parameter may be `a.this`. jeer refuses every qualified name there. The tree holds the names in `DimensionsOrQualifier`, the projection writes them, and `src/gjf` reads them since 217z65d. What is left is to remove the refusal: `VariableName` and `CatchName` build the `Qualifier`, and refuse the source in place of returning it. A qualified name has no dimensions, so none are read behind it. `ExplicitParameter` and `ComponentGrammar` lie on the stack while an annotation of the parameter is read, and grow with each further `Explicit` or `Component` they hold. The first parameter of a lambda or a record header is another matter: javac takes it out of the list. It is 217z65g.
 
 The oracle with unused-imports accepts every source but the marked ones, for which it reports the same as with gjf. jeer reports the same in both profiles:
 
