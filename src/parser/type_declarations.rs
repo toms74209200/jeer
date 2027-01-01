@@ -1,5 +1,5 @@
 use super::declarations::{
-    Declarator, Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations,
+    DimensionsOrQualifier, Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations,
     VariableDeclaratorId, VariableName,
 };
 use super::spelling::Spelling;
@@ -19,8 +19,8 @@ use super::projection::{Construct, Piece, Selecting, Tree, project};
 use super::selectors::{Call, CallGrammar};
 use super::syntax::NodeKind;
 use super::types::{
-    ANNOTATIONS, ArgumentType, DIMENSIONS, Dimension, NameKind, PARSED_TYPE, SimpleName,
-    TYPE_OR_VOID, TypeOrVoid,
+    ANNOTATIONS, ArgumentType, DIMENSIONS, NameKind, PARSED_TYPE, SimpleName, TYPE_OR_VOID,
+    TypeOrVoid,
 };
 use super::units::{QUALIFIED_NAME, QualifiedName};
 use super::{ParseError, Parser, TypeContext};
@@ -141,7 +141,7 @@ pub(crate) struct Component {
     pub(crate) annotations: VarargsAnnotations,
     pub(crate) ellipsis: Option<Lexeme>,
     pub(crate) name: Lexeme,
-    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) dimensions: DimensionsOrQualifier,
 }
 
 impl<'a> From<&'a Component> for VariableDeclaratorId<'a> {
@@ -889,7 +889,7 @@ impl Grammar for ComponentGrammar {
                 annotations,
                 ellipsis,
                 name,
-                dimensions,
+                dimensions: DimensionsOrQualifier::Dimensions(dimensions),
             },
             rest,
         ))
@@ -1156,11 +1156,7 @@ impl From<RecordHeader> for Piece {
                     .map(Piece::from),
                 )
                 .chain(component.ellipsis.map(Piece::Token))
-                .chain(Vec::from(Declarator {
-                    name: component.name,
-                    dimensions: component.dimensions,
-                    initializer: None,
-                }))
+                .chain(component.dimensions.around(Some(component.name)))
                 .collect(),
             })
         };
