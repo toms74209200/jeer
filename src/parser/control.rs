@@ -4,7 +4,7 @@ use super::blocks::{
     Block, BlockGrammar, Embedded, EmbeddedStatement, ForInit, ForInitGrammar, ForStart, ForUpdate,
     ForUpdateGrammar, LAX_IDENTIFIER, LocalVariable, Resource, ResourceGrammar,
 };
-use super::declarations::{DimensionsOrQualifier, Identified, NameOrReceiver};
+use super::declarations::{DimensionsOrQualifier, Identified, NameOrReceiver, Qualifier};
 use super::grammar::{
     Accept, Ahead, Alt, Any, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message,
     Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Underscore,
@@ -234,26 +234,13 @@ impl Grammar for CatchName {
                 let dimensions = DimensionsOrQualifier::Dimensions(dimensions);
                 Ok(((name, dimensions), rest))
             }
-            Identified::Receiver { qualifier, this } => match qualifier.into() {
-                dimensions @ DimensionsOrQualifier::Dimensions(_) => Ok(((this, dimensions), rest)),
-                DimensionsOrQualifier::Qualifier(_) => {
-                    let refused = Fail(
-                        Message::Expected(Accept::RightParen),
-                        Rule::PreviousEnd,
-                        PhantomData,
-                    )
-                    .run(rest);
-                    match rest.current().map(|lexeme| lexeme.token.kind) {
-                        Some(TokenKind::Punct(Punct::RParen)) => {
-                            refused.map_err(|failure| Failure {
-                                committed: failure.committed,
-                                reason: Reason::ReadPast(rest.scan.error(failure)),
-                            })
-                        }
-                        _ => refused,
-                    }
-                }
-            },
+            Identified::Receiver { qualifier, this } => {
+                let dimensions = Qualifier::of(qualifier).map_or(
+                    DimensionsOrQualifier::Dimensions(Vec::new()),
+                    DimensionsOrQualifier::Qualifier,
+                );
+                Ok(((this, dimensions), rest))
+            }
         }
     }
 }

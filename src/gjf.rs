@@ -459,15 +459,11 @@ fn format_cleaned<'s>(
 mod tests {
     use super::*;
     use crate::parser;
-    use crate::parser::blocks::BlockStatement;
     use crate::parser::compilation_unit::Item;
-    use crate::parser::control::{Handled, Simple};
-    use crate::parser::declarations::{
-        Body, DimensionsOrQualifier, Initializer, Member, Parameter,
-    };
+    use crate::parser::declarations::{Initializer, Member};
     use crate::parser::lambdas::Parameters;
     use crate::parser::operators::{Operand, Operation};
-    use crate::parser::type_declarations::{Form, RecordHeader};
+    use crate::parser::type_declarations::Form;
 
     #[test]
     fn when_format_with_oracle_fixtures_then_returns_what_google_java_format_returns() {
@@ -15979,117 +15975,83 @@ mod tests {
         for (before, after, column) in cases {
             for (qualifier, name, message) in qualified {
                 let text = format!("{imports}{before}{qualifier}{name}{after}");
-                let plain = text.replace(qualifier, &" ".repeat(qualifier.len()));
-                let receiving = format!(
-                    "{:<1$}{qualifier}this) {{ }} }}",
-                    "class A { void f(A ",
-                    imports.len() + before.len()
-                );
-                let [mut unit, mut receiving] = [plain, receiving]
-                    .map(|source| parser::parse(&source).expect("the source parses"));
-                let [
-                    Some(Item::Declaration(declaration)),
-                    Some(Item::Declaration(receiver)),
-                ] = [&mut unit, &mut receiving].map(|unit| unit.unit.items.last_mut())
-                else {
-                    panic!("{text}");
-                };
-                let Form::Class { body, .. } = &receiver.form else {
-                    panic!("{text}");
-                };
-                let [Member::Method(method)] = body.members.as_slice() else {
-                    panic!("{text}");
-                };
-                let Some((
-                    Parameter::Receiver {
-                        qualifier: names, ..
-                    },
-                    _,
-                )) = &method.formals.parameters
-                else {
-                    panic!("{text}");
-                };
-                let dimensions = match &mut declaration.form {
-                    Form::Record {
-                        header:
-                            RecordHeader {
-                                components: Some((_, rest)),
-                                ..
-                            },
-                        ..
-                    } => &mut rest[0].1.dimensions,
-                    Form::Class { body, .. } => match body.members.as_mut_slice() {
-                        [Member::Method(method)] => {
-                            let Body::Block(block) = &mut method.body else {
-                                panic!("{text}");
-                            };
-                            let [BlockStatement::Simple(simple)] = block.statements.as_mut_slice()
-                            else {
-                                panic!("{text}");
-                            };
-                            let Simple::Try(read) = simple.as_mut() else {
-                                panic!("{text}");
-                            };
-                            let Handled::Caught { first, .. } = &mut read.handled else {
-                                panic!("{text}");
-                            };
-                            &mut first.dimensions
-                        }
-                        [Member::Field(field)] => {
-                            let Some((_, Initializer::Expression(value))) =
-                                &mut field.declarators.first.initializer
-                            else {
-                                panic!("{text}");
-                            };
-                            let Operation::Operand(Operand::Lambda(lambda, _)) =
-                                &mut value.target.condition
-                            else {
-                                panic!("{text}");
-                            };
-                            let Parameters::Explicit(enclosed) = &mut lambda.parameters else {
-                                panic!("{text}");
-                            };
-                            let Some((_, (_, rest))) = &mut enclosed.listed else {
-                                panic!("{text}");
-                            };
-                            &mut rest[0].1.dimensions
-                        }
-                        _ => panic!("{text}"),
-                    },
-                    _ => panic!("{text}"),
-                };
-                *dimensions = DimensionsOrQualifier::from(names.clone());
-                let parsed = Parsed {
-                    tokens: crate::lexer::scan(&text).expect("the source scans").tokens,
-                    text,
-                    unit,
-                };
-
-                let kept = unused_imports::kept(&parsed.text, &parsed.unit, &parsed.tokens);
-                let formatted = format_cleaned(
-                    &parsed,
-                    input::build(&parsed.text, &parsed.tokens),
-                    &Utf16::default(),
-                );
+                let [formatted, cleaned] = [
+                    crate::pipeline::Profile::Gjf,
+                    crate::pipeline::Profile::UnusedImports,
+                ]
+                .map(|profile| {
+                    profile.pipeline()(&text).map_err(|rejection| {
+                        (
+                            rejection.line_column.map(|at| (at.line, at.column)),
+                            rejection.message,
+                        )
+                    })
+                });
 
                 assert_eq!(
-                    (
-                        kept,
-                        formatted
-                            .err()
-                            .map(|unformatted| located_in(&parsed.text, unformatted))
-                    ),
-                    (
-                        Ok(format!("import x.b; {before}{qualifier}{name}{after}")),
-                        Some(Located {
-                            line_column: Some(LineColumn { line: 1, column }),
-                            message: message.to_owned(),
-                        })
-                    ),
-                    "{}",
-                    parsed.text
+                    formatted.err(),
+                    Some((Some((1, column)), message.to_owned())),
+                    "{text}"
+                );
+                assert_eq!(
+                    cleaned.ok(),
+                    Some(format!("import x.b; {before}{qualifier}{name}{after}")),
+                    "{text}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn when_pipelines_with_a_receiver_in_a_catch_or_a_repeated_or_restricted_name_then_returns_the_rejection_of_gjf_alone()
+     {
+        let cases = [
+            (
+                "class A { void f(@X(() -> { try { } catch (E a.this) { } }) int c) { } }",
+                44,
+                "expected token: 'a'; generated this instead",
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E this.this) { } }) int c) { } }",
+                44,
+                "expected token: '.'; generated ) instead",
+            ),
+            (
+                "class A { Object o = (var c, var a.var) -> 1; }",
+                22,
+                "expected token: 'a'; generated ) instead",
+            ),
+            (
+                "class A { Object o = (int c, int a.a, int d) -> 1; }",
+                30,
+                "expected token: '.'; generated , instead",
+            ),
+            (
+                "class A { void f(@X((int c, int a.b) -> 1) int d) { } }",
+                29,
+                "expected token: 'a'; generated b instead",
+            ),
+        ];
+        for (source, column, message) in cases {
+            let [formatted, cleaned] = [
+                crate::pipeline::Profile::Gjf,
+                crate::pipeline::Profile::UnusedImports,
+            ]
+            .map(|profile| {
+                profile.pipeline()(source).map_err(|rejection| {
+                    (
+                        rejection.line_column.map(|at| (at.line, at.column)),
+                        rejection.message,
+                    )
+                })
+            });
+
+            assert_eq!(
+                formatted.err(),
+                Some((Some((1, column)), message.to_owned())),
+                "{source}"
+            );
+            assert_eq!(cleaned.ok().as_deref(), Some(source), "{source}");
         }
     }
 }
