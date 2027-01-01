@@ -1,20 +1,34 @@
-use super::super::javadoc::markdown::{Inline, inlines, texts};
-use super::doc_comment_parser::{Members, split};
+use super::super::javadoc::markdown::{Inline, Label, inlines, texts};
+use super::doc_comment_parser::{Members, Signature, split};
+
+enum Target {
+    Definition,
+    Element(Signature),
+}
 
 pub(super) fn references(markdown: &str) -> Vec<String> {
     let comment = markdown.replace('\0', "\u{fffd}");
+    let (contents, definitions) = texts(&comment);
     let reference = |label: &str| {
-        let signature: Vec<u16> = label.replace(r"\[\]", "[]").encode_utf16().collect();
-        split(&signature, Members::Optional).ok()
+        let label = label.replace(r"\[\]", "[]");
+        match definitions.contains(&Label::from(label.as_str())) {
+            true => Some(Target::Definition),
+            false => {
+                let signature: Vec<u16> = label.encode_utf16().collect();
+                split(&signature, Members::Optional)
+                    .ok()
+                    .map(Target::Element)
+            }
+        }
     };
-    texts(&comment)
+    contents
         .into_iter()
         .flat_map(|content| {
             inlines(&content, reference)
                 .into_iter()
                 .filter_map(|inline| match inline {
-                    Inline::Reference(signature) => Some(signature),
-                    Inline::CodeSpan { .. } => None,
+                    Inline::Reference(Target::Element(signature)) => Some(signature),
+                    Inline::Reference(Target::Definition) | Inline::CodeSpan { .. } => None,
                 })
                 .flatten()
                 .collect::<Vec<String>>()
@@ -235,6 +249,47 @@ mod tests {
             let names = references(&markdown);
 
             assert_eq!(names, expected, "{first:?} {more}");
+        }
+    }
+
+    #[test]
+    fn when_references_with_link_reference_definitions_then_returns_the_names_of_the_other_links() {
+        let cases: [(&str, &[&str]); 30] = [
+            (" [B]: x\n\n [B] [C]", &["C"]),
+            (" [B] [C]\n\n [B]: x", &["C"]),
+            (" [b]: x\n\n [B]", &[]),
+            (" [ B ]: x\n\n [B]", &[]),
+            (" [B]: x\n\n [y][B]", &[]),
+            (" [B]: x\n\n [B][]", &[]),
+            (" [B]: x\n\n [B][C]", &["C"]),
+            (" [B]: x\n\n [B][D e]", &[]),
+            (" > [B]: x\n\n [B]", &[]),
+            (" - [B]: x\n\n [B]", &[]),
+            (" [B]\n\n - > [B]: x", &[]),
+            (" [B]: x\n ===\n [B]", &[]),
+            (" [B]: x\n\n | a |\n |---|\n | [B] |", &[]),
+            (" [B#f(C)]: x\n\n [B#f(C)]", &[]),
+            (" [B#f(C)]: x\n\n [B#f( C )]", &["B", "C"]),
+            (" [B#f(C, D)]: x\n\n [B#f(C,\n D)]", &[]),
+            (" [B#f(C\\[\\])]: x\n\n [B#f(C\\[\\])]", &["B", "C"]),
+            (" [B]: x y\n\n [C]", &["B", "C"]),
+            (" a\n [B]: x", &["B"]),
+            (" [C]: x\n [B]", &["B"]),
+            (" [x y]: u\n\n ![x y][B]", &[]),
+            (" [x y]: u\n\n [x y][B]", &["B"]),
+            (" [x y]: u\n\n [x [y] z][x y] [B]", &["y", "B"]),
+            (" [x y]: u\n\n [[x y]]([B])", &["B"]),
+            (" [x y]: u\n\n [[x y][]]([B])", &["B"]),
+            (" [x y]: u\n\n ![[x y]]([B])", &[]),
+            (" [x y]: u\n\n [![x y]]([B])", &[]),
+            (" [x y]: u\n\n ![[B]][x y]", &["B"]),
+            (" a `\n\n [B]: x\n\n [B]", &[]),
+            (" [B]: x\n\n | ` | [B] ` |\n |---|---|", &[]),
+        ];
+        for (markdown, expected) in cases {
+            let names = references(markdown);
+
+            assert_eq!(names, expected, "{markdown:?}");
         }
     }
 }
