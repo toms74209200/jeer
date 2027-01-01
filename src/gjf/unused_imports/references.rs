@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn when_references_with_brackets_then_returns_the_names_of_the_links_commonmark_makes_of_them()
     {
-        let cases: [(&str, &[&str]); 47] = [
+        let cases: [(&str, &[&str]); 49] = [
             (" [B](x y)", &["B"]),
             (" [B](", &["B"]),
             (" [B](\n", &["B"]),
@@ -189,6 +189,8 @@ mod tests {
             (r" [B][C\]]", &[]),
             (r" [x][C\] [B]", &["x", "B"]),
             (" [1][] [B]", &["B"]),
+            (" [B][Cx", &["B"]),
+            (" [B][](<`>) [C]`", &["B"]),
         ];
         for (markdown, expected) in cases {
             let names = references(markdown);
@@ -200,8 +202,9 @@ mod tests {
     #[test]
     fn when_references_with_a_second_label_at_the_length_limit_then_returns_the_names_of_the_label_commonmark_reads()
      {
-        let cases: [(char, usize, &[&str]); 3] = [
+        let cases: [(char, usize, &[&str]); 4] = [
             ('a', 991, &["B", "C"]),
+            ('\u{e9}', 991, &["B", "C"]),
             ('a', 992, &["x", "B", "C"]),
             ('\u{10400}', 991, &["x", "B", "C"]),
         ];
