@@ -148,7 +148,7 @@ mod tests {
             ),
             (
                 first.as_ref(),
-                "\u{E03D}\u{E600}",
+                "\u{E03D}b",
                 Some((1, 1)),
                 r"illegal character: '\ud83d'",
             ),
