@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_top_level_then_returns_its_tree_or_javac_s_error() {
-        let cases: [Case; 209] = [
+        let cases: [Case; 213] = [
             ("", Ok("(CompilationUnit)")),
             ("@A", Ok("(CompilationUnit)")),
             ("@A\n", Ok("(CompilationUnit)")),
@@ -695,6 +695,28 @@ mod tests {
                 Ok(
                     "(CompilationUnit (ClassDecl (Modifiers) (ClassBody)) (ConstructorDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (Annotation (QualifiedName)) (FormalParameters) (Block)))",
                 ),
+            ),
+            (
+                "<T> @X((var a.b, d) -> 1) A f",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @X((var[] a.b) -> 1 1) int f() { }",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "<T> @X((int c, var a.b) -> 1) A f",
+                Err((7, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "<T> @X((var a.b, int c, var d) -> 1) A f",
+                Err((7, "invalid lambda parameter declaration (...)")),
             ),
             (
                 "<T> @1 int f() {}",

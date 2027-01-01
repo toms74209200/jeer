@@ -1791,6 +1791,14 @@ mod tests {
                 "Unexpected type tree: B<T>[]::m.n((int x)->x) (...)",
             ),
             (
+                "a instanceof @A B<T>[]::m.n((int c, int @B [] a.b.d) -> 1)",
+                "Unexpected type tree: B<T>[]::m.n((int c, int @B [] d)->1) (...)",
+            ),
+            (
+                "a instanceof @A B<T>[]::m.n((int c, final int... a.b) -> 1)",
+                "Unexpected type tree: B<T>[]::m.n((int c, final int... b)->1) (...)",
+            ),
+            (
                 "a instanceof @A B<T>[]::m.n((var x) -> x)",
                 "Unexpected type tree: B<T>[]::m.n((x)->x) (...)",
             ),

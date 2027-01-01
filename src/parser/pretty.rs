@@ -9,7 +9,7 @@ use crate::parser::continued::{
 use crate::parser::creators::{
     ArrayInitializer, Created, Creator, Elements as ArrayElements, Inner, Instance,
 };
-use crate::parser::declarations::Initializer;
+use crate::parser::declarations::{DimensionsOrQualifier, Initializer};
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{Bracketed, Referenced, Selected, Target, TestedType, TypeRest};
 use crate::parser::lambdas::{Body, Enclosed, Explicit, Implicit, Kind, Lambda, Parameters};
@@ -1233,6 +1233,10 @@ fn declaration(parameter: &Explicit, decoded: &Translated) -> String {
                 })
                 .collect(),
         ),
+    };
+    let trailing = match trailing {
+        DimensionsOrQualifier::Dimensions(dimensions) => dimensions.as_slice(),
+        DimensionsOrQualifier::Qualifier(_) => &[],
     };
     let levels = trailing
         .iter()

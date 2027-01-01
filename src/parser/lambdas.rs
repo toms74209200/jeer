@@ -1,7 +1,9 @@
 use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar};
-use super::declarations::{DimensionsOrQualifier, VarargsAnnotations, VariableName, varargs};
+use super::declarations::{
+    DimensionsOrQualifier, QualifiedParameter, Qualifier, VarargsAnnotations, VariableName, varargs,
+};
 use super::deprecation::Deprecation;
 use super::grammar::{
     Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input,
@@ -222,17 +224,25 @@ impl Grammar for ImplicitParameters {
 struct ParameterName(Requirement);
 
 impl Grammar for ParameterName {
-    type Output = Option<Lexeme>;
+    type Output = (Option<Box<Qualifier>>, Option<Lexeme>);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Option<Lexeme>> {
-        let name = VariableName;
+    #[inline(never)]
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Option<Box<Qualifier>>, Option<Lexeme>)> {
+        let underscore = Map(Underscore, |name| (None, Some(name)));
         match self.0 {
-            Requirement::Required => Alt(Map(Underscore, Some), Map(name, Some)).run(input),
+            Requirement::Required => Alt(
+                underscore,
+                Map(VariableName, |(qualifier, name)| (qualifier, Some(name))),
+            )
+            .run(input),
             Requirement::Optional => Alt(
-                Map(Underscore, Some),
+                underscore,
                 Alt(
-                    Map(Seq(Peek(LAX), Cut(name)), |((), name)| Some(name)),
-                    Map(Here, |_| None),
+                    Map(
+                        Seq(Peek(LAX), Cut(VariableName)),
+                        |((), (qualifier, name))| (qualifier, Some(name)),
+                    ),
+                    Map(Here, |_| (None, None)),
                 ),
             )
             .run(input),
@@ -303,33 +313,33 @@ impl Grammar for ExplicitParameter {
             }
             (Modified::No, None, Deprecation::Undeprecated) => Requirement::Optional,
         };
-        let ((at, name), rest) =
-            Seq(Here, ParameterName(requirement))
-                .run(rest)
-                .map_err(|failure| Failure {
+        let ((at, (qualifier, name)), rest) = Seq(Here, ParameterName(requirement))
+            .run(rest)
+            .map_err(|failure| Failure {
+                committed: true,
+                ..failure
+            })?;
+        let (dimensions, rest) = match qualifier {
+            Some(names) => (DimensionsOrQualifier::Qualifier(names), rest),
+            None => {
+                let (_, rest) = match &varargs {
+                    Some(_) => Opt(Refuse::<()>(
+                        TokenKind::Punct(Punct::LBracket),
+                        Message::VarargsLegacyArray,
+                        Rule::Current,
+                        PhantomData,
+                    ))
+                    .run(rest)?,
+                    None => (None, rest),
+                };
+                let (dimensions, rest) = DIMENSIONS.run(rest).map_err(|failure| Failure {
                     committed: true,
                     ..failure
                 })?;
-        let ((), rest) = match &varargs {
-            Some(_) => Map(
-                Opt(Refuse::<()>(
-                    TokenKind::Punct(Punct::LBracket),
-                    Message::VarargsLegacyArray,
-                    Rule::Current,
-                    PhantomData,
-                )),
-                |_| (),
-            )
-            .run(rest),
-            None => Ok(((), rest)),
-        }?;
-        let ((dimensions, next), rest) =
-            Seq(DIMENSIONS, Opt(Peek(COMMA)))
-                .run(rest)
-                .map_err(|failure| Failure {
-                    committed: true,
-                    ..failure
-                })?;
+                (DimensionsOrQualifier::Dimensions(dimensions), rest)
+            }
+        };
+        let (next, rest) = Opt(Peek(COMMA)).run(rest)?;
         if let (Some(_), Some(())) = (&varargs, next) {
             return Err(Failure {
                 reason: Reason::Failed(Proposition {
@@ -350,7 +360,10 @@ impl Grammar for ExplicitParameter {
                     [_, ..] => Dimensions::Annotated,
                 },
             },
-            shape(&dimensions),
+            match &dimensions {
+                DimensionsOrQualifier::Dimensions(dimensions) => shape(dimensions),
+                DimensionsOrQualifier::Qualifier(_) => Dimensions::Absent,
+            },
             name.is_some(),
         ) {
             Some(kind) => Parameter::Kind(kind),
@@ -364,7 +377,7 @@ impl Grammar for ExplicitParameter {
                     rest: type_rest,
                     varargs,
                     name,
-                    dimensions: DimensionsOrQualifier::Dimensions(dimensions),
+                    dimensions,
                 },
                 parameter,
             ),
@@ -388,6 +401,23 @@ fn classify(classified: Classified, next: Parameter) -> Classified {
 }
 
 #[derive(Clone, Copy)]
+struct ListedParameters;
+
+impl Grammar for ListedParameters {
+    type Output = Listed<(Explicit, Parameter)>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Listed<(Explicit, Parameter)>> {
+        let (first, after) = ExplicitParameter.run(input)?;
+        let ((), after) = match &first.0.dimensions {
+            DimensionsOrQualifier::Qualifier(_) => QualifiedParameter(PhantomData).run(after)?,
+            DimensionsOrQualifier::Dimensions(_) => ((), after),
+        };
+        let (rest, after) = Many(Seq(COMMA, ExplicitParameter)).run(after)?;
+        Ok(((first, rest), after))
+    }
+}
+
+#[derive(Clone, Copy)]
 struct ExplicitParameters;
 
 impl Grammar for ExplicitParameters {
@@ -397,10 +427,7 @@ impl Grammar for ExplicitParameters {
         let (open, rest) = LEFT_PAREN.run(input)?;
         let (listed, rest) = Opt(Seq(
             Not(TokenKind::Punct(Punct::RParen)),
-            Cut(Seq(
-                ThisIdent::Refused,
-                Seq(ExplicitParameter, Many(Seq(COMMA, ExplicitParameter))),
-            )),
+            Cut(Seq(ThisIdent::Refused, ListedParameters)),
         ))
         .run(rest)?;
         let (close, rest) = Cut(Alt(
@@ -457,22 +484,33 @@ impl Grammar for ExplicitParameters {
     }
 }
 
+enum Recovered {
+    Simple(Parameter),
+    Qualified(Parameter),
+}
+
 #[derive(Clone, Copy)]
 struct RecoveredParameter<R>(R);
 
 impl<R: Grammar<Output = Option<Lexeme>, Failure = Failure>> Grammar for RecoveredParameter<R> {
-    type Output = Parameter;
+    type Output = Recovered;
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Parameter> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Recovered> {
         match ExplicitParameter.run(input) {
-            Ok(((_, parameter), rest)) => Ok((parameter, rest)),
+            Ok(((explicit, parameter), rest)) => Ok((
+                match explicit.dimensions {
+                    DimensionsOrQualifier::Dimensions(_) => Recovered::Simple(parameter),
+                    DimensionsOrQualifier::Qualifier(_) => Recovered::Qualified(parameter),
+                },
+                rest,
+            )),
             Err(_) => {
                 let (name, rest) = self.0.run(input)?;
                 Ok((
-                    Parameter::Kind(match name {
+                    Recovered::Simple(Parameter::Kind(match name {
                         Some(_) => Kind::Explicit,
                         None => Kind::Implicit,
-                    }),
+                    })),
                     rest,
                 ))
             }
@@ -503,8 +541,13 @@ impl<R: Grammar<Output = Option<Lexeme>, Failure = Failure> + Copy> Grammar
         .run(input)?;
         let classified = listed.map_or(Classified::Empty, |((), (first, more))| {
             more.into_iter().fold(
-                classify(Classified::Empty, first),
-                |classified, (_, next)| classify(classified, next),
+                match first {
+                    Recovered::Simple(first) => classify(Classified::Empty, first),
+                    Recovered::Qualified(_) => Classified::Empty,
+                },
+                |classified, (_, Recovered::Simple(next) | Recovered::Qualified(next))| {
+                    classify(classified, next)
+                },
             )
         });
         let logged = |message, place| Failure {

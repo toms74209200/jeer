@@ -1,6 +1,6 @@
 use super::declarations::{
-    DimensionsOrQualifier, Member, MemberGrammar, ParameterTypeGrammar, VarargsAnnotations,
-    VariableDeclaratorId, VariableName,
+    DimensionsOrQualifier, Member, MemberGrammar, ParameterTypeGrammar, QualifiedParameter,
+    VarargsAnnotations, VariableDeclaratorId, VariableName,
 };
 use super::spelling::Spelling;
 use std::borrow::Cow;
@@ -148,7 +148,10 @@ impl<'a> From<&'a Component> for VariableDeclaratorId<'a> {
     fn from(component: &'a Component) -> Self {
         VariableDeclaratorId {
             name: &component.name,
-            dimensions: &component.dimensions,
+            dimensions: match &component.dimensions {
+                DimensionsOrQualifier::Dimensions(dimensions) => dimensions,
+                DimensionsOrQualifier::Qualifier(_) => &[],
+            },
         }
     }
 }
@@ -773,6 +776,12 @@ impl Grammar for RecordHeaderGrammar {
             _ => {
                 let ((), after) = ThisIdent::Refused.run(after)?;
                 let (first, after) = ComponentGrammar.run(after)?;
+                let ((), after) = match &first.dimensions {
+                    DimensionsOrQualifier::Qualifier(_) => {
+                        QualifiedParameter(PhantomData).run(after)?
+                    }
+                    DimensionsOrQualifier::Dimensions(_) => ((), after),
+                };
                 let (rest, after) = components(first.ellipsis, Vec::new(), after)?;
                 (Some((first, rest)), after)
             }
@@ -864,32 +873,35 @@ impl Grammar for ComponentGrammar {
             ),
             after,
         ) = ParameterTypeGrammar.run(after)?;
+        let type_rest = Box::new(type_rest);
         let legacy_array = match ellipsis {
             Some(_) => Message::VarargsLegacyArray,
             None => Message::ComponentLegacyArray,
         };
-        let ((name, (_, dimensions)), rest) = Seq(
-            VariableName,
-            Seq(
-                Opt(Refuse::<()>(
+        let ((qualifier, name), after) = VariableName.run(after)?;
+        let (dimensions, rest) = match qualifier {
+            Some(names) => (DimensionsOrQualifier::Qualifier(names), after),
+            None => {
+                let (_, after) = Opt(Refuse::<()>(
                     TokenKind::Punct(Punct::LBracket),
                     legacy_array,
                     Rule::Current,
                     PhantomData,
-                )),
-                DIMENSIONS,
-            ),
-        )
-        .run(after)?;
+                ))
+                .run(after)?;
+                let (dimensions, rest) = DIMENSIONS.run(after)?;
+                (DimensionsOrQualifier::Dimensions(dimensions), rest)
+            }
+        };
         Ok((
             Component {
                 modifiers,
                 ty,
-                rest: Box::new(type_rest),
+                rest: type_rest,
                 annotations,
                 ellipsis,
                 name,
-                dimensions: DimensionsOrQualifier::Dimensions(dimensions),
+                dimensions,
             },
             rest,
         ))
@@ -1611,6 +1623,7 @@ mod tests {
             ("int d @A []", ("d", vec![1])),
             ("int @A [] e @A @B [] [] @C []", ("e", vec![2, 0, 1])),
             ("int @A ... f @B @C []", ("f", vec![2])),
+            ("int @A [] g.h", ("h", vec![])),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
@@ -1637,34 +1650,48 @@ mod tests {
 
     #[test]
     fn when_project_with_a_record_header_then_returns_each_name_in_its_component() {
-        let source = "(int a, int... b)";
-        let (scanned, _) = Scanned::new(source).expect("the source lexes");
-        let read = Parser::from(&scanned)
-            .read(RecordHeaderGrammar)
-            .expect("the components read");
+        let cases = [
+            ("(int a, int... b)", vec![vec!["a"], vec!["...", "b"]]),
+            (
+                "(int a, int b.c, int... d.e.f)",
+                vec![
+                    vec!["a"],
+                    vec!["b", ".", "c"],
+                    vec!["...", "d", ".", "e", ".", "f"],
+                ],
+            ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let read = Parser::from(&scanned)
+                .read(RecordHeaderGrammar)
+                .expect("the components read");
 
-        let Piece::Tree(tree) = Piece::from(read) else {
-            panic!("the components are a tree: {source}");
-        };
+            let Piece::Tree(tree) = Piece::from(read) else {
+                panic!("the components are a tree: {source}");
+            };
 
-        let tokens: Vec<Vec<&str>> = tree
-            .children
-            .iter()
-            .filter_map(|piece| match piece {
-                Piece::Tree(tree) => Some(&tree.children),
-                Piece::Token(_) => None,
-            })
-            .map(|children| {
-                children
-                    .iter()
-                    .filter_map(|piece| match piece {
-                        Piece::Token(lexeme) => Some(&source[lexeme.token.start..lexeme.token.end]),
-                        Piece::Tree(_) => None,
-                    })
-                    .collect()
-            })
-            .collect();
-        assert_eq!(tokens, [vec!["a"], vec!["...", "b"]]);
+            let tokens: Vec<Vec<&str>> = tree
+                .children
+                .iter()
+                .filter_map(|piece| match piece {
+                    Piece::Tree(tree) => Some(&tree.children),
+                    Piece::Token(_) => None,
+                })
+                .map(|children| {
+                    children
+                        .iter()
+                        .filter_map(|piece| match piece {
+                            Piece::Token(lexeme) => {
+                                Some(&source[lexeme.token.start..lexeme.token.end])
+                            }
+                            Piece::Tree(_) => None,
+                        })
+                        .collect()
+                })
+                .collect();
+            assert_eq!(tokens, expected, "{source}");
+        }
     }
 
     #[test]

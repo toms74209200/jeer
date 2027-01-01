@@ -228,26 +228,15 @@ pub(crate) enum DimensionsOrQualifier {
     Qualifier(Box<Qualifier>),
 }
 
-impl From<Vec<(Lexeme, Lexeme)>> for DimensionsOrQualifier {
-    fn from(qualifier: Vec<(Lexeme, Lexeme)>) -> Self {
-        let mut names = qualifier.into_iter();
-        match names.next() {
-            None => DimensionsOrQualifier::Dimensions(Vec::new()),
-            Some(first) => DimensionsOrQualifier::Qualifier(Box::new(Qualifier {
+impl Qualifier {
+    pub(super) fn of(names: Vec<(Lexeme, Lexeme)>) -> Option<Box<Qualifier>> {
+        let mut names = names.into_iter();
+        names.next().map(|first| {
+            Box::new(Qualifier {
                 first,
                 rest: names.collect(),
-            })),
-        }
-    }
-}
-
-impl std::ops::Deref for DimensionsOrQualifier {
-    type Target = Vec<Dimension>;
-    fn deref(&self) -> &Vec<Dimension> {
-        match self {
-            DimensionsOrQualifier::Dimensions(dimensions) => dimensions,
-            DimensionsOrQualifier::Qualifier(_) => const { &Vec::new() },
-        }
+            })
+        })
     }
 }
 
@@ -704,7 +693,7 @@ fn parameters(
 }
 
 #[derive(Clone, Copy)]
-struct QualifiedParameter<T>(PhantomData<fn() -> T>);
+pub(super) struct QualifiedParameter<T>(pub(super) PhantomData<fn() -> T>);
 
 impl<T> Grammar for QualifiedParameter<T> {
     type Output = T;
@@ -749,14 +738,12 @@ impl Grammar for NameExpression {
 pub(super) struct VariableName;
 
 impl Grammar for VariableName {
-    type Output = Lexeme;
+    type Output = (Option<Box<Qualifier>>, Lexeme);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
+    #[inline(never)]
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Option<Box<Qualifier>>, Lexeme)> {
         let ((qualifier, name), rest) = NameExpression.run(input)?;
-        match qualifier.into() {
-            DimensionsOrQualifier::Dimensions(_) => Ok((name, rest)),
-            DimensionsOrQualifier::Qualifier(_) => QualifiedParameter(PhantomData).run(rest),
-        }
+        Ok(((Qualifier::of(qualifier), name), rest))
     }
 }
 
@@ -1424,8 +1411,8 @@ impl From<LocalDeclarators> for Vec<Piece> {
 #[cfg(test)]
 mod tests {
     use super::{
-        DimensionsOrQualifier, FormalParametersGrammar, NameExpression, ParameterGrammar,
-        VarargsAnnotations,
+        DimensionsOrQualifier, FormalParametersGrammar, ParameterGrammar, VarargsAnnotations,
+        VariableName,
     };
     use crate::parser::grammar::{Grammar, Input, Lexeme, Name, Seq, ThisIdent};
     use crate::parser::literals::Overflow;
@@ -2908,39 +2895,115 @@ mod tests {
     }
 
     #[test]
-    fn when_parse_with_names_before_the_name_of_a_variable_then_returns_no_tree_without_them() {
-        let cases = [
-            "class A { void f() { try { } catch (E a.b) { } } }",
-            "class A { void f() { try { } catch (final E | F a.b.c) { } } }",
-            "class A { void f(@X(() -> { try { } catch (E a.this) { } }) int c) { } }",
-            "record A(int c, int a.b) { }",
-            "record A(int c, int... a.b) { }",
-            "class A { Object o = (int c, int a.b) -> 1; }",
-            "class A { Object o = (int c, final int... a.b) -> 1; }",
+    fn when_parse_with_names_before_the_name_of_a_variable_then_returns_a_tree_or_javac_s_error() {
+        let refused = "',', ')', or '[' expected";
+        let last = "varargs parameter must be the last parameter";
+        let cases: [Case; 27] = [
+            (
+                "class A { void f() { try { } catch (E a.b) { } } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f() { try { } catch (final E | F a.b.c) { } } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f() { try { } catch (E a.b @X []) { } } }",
+                Err((41, "')' expected")),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E a.this) { } }) int c) { } }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { void f(@X(() -> { try { } catch (E this.this) { } }) int c) { } }",
+                Ok("accepted"),
+            ),
+            ("record A(int c, int a.b) { }", Ok("accepted")),
+            ("record A(int c, int... a.b) { }", Ok("accepted")),
+            ("record A(int c, int a.b[]) { }", Err((23, refused))),
+            ("record A(int c, int... a.b[]) { }", Err((26, refused))),
+            ("record A(int c, int... a.b, int d) { }", Err((23, last))),
+            ("record A(int a.b) { }", Err((16, refused))),
+            ("record A(int... a.b) { }", Err((19, refused))),
+            ("record A(int a.b, int c) { }", Err((16, refused))),
+            ("record A(int a.b[]) { }", Err((16, refused))),
+            (
+                "class A { Object o = (int c, int a.b) -> 1; }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { Object o = (int c, final int... a.b) -> 1; }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { Object o = (var c, var a.b) -> 1; }",
+                Ok("accepted"),
+            ),
+            (
+                "class A { Object o = (int c, int a.b[]) -> 1; }",
+                Err((36, refused)),
+            ),
+            (
+                "class A { Object o = (int c, int... a.b[]) -> 1; }",
+                Err((39, refused)),
+            ),
+            (
+                "class A { Object o = (int c, int... a.b, int d) -> 1; }",
+                Err((36, last)),
+            ),
+            (
+                "class A { Object o = (int c, var a.b) -> 1; }",
+                Err((21, "invalid lambda parameter declaration (...)")),
+            ),
+            (
+                "class A { Object o = (var c, var[] a.b) -> 1; }",
+                Err((35, "'var' is not allowed as an element type of an array")),
+            ),
+            (
+                "class A { Object o = (int c, d, int a.b) -> 1; }",
+                Err((21, "invalid lambda parameter declaration (...)")),
+            ),
+            ("class A { Object o = (int a.b) -> 1; }", Err((29, refused))),
+            (
+                "class A { Object o = (var a.b, int c) -> 1; }",
+                Err((29, refused)),
+            ),
+            (
+                "class A { Object o = (int a.b[]) -> 1; }",
+                Err((29, refused)),
+            ),
+            (
+                "class A { Object o = (final int... a.b, int c) -> 1; }",
+                Err((35, last)),
+            ),
         ];
-        for source in cases {
-            let result = crate::parser::parse(source);
-
-            assert!(matches!(result, Err(ParseError::Diagnostic(_))), "{source}");
+        for (source, expected) in cases {
+            assert_eq!(
+                crate::parser::parse(source).map(|_| "accepted"),
+                expected.map_err(|(offset, message)| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: message.to_owned(),
+                })),
+                "{source}"
+            );
         }
     }
 
     #[test]
     fn when_around_with_the_names_before_a_name_then_returns_them_before_it_without_dimensions() {
         let cases = [
-            ("b", vec!["b"]),
             ("b.c", vec!["b", ".", "c"]),
             ("b.c.d.e", vec!["b", ".", "c", ".", "d", ".", "e"]),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect("the source lexes");
-            let (qualifier, name) = Parser::from(&scanned)
-                .read(NameExpression)
+            let (names, name) = Parser::from(&scanned)
+                .read(VariableName)
                 .expect("the names read");
 
-            let read = DimensionsOrQualifier::from(qualifier);
+            let read = DimensionsOrQualifier::Qualifier(names.expect("a name stands before it"));
 
-            assert_eq!(read.len(), 0, "{source}");
             assert_eq!(Box::<[Dimension]>::from(read.clone()).len(), 0, "{source}");
             let names: Vec<&str> = read
                 .around(Some(name))
@@ -2969,7 +3032,6 @@ mod tests {
 
             let read = DimensionsOrQualifier::Dimensions(dimensions);
 
-            assert_eq!(read.len(), expected.len() - 1, "{source}");
             let shown = |pieces: Vec<Piece>| -> Vec<String> {
                 pieces
                     .into_iter()
