@@ -1,6 +1,6 @@
 # Reject the markdown comments on which the JDK's link transformer crashes
 
-Bounded context: `gjf` (`src/gjf/unused_imports.rs`, `src/gjf/unused_imports/`). Depends on tasks 213b2b5b8, 213b2b5c1d and 213b2b5c1f.
+Bounded context: `gjf` (`src/gjf/unused_imports.rs`, `src/gjf/unused_imports/`). Depends on task 213b2b5c1f.
 
 In the unused-imports profile, the oracle rejects these comments above a class with an exception in `removeUnusedImports`, while jeer formats them:
 - `/// [][B]`: `NullPointerException`; the link to a program element has no child
