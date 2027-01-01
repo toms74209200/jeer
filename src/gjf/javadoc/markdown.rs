@@ -3,6 +3,7 @@ use super::lexer::{Kind, Token};
 use crate::gjf::utf16::Utf16;
 use crate::pipeline::Text;
 use std::collections::HashMap;
+use std::convert::Infallible;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Positions(HashMap<usize, Vec<Token<'static>>>);
@@ -52,6 +53,16 @@ const TITLE: fn(&str, char) -> Option<&str> = |text, close| {
         _ => None,
     })
 };
+
+const LABEL: fn(&str) -> Option<&str> = |text| {
+    scan(text, &|c| match c {
+        ']' => Some(true),
+        '[' => Some(false),
+        _ => None,
+    })
+};
+
+const LABEL_LIMIT: usize = 999;
 
 const ESCAPABLE: &str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
 
@@ -421,12 +432,7 @@ fn definition(state: Definition, rest: &str) -> Definition {
                 )
             })
         }
-        (Definition::Label { length, blank }, false) => scan(rest, &|c| match c {
-            ']' => Some(true),
-            '[' => Some(false),
-            _ => None,
-        })
-        .map_or(failed, |after| {
+        (Definition::Label { length, blank }, false) => LABEL(rest).map_or(failed, |after| {
             let content = &rest[..rest.len() - after.len()];
             let length = length + content.encode_utf16().count();
             let blank = blank && content.chars().all(|c| c <= ' ');
@@ -438,7 +444,9 @@ fn definition(state: Definition, rest: &str) -> Definition {
                     },
                     "",
                 ),
-                Some(tail) if length <= 999 && !blank => (Definition::Destination, SKIP(tail)),
+                Some(tail) if length <= LABEL_LIMIT && !blank => {
+                    (Definition::Destination, SKIP(tail))
+                }
                 None | Some(_) => failed,
             }
         }),
@@ -482,10 +490,63 @@ fn closing(text: &str, from: usize, ticks: usize) -> Option<usize> {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
 struct Bracket {
     image: bool,
-    allowed: bool,
+    content: usize,
+}
+
+struct Brackets {
+    next: usize,
+    open: Vec<Bracket>,
+    latest: usize,
+    linked: usize,
+}
+
+impl Brackets {
+    fn close<'a, R>(
+        &mut self,
+        text: &str,
+        at: usize,
+        reference: impl Fn(&str) -> Option<R>,
+    ) -> Option<Inline<'a, R>> {
+        let Bracket { image, content } = self.open.pop()?;
+        if !image && content < self.linked {
+            return None;
+        }
+        let (named, end) = match link(text, at + 1) {
+            Some(end) => (None, end),
+            None => {
+                let second = text[at + 1..].strip_prefix('[').and_then(|label| {
+                    let after = LABEL(label)?.strip_prefix(']')?;
+                    let label = &label[..label.len() - after.len() - 1];
+                    (label.encode_utf16().count() <= LABEL_LIMIT)
+                        .then_some((label, text.len() - after.len()))
+                });
+                let (label, end) = match second {
+                    Some((label, end)) if !label.is_empty() => (label, end),
+                    Some(_) | None if self.latest != content => return None,
+                    Some((_, end)) => (&text[content..at], end),
+                    None => (&text[content..at], at + 1),
+                };
+                (Some(reference(label)?), end)
+            }
+        };
+        self.next = end;
+        if image {
+            return None;
+        }
+        self.linked = content;
+        named.map(Inline::Reference)
+    }
+}
+
+pub enum Inline<'a, R> {
+    CodeSpan {
+        start: usize,
+        end: usize,
+        ticks: &'a str,
+    },
+    Reference(R),
 }
 
 fn link(text: &str, from: usize) -> Option<usize> {
@@ -503,80 +564,56 @@ fn link(text: &str, from: usize) -> Option<usize> {
     Some(text.len() - rest.len())
 }
 
-fn inlines(text: &str, from: usize, brackets: Vec<Bracket>) -> Vec<(usize, Token<'static>)> {
-    let Some(start) = text[from..]
-        .find(['`', '\\', '[', ']', '!', '<'])
-        .map(|offset| from + offset)
-    else {
-        return Vec::new();
+pub fn inlines<'a, R>(text: &'a str, reference: impl Fn(&str) -> Option<R>) -> Vec<Inline<'a, R>> {
+    let brackets = Brackets {
+        next: 0,
+        open: Vec::new(),
+        latest: 0,
+        linked: 0,
     };
-    let next = text[start + 1..].chars().next();
-    let pushed = |image: bool| {
-        brackets
-            .iter()
-            .copied()
-            .chain([Bracket {
-                image,
-                allowed: true,
-            }])
-            .collect()
-    };
-    match text[start..].chars().next() {
-        Some('\\') => {
-            let escaped = next.filter(|c| ESCAPABLE.contains(*c));
-            inlines(
-                text,
-                start + 1 + escaped.map_or(0, char::len_utf8),
-                brackets,
-            )
-        }
-        Some('[') => inlines(text, start + 1, pushed(false)),
-        Some('!') if next == Some('[') => inlines(text, start + 2, pushed(true)),
-        Some(']') => match brackets.split_last() {
-            Some((opener, earlier)) if opener.allowed => match link(text, start + 1) {
-                Some(end) => {
-                    let disallowed = earlier.iter().map(|bracket| Bracket {
-                        allowed: bracket.allowed && (opener.image || bracket.image),
-                        ..*bracket
-                    });
-                    inlines(text, end, disallowed.collect())
-                }
-                None => inlines(text, start + 1, earlier.to_vec()),
-            },
-            Some((_, earlier)) => inlines(text, start + 1, earlier.to_vec()),
-            None => inlines(text, start + 1, brackets),
-        },
-        Some('<') => {
-            let rest = &text[start..];
-            let parsed = AUTOLINK(&rest[1..]).or_else(|| inline_html(rest));
-            inlines(
-                text,
-                parsed.map_or(start + 1, |after| text.len() - after.len()),
-                brackets,
-            )
-        }
-        Some('`') => {
-            let run = text[start..].len() - text[start..].trim_start_matches('`').len();
-            let ticks = &text[start..start + run];
-            match closing(text, start + run, run) {
-                Some(end) => [
-                    (
-                        start,
-                        Token::from((Kind::MarkdownCodeSpanStart, ticks.to_owned())),
-                    ),
-                    (
-                        end,
-                        Token::from((Kind::MarkdownCodeSpanEnd, ticks.to_owned())),
-                    ),
-                ]
-                .into_iter()
-                .chain(inlines(text, end + run, brackets))
-                .collect(),
-                None => inlines(text, start + run, brackets),
+    text.match_indices(['`', '\\', '[', ']', '!', '<'])
+        .scan(brackets, |brackets, (start, special)| {
+            if start < brackets.next {
+                return Some(None);
             }
-        }
-        _ => inlines(text, start + 1, brackets),
-    }
+            let rest = &text[start + 1..];
+            let inline = match special {
+                "\\" => {
+                    let escaped = rest.chars().next().filter(|c| ESCAPABLE.contains(*c));
+                    brackets.next = start + 1 + escaped.map_or(0, char::len_utf8);
+                    None
+                }
+                "[" | "!" => {
+                    let image = special == "!";
+                    if !image || rest.starts_with('[') {
+                        let content = start + 1 + usize::from(image);
+                        brackets.open.push(Bracket { image, content });
+                        brackets.latest = content;
+                        brackets.next = content;
+                    }
+                    None
+                }
+                "]" => brackets.close(text, start, &reference),
+                "<" => {
+                    let parsed = AUTOLINK(rest).or_else(|| inline_html(&text[start..]));
+                    brackets.next = parsed.map_or(start + 1, |after| text.len() - after.len());
+                    None
+                }
+                _ => {
+                    let run = 1 + rest.len() - rest.trim_start_matches('`').len();
+                    let span = closing(text, start + run, run);
+                    brackets.next = span.unwrap_or(start) + run;
+                    span.map(|end| Inline::CodeSpan {
+                        start,
+                        end,
+                        ticks: &text[start..start + run],
+                    })
+                }
+            };
+            Some(inline)
+        })
+        .flatten()
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1491,8 +1528,15 @@ impl Comment<'_> {
                     Some((here, from))
                 })
                 .collect();
-            inlines(&content, 0, Vec::new())
+            inlines(&content, |_| None::<Infallible>)
                 .into_iter()
+                .flat_map(|Inline::CodeSpan { start, end, ticks }| {
+                    [
+                        (start, Kind::MarkdownCodeSpanStart),
+                        (end, Kind::MarkdownCodeSpanEnd),
+                    ]
+                    .map(|(at, kind)| (at, Token::from((kind, ticks.to_owned()))))
+                })
                 .map(|(position, token)| {
                     let (line, source) = offsets
                         .iter()
@@ -2314,6 +2358,21 @@ mod tests {
                 },
             ));
             assert_eq!(positions, Ok(expected), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_many_open_brackets_then_returns_their_paragraph() {
+        for opening in ["[", "![", "[a", "[a]("] {
+            let text = opening.repeat(50_000);
+
+            let positions = parse(&text, &Utf16::default());
+
+            let expected = Positions(HashMap::from([
+                (0, vec![Token::from((Kind::ParagraphOpen, ""))]),
+                (text.len(), vec![Token::from((Kind::ParagraphClose, ""))]),
+            ]));
+            assert_eq!(positions, Ok(expected), "{opening:?}");
         }
     }
 
