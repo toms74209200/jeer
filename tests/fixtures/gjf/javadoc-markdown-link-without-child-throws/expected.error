@@ -1,0 +1,1 @@
+LINE_UNDEFINED google-java-format(java.lang.NullPointerException) Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)
