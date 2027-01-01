@@ -14,8 +14,8 @@ use crate::parser::creators::{
     ArrayInitializer, Created, Creator, Elements, Inner, Instance, Sized,
 };
 use crate::parser::declarations::{
-    Body, Declarator, Declarators, Initializer, LocalDeclarators, Member, Method, Parameter,
-    Returns, VarargsAnnotations, VariableDeclaratorId,
+    Body, Declarator, Declarators, DimensionsOrQualifier, Initializer, LocalDeclarators, Member,
+    Method, Parameter, Returns, VarargsAnnotations,
 };
 use crate::parser::grammar::Lexeme;
 use crate::parser::instanceof::{
@@ -398,9 +398,18 @@ impl Walk for Component {
         let found = self.ty.walk(reader, found);
         let found = self.rest.walk(reader, found);
         let found = self.annotations.walk(reader, found);
-        VariableDeclaratorId::from(self)
-            .dimensions
-            .walk(reader, found)
+        self.dimensions.walk(reader, found)
+    }
+}
+
+impl Walk for DimensionsOrQualifier {
+    fn walk<R: Reader>(&self, reader: &R, found: Vec<R::Found>) -> Vec<R::Found> {
+        match self {
+            DimensionsOrQualifier::Dimensions(dimensions) => dimensions.walk(reader, found),
+            DimensionsOrQualifier::Qualifier(names) => {
+                reader.read(Construct::Name(&names.first.0), found)
+            }
+        }
     }
 }
 
@@ -777,10 +786,7 @@ impl Walk for Catch {
         let found = std::iter::once(&self.first)
             .chain(self.rest.iter().map(|(_, ty)| ty))
             .fold(found, |found, ty| ty.as_ref().walk(reader, found));
-        let found = self
-            .dimensions
-            .iter()
-            .fold(found, |found, dimension| dimension.walk(reader, found));
+        let found = self.dimensions.walk(reader, found);
         self.body.walk(reader, found)
     }
 }
@@ -1058,7 +1064,10 @@ impl Walk for Lambda {
                         .map(move |parameter| (kind, parameter))
                 })
                 .fold(found, |found, (kind, parameter)| match kind {
-                    Kind::Var => parameter.modifiers.walk(reader, found),
+                    Kind::Var => {
+                        let found = parameter.modifiers.walk(reader, found);
+                        parameter.dimensions.walk(reader, found)
+                    }
                     Kind::Explicit | Kind::Implicit => parameter.walk(reader, found),
                 }),
         };
@@ -1078,9 +1087,7 @@ impl Walk for ExplicitParameter {
         let found = self.varargs.iter().fold(found, |found, (annotations, _)| {
             annotations.walk(reader, found)
         });
-        self.dimensions
-            .iter()
-            .fold(found, |found, dimension| dimension.walk(reader, found))
+        self.dimensions.walk(reader, found)
     }
 }
 

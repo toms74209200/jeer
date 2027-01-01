@@ -2280,7 +2280,8 @@ impl<'a> Visitor<'a> {
         self.token(&catch.open.token, ZERO, None)?;
         self.builder.add(OPEN_PLUS_FOUR)?;
         self.builder.add(Op::Fence)?;
-        match (catch.rest.split_last(), catch.dimensions.as_slice()) {
+        let dimensions: &[Dimension] = (&catch.dimensions).into();
+        match (catch.rest.split_last(), dimensions) {
             (None, _) | (Some(_), [_, ..]) => {
                 let first = catch.first.as_ref().into();
                 self.builder.add(FILL)?;
@@ -2300,7 +2301,7 @@ impl<'a> Visitor<'a> {
                         [_, ..] => Typing::Union(first),
                     },
                     name: Some(&catch.name),
-                    dimensions: &catch.dimensions,
+                    dimensions,
                 })?;
                 self.builder.add(CLOSE)?;
             }
@@ -2329,7 +2330,7 @@ impl<'a> Visitor<'a> {
                     modifiers: None,
                     ty: Typing::Whole(last_type.as_ref().into()),
                     name: Some(&catch.name),
-                    dimensions: &catch.dimensions,
+                    dimensions,
                 })?;
                 self.builder.add(CLOSE)?;
                 self.builder.add(CLOSE)?;
