@@ -66,7 +66,7 @@ A switch expression and a lambda stand where javac reads a type as well (`case S
 - Widen a field to a type with its `TypeRest` by keeping its `TypeOrVoid` (as `ArgumentType`, `Parameter::Formal` and `Component` do), not by a type of its own. `LocalVariable`, `Superclass`, `Clause`, `Bound` and `Catch` hold a `TypeOrVoid` already (measured at 202b03ff0); `Field::ty` and `Returns::Value` hold a `Type`, and both tasks need them widened: `switch (a) { } x;` and `switch (a) { } f() { }` at the top level of a file are formatted by the oracle. Whichever task comes first widens the two
 - `src/gjf` reads these fields through `DeclaredType` (`typed_type_or_void`, `typed_declared` in `src/gjf/visitor/declared.rs`). One slice that makes every reader of a declared type go through it serves both tasks, and 217z3c can then add the expression in that one place
 
-The tables below were measured long before; measure them again first.
+The tables above were measured long before; measure them again first.
 
 ## Done when
 - Every row has an oracle fixture and passes
