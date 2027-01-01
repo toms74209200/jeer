@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn when_references_with_a_markdown_text_then_returns_the_names_of_its_links() {
-        let cases: [(&str, &[&str]); 35] = [
+        let cases: [(&str, &[&str]); 36] = [
             (
                 " See [Doc] and [text][Other] but not `[Code]` or \\[1].",
                 &["Doc", "Other", "Other"],
@@ -135,6 +135,7 @@ mod tests {
             (" a\n\n     `\n\n b` [B]", &["B"]),
             (" \u{e9}`\u{e9}`\n\n \u{e9} [B]\n \u{e9} [C]", &["B", "C"]),
             (" a\\\n [B]", &["B"]),
+            (r" \[B] [C]", &["C"]),
             (" a | b\n ---|---\n [B] | [C]", &["B", "C"]),
             (" a | b\n ---|---\n c | [B#f(C,\n D)] | d", &[]),
         ];

@@ -2655,12 +2655,40 @@ mod tests {
     }
 
     #[test]
+    fn when_blocks_with_an_indented_code_block_then_returns_it_once_up_to_its_last_line() {
+        let cases: [(&str, &[(usize, usize)]); 5] = [
+            ("    a\n\n     b\n   c", &[(0, 13)]),
+            ("    a\n    b", &[(0, 11)]),
+            ("    a\n   b\n\n\tc", &[(0, 5), (12, 14)]),
+            ("    - a\n    - b", &[(0, 15)]),
+            ("\ta\n  \n- b", &[(0, 5)]),
+        ];
+        for (text, expected) in cases {
+            let code: Vec<(usize, usize)> = blocks(text, Release::Jdk)
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::Closed(Open {
+                        block: Block::IndentedCode,
+                        start,
+                        end,
+                        ..
+                    }) => start.map(|start| (start, end)),
+                    Event::Closed(_) | Event::Started { .. } | Event::Defined => None,
+                })
+                .collect();
+
+            assert_eq!(code, expected, "{text:?}");
+        }
+    }
+
+    #[test]
     fn when_texts_with_link_reference_definitions_then_returns_the_paragraph_behind_them() {
-        let cases: [(&str, &[&str]); 11] = [
+        let cases: [(&str, &[&str]); 12] = [
             ("[a]: b\nc", &["c"]),
             ("[a]: b\n\"c\"\nd", &["d"]),
             ("[a]: b\n\"c\nd", &["\"c\nd"]),
             ("[a]: b\n\"c\" d", &["\"c\" d"]),
+            ("[a]: b \"c\"\n[d]: e\nf", &["f"]),
             ("[a]: b\n===", &["==="]),
             ("[a]: b\n- c", &["", "c"]),
             ("[a]: b\n2. c", &["", "c"]),
