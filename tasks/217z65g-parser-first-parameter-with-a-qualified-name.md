@@ -1,8 +1,10 @@
 # Take a first parameter with a qualified name out of its list
 
-Bounded contexts: `parser`, then `gjf`. Slice this task first: each slice changes one of them. Prerequisite: 217z65e.
+Bounded contexts: `parser`, then `gjf`. Slice this task first: each slice changes one of them. Prerequisite: none.
 
 `formalParameters` of `JavacParser` (JDK 25) also reads the parameters of an explicit lambda and the header of a record. When the first one has a qualified name, it is not in the list. It becomes `receiverParam` of the parser, and only `methodDeclaratorRest` reads that field. It clears the field at the parameter list of a method, puts what the field holds behind the body into the method, and restores the older value. So the last such parameter inside a method, its parameters and its body becomes the receiver of that method, in place of its own. Outside a method it is lost, with the imports that only it uses.
+
+jeer reads the first parameter as javac does, names included, and then refuses the source: `ListedParameters` of `src/parser/lambdas.rs` and `RecordHeaderGrammar` of `src/parser/type_declarations.rs` look at its `DimensionsOrQualifier`. The refusal of the header comes before the parameters behind it are read, so the marked row reports the wrong one of two errors. `RecoveredExplicitParameters` leaves the parameter out of the kinds of a lambda already.
 
 google-java-format refuses all of these sources: the lambda or the header is written without the parameter. Inside a method the receiver is written first, and it names another place.
 
