@@ -2,7 +2,7 @@ use super::entity_table;
 use super::lexer::{Kind, Token};
 use crate::gjf::utf16::Utf16;
 use crate::pipeline::Text;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -26,13 +26,34 @@ pub enum Refused {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Definition {
     Start,
-    Label { length: usize, blank: bool },
-    Destination,
-    StartTitle,
-    Title(char),
+    Label {
+        start: usize,
+        length: usize,
+        blank: bool,
+    },
+    Destination((usize, usize)),
+    StartTitle((usize, usize)),
+    Title {
+        delimiter: char,
+        label: Option<(usize, usize)>,
+    },
     Paragraph,
-    Untitled,
-    Titled,
+    Untitled((usize, usize)),
+    Titled(Option<(usize, usize)>),
+}
+
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct Label(String);
+
+impl From<&str> for Label {
+    fn from(content: &str) -> Self {
+        let trimmed = content.trim_matches(|c| c <= ' ');
+        let folded = trimmed.to_lowercase().to_uppercase();
+        let words = folded
+            .split([' ', '\t', '\n'])
+            .filter(|word| !word.is_empty());
+        Self(words.collect::<Vec<&str>>().join(" "))
+    }
 }
 
 const WHITESPACE: [char; 6] = [' ', '\t', '\n', '\u{b}', '\u{c}', '\r'];
@@ -416,15 +437,26 @@ const PASS: fn(&[u16]) -> Vec<u16> = |units| {
     [decoded, unescape(&pending)].concat()
 };
 
-fn definition(state: Definition, rest: &str) -> Definition {
+fn definition(state: Definition, rest: &str, end: usize) -> Definition {
     let failed = (Definition::Paragraph, "");
+    let title = |label: Option<(usize, usize)>| {
+        let text = SKIP(rest);
+        match text.chars().next() {
+            Some(c @ ('"' | '\'' | '(')) => {
+                let delimiter = CLOSING(c);
+                (Definition::Title { delimiter, label }, &text[1..])
+            }
+            None | Some(_) => (Definition::Start, text),
+        }
+    };
     let (next, rest) = match (state, rest.is_empty()) {
         (_, true) | (Definition::Paragraph, false) => return state,
-        (Definition::Start | Definition::Titled, false) => {
+        (Definition::Start | Definition::Titled(_), false) => {
             SKIP(rest).strip_prefix('[').map_or(failed, |after| {
                 let length = usize::from(after.is_empty());
                 (
                     Definition::Label {
+                        start: end - after.len(),
                         length,
                         blank: true,
                     },
@@ -432,53 +464,57 @@ fn definition(state: Definition, rest: &str) -> Definition {
                 )
             })
         }
-        (Definition::Label { length, blank }, false) => LABEL(rest).map_or(failed, |after| {
+        (
+            Definition::Label {
+                start,
+                length,
+                blank,
+            },
+            false,
+        ) => LABEL(rest).map_or(failed, |after| {
             let content = &rest[..rest.len() - after.len()];
             let length = length + content.encode_utf16().count();
             let blank = blank && content.chars().all(|c| c <= ' ');
             match after.strip_prefix("]:") {
                 None if after.is_empty() => (
                     Definition::Label {
+                        start,
                         length: length + 1,
                         blank,
                     },
                     "",
                 ),
-                Some(tail) if length <= LABEL_LIMIT && !blank => {
-                    (Definition::Destination, SKIP(tail))
-                }
+                Some(tail) if length <= LABEL_LIMIT && !blank => (
+                    Definition::Destination((start, end - after.len())),
+                    SKIP(tail),
+                ),
                 None | Some(_) => failed,
             }
         }),
-        (Definition::Destination, false) => {
+        (Definition::Destination(label), false) => {
             let scanned = DESTINATION(SKIP(rest));
             scanned.map_or(failed, |after| {
                 let tail = SKIP(after);
                 match (tail.is_empty(), tail.len() == after.len()) {
-                    (true, _) => (Definition::Untitled, ""),
+                    (true, _) => (Definition::Untitled(label), ""),
                     (false, true) => failed,
-                    (false, false) => (Definition::StartTitle, tail),
+                    (false, false) => (Definition::StartTitle(label), tail),
                 }
             })
         }
-        (Definition::StartTitle | Definition::Untitled, false) => {
-            let text = SKIP(rest);
-            match text.chars().next() {
-                Some(c @ ('"' | '\'' | '(')) => (Definition::Title(CLOSING(c)), &text[1..]),
-                None | Some(_) => (Definition::Start, text),
-            }
-        }
-        (Definition::Title(delimiter), false) => {
+        (Definition::StartTitle(label), false) => title(Some(label)),
+        (Definition::Untitled(_), false) => title(None),
+        (Definition::Title { delimiter, label }, false) => {
             TITLE(rest, delimiter).map_or(failed, |after| match after.chars().next() {
-                None => (Definition::Title(delimiter), ""),
+                None => (Definition::Title { delimiter, label }, ""),
                 Some(c) => match SKIP(&after[c.len_utf8()..]).is_empty() {
-                    true => (Definition::Titled, ""),
+                    true => (Definition::Titled(label), ""),
                     false => failed,
                 },
             })
         }
     };
-    definition(next, rest)
+    definition(next, rest, end)
 }
 
 fn closing(text: &str, from: usize, ticks: usize) -> Option<usize> {
@@ -657,7 +693,7 @@ enum Release {
 
 enum Event {
     Started { block: Block, at: usize },
-    Defined,
+    Defined(String),
     Closed(Open),
 }
 
@@ -821,18 +857,26 @@ impl<'a> Parser<'a> {
                 lines,
                 ..
             }) => {
-                *state = definition(*state, content);
-                match state {
-                    Definition::Untitled | Definition::Titled => {
+                *state = definition(*state, content, span.1);
+                lines.push(span);
+                match *state {
+                    Definition::Untitled((start, end)) | Definition::Titled(Some((start, end))) => {
+                        let label = lines
+                            .iter()
+                            .filter(|&&(from, to)| to >= start && from <= end)
+                            .map(|&(from, to)| &self.text[from.max(start)..to.min(end)])
+                            .collect::<Vec<&str>>()
+                            .join("\n");
+                        self.events.push(Event::Defined(label));
                         lines.clear();
-                        self.events.push(Event::Defined);
                     }
+                    Definition::Titled(None) => lines.clear(),
                     Definition::Start
                     | Definition::Label { .. }
-                    | Definition::Destination
-                    | Definition::StartTitle
-                    | Definition::Title(_)
-                    | Definition::Paragraph => lines.push(span),
+                    | Definition::Destination(_)
+                    | Definition::StartTitle(_)
+                    | Definition::Title { .. }
+                    | Definition::Paragraph => {}
                 }
             }
             Some(Open {
@@ -1447,14 +1491,20 @@ fn blocks(text: &str, release: Release) -> Vec<Event> {
     parser.events
 }
 
-pub fn texts(text: &str) -> Vec<String> {
-    let closed = blocks(text, Release::Jdk)
-        .into_iter()
+pub fn texts(text: &str) -> (Vec<String>, HashSet<Label>) {
+    let events = blocks(text, Release::Jdk);
+    let definitions = events
+        .iter()
         .filter_map(|event| match event {
-            Event::Closed(open) => Some(open),
-            Event::Started { .. } | Event::Defined => None,
-        });
-    closed
+            Event::Defined(label) => Some(Label::from(label.as_str())),
+            Event::Started { .. } | Event::Closed(_) => None,
+        })
+        .collect();
+    let closed = events.into_iter().filter_map(|event| match event {
+        Event::Closed(open) => Some(open),
+        Event::Started { .. } | Event::Defined(_) => None,
+    });
+    let contents = closed
         .flat_map(|Open { block, lines, .. }| {
             let contents = lines.iter().map(|&(from, to)| &text[from..to]);
             match block {
@@ -1477,7 +1527,8 @@ pub fn texts(text: &str) -> Vec<String> {
                 | Block::Html(_) => Vec::new(),
             }
         })
-        .collect()
+        .collect();
+    (contents, definitions)
 }
 
 struct Comment<'a> {
@@ -1650,7 +1701,7 @@ pub fn parse(text: &str, utf16: &Utf16) -> Result<Positions, Refused> {
             Event::Started { block, at } => comment
                 .started(block, at)
                 .map(|token| token.into_iter().collect()),
-            Event::Defined => Err(Refused::Unsupported),
+            Event::Defined(_) => Err(Refused::Unsupported),
             Event::Closed(open) => Ok(comment.closed(open)),
         })
         .collect::<Result<Vec<Vec<(usize, Token)>>, Refused>>()?;
@@ -2679,7 +2730,7 @@ mod tests {
             ("   ## a\nb", &[" a", "b"]),
         ];
         for (text, expected) in cases {
-            let texts = texts(text);
+            let (texts, _) = texts(text);
 
             assert_eq!(texts, expected, "{text:?}");
         }
@@ -2718,7 +2769,7 @@ mod tests {
             ("|a|\n|-|\n|\nb", &["a", "|\nb"]),
         ];
         for (text, expected) in cases {
-            let texts = texts(text);
+            let (texts, _) = texts(text);
 
             assert_eq!(texts, expected, "{text:?}");
         }
@@ -2743,7 +2794,7 @@ mod tests {
                         end,
                         ..
                     }) => start.map(|start| (start, end)),
-                    Event::Closed(_) | Event::Started { .. } | Event::Defined => None,
+                    Event::Closed(_) | Event::Started { .. } | Event::Defined(_) => None,
                 })
                 .collect();
 
@@ -2780,7 +2831,7 @@ mod tests {
             ("|a|\n|-|\n\t|b|c|", &["a", "b"]),
         ];
         for (text, expected) in cases {
-            let texts = texts(text);
+            let (texts, _) = texts(text);
 
             assert_eq!(texts, expected, "{text:?}");
         }
@@ -2803,9 +2854,81 @@ mod tests {
             ("[a]: b c", &["[a]: b c"]),
         ];
         for (text, expected) in cases {
-            let texts = texts(text);
+            let (texts, _) = texts(text);
 
             assert_eq!(texts, expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_texts_with_link_reference_definitions_then_returns_their_labels() {
+        let cases: [(&str, &[&str]); 31] = [
+            ("[a]: b", &["A"]),
+            ("[a]: b\n\n[c]: d", &["A", "C"]),
+            ("[a]: b\n[c]: d\n[e", &["A", "C"]),
+            ("[a]: b\n[a]: d", &["A"]),
+            ("[a]: b \"c\"", &["A"]),
+            ("[a]: b\n'c'\n[d]: e", &["A", "D"]),
+            ("[a]: b\n(c\nd)\n[e]: f", &["A", "E"]),
+            ("[a]: b \"c\nd\"\n[e]: f", &["A", "E"]),
+            ("[a]: b \"c", &[]),
+            ("[a]: b \"c\" d", &[]),
+            ("[a]: b\n\"c", &["A"]),
+            ("[a]: b\n\"c\" d", &["A"]),
+            ("[a]:\nb", &["A"]),
+            ("[a]:\nb\n\"c\"", &["A"]),
+            ("[a\nb]: c", &["A B"]),
+            ("[\na\n  b\n]: c", &["A B"]),
+            ("[a]: b\n[c\nd]: e", &["A", "C D"]),
+            ("[a]: b [c]: d", &["C"]),
+            ("[a]:\nb [c]: d", &["C"]),
+            ("[a]: b [c\nd]: e", &["C D"]),
+            ("[a\\]]: b", &["A\\]"]),
+            ("  [\u{e9}a]: b", &["\u{c9}A"]),
+            ("> [a\n> b]: c", &["A B"]),
+            ("> [a\nb]: c", &["A B"]),
+            ("- x\n\n  [a]: b", &["A"]),
+            ("[a]: b\n===", &["A"]),
+            ("[a]: b\n|c|\n|-|", &["A"]),
+            ("x\n[a]: b", &[]),
+            ("# [a]: b", &[]),
+            ("    [a]: b", &[]),
+            ("[a]: b c", &[]),
+        ];
+        for (text, labels) in cases {
+            let (_, definitions) = texts(text);
+
+            let expected = labels.iter().map(|&label| Label(label.to_owned()));
+            assert_eq!(definitions, expected.collect(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn when_label_with_a_content_then_returns_it_trimmed_folded_and_with_single_spaces() {
+        let cases = [
+            ("a", "A"),
+            (" a ", "A"),
+            (" \u{1}a\u{1} ", "A"),
+            ("\u{1}\u{c}a\u{b}", "A"),
+            ("a  b", "A B"),
+            ("a\tb", "A B"),
+            ("a\nb", "A B"),
+            ("a \t\n b", "A B"),
+            ("a\u{c}b", "A\u{c}B"),
+            ("a\u{a0}", "A\u{a0}"),
+            ("\u{1e9e}", "SS"),
+            ("\u{df}", "SS"),
+            ("\u{3b1}\u{3c2}", "\u{391}\u{3a3}"),
+            ("\u{131}", "I"),
+            ("\u{130}", "I\u{307}"),
+            ("\u{fb01}", "FI"),
+            ("\u{10428}", "\u{10400}"),
+            (r"b\[\]", r"B\[\]"),
+        ];
+        for (content, expected) in cases {
+            let label = Label::from(content);
+
+            assert_eq!(label, Label(expected.to_owned()), "{content:?}");
         }
     }
 }
