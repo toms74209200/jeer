@@ -115,4 +115,9 @@ class A {
   /// | ` | [BetweenBackticksOfCells] ` |
   /// |---|---|
   int betweenBackticksOfCells;
+
+  /// [x y]: u
+  ///
+  /// ![x y][DefinedAsImage]
+  int definedAsImage;
 }

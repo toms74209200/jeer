@@ -1,5 +1,6 @@
 import a.BehindOpenBacktick;
 import a.BetweenBackticksOfCells;
+import a.DefinedAsImage;
 import a.DefinedAsSecondLabel;
 import a.DefinedBefore;
 import a.DefinedBeforeTable;
@@ -136,4 +137,9 @@ class A {
   /// | ` | [BetweenBackticksOfCells] ` |
   /// |---|---|
   int betweenBackticksOfCells;
+
+  /// [x y]: u
+  ///
+  /// ![x y][DefinedAsImage]
+  int definedAsImage;
 }

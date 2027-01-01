@@ -1,6 +1,7 @@
 import a.AsSecondLabel;
 import a.BehindDefinedLink;
 import a.BehindDefinedLinkWithEmptyLabel;
+import a.BehindSeeReference;
 import a.DefinedBeforeOther;
 import a.DefinedInOtherText;
 import a.DefinedInsideParagraph;
@@ -65,4 +66,7 @@ class A {
   ///
   /// ![[InDefinedImage]][x y]
   int inDefinedImage;
+
+  /// @see A [BehindSeeReference]: x
+  int behindSeeReference;
 }
