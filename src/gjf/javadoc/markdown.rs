@@ -38,6 +38,7 @@ enum Definition {
         label: Option<(usize, usize)>,
     },
     Paragraph,
+    Unspanned,
     Untitled((usize, usize)),
     Titled(Option<(usize, usize)>),
 }
@@ -450,7 +451,7 @@ fn definition(state: Definition, rest: &str, end: usize) -> Definition {
         }
     };
     let (next, rest) = match (state, rest.is_empty()) {
-        (_, true) | (Definition::Paragraph, false) => return state,
+        (_, true) | (Definition::Paragraph | Definition::Unspanned, false) => return state,
         (Definition::Start | Definition::Titled(_), false) => {
             SKIP(rest).strip_prefix('[').map_or(failed, |after| {
                 let length = usize::from(after.is_empty());
@@ -505,6 +506,10 @@ fn definition(state: Definition, rest: &str, end: usize) -> Definition {
         (Definition::StartTitle(label), false) => title(Some(label)),
         (Definition::Untitled(_), false) => title(None),
         (Definition::Title { delimiter, label }, false) => {
+            let failed = match label {
+                Some(_) => failed,
+                None => (Definition::Unspanned, ""),
+            };
             TITLE(rest, delimiter).map_or(failed, |after| match after.chars().next() {
                 None => (Definition::Title { delimiter, label }, ""),
                 Some(c) => match SKIP(&after[c.len_utf8()..]).is_empty() {
@@ -567,12 +572,21 @@ impl Brackets {
                 (Some(reference(label)?), end)
             }
         };
-        self.next = end;
+        let consumed = std::mem::replace(&mut self.next, end);
         if image {
             return None;
         }
         self.linked = content;
-        named.map(Inline::Reference)
+        named.map(|named| {
+            let children = match &text[content..at] {
+                "" => Children::Absent,
+                inner if inner.starts_with('\n') || inner.ends_with('\n') && consumed < at => {
+                    Children::Unspanned
+                }
+                _ => Children::Spanned,
+            };
+            Inline::Reference(named, children)
+        })
     }
 }
 
@@ -582,7 +596,13 @@ pub enum Inline<'a, R> {
         end: usize,
         ticks: &'a str,
     },
-    Reference(R),
+    Reference(R, Children),
+}
+
+pub enum Children {
+    Absent,
+    Unspanned,
+    Spanned,
 }
 
 fn link(text: &str, from: usize) -> Option<usize> {
@@ -615,7 +635,8 @@ pub fn inlines<'a, R>(text: &'a str, reference: impl Fn(&str) -> Option<R>) -> V
             let rest = &text[start + 1..];
             let inline = match special {
                 "\\" => {
-                    let escaped = rest.chars().next().filter(|c| ESCAPABLE.contains(*c));
+                    let taken = |c: &char| *c == '\n' || ESCAPABLE.contains(*c);
+                    let escaped = rest.chars().next().filter(taken);
                     brackets.next = start + 1 + escaped.map_or(0, char::len_utf8);
                     None
                 }
@@ -876,7 +897,8 @@ impl<'a> Parser<'a> {
                     | Definition::Destination(_)
                     | Definition::StartTitle(_)
                     | Definition::Title { .. }
-                    | Definition::Paragraph => {}
+                    | Definition::Paragraph
+                    | Definition::Unspanned => {}
                 }
             }
             Some(Open {
@@ -1491,8 +1513,28 @@ fn blocks(text: &str, release: Release) -> Vec<Event> {
     parser.events
 }
 
-pub fn texts(text: &str) -> (Vec<String>, HashSet<Label>) {
+pub enum LastBlock {
+    Unspanned,
+    Other,
+}
+
+pub fn texts(text: &str) -> (Vec<String>, HashSet<Label>, LastBlock) {
     let events = blocks(text, Release::Jdk);
+    let last = match events.as_slice() {
+        [
+            ..,
+            Event::Closed(Open {
+                block:
+                    Block::Paragraph {
+                        definition: Definition::Title { label: None, .. } | Definition::Unspanned,
+                        ..
+                    },
+                ..
+            }),
+            Event::Closed(_),
+        ] => LastBlock::Unspanned,
+        _ => LastBlock::Other,
+    };
     let definitions = events
         .iter()
         .filter_map(|event| match event {
@@ -1528,7 +1570,7 @@ pub fn texts(text: &str) -> (Vec<String>, HashSet<Label>) {
             }
         })
         .collect();
-    (contents, definitions)
+    (contents, definitions, last)
 }
 
 struct Comment<'a> {
@@ -2730,7 +2772,7 @@ mod tests {
             ("   ## a\nb", &[" a", "b"]),
         ];
         for (text, expected) in cases {
-            let (texts, _) = texts(text);
+            let (texts, ..) = texts(text);
 
             assert_eq!(texts, expected, "{text:?}");
         }
@@ -2769,7 +2811,7 @@ mod tests {
             ("|a|\n|-|\n|\nb", &["a", "|\nb"]),
         ];
         for (text, expected) in cases {
-            let (texts, _) = texts(text);
+            let (texts, ..) = texts(text);
 
             assert_eq!(texts, expected, "{text:?}");
         }
@@ -2831,7 +2873,7 @@ mod tests {
             ("|a|\n|-|\n\t|b|c|", &["a", "b"]),
         ];
         for (text, expected) in cases {
-            let (texts, _) = texts(text);
+            let (texts, ..) = texts(text);
 
             assert_eq!(texts, expected, "{text:?}");
         }
@@ -2854,7 +2896,7 @@ mod tests {
             ("[a]: b c", &["[a]: b c"]),
         ];
         for (text, expected) in cases {
-            let (texts, _) = texts(text);
+            let (texts, ..) = texts(text);
 
             assert_eq!(texts, expected, "{text:?}");
         }
@@ -2896,7 +2938,7 @@ mod tests {
             ("[a]: b c", &[]),
         ];
         for (text, labels) in cases {
-            let (_, definitions) = texts(text);
+            let (_, definitions, _) = texts(text);
 
             let expected = labels.iter().map(|&label| Label(label.to_owned()));
             assert_eq!(definitions, expected.collect(), "{text:?}");

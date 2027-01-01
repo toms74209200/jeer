@@ -91,15 +91,16 @@ impl<'a> Used<'a> {
             }
             Some(Comment::Markdown(lines)) => {
                 doc_comment_parser::parse(&lines.iter().map(String::as_str).collect::<Vec<&str>>())
-                    .map(|found| {
+                    .and_then(|found| {
                         found
                             .into_iter()
-                            .flat_map(|found| match found {
-                                Found::Reference(signature) => signature.into_iter().collect(),
+                            .map(|found| match found? {
+                                Found::Reference(signature) => Ok(signature.into_iter().collect()),
                                 Found::Markdown(markdown) => references(&markdown),
                             })
-                            .collect()
+                            .collect::<Result<Vec<Vec<String>>, Thrown>>()
                     })
+                    .map(|names| names.into_iter().flatten().collect())
             }
         };
         let mut found = found;
@@ -216,6 +217,11 @@ pub fn kept(text: &str, unit: &Unit, tokens: &[Token]) -> Result<String, Rejecti
                     r#"Cannot invoke "java.util.List.stream()" because "trees" is null (...)"#
                         .to_owned()
                 }
+                Thrown::NullNode => {
+                    r#"Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)"#
+                        .to_owned()
+                }
+                Thrown::NoSourceSpan => "java.util.NoSuchElementException (...)".to_owned(),
             },
         })?;
     let held = |lexeme: &Lexeme| {
@@ -1206,6 +1212,22 @@ mod tests {
             (
                 "import a.B;\n/// Text.\n///\n/// @serialField x B\nclass A {}\n",
                 r#"Cannot invoke "java.util.List.stream()" because "trees" is null (...)"#,
+            ),
+            (
+                "import a.B;\n/// [][B]\nclass A {}\n",
+                r#"Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)"#,
+            ),
+            (
+                "import a.B;\n/// [B\n/// ]\nclass A {}\n",
+                "java.util.NoSuchElementException (...)",
+            ),
+            (
+                "import a.B;\n/// [B\n/// ]\n/// @serialField x B\nclass A {}\n",
+                "java.util.NoSuchElementException (...)",
+            ),
+            (
+                "import a.B;\n/// {@link C} [][B]\n/// @since [B\n/// ]\nclass A {}\n",
+                r#"Cannot invoke "jdk.internal.org.commonmark.node.Node.getSourceSpans()" because "node" is null (...)"#,
             ),
         ];
         for (source, message) in cases {
