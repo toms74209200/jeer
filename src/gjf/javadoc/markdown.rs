@@ -30,7 +30,8 @@ enum Definition {
     StartTitle,
     Title(char),
     Paragraph,
-    Found,
+    Untitled,
+    Titled,
 }
 
 const WHITESPACE: [char; 6] = [' ', '\t', '\n', '\u{b}', '\u{c}', '\r'];
@@ -407,17 +408,19 @@ const PASS: fn(&[u16]) -> Vec<u16> = |units| {
 fn definition(state: Definition, rest: &str) -> Definition {
     let failed = (Definition::Paragraph, "");
     let (next, rest) = match (state, rest.is_empty()) {
-        (_, true) | (Definition::Paragraph | Definition::Found, false) => return state,
-        (Definition::Start, false) => SKIP(rest).strip_prefix('[').map_or(failed, |after| {
-            let length = usize::from(after.is_empty());
-            (
-                Definition::Label {
-                    length,
-                    blank: true,
-                },
-                after,
-            )
-        }),
+        (_, true) | (Definition::Paragraph, false) => return state,
+        (Definition::Start | Definition::Titled, false) => {
+            SKIP(rest).strip_prefix('[').map_or(failed, |after| {
+                let length = usize::from(after.is_empty());
+                (
+                    Definition::Label {
+                        length,
+                        blank: true,
+                    },
+                    after,
+                )
+            })
+        }
         (Definition::Label { length, blank }, false) => scan(rest, &|c| match c {
             ']' => Some(true),
             '[' => Some(false),
@@ -444,13 +447,13 @@ fn definition(state: Definition, rest: &str) -> Definition {
             scanned.map_or(failed, |after| {
                 let tail = SKIP(after);
                 match (tail.is_empty(), tail.len() == after.len()) {
-                    (true, _) => (Definition::Found, ""),
+                    (true, _) => (Definition::Untitled, ""),
                     (false, true) => failed,
                     (false, false) => (Definition::StartTitle, tail),
                 }
             })
         }
-        (Definition::StartTitle, false) => {
+        (Definition::StartTitle | Definition::Untitled, false) => {
             let text = SKIP(rest);
             match text.chars().next() {
                 Some(c @ ('"' | '\'' | '(')) => (Definition::Title(CLOSING(c)), &text[1..]),
@@ -461,7 +464,7 @@ fn definition(state: Definition, rest: &str) -> Definition {
             TITLE(rest, delimiter).map_or(failed, |after| match after.chars().next() {
                 None => (Definition::Title(delimiter), ""),
                 Some(c) => match SKIP(&after[c.len_utf8()..]).is_empty() {
-                    true => (Definition::Found, ""),
+                    true => (Definition::Titled, ""),
                     false => failed,
                 },
             })
@@ -591,20 +594,27 @@ enum Block {
         definition: Definition,
         first: bool,
     },
-    Heading {
-        inline: usize,
-    },
+    Heading,
+    SetextHeading,
     Fence {
         character: char,
         length: usize,
         indent: usize,
         closing: Option<usize>,
-        info: usize,
+        info: (usize, usize),
     },
+    IndentedCode,
+    ThematicBreak,
     Table {
         lazy: bool,
     },
     Html(Ending),
+}
+
+enum Event {
+    Started { block: Block, at: usize },
+    Defined,
+    Closed(Open),
 }
 
 struct Open {
@@ -655,12 +665,8 @@ const ORIGINAL: fn(&[usize], usize) -> usize =
 
 struct Parser<'a> {
     text: &'a str,
-    input: &'a str,
-    replaced: &'a [usize],
-    utf16: &'a Utf16<'a>,
-    infos: Vec<String>,
     open: Vec<Open>,
-    events: Vec<(usize, Token<'static>)>,
+    events: Vec<Event>,
     line: &'a str,
     offset: usize,
     cursor: Cursor,
@@ -668,11 +674,9 @@ struct Parser<'a> {
 
 enum Start {
     Blocks(Vec<Block>, usize),
-    Heading(usize),
-    Fence(Block, usize, String),
-    Html(Ending),
+    Leaf(Block, usize),
+    SetextHeading,
     Table,
-    Unsupported,
 }
 
 impl<'a> Parser<'a> {
@@ -715,211 +719,49 @@ impl<'a> Parser<'a> {
 
     fn close(&mut self, count: usize) {
         let closed = self.open.split_off(self.open.len() - count);
-        for open in closed.into_iter().rev() {
-            let end = open.end;
-            let closing = match open.block {
-                Block::Document => None,
-                Block::List { .. } => Some(Kind::ListClose),
-                Block::Item { .. } => Some(Kind::ListItemClose),
-                Block::Quote => Some(Kind::MarkdownBlockQuoteClose),
-                Block::Paragraph { first: true, .. } => None,
-                Block::Paragraph { first: false, .. } => Some(Kind::ParagraphClose),
-                Block::Heading { .. } => Some(Kind::HeaderClose),
-                Block::Fence { .. } | Block::Table { .. } | Block::Html(_) => None,
-            };
-            let start = open.start.unwrap_or(end);
-            let opening = match open.block {
-                Block::Paragraph { first: false, .. } => {
-                    Some(Token::from((Kind::ParagraphOpen, "")))
-                }
-                Block::Table { .. } => Some(Token::from((
-                    Kind::MarkdownTable,
-                    self.input[ORIGINAL(self.replaced, start)..ORIGINAL(self.replaced, end)]
-                        .to_owned(),
-                ))),
-                Block::Document
-                | Block::List { .. }
-                | Block::Item { .. }
-                | Block::Quote
-                | Block::Paragraph { first: true, .. }
-                | Block::Heading { .. }
-                | Block::Fence { .. }
-                | Block::Html(_) => None,
-            };
-            self.events.extend(opening.map(|token| (start, token)));
-            let lines = match open.block {
-                Block::Paragraph { .. } => open.lines.clone(),
-                Block::Heading { inline } => vec![(inline, end)],
-                Block::Document
-                | Block::List { .. }
-                | Block::Item { .. }
-                | Block::Quote
-                | Block::Fence { .. }
-                | Block::Table { .. }
-                | Block::Html(_) => Vec::new(),
-            };
-            let text = self.text;
-            let fenced = match open.block {
-                Block::Fence {
-                    character,
-                    length,
-                    indent,
-                    closing,
-                    info,
-                } => {
-                    let at = open.start.unwrap_or(end) + indent;
-                    let rest = open.lines.get(1..).unwrap_or(&[]);
-                    let unescaped = &self.infos[info];
-                    let literal: String = rest
-                        .iter()
-                        .map(|&(from, to)| format!("{}\n", &text[from..to]))
-                        .collect();
-                    let fence = |count: usize| character.to_string().repeat(count);
-                    vec![
-                        (
-                            at,
-                            Token::from((
-                                Kind::MarkdownFencedCodeBlock,
-                                self.input
-                                    [ORIGINAL(self.replaced, at)..ORIGINAL(self.replaced, end)]
-                                    .to_owned(),
-                            )),
-                        ),
-                        (
-                            at,
-                            Token::from((Kind::FenceStart, fence(length) + unescaped)),
-                        ),
-                        (at, Token::from((Kind::FenceLiteral, literal))),
-                        (
-                            at,
-                            Token::from((Kind::FenceEnd, fence(closing.unwrap_or(length)))),
-                        ),
-                    ]
-                }
-                Block::Document
-                | Block::List { .. }
-                | Block::Item { .. }
-                | Block::Quote
-                | Block::Paragraph { .. }
-                | Block::Heading { .. }
-                | Block::Table { .. }
-                | Block::Html(_) => Vec::new(),
-            };
-            self.events.extend(fenced);
-            let content = lines
-                .iter()
-                .map(|&(from, to)| &text[from..to])
-                .collect::<Vec<_>>()
-                .join("\n");
-            let offsets: Vec<(usize, usize)> = lines
-                .iter()
-                .scan(0, |at, &(from, to)| {
-                    let here = *at;
-                    *at += to - from + 1;
-                    Some((here, from))
-                })
-                .collect();
-            self.events
-                .extend(
-                    inlines(&content, 0, Vec::new())
-                        .into_iter()
-                        .map(|(position, token)| {
-                            let (line, source) = offsets
-                                .iter()
-                                .rev()
-                                .find(|(line, _)| *line <= position)
-                                .copied()
-                                .unwrap_or((0, 0));
-                            (source + position - line, token)
-                        }),
-                );
-            self.events
-                .extend(closing.map(|kind| (end, Token::from((kind, "")))));
-        }
+        self.events
+            .extend(closed.into_iter().rev().map(Event::Closed));
     }
 
-    fn add_source_spans(&mut self) -> Result<(), Refused> {
+    fn add_source_spans(&mut self) {
         let (offset, index, length) = (self.offset, self.cursor.index, self.line.len());
-        let text = self.text;
-        let opened = self.open.iter_mut().skip(1).filter_map(|open| {
-            let block = open.source.min(index);
-            (length != block).then(|| {
-                open.end = offset + length;
-                match open.block {
-                    Block::Paragraph { .. } => open.spans.push((offset + block, offset + length)),
-                    Block::Document
-                    | Block::List { .. }
-                    | Block::Item { .. }
-                    | Block::Quote
-                    | Block::Heading { .. }
-                    | Block::Fence { .. }
-                    | Block::Table { .. }
-                    | Block::Html(_) => {}
-                }
-                match open.start {
-                    Some(_) => None,
-                    None => {
-                        open.start = Some(offset + block);
-                        Some((open.block, offset + block))
-                    }
-                }
-            })
-        });
-        let starts: Vec<(Block, usize)> = opened.flatten().collect();
-        starts.into_iter().try_for_each(|(block, start)| {
-            let token = match block {
+        let started = self.open.iter_mut().skip(1).filter_map(|open| {
+            let source = open.source.min(index);
+            if length == source {
+                return None;
+            }
+            open.end = offset + length;
+            match open.block {
+                Block::Paragraph { .. } => open.spans.push((offset + source, offset + length)),
                 Block::Document
-                | Block::Paragraph { .. }
+                | Block::List { .. }
+                | Block::Item { .. }
+                | Block::Quote
+                | Block::Heading
+                | Block::SetextHeading
                 | Block::Fence { .. }
+                | Block::IndentedCode
+                | Block::ThematicBreak
                 | Block::Table { .. }
-                | Block::Html(_) => None,
-                Block::Quote => {
-                    let marker = text[start..].find('>').map(|offset| start + offset);
-                    self.events.extend(marker.map(|at| {
-                        let length = 1 + usize::from(text[at + 1..].starts_with(' '));
-                        (
-                            at,
-                            Token::from((
-                                Kind::MarkdownBlockQuoteOpen,
-                                text[at..at + length].to_owned(),
-                            )),
-                        )
-                    }));
-                    None
+                | Block::Html(_) => {}
+            }
+            match open.start {
+                Some(_) => None,
+                None => {
+                    let at = offset + source;
+                    open.start = Some(at);
+                    Some(Event::Started {
+                        block: open.block,
+                        at,
+                    })
                 }
-                Block::List { .. } => Some(Token::from((Kind::ListOpen, ""))),
-                Block::Heading { .. } => Some(Token::from((Kind::HeaderOpen, ""))),
-                Block::Item { indent, .. } => {
-                    let at = start + indent;
-                    let rest = text.get(at..).ok_or(Refused::MarkerPastEnd)?;
-                    let digits =
-                        rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-                    let marker = match digits {
-                        0 => usize::from(rest.starts_with(['-', '+', '*'])),
-                        _ => (digits + 1) * usize::from(rest[digits..].starts_with(['.', ')'])),
-                    };
-                    let after = rest[marker..].chars().next();
-                    let space = after
-                        .filter(|c| WHITESPACE.contains(c))
-                        .map_or(0, char::len_utf8);
-                    let token =
-                        Token::from((Kind::ListItemOpen, rest[..marker + space].to_owned()));
-                    match (marker, AT_END(&rest[marker..]) || space > 0) {
-                        (0, _) | (_, false) => {
-                            return Err(Refused::UnverifiedMarker);
-                        }
-                        (_, true) => self.events.push((at, token)),
-                    }
-                    None
-                }
-            };
-            self.events.extend(token.map(|token| (start, token)));
-            Ok(())
-        })
+            }
+        });
+        self.events.extend(started);
     }
 
-    fn add_line(&mut self) -> Result<(), Refused> {
-        self.add_source_spans()?;
+    fn add_line(&mut self) {
+        self.add_source_spans();
         let content = &self.line[self.cursor.index..];
         let span = (
             self.offset + self.cursor.index,
@@ -934,14 +776,22 @@ impl<'a> Parser<'a> {
                 lines,
                 ..
             }) => {
-                *state = match definition(*state, content) {
-                    Definition::Found => return Err(Refused::Unsupported),
-                    next => next,
-                };
-                lines.push(span);
+                *state = definition(*state, content);
+                match state {
+                    Definition::Untitled | Definition::Titled => {
+                        lines.clear();
+                        self.events.push(Event::Defined);
+                    }
+                    Definition::Start
+                    | Definition::Label { .. }
+                    | Definition::Destination
+                    | Definition::StartTitle
+                    | Definition::Title(_)
+                    | Definition::Paragraph => lines.push(span),
+                }
             }
             Some(Open {
-                block: Block::Fence { .. },
+                block: Block::Heading | Block::Fence { .. },
                 lines,
                 ..
             }) => lines.push(span),
@@ -965,13 +815,14 @@ impl<'a> Parser<'a> {
                     | Block::List { .. }
                     | Block::Item { .. }
                     | Block::Quote
-                    | Block::Heading { .. }
+                    | Block::SetextHeading
+                    | Block::IndentedCode
+                    | Block::ThematicBreak
                     | Block::Table { .. },
                 ..
             })
             | None => {}
         }
-        Ok(())
     }
 
     fn add_child(&mut self, block: Block, source: usize) {
@@ -981,8 +832,11 @@ impl<'a> Parser<'a> {
             (
                 Block::List { .. }
                 | Block::Paragraph { .. }
-                | Block::Heading { .. }
+                | Block::Heading
+                | Block::SetextHeading
                 | Block::Fence { .. }
+                | Block::IndentedCode
+                | Block::ThematicBreak
                 | Block::Table { .. }
                 | Block::Html(_),
                 _,
@@ -1023,7 +877,6 @@ impl<'a> Parser<'a> {
         let content = &self.line[next.index..];
         let run = |marker: char| content.len() - content.trim_start_matches(marker).len();
         let spaced = |rest: &str| rest.chars().next().is_none_or(|c| c == ' ' || c == '\t');
-        let paragraph = matches!(matched, Block::Paragraph { .. });
         let active = self.open.last().map(|open| open.block);
         let hashes = run('#');
         let opening = content.len() - content.trim_start_matches(['`', '~']).len();
@@ -1032,20 +885,18 @@ impl<'a> Parser<'a> {
             content[..opening].matches('~').count(),
         );
         let fence = match (ticks >= 3 && tildes == 0, tildes >= 3 && ticks == 0) {
-            (true, _) if !content[ticks..].contains('`') => Some(('`', ticks, &content[ticks..])),
-            (_, true) => Some(('~', tildes, &content[tildes..])),
+            (true, _) if !content[ticks..].contains('`') => Some(('`', ticks)),
+            (_, true) => Some(('~', tildes)),
             (true, _) | (false, false) => None,
         };
-        let underline = content
-            .chars()
-            .next()
-            .filter(|marker| "=-".contains(*marker))
-            .is_some_and(|marker| {
-                content
-                    .trim_start_matches(marker)
+        let underlined = |marker: char| {
+            content.strip_prefix(marker).is_some_and(|rest| {
+                rest.trim_start_matches(marker)
                     .trim_start_matches([' ', '\t'])
                     .is_empty()
-            });
+            })
+        };
+        let underline = underlined('=') || underlined('-');
         let html = match (html_block(content), LAZY(active)) {
             (Some(HtmlStart::Interrupting(ending)), _) => Some(ending),
             (Some(HtmlStart::NotInterrupting), false) => Some(Ending::BlankLine),
@@ -1056,14 +907,11 @@ impl<'a> Parser<'a> {
             && [('-', '_', '*'), ('_', '-', '*'), ('*', '-', '_')]
                 .iter()
                 .any(|&(kept, a, b)| markers(kept) >= 3 && markers(a) == 0 && markers(b) == 0);
-        let header = match self.open.last() {
-            Some(Open {
-                block: Block::Paragraph { .. },
-                lines,
-                ..
-            }) if paragraph => lines.last().map(|&(from, to)| &self.text[from..to]),
-            Some(_) | None => None,
+        let lines = match (matched, self.open.last()) {
+            (Block::Paragraph { .. }, Some(open)) => open.lines.as_slice(),
+            (_, Some(_) | None) => &[],
         };
+        let header = lines.last().map(|&(from, to)| &self.text[from..to]);
         let table = header
             .filter(|header| header.contains('|'))
             .is_some_and(|header| {
@@ -1074,7 +922,7 @@ impl<'a> Parser<'a> {
             _ if table => Some(Start::Table),
             true => match active {
                 Some(Block::Paragraph { .. }) => None,
-                _ => Some(Start::Unsupported),
+                _ => Some(Start::Leaf(Block::IndentedCode, next.index)),
             },
             false if content.starts_with('>') => {
                 let spaced = content[1..].starts_with([' ', '\t']);
@@ -1084,27 +932,25 @@ impl<'a> Parser<'a> {
                 ))
             }
             false if (1..=6).contains(&hashes) && spaced(&content[hashes..]) => {
-                Some(Start::Heading(self.offset + next.index + hashes))
+                Some(Start::Leaf(Block::Heading, next.index + hashes))
             }
-            false if paragraph && underline => Some(Start::Unsupported),
-            false if let Some((character, length, info)) = fence => {
-                let read = self.utf16.read(info);
-                let info = self.utf16.shown(&Text::from(PASS(&read.units())));
-                Some(Start::Fence(
-                    Block::Fence {
-                        character,
-                        length,
-                        indent,
-                        closing: None,
-                        info: self.infos.len(),
-                    },
-                    next.index + length,
-                    info,
-                ))
-            }
-            false if let Some(ending) = html => Some(Start::Html(ending)),
-            false if thematic => Some(Start::Unsupported),
-            false => self.list(matched, paragraph, next, indent),
+            false if underline && !lines.is_empty() => Some(Start::SetextHeading),
+            false if let Some((character, length)) = fence => Some(Start::Leaf(
+                Block::Fence {
+                    character,
+                    length,
+                    indent,
+                    closing: None,
+                    info: (
+                        self.offset + next.index + length,
+                        self.offset + self.line.len(),
+                    ),
+                },
+                next.index + length,
+            )),
+            false if let Some(ending) = html => Some(Start::Leaf(Block::Html(ending), next.index)),
+            false if thematic => Some(Start::Leaf(Block::ThematicBreak, self.line.len())),
+            false => self.list(matched, !lines.is_empty(), next, indent),
         }
     }
 
@@ -1174,7 +1020,13 @@ impl<'a> Parser<'a> {
             }
             (Block::Item { .. }, Space::Content { .. }) => None,
             (Block::Paragraph { .. }, Space::Content { .. }) => Some(Continue::Here),
-            (Block::Paragraph { .. }, Space::Blank(_)) | (Block::Heading { .. }, _) => None,
+            (Block::Paragraph { .. }, Space::Blank(_))
+            | (Block::Heading | Block::SetextHeading | Block::ThematicBreak, _) => None,
+            (Block::IndentedCode, Space::Blank(next)) => Some(Continue::Index(next)),
+            (Block::IndentedCode, Space::Content { next, indent }) if indent >= 4 => {
+                Some(Continue::Column(next, self.cursor.column + 4))
+            }
+            (Block::IndentedCode, Space::Content { .. }) => None,
             (
                 Block::Fence {
                     character,
@@ -1242,17 +1094,20 @@ impl<'a> Parser<'a> {
         self.continued(matches + 1)
     }
 
-    fn starts(&mut self, matched: Block, opened: Opened) -> Result<Outcome, Refused> {
+    fn starts(&mut self, matched: Block, opened: Opened) -> Outcome {
         let last = self.cursor.index;
         let space = self.space();
         let start = match (matched, space) {
-            (Block::Fence { .. } | Block::Table { .. } | Block::Html(_), _) => {
-                return Ok(Outcome {
+            (
+                Block::Fence { .. } | Block::IndentedCode | Block::Table { .. } | Block::Html(_),
+                _,
+            ) => {
+                return Outcome {
                     matched,
                     opened,
                     last,
                     space,
-                });
+                };
             }
             (_, Space::Blank(_)) => None,
             (_, Space::Content { next, indent }) => {
@@ -1274,7 +1129,7 @@ impl<'a> Parser<'a> {
         };
         let Some(start) = start else {
             self.cursor = next;
-            return Ok(done);
+            return done;
         };
         let source = self.cursor.index;
         self.close(match opened {
@@ -1286,17 +1141,14 @@ impl<'a> Parser<'a> {
                 self.seek_column(next, column);
                 blocks
             }
-            Start::Heading(inline) => {
-                self.cursor = self.moved(next, |_| false);
-                vec![Block::Heading { inline }]
-            }
-            Start::Fence(fence, index, info) => {
+            Start::Leaf(block, index) => {
                 self.cursor = self.moved(next, |at| at.index >= index);
-                self.infos.push(info);
-                vec![fence]
+                vec![block]
             }
-            Start::Html(ending) => vec![Block::Html(ending)],
-            Start::Unsupported => return self.add_source_spans().and(Err(Refused::Unsupported)),
+            Start::SetextHeading => {
+                self.open.pop();
+                vec![Block::SetextHeading]
+            }
             Start::Table => {
                 let paragraph = self.open.pop();
                 let span = paragraph.and_then(|mut paragraph| {
@@ -1329,19 +1181,22 @@ impl<'a> Parser<'a> {
             }
             Block::Document
             | Block::Paragraph { .. }
-            | Block::Heading { .. }
+            | Block::Heading
+            | Block::SetextHeading
             | Block::Fence { .. }
+            | Block::IndentedCode
+            | Block::ThematicBreak
             | Block::Table { .. }
-            | Block::Html(_) => Ok(Outcome {
+            | Block::Html(_) => Outcome {
                 matched,
                 opened: Opened::Blocks,
                 last: self.cursor.index,
                 space,
-            }),
+            },
         }
     }
 
-    fn parse_line(&mut self, line: &'a str, offset: usize) -> Result<(), Refused> {
+    fn parse_line(&mut self, line: &'a str, offset: usize) {
         self.line = line;
         self.offset = offset;
         self.cursor = Cursor {
@@ -1351,9 +1206,9 @@ impl<'a> Parser<'a> {
         let matches = match self.continued(1) {
             Matched::Count(matches) => matches,
             Matched::Finished(fence) => {
-                self.add_source_spans()?;
+                self.add_source_spans();
                 self.close(self.open.len() - fence);
-                return Ok(());
+                return;
             }
         };
         let unmatched = self.open.len() - matches;
@@ -1362,7 +1217,7 @@ impl<'a> Parser<'a> {
             opened,
             last,
             space,
-        } = self.starts(self.open[matches - 1].block, Opened::Nothing { unmatched })?;
+        } = self.starts(self.open[matches - 1].block, Opened::Nothing { unmatched });
         let active = self.open.last().map(|open| open.block);
         let unmatched = match opened {
             Opened::Nothing { unmatched } => unmatched,
@@ -1381,8 +1236,11 @@ impl<'a> Parser<'a> {
                 _,
                 _,
                 Block::Paragraph { .. }
-                | Block::Heading { .. }
+                | Block::Heading
+                | Block::SetextHeading
                 | Block::Fence { .. }
+                | Block::IndentedCode
+                | Block::ThematicBreak
                 | Block::Table { .. }
                 | Block::Html(_),
                 _,
@@ -1473,19 +1331,9 @@ fn separator(rest: &str, pipes: usize, valid: bool, columns: usize) -> Option<us
     }
 }
 
-pub fn parse(text: &str, utf16: &Utf16) -> Result<Positions, Refused> {
-    let prepared = text.replace('\0', "\u{FFFD}");
-    let replaced: Vec<usize> = text
-        .match_indices('\0')
-        .enumerate()
-        .map(|(count, (at, _))| at + 2 * count)
-        .collect();
+fn blocks(text: &str) -> Vec<Event> {
     let mut parser = Parser {
-        text: &prepared,
-        input: text,
-        replaced: &replaced,
-        utf16,
-        infos: Vec::new(),
+        text,
         open: vec![Open {
             block: Block::Document,
             source: 0,
@@ -1503,41 +1351,209 @@ pub fn parse(text: &str, utf16: &Utf16) -> Result<Positions, Refused> {
             column: 0,
         },
     };
-    let lines = prepared.split_inclusive('\n').scan(0, |start, line| {
-        let at = *start;
-        *start += line.len();
-        Some((at, line.strip_suffix('\n').unwrap_or(line)))
-    });
-    lines
-        .map(|(offset, line)| parser.parse_line(line, offset))
-        .collect::<Result<Vec<()>, Refused>>()
-        .map(|_| {
-            parser.close(parser.open.len());
-            let closing = |token: &Token| {
-                matches!(
-                    token.kind,
-                    Kind::ListClose
-                        | Kind::ListItemClose
-                        | Kind::ParagraphClose
-                        | Kind::HeaderClose
-                        | Kind::MarkdownCodeSpanEnd
-                        | Kind::MarkdownBlockQuoteClose
-                )
-            };
-            let (firsts, lasts): (Vec<_>, Vec<_>) = std::mem::take(&mut parser.events)
-                .into_iter()
-                .partition(|(_, token)| closing(token));
-            Positions(firsts.into_iter().chain(lasts).fold(
-                HashMap::new(),
-                |mut positions, (position, token)| {
-                    positions
-                        .entry(ORIGINAL(&replaced, position))
-                        .or_insert_with(Vec::new)
-                        .push(token);
-                    positions
-                },
-            ))
+    text.split_inclusive('\n')
+        .scan(0, |start, line| {
+            let at = *start;
+            *start += line.len();
+            Some((at, line.strip_suffix('\n').unwrap_or(line)))
         })
+        .for_each(|(offset, line)| parser.parse_line(line, offset));
+    parser.close(parser.open.len());
+    parser.events
+}
+
+struct Comment<'a> {
+    text: &'a str,
+    input: &'a str,
+    replaced: &'a [usize],
+    utf16: &'a Utf16<'a>,
+}
+
+impl Comment<'_> {
+    fn started(
+        &self,
+        block: Block,
+        start: usize,
+    ) -> Result<Option<(usize, Token<'static>)>, Refused> {
+        let text = self.text;
+        match block {
+            Block::SetextHeading | Block::IndentedCode | Block::ThematicBreak => {
+                Err(Refused::Unsupported)
+            }
+            Block::Document
+            | Block::Paragraph { .. }
+            | Block::Fence { .. }
+            | Block::Table { .. }
+            | Block::Html(_) => Ok(None),
+            Block::Quote => Ok(text[start..].find('>').map(|offset| {
+                let at = start + offset;
+                let length = 1 + usize::from(text[at + 1..].starts_with(' '));
+                (
+                    at,
+                    Token::from((
+                        Kind::MarkdownBlockQuoteOpen,
+                        text[at..at + length].to_owned(),
+                    )),
+                )
+            })),
+            Block::List { .. } => Ok(Some((start, Token::from((Kind::ListOpen, ""))))),
+            Block::Heading => Ok(Some((start, Token::from((Kind::HeaderOpen, ""))))),
+            Block::Item { indent, .. } => {
+                let at = start + indent;
+                let rest = text.get(at..).ok_or(Refused::MarkerPastEnd)?;
+                let digits =
+                    rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+                let marker = match digits {
+                    0 => usize::from(rest.starts_with(['-', '+', '*'])),
+                    _ => (digits + 1) * usize::from(rest[digits..].starts_with(['.', ')'])),
+                };
+                let after = rest[marker..].chars().next();
+                let space = after
+                    .filter(|c| WHITESPACE.contains(c))
+                    .map_or(0, char::len_utf8);
+                let token = Token::from((Kind::ListItemOpen, rest[..marker + space].to_owned()));
+                match (marker, AT_END(&rest[marker..]) || space > 0) {
+                    (0, _) | (_, false) => Err(Refused::UnverifiedMarker),
+                    (_, true) => Ok(Some((at, token))),
+                }
+            }
+        }
+    }
+
+    fn closed(&self, open: Open) -> Vec<(usize, Token<'static>)> {
+        let (text, end) = (self.text, open.end);
+        let start = open.start.unwrap_or(end);
+        let written = |from: usize| {
+            self.input[ORIGINAL(self.replaced, from)..ORIGINAL(self.replaced, end)].to_owned()
+        };
+        let inlined = || {
+            let content = open
+                .lines
+                .iter()
+                .map(|&(from, to)| &text[from..to])
+                .collect::<Vec<_>>()
+                .join("\n");
+            let offsets: Vec<(usize, usize)> = open
+                .lines
+                .iter()
+                .scan(0, |at, &(from, to)| {
+                    let here = *at;
+                    *at += to - from + 1;
+                    Some((here, from))
+                })
+                .collect();
+            inlines(&content, 0, Vec::new())
+                .into_iter()
+                .map(|(position, token)| {
+                    let (line, source) = offsets
+                        .iter()
+                        .rev()
+                        .find(|(line, _)| *line <= position)
+                        .copied()
+                        .unwrap_or((0, 0));
+                    (source + position - line, token)
+                })
+                .collect::<Vec<_>>()
+        };
+        let closing = |kind: Kind| vec![(end, Token::from((kind, "")))];
+        match open.block {
+            Block::List { .. } => closing(Kind::ListClose),
+            Block::Item { .. } => closing(Kind::ListItemClose),
+            Block::Quote => closing(Kind::MarkdownBlockQuoteClose),
+            Block::Paragraph { first: true, .. } => inlined(),
+            Block::Paragraph { first: false, .. } => [
+                vec![(start, Token::from((Kind::ParagraphOpen, "")))],
+                inlined(),
+                closing(Kind::ParagraphClose),
+            ]
+            .concat(),
+            Block::Heading => [inlined(), closing(Kind::HeaderClose)].concat(),
+            Block::Table { .. } => {
+                vec![(start, Token::from((Kind::MarkdownTable, written(start))))]
+            }
+            Block::Fence {
+                character,
+                length,
+                indent,
+                closing,
+                info: (from, to),
+            } => {
+                let at = start + indent;
+                let info = self.utf16.read(&text[from..to]);
+                let info = self.utf16.shown(&Text::from(PASS(&info.units())));
+                let literal: String = open
+                    .lines
+                    .iter()
+                    .skip(1)
+                    .map(|&(from, to)| format!("{}\n", &text[from..to]))
+                    .collect();
+                let fence = |count: usize| character.to_string().repeat(count);
+                [
+                    (Kind::MarkdownFencedCodeBlock, written(at)),
+                    (Kind::FenceStart, fence(length) + &info),
+                    (Kind::FenceLiteral, literal),
+                    (Kind::FenceEnd, fence(closing.unwrap_or(length))),
+                ]
+                .map(|token| (at, Token::from(token)))
+                .to_vec()
+            }
+            Block::Document
+            | Block::SetextHeading
+            | Block::IndentedCode
+            | Block::ThematicBreak
+            | Block::Html(_) => Vec::new(),
+        }
+    }
+}
+
+pub fn parse(text: &str, utf16: &Utf16) -> Result<Positions, Refused> {
+    let prepared = text.replace('\0', "\u{FFFD}");
+    let replaced: Vec<usize> = text
+        .match_indices('\0')
+        .enumerate()
+        .map(|(count, (at, _))| at + 2 * count)
+        .collect();
+    let comment = Comment {
+        text: &prepared,
+        input: text,
+        replaced: &replaced,
+        utf16,
+    };
+    let tokens = blocks(&prepared)
+        .into_iter()
+        .map(|event| match event {
+            Event::Started { block, at } => comment
+                .started(block, at)
+                .map(|token| token.into_iter().collect()),
+            Event::Defined => Err(Refused::Unsupported),
+            Event::Closed(open) => Ok(comment.closed(open)),
+        })
+        .collect::<Result<Vec<Vec<(usize, Token)>>, Refused>>()?;
+    let closing = |token: &Token| {
+        matches!(
+            token.kind,
+            Kind::ListClose
+                | Kind::ListItemClose
+                | Kind::ParagraphClose
+                | Kind::HeaderClose
+                | Kind::MarkdownCodeSpanEnd
+                | Kind::MarkdownBlockQuoteClose
+        )
+    };
+    let (firsts, lasts): (Vec<_>, Vec<_>) = tokens
+        .into_iter()
+        .flatten()
+        .partition(|(_, token)| closing(token));
+    Ok(Positions(firsts.into_iter().chain(lasts).fold(
+        HashMap::new(),
+        |mut positions, (position, token)| {
+            positions
+                .entry(ORIGINAL(&replaced, position))
+                .or_insert_with(Vec::new)
+                .push(token);
+            positions
+        },
+    )))
 }
 
 #[cfg(test)]
@@ -1546,7 +1562,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_paragraphs_and_headings_then_returns_their_positions() {
-        let cases: [(&str, &[(usize, Kind)]); 13] = [
+        let cases: [(&str, &[(usize, Kind)]); 14] = [
             (
                 "a b\nc",
                 &[(0, Kind::ParagraphOpen), (5, Kind::ParagraphClose)],
@@ -1588,6 +1604,10 @@ mod tests {
                 &[(0, Kind::ParagraphOpen), (3, Kind::ParagraphClose)],
             ),
             (
+                "a\n=--",
+                &[(0, Kind::ParagraphOpen), (5, Kind::ParagraphClose)],
+            ),
+            (
                 "-a\n1.a",
                 &[(0, Kind::ParagraphOpen), (6, Kind::ParagraphClose)],
             ),
@@ -1620,6 +1640,7 @@ mod tests {
             " \ta",
             "-\t\ta",
             "a\n\n    b",
+            "    a\n\n    b\nc",
             "# h\n    b",
             "a\n===",
             "a\n-",
