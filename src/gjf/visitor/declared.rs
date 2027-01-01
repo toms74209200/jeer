@@ -6,6 +6,7 @@ use super::ends::{named_end, type_end};
 use super::types::{annotated_start, base_start};
 use super::{CLOSE, Direction, FILL_SPACE, OPEN_PLUS_FOUR, OPEN_ZERO, PLUS_FOUR, Visitor, ZERO};
 use crate::lexer::token::Token;
+use crate::parser::declarations::DimensionsOrQualifier;
 use crate::parser::grammar::{Closing, Lexeme};
 use crate::parser::instanceof::{Referenced, TestedType, TypeRest};
 use crate::parser::modifiers::{Annotation, Modifier};
@@ -254,6 +255,15 @@ pub(super) struct Declared<'a> {
     pub(super) ty: Typing<'a>,
     pub(super) name: Option<&'a Lexeme>,
     pub(super) dimensions: &'a [Dimension],
+}
+
+impl<'a> From<&'a DimensionsOrQualifier> for &'a [Dimension] {
+    fn from(read: &'a DimensionsOrQualifier) -> Self {
+        match read {
+            DimensionsOrQualifier::Dimensions(dimensions) => dimensions,
+            DimensionsOrQualifier::Qualifier(_) => &[],
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
