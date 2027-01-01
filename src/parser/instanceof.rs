@@ -6,7 +6,7 @@ use super::grammar::{
     Lexeme, Many, Map, Message, Name, Opt, Proposition, PushBack, RIGHT_BRACKET, Ran, Reason, Rule,
     Seq,
 };
-use super::literals::LoggingOverflow;
+use super::literals::{LoggingOverflow, Overflow};
 use super::modifiers::{
     Annotation, Finality, Modifiers, PatternModifiers, PatternModifiersGrammar,
 };
@@ -15,6 +15,7 @@ use super::patterns::{Components, ComponentsGrammar};
 use super::pretty::{Continuing, Tailed, Tree};
 use super::recovered::{Recovering, Tail};
 use super::selectors::{Rest, RestSelectors};
+use super::type_scan::annotated_type;
 use super::types::{
     ANNOTATIONS, BaseKind, BracketsOpt, Dimension, Ending, Restriction, TYPE_ARGUMENTS,
     TYPE_OR_VOID, TYPE_REST, Type, TypeArguments, TypeOrVoid, UNTYPED, Unbracketed, Unrestricted,
@@ -449,22 +450,27 @@ impl Grammar for TypeTestTarget {
             }
             Some(TokenKind::Punct(Punct::LParen)) => {
                 let (components, rest) = ComponentsGrammar.run(rest).map_err(commit)?;
-                let annotated = match &tested.ty {
-                    TestedType::Void(_) => None,
-                    TestedType::Type {
-                        ty,
-                        arguments,
-                        rest,
-                        referenced: _,
-                    } => rest.annotated(ty.as_ref(), arguments.as_deref()),
-                };
+                let annotated = annotated_type(&tested.ty);
                 match (modified, annotated) {
                     (PatternModifiers::Annotated(annotated, _), _)
-                    | (PatternModifiers::None, Some(annotated)) => Err(failed(
-                        Message::RecordPatternAnnotations,
-                        Rule::Earlier(annotated),
-                        (components.close.at + 1, None),
-                    )),
+                    | (PatternModifiers::None, Some(annotated)) => match rest.overflow {
+                        Overflow::Failing => Err(failed(
+                            Message::RecordPatternAnnotations,
+                            Rule::Earlier(annotated),
+                            (components.close.at + 1, None),
+                        )),
+                        Overflow::Logging(log) => {
+                            log.set(log.take().or_else(|| {
+                                Some(Proposition {
+                                    message: Message::RecordPatternAnnotations,
+                                    rule: Rule::Earlier(annotated),
+                                    at: components.close.at + 1,
+                                    severed: None,
+                                })
+                            }));
+                            Ok((Target::Record(tested, Box::new(components)), rest))
+                        }
+                    },
                     (PatternModifiers::Final, _) => Err(failed(
                         Message::ModifierNotAllowed("final"),
                         Rule::Earlier(modifiers_at),
