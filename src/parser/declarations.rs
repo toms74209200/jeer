@@ -216,6 +216,50 @@ pub(crate) enum Parameter {
     },
 }
 
+#[derive(Clone)]
+pub(crate) struct Qualifier {
+    pub(crate) first: (Lexeme, Lexeme),
+    pub(crate) rest: Vec<(Lexeme, Lexeme)>,
+}
+
+#[derive(Clone)]
+pub(crate) enum DimensionsOrQualifier {
+    Dimensions(Vec<Dimension>),
+    Qualifier(Box<Qualifier>),
+}
+
+impl From<Vec<(Lexeme, Lexeme)>> for DimensionsOrQualifier {
+    fn from(qualifier: Vec<(Lexeme, Lexeme)>) -> Self {
+        let mut names = qualifier.into_iter();
+        match names.next() {
+            None => DimensionsOrQualifier::Dimensions(Vec::new()),
+            Some(first) => DimensionsOrQualifier::Qualifier(Box::new(Qualifier {
+                first,
+                rest: names.collect(),
+            })),
+        }
+    }
+}
+
+impl std::ops::Deref for DimensionsOrQualifier {
+    type Target = Vec<Dimension>;
+    fn deref(&self) -> &Vec<Dimension> {
+        match self {
+            DimensionsOrQualifier::Dimensions(dimensions) => dimensions,
+            DimensionsOrQualifier::Qualifier(_) => const { &Vec::new() },
+        }
+    }
+}
+
+impl From<DimensionsOrQualifier> for Box<[Dimension]> {
+    fn from(read: DimensionsOrQualifier) -> Self {
+        match read {
+            DimensionsOrQualifier::Dimensions(dimensions) => dimensions.into(),
+            DimensionsOrQualifier::Qualifier(_) => Box::default(),
+        }
+    }
+}
+
 pub(crate) struct VariableDeclaratorId<'a> {
     pub(crate) name: &'a Lexeme,
     pub(crate) dimensions: &'a [Dimension],
@@ -683,16 +727,35 @@ impl<T> Grammar for QualifiedParameter<T> {
 }
 
 #[derive(Clone, Copy)]
+struct NameExpression;
+
+impl Grammar for NameExpression {
+    type Output = (Vec<(Lexeme, Lexeme)>, Lexeme);
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Vec<(Lexeme, Lexeme)>, Lexeme)> {
+        let ((first, fields), rest) = Seq(Name, Many(Seq(DOT, Name))).run(input)?;
+        let named = fields.into_iter().fold(
+            (Vec::new(), first),
+            |(mut qualifier, name), (dot, field)| {
+                qualifier.push((name, dot));
+                (qualifier, field)
+            },
+        );
+        Ok((named, rest))
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct VariableName;
 
 impl Grammar for VariableName {
     type Output = Lexeme;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Lexeme> {
-        let ((name, fields), rest) = Seq(Name, Many(Seq(DOT, Name))).run(input)?;
-        match fields.as_slice() {
-            [] => Ok((name, rest)),
-            [_, ..] => QualifiedParameter(PhantomData).run(rest),
+        let ((qualifier, name), rest) = NameExpression.run(input)?;
+        match qualifier.into() {
+            DimensionsOrQualifier::Dimensions(_) => Ok((name, rest)),
+            DimensionsOrQualifier::Qualifier(_) => QualifiedParameter(PhantomData).run(rest),
         }
     }
 }
@@ -712,14 +775,7 @@ impl Grammar for NameOrReceiver {
     type Output = Identified;
     type Failure = Failure;
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Identified> {
-        let ((first, fields), rest) = Seq(Name, Many(Seq(DOT, Name))).run(input)?;
-        let (qualifier, last) = fields.into_iter().fold(
-            (Vec::new(), first),
-            |(mut qualifier, name), (dot, field)| {
-                qualifier.push((name, dot));
-                (qualifier, field)
-            },
-        );
+        let ((qualifier, last), rest) = NameExpression.run(input)?;
         let refused = |message| Fail(message, Rule::Current, PhantomData).run(rest);
         match (
             last.token.kind,
@@ -1277,6 +1333,27 @@ impl From<FormalParameters> for Piece {
     }
 }
 
+impl DimensionsOrQualifier {
+    pub(super) fn around(self, name: Option<Lexeme>) -> Vec<Piece> {
+        let qualifier = match &self {
+            DimensionsOrQualifier::Dimensions(_) => Vec::new(),
+            DimensionsOrQualifier::Qualifier(names) => std::iter::once(&names.first)
+                .chain(&names.rest)
+                .flat_map(|(name, dot)| [Piece::Token(*name), Piece::Token(*dot)])
+                .collect(),
+        };
+        qualifier
+            .into_iter()
+            .chain(name.map(Piece::Token))
+            .chain(
+                Box::<[Dimension]>::from(self)
+                    .into_iter()
+                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
+            )
+            .collect()
+    }
+}
+
 impl From<Declarator> for Vec<Piece> {
     fn from(declarator: Declarator) -> Self {
         std::iter::once(Piece::Token(declarator.name))
@@ -1346,11 +1423,15 @@ impl From<LocalDeclarators> for Vec<Piece> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FormalParametersGrammar, ParameterGrammar, VarargsAnnotations};
-    use crate::parser::grammar::{Grammar, Input, Lexeme, Seq, ThisIdent};
+    use super::{
+        DimensionsOrQualifier, FormalParametersGrammar, NameExpression, ParameterGrammar,
+        VarargsAnnotations,
+    };
+    use crate::parser::grammar::{Grammar, Input, Lexeme, Name, Seq, ThisIdent};
     use crate::parser::literals::Overflow;
     use crate::parser::projection::Piece;
     use crate::parser::syntax::{Element, Node, NodeKind};
+    use crate::parser::types::{DIMENSIONS, Dimension};
     use crate::parser::{Diagnostic, ParseError};
     use crate::parser::{Parser, Scanned};
 
@@ -2823,6 +2904,85 @@ mod tests {
             let result = crate::parser::parse(source);
 
             assert!(matches!(result, Err(ParseError::Diagnostic(_))), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_parse_with_names_before_the_name_of_a_variable_then_returns_no_tree_without_them() {
+        let cases = [
+            "class A { void f() { try { } catch (E a.b) { } } }",
+            "class A { void f() { try { } catch (final E | F a.b.c) { } } }",
+            "class A { void f(@X(() -> { try { } catch (E a.this) { } }) int c) { } }",
+            "record A(int c, int a.b) { }",
+            "record A(int c, int... a.b) { }",
+            "class A { Object o = (int c, int a.b) -> 1; }",
+            "class A { Object o = (int c, final int... a.b) -> 1; }",
+        ];
+        for source in cases {
+            let result = crate::parser::parse(source);
+
+            assert!(matches!(result, Err(ParseError::Diagnostic(_))), "{source}");
+        }
+    }
+
+    #[test]
+    fn when_around_with_the_names_before_a_name_then_returns_them_before_it_without_dimensions() {
+        let cases = [
+            ("b", vec!["b"]),
+            ("b.c", vec!["b", ".", "c"]),
+            ("b.c.d.e", vec!["b", ".", "c", ".", "d", ".", "e"]),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let (qualifier, name) = Parser::from(&scanned)
+                .read(NameExpression)
+                .expect("the names read");
+
+            let read = DimensionsOrQualifier::from(qualifier);
+
+            assert_eq!(read.len(), 0, "{source}");
+            assert_eq!(Box::<[Dimension]>::from(read.clone()).len(), 0, "{source}");
+            let names: Vec<&str> = read
+                .around(Some(name))
+                .into_iter()
+                .map(|piece| match piece {
+                    Piece::Token(lexeme) => &source[lexeme.token.start..lexeme.token.end],
+                    Piece::Tree(_) => panic!("the names are tokens: {source}"),
+                })
+                .collect();
+            assert_eq!(names, expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn when_around_with_dimensions_then_returns_them_behind_the_name() {
+        let cases = [
+            ("a", vec!["a"]),
+            ("a[]", vec!["a", "2"]),
+            ("a[] @B []", vec!["a", "2", "3"]),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let (name, dimensions) = Parser::from(&scanned)
+                .read(Seq(Name, DIMENSIONS))
+                .expect("the name reads");
+
+            let read = DimensionsOrQualifier::Dimensions(dimensions);
+
+            assert_eq!(read.len(), expected.len() - 1, "{source}");
+            let shown = |pieces: Vec<Piece>| -> Vec<String> {
+                pieces
+                    .into_iter()
+                    .map(|piece| match piece {
+                        Piece::Token(lexeme) => {
+                            source[lexeme.token.start..lexeme.token.end].to_owned()
+                        }
+                        Piece::Tree(tree) => tree.children.len().to_string(),
+                    })
+                    .collect()
+            };
+            assert_eq!(shown(read.clone().around(Some(name))), expected, "{source}");
+            assert_eq!(shown(read.around(None)), expected[1..], "{source}");
         }
     }
 

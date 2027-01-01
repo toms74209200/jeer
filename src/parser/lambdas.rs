@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 
 use super::blocks::{Block, BlockGrammar};
-use super::declarations::{VarargsAnnotations, VariableName, varargs};
+use super::declarations::{DimensionsOrQualifier, VarargsAnnotations, VariableName, varargs};
 use super::deprecation::Deprecation;
 use super::grammar::{
     Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input,
@@ -77,7 +77,7 @@ pub(crate) struct Explicit {
     pub(crate) rest: TypeRest,
     pub(crate) varargs: Option<(VarargsAnnotations, Lexeme)>,
     pub(crate) name: Option<Lexeme>,
-    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) dimensions: DimensionsOrQualifier,
 }
 
 type Position = (usize, Option<usize>);
@@ -364,7 +364,7 @@ impl Grammar for ExplicitParameter {
                     rest: type_rest,
                     varargs,
                     name,
-                    dimensions,
+                    dimensions: DimensionsOrQualifier::Dimensions(dimensions),
                 },
                 parameter,
             ),

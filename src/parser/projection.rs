@@ -372,13 +372,7 @@ impl From<Catch> for Piece {
                 Piece::Tree(types),
             ]
             .into_iter()
-            .chain(std::iter::once(Piece::Token(catch.name)))
-            .chain(
-                catch
-                    .dimensions
-                    .into_iter()
-                    .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
-            )
+            .chain(catch.dimensions.around(Some(catch.name)))
             .chain([
                 Piece::Token(catch.close),
                 Piece::Tree(project(Construct::Block(catch.body))),
@@ -1968,13 +1962,7 @@ impl From<Explicit> for Vec<Piece> {
         .into_iter()
         .chain(annotations)
         .chain(ellipsis.map(Piece::Token))
-        .chain(parameter.name.map(Piece::Token))
-        .chain(
-            parameter
-                .dimensions
-                .into_iter()
-                .map(|dimension| Piece::Tree(project(Construct::Dimension(dimension)))),
-        )
+        .chain(parameter.dimensions.around(parameter.name))
         .collect();
         vec![Piece::Tree(Tree {
             kind: NodeKind::FormalParameter,

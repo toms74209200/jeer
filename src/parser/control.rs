@@ -4,7 +4,7 @@ use super::blocks::{
     Block, BlockGrammar, Embedded, EmbeddedStatement, ForInit, ForInitGrammar, ForStart, ForUpdate,
     ForUpdateGrammar, LAX_IDENTIFIER, LocalVariable, Resource, ResourceGrammar,
 };
-use super::declarations::{Identified, NameOrReceiver};
+use super::declarations::{DimensionsOrQualifier, Identified, NameOrReceiver};
 use super::grammar::{
     Accept, Ahead, Alt, Any, Cut, Fail, Failure, Grammar, Input, Is, Lexeme, Many, Map, Message,
     Name, Not, OneOf, Opt, Peek, Proposition, Ran, Reason, Rule, SEMICOLON, Seq, Underscore,
@@ -12,7 +12,7 @@ use super::grammar::{
 use super::modifiers::{Modifiers, OptFinalGrammar};
 use super::operators::{Assigned, Expression};
 use super::switch::{Switch, SwitchGrammar, Switching, Yield, YieldStatement};
-use super::types::{DIMENSIONS, Dimension, TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
+use super::types::{DIMENSIONS, TypeOrVoid, UNRESTRICTED_TYPE_OR_VOID, Unrestricted};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
 type Else = (Lexeme, EmbeddedStatement);
@@ -84,7 +84,7 @@ pub(crate) struct Catch {
     pub(crate) first: Unrestricted<TypeOrVoid>,
     pub(crate) rest: Vec<(Lexeme, Unrestricted<TypeOrVoid>)>,
     pub(crate) name: Lexeme,
-    pub(crate) dimensions: Vec<Dimension>,
+    pub(crate) dimensions: DimensionsOrQualifier,
     pub(crate) close: Lexeme,
     pub(crate) body: Block,
 }
@@ -223,34 +223,37 @@ impl Grammar for ParExpression {
 struct CatchName;
 
 impl Grammar for CatchName {
-    type Output = (Lexeme, Vec<Dimension>);
+    type Output = (Lexeme, DimensionsOrQualifier);
     type Failure = Failure;
-    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, Vec<Dimension>)> {
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, (Lexeme, DimensionsOrQualifier)> {
         let variable = Map(Underscore, Identified::Variable);
         let (named, rest) = Alt(variable, NameOrReceiver(None)).run(input)?;
         match named {
             Identified::Variable(name) => {
                 let (dimensions, rest) = DIMENSIONS.run(rest)?;
+                let dimensions = DimensionsOrQualifier::Dimensions(dimensions);
                 Ok(((name, dimensions), rest))
             }
-            Identified::Receiver { qualifier, this } if qualifier.is_empty() => {
-                Ok(((this, Vec::new()), rest))
-            }
-            Identified::Receiver { .. } => {
-                let refused = Fail(
-                    Message::Expected(Accept::RightParen),
-                    Rule::PreviousEnd,
-                    PhantomData,
-                )
-                .run(rest);
-                match rest.current().map(|lexeme| lexeme.token.kind) {
-                    Some(TokenKind::Punct(Punct::RParen)) => refused.map_err(|failure| Failure {
-                        committed: failure.committed,
-                        reason: Reason::ReadPast(rest.scan.error(failure)),
-                    }),
-                    _ => refused,
+            Identified::Receiver { qualifier, this } => match qualifier.into() {
+                dimensions @ DimensionsOrQualifier::Dimensions(_) => Ok(((this, dimensions), rest)),
+                DimensionsOrQualifier::Qualifier(_) => {
+                    let refused = Fail(
+                        Message::Expected(Accept::RightParen),
+                        Rule::PreviousEnd,
+                        PhantomData,
+                    )
+                    .run(rest);
+                    match rest.current().map(|lexeme| lexeme.token.kind) {
+                        Some(TokenKind::Punct(Punct::RParen)) => {
+                            refused.map_err(|failure| Failure {
+                                committed: failure.committed,
+                                reason: Reason::ReadPast(rest.scan.error(failure)),
+                            })
+                        }
+                        _ => refused,
+                    }
                 }
-            }
+            },
         }
     }
 }
