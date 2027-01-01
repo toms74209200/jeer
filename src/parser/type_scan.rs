@@ -1250,6 +1250,143 @@ mod tests {
                 "class A { boolean b = o instanceof B<T>[]::m[new D<E> @X [1]::n](); }",
                 None,
             ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D<@X void>) c](); }",
+                Some(48),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@X void) c](); }",
+                Some(46),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[c instanceof @X void](); }",
+                Some(58),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[c instanceof void](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[c instanceof @X void d](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::<@X void>m(); }",
+                Some(44),
+            ),
+            ("class A { boolean b = o instanceof void(); }", None),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[int @X []::n](); }",
+                Some(52),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[c instanceof @X void ? 1 : 2](); }",
+                Some(58),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[D<E>.F<@X G>::n](); }",
+                Some(52),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[D<E>.F<G>::n](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[c instanceof R(_)](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[c instanceof @X @Y E ? 1 : 2](); }",
+                Some(58),
+            ),
+            ("class A { boolean b = o instanceof void(@X E x); }", None),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted").err(),
+                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "annotations not allowed on record patterns".to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_lambda_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
+     {
+        let cases = [
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D @X(a = (@Z F) c) ... y) -> 1](); }",
+                Some(48),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(z @X [], y) -> 1](); }",
+                Some(51),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D @Y [] y @X []) -> 1](); }",
+                Some(59),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D @Y [] @X ... y) -> 1](); }",
+                Some(48),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(a.@Y D @X ... y) -> 1](); }",
+                Some(53),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(int @X ... y) -> 1](); }",
+                Some(50),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D[] @X ... y) -> 1](); }",
+                Some(50),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D<@Y E> @X ... y) -> 1](); }",
+                Some(54),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D y) -> (@X E) y](); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(void ... y) -> 1](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@X void y) -> 1](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D<int @X> ... y) -> 1](); }",
+                Some(52),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D<int @X> @Y [] ... y) -> 1](); }",
+                Some(56),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(D x, E y @X []) -> 1](); }",
+                Some(58),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(x[], y @X [], z) -> 1](); }",
+                Some(56),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[y -> 1](); }",
+                None,
+            ),
         ];
         for (source, offset) in cases {
             let result = crate::parser::parse(source);
@@ -1353,368 +1490,6 @@ mod tests {
                 "class A { boolean b = o instanceof B<T>[]::m[a[new @X E()][new @Y F()]](); }",
                 Some(51),
             ),
-        ];
-        for (source, offset) in cases {
-            let result = crate::parser::parse(source);
-
-            assert_eq!(
-                result.map(|_| "accepted").err(),
-                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
-                    offset,
-                    message: "annotations not allowed on record patterns".to_owned(),
-                })),
-                "{source}"
-            );
-        }
-    }
-
-    #[test]
-    fn when_parse_with_each_lambda_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
-     {
-        let cases = [
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@X(a = (@Y F) c) D y) -> 1](); }",
-                Some(54),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(z @X [], y) -> 1](); }",
-                Some(51),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D @Y [] y @X []) -> 1](); }",
-                Some(59),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D @X(a = (@Z F) c) ... y) -> 1](); }",
-                Some(48),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D @Y [] @X ... y) -> 1](); }",
-                Some(48),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(a.@Y D @X ... y) -> 1](); }",
-                Some(53),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(int @X ... y) -> 1](); }",
-                Some(50),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D[] @X ... y) -> 1](); }",
-                Some(50),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D<@Y E> @X ... y) -> 1](); }",
-                Some(54),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D y) -> (@X E) y](); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@W(a = (@Z F) c) D @Y [] y @X []) -> 1](); }",
-                Some(54),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { @X(a = (@Y F) c) D @Z [] e; }](); }",
-                Some(61),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { D @Z [] c @X [], e; }](); }",
-                Some(66),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { D @Z [] c = d, e @X []; }](); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { D c = (@X E) d, e @Y []; }](); }",
-                Some(60),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (D c = (@X E) d; F @Y [] e = f) { } }](); }",
-                Some(65),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (D @Y [] e @X [] = f) { } }](); }",
-                Some(71),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { for (D @Y [] c @X [] : d) { } }](); }",
-                Some(71),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { do (new @X E()).f(); while ((@Y F) c); }](); }",
-                Some(61),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { for (;(@Y E) e; f((@Z F) g)) { (new @X F()).f(); } }](); }",
-                Some(60),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (@W(a = (@Z F) c) D.@Y F c @X []) { } }](); }",
-                Some(76),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (D | @X E c) { } }](); }",
-                Some(72),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (D.@Y F c @X []) { (new @Z G()).f(); } }](); }",
-                Some(80),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch (c) { case D @X [] d: break; } }](); }",
-                Some(73),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(D @Y [] c) implements @Z F { D @X [] e() { } } }](); }",
-                Some(84),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(D @Y [] c) { D @X [] e() { } } }](); }",
-                Some(64),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(D @X ... c) { } }](); }",
-                Some(64),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(@X D c) { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G<V extends @X E>(D @Y [] c) { } }](); }",
-                Some(72),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { enum G { @X H } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { enum G implements @X E { H(new @Y F()) } }](); }",
-                Some(71),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { @X(a = (@Y F) c) class G { } }](); }",
-                Some(61),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case D d when (@X E) d == 1 -> (@Y F) d; }](); }",
-                Some(73),
-            ),
-        ];
-        for (source, offset) in cases {
-            let result = crate::parser::parse(source);
-
-            assert_eq!(
-                result.map(|_| "accepted").err(),
-                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
-                    offset,
-                    message: "annotations not allowed on record patterns".to_owned(),
-                })),
-                "{source}"
-            );
-        }
-    }
-
-    #[test]
-    fn when_parse_with_each_member_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
-     {
-        let cases = [
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { @X(a = (@Y F) c) D @Z [] e; }](); }",
-                Some(63),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { D @Z [] c @X [], e; }](); }",
-                Some(68),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <@X V> void c() { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @X E> D @Y [] c() { } }](); }",
-                Some(74),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @X E> D c() @Y [] { } }](); }",
-                Some(81),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { D @X [] c() @Y [] { } }](); }",
-                Some(70),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @Z E> @X(a = (@Y F) c) void d() { } }](); }",
-                Some(80),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @Z E> @X(a = (@Y F) c) D d() { } }](); }",
-                Some(80),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @Z E> @X(a = (@Y F) c) int @W [] d() { } }](); }",
-                Some(80),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X void c() { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X D c() { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X D[] c() { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X int @Y [] c() { } }](); }",
-                Some(69),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X int c() { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X a.@Y b c() { } }](); }",
-                Some(64),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X D<@Y E> c() { } }](); }",
-                Some(64),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { @X(a = (@Y F) c) D @Z [] d() { } }](); }",
-                Some(63),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { void c(a.@X E this, D @Y [] d) { } }](); }",
-                Some(64),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { void c(@X D d) throws @Y E { (new @Z F()).f(); } }](); }",
-                Some(77),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @X E> void c(@Y D @Z [] d) { } }](); }",
-                Some(66),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { class G<V extends @Z F> extends @X D implements @Y E { } }](); }",
-                Some(73),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { @interface G { D c() default (@X E) d; } }](); }",
-                Some(85),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { class G { <V extends @X E> G(D @Y [] d) { } } }](); }",
-                Some(76),
-            ),
-        ];
-        for (source, offset) in cases {
-            let result = crate::parser::parse(source);
-
-            assert_eq!(
-                result.map(|_| "accepted").err(),
-                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
-                    offset,
-                    message: "annotations not allowed on record patterns".to_owned(),
-                })),
-                "{source}"
-            );
-        }
-    }
-
-    #[test]
-    fn when_parse_with_each_rare_part_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
-     {
-        let cases = [
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a.b) { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X b.f(); }](); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B::n.f(); }](); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B.<@Y E>f(); }](); }",
-                Some(61),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B.@Y C.f(new @Z D()); }](); }",
-                Some(60),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { for (a.@X b.f();;) { } }](); }",
-                Some(60),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { D @X []::n.f(); }](); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B[0].f(); }](); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B[0]++; }](); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B = (@Y D) c; }](); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(void ... y) -> 1](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@X void y) -> 1](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D<@X void>) c](); }",
-                Some(48),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@X void) c](); }",
-                Some(46),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[c instanceof @X void](); }",
-                Some(58),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[c instanceof void](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[c instanceof @X void d](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::<@X void>m(); }",
-                Some(44),
-            ),
-            ("class A { boolean b = o instanceof void(); }", None),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { @X void y; }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (D a.b.c) { } }](); }",
-                None,
-            ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m[void.class](); }",
                 None,
@@ -1724,172 +1499,8 @@ mod tests {
                 Some(62),
             ),
             (
-                "class A { boolean b = o instanceof B<T>[]::m[int @X []::n](); }",
-                Some(52),
-            ),
-            (
                 "class A { boolean b = o instanceof B<T>[]::m[int[].class.f(new @X D())](); }",
                 Some(63),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m ? (@X E) c : p(); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m ? a : (@X E) p(); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m ? a : p = (@X E) q::n(int x); }",
-                Some(56),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m ? a : p::n(int x); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m ? (@X E) a : p::n(int x); }",
-                Some(48),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m ? a : (@X E) p::n(int x); }",
-                Some(52),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m = (@X E) p::n(int x); }",
-                Some(48),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m + 1 = (@X E) p::n(int x); }",
-                Some(52),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m + 1 ? (@X E) p : q = (@Y E) r::n(int x); }",
-                Some(52),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m ? p : q = (@Y E) r::n(int x); }",
-                Some(56),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m instanceof @X E == p::n(int x); }",
-                Some(56),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m + 1 - (@X E) p::n(int x); }",
-                Some(52),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m.super(new @X E())(int x); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m.new <@X D>E()(int x); }",
-                Some(50),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m.new E<@X D>()(int x); }",
-                Some(51),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m.new E(new @X D())(int x); }",
-                Some(55),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m.new E() { D @X [] c; }(int x); }",
-                Some(57),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[@W({(@X E) c, 1}) D::n](int x); }",
-                Some(45),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[new E() { void c(D<int @X> ... y) { } }](); }",
-                Some(68),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D<int @X> ... y) -> 1](); }",
-                Some(52),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D<int @X> @Y [] ... y) -> 1](); }",
-                Some(56),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(D<int @X> ... y) { } }](); }",
-                Some(68),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@Z(a = (@Y E) c) D<@W F, int @X> ... y) -> 1](); }",
-                Some(54),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a.b; c) { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a) { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (this) { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (this.a) { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (f(new @X E()).c) { } }](); }",
-                Some(64),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a.b<C>.d) { } }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a<@X B>.d) { } }](); }",
-                Some(60),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@Z(@W((@X E) c)) D y) -> 1](); }",
-                Some(53),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@Z({1, (@X E) c}) D y) -> 1](); }",
-                Some(54),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@Z({(@X E) c}) D y) -> 1](); }",
-                Some(51),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@Z(a = 1, b = (@X E) c) D y) -> 1](); }",
-                Some(61),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@Z(a = 1 == 2 ? 3 : (@X E) c) D y) -> 1](); }",
-                Some(67),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[a ? (@X E) c : 1](); }",
-                Some(50),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[a ? 1 : (@X E) c](); }",
-                Some(54),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[a = (@X E) c](); }",
-                Some(50),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[-((@X E) c)](); }",
-                Some(48),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[((@X E) c)++](); }",
-                Some(47),
             ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m[this.f((@X E) c)](); }",
@@ -1952,30 +1563,6 @@ mod tests {
                 None,
             ),
             (
-                "class A { boolean b = o instanceof B<T>[]::m[c instanceof @X void ? 1 : 2](); }",
-                Some(58),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[int @X []::n](); }",
-                Some(52),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[D<E>.F<@X G>::n](); }",
-                Some(52),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[D<E>.F<G>::n](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(D x, E y @X []) -> 1](); }",
-                Some(58),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(x[], y @X [], z) -> 1](); }",
-                Some(56),
-            ),
-            (
                 "class A { boolean b = o instanceof B<T>[]::m[a.<@X E>f().<@Y F>g()](); }",
                 Some(58),
             ),
@@ -1996,64 +1583,8 @@ mod tests {
                 Some(60),
             ),
             (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { }](); }",
-                None,
-            ),
-            (
                 "class A { boolean b = o instanceof B<T>[]::m[new int[] { 1, (@X E) c }](); }",
                 Some(61),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { default -> { f((@X E) c); } }](); }",
-                Some(74),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { default -> throw (@X E) c; }](); }",
-                Some(76),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { default -> (@X E) c; }](); }",
-                Some(70),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch ((@X E) c) { default -> 1; }](); }",
-                Some(54),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { default: yield (@X E) c; }](); }",
-                Some(74),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case 1, (@X E) c -> 1; }](); }",
-                Some(67),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case D d, E @X [] e -> 1; }](); }",
-                Some(70),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case D d when (@X E) c -> 1; }](); }",
-                Some(73),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case null, default -> 1; }](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@Z({}) D y) -> 1](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[(@Z({,}) D y) -> 1](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[c instanceof R(_)](); }",
-                None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[y -> 1](); }",
-                None,
             ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m[new D<>()](); }",
@@ -2066,10 +1597,6 @@ mod tests {
             (
                 "class A { boolean b = o instanceof B<T>[]::m[d.new D<>()](); }",
                 None,
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[c instanceof @X @Y E ? 1 : 2](); }",
-                Some(58),
             ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m[a.<@X E>b.<@Y F>c()](); }",
@@ -2099,6 +1626,212 @@ mod tests {
                 "class A { boolean b = o instanceof B<T>[]::m[a.<@X E>b.super::f](); }",
                 None,
             ),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted").err(),
+                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "annotations not allowed on record patterns".to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_annotation_argument_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
+     {
+        let cases = [
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@X(a = (@Y F) c) D y) -> 1](); }",
+                Some(54),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@W(a = (@Z F) c) D @Y [] y @X []) -> 1](); }",
+                Some(54),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[@W({(@X E) c, 1}) D::n](int x); }",
+                Some(45),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@Z(a = (@Y E) c) D<@W F, int @X> ... y) -> 1](); }",
+                Some(54),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@Z(@W((@X E) c)) D y) -> 1](); }",
+                Some(53),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@Z({1, (@X E) c}) D y) -> 1](); }",
+                Some(54),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@Z({(@X E) c}) D y) -> 1](); }",
+                Some(51),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@Z(a = 1, b = (@X E) c) D y) -> 1](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@Z(a = 1 == 2 ? 3 : (@X E) c) D y) -> 1](); }",
+                Some(67),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@Z({}) D y) -> 1](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[(@Z({,}) D y) -> 1](); }",
+                None,
+            ),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted").err(),
+                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "annotations not allowed on record patterns".to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_statement_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
+     {
+        let cases = [
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { @X(a = (@Y F) c) D @Z [] e; }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { D @Z [] c @X [], e; }](); }",
+                Some(66),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { D @Z [] c = d, e @X []; }](); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { D c = (@X E) d, e @Y []; }](); }",
+                Some(60),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (D c = (@X E) d; F @Y [] e = f) { } }](); }",
+                Some(65),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (D @Y [] e @X [] = f) { } }](); }",
+                Some(71),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { for (D @Y [] c @X [] : d) { } }](); }",
+                Some(71),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { do (new @X E()).f(); while ((@Y F) c); }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { for (;(@Y E) e; f((@Z F) g)) { (new @X F()).f(); } }](); }",
+                Some(60),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (@W(a = (@Z F) c) D.@Y F c @X []) { } }](); }",
+                Some(76),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (D | @X E c) { } }](); }",
+                Some(72),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (D.@Y F c @X []) { (new @Z G()).f(); } }](); }",
+                Some(80),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a.b) { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X b.f(); }](); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B::n.f(); }](); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B.<@Y E>f(); }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B.@Y C.f(new @Z D()); }](); }",
+                Some(60),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { for (a.@X b.f();;) { } }](); }",
+                Some(60),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { D @X []::n.f(); }](); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B[0].f(); }](); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B[0]++; }](); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B = (@Y D) c; }](); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { @X void y; }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (D a.b.c) { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a.b; c) { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a) { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (this) { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (this.a) { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (f(new @X E()).c) { } }](); }",
+                Some(64),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a.b<C>.d) { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { try (a<@X B>.d) { } }](); }",
+                Some(60),
+            ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m[() -> { if ((@X E) c) f(new @Y D()); else f(new @Z D()); }](); }",
                 Some(58),
@@ -2114,14 +1847,6 @@ mod tests {
             (
                 "class A { boolean b = o instanceof B<T>[]::m[() -> { try { } catch (D d) { f(new @Y D()); } finally { f(new @X D()); } }](); }",
                 Some(81),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch ((@X E) c) { case D d when (@Y E) c -> f(new @Z D()); } }](); }",
-                Some(62),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch (c) { case D @X [] d when (@Y E) c -> f(new @Z D()); } }](); }",
-                Some(73),
             ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m[() -> { D c = d, e = (@X E) c; }](); }",
@@ -2240,14 +1965,6 @@ mod tests {
                 Some(65),
             ),
             (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch ((@X E) c) { } }](); }",
-                Some(62),
-            ),
-            (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch (c) { default: f((@X E) c); } }](); }",
-                Some(78),
-            ),
-            (
                 "class A { boolean b = o instanceof B<T>[]::m[() -> { try { f((@X E) c); } finally { } }](); }",
                 Some(62),
             ),
@@ -2274,6 +1991,144 @@ mod tests {
             (
                 "class A { boolean b = o instanceof B<T>[]::m[() -> { l: f((@X E) c); }](); }",
                 Some(59),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B.f(); }](); }",
+                Some(55),
+            ),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted").err(),
+                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "annotations not allowed on record patterns".to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_switch_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
+     {
+        let cases = [
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch (c) { case D @X [] d: break; } }](); }",
+                Some(73),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case D d when (@X E) d == 1 -> (@Y F) d; }](); }",
+                Some(73),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { default -> { f((@X E) c); } }](); }",
+                Some(74),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { default -> throw (@X E) c; }](); }",
+                Some(76),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { default -> (@X E) c; }](); }",
+                Some(70),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch ((@X E) c) { default -> 1; }](); }",
+                Some(54),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { default: yield (@X E) c; }](); }",
+                Some(74),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case 1, (@X E) c -> 1; }](); }",
+                Some(67),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case D d, E @X [] e -> 1; }](); }",
+                Some(70),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case D d when (@X E) c -> 1; }](); }",
+                Some(73),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[switch (c) { case null, default -> 1; }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch ((@X E) c) { case D d when (@Y E) c -> f(new @Z D()); } }](); }",
+                Some(62),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch (c) { case D @X [] d when (@Y E) c -> f(new @Z D()); } }](); }",
+                Some(73),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch ((@X E) c) { } }](); }",
+                Some(62),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { switch (c) { default: f((@X E) c); } }](); }",
+                Some(78),
+            ),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted").err(),
+                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "annotations not allowed on record patterns".to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_type_declaration_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
+     {
+        let cases = [
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(D @Y [] c) implements @Z F { D @X [] e() { } } }](); }",
+                Some(84),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(D @Y [] c) { D @X [] e() { } } }](); }",
+                Some(64),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(D @X ... c) { } }](); }",
+                Some(64),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(@X D c) { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G<V extends @X E>(D @Y [] c) { } }](); }",
+                Some(72),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { enum G { @X H } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { enum G implements @X E { H(new @Y F()) } }](); }",
+                Some(71),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { @X(a = (@Y F) c) class G { } }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[() -> { record G(D<int @X> ... y) { } }](); }",
+                Some(68),
             ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m[() -> { class G { D @X [] c; } }](); }",
@@ -2359,6 +2214,121 @@ mod tests {
                 "class A { boolean b = o instanceof B<T>[]::m[() -> { record G() { @Z((@X E) c) G { } } }](); }",
                 Some(70),
             ),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted").err(),
+                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "annotations not allowed on record patterns".to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_member_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
+     {
+        let cases = [
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { @X(a = (@Y F) c) D @Z [] e; }](); }",
+                Some(63),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D @Z [] c @X [], e; }](); }",
+                Some(68),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <@X V> void c() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @X E> D @Y [] c() { } }](); }",
+                Some(74),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @X E> D c() @Y [] { } }](); }",
+                Some(81),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D @X [] c() @Y [] { } }](); }",
+                Some(70),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @Z E> @X(a = (@Y F) c) void d() { } }](); }",
+                Some(80),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @Z E> @X(a = (@Y F) c) D d() { } }](); }",
+                Some(80),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @Z E> @X(a = (@Y F) c) int @W [] d() { } }](); }",
+                Some(80),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X void c() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X D c() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X D[] c() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X int @Y [] c() { } }](); }",
+                Some(69),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X int c() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X a.@Y b c() { } }](); }",
+                Some(64),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V> @X D<@Y E> c() { } }](); }",
+                Some(64),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { @X(a = (@Y F) c) D @Z [] d() { } }](); }",
+                Some(63),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { void c(a.@X E this, D @Y [] d) { } }](); }",
+                Some(64),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { void c(@X D d) throws @Y E { (new @Z F()).f(); } }](); }",
+                Some(77),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <V extends @X E> void c(@Y D @Z [] d) { } }](); }",
+                Some(66),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { class G<V extends @Z F> extends @X D implements @Y E { } }](); }",
+                Some(73),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { @interface G { D c() default (@X E) d; } }](); }",
+                Some(85),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { class G { <V extends @X E> G(D @Y [] d) { } } }](); }",
+                Some(76),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { void c(D<int @X> ... y) { } }](); }",
+                Some(68),
+            ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m[new E() { { f((@X E) c); } }](); }",
                 Some(60),
@@ -2439,13 +2409,96 @@ mod tests {
                 "class A { boolean b = o instanceof B<T>[]::m[new E() { D c = { (@X E) c }; }](); }",
                 Some(64),
             ),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted").err(),
+                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "annotations not allowed on record patterns".to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_operator_or_selector_behind_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
+     {
+        let cases = [
             (
-                "class A { boolean b = o instanceof B<T>[]::m + (@X E) c == p::n(int x); }",
+                "class A { boolean b = o instanceof B<T>[]::m ? (@X E) c : p(); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m ? a : (@X E) p(); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m ? a : p = (@X E) q::n(int x); }",
+                Some(56),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m ? a : p::n(int x); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m ? (@X E) a : p::n(int x); }",
                 Some(48),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m ? a : (@X E) p::n(int x); }",
+                Some(52),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m = (@X E) p::n(int x); }",
+                Some(48),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m + 1 = (@X E) p::n(int x); }",
+                Some(52),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m + 1 ? (@X E) p : q = (@Y E) r::n(int x); }",
+                Some(52),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m ? p : q = (@Y E) r::n(int x); }",
+                Some(56),
             ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m instanceof @X E == p::n(int x); }",
                 Some(56),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m + 1 - (@X E) p::n(int x); }",
+                Some(52),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m.super(new @X E())(int x); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m.new <@X D>E()(int x); }",
+                Some(50),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m.new E<@X D>()(int x); }",
+                Some(51),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m.new E(new @X D())(int x); }",
+                Some(55),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m.new E() { D @X [] c; }(int x); }",
+                Some(57),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m + (@X E) c == p::n(int x); }",
+                Some(48),
             ),
             (
                 "class A { boolean b = o instanceof B<T>[]::m ? (@X E) c : p::n(int x); }",
@@ -2459,11 +2512,44 @@ mod tests {
                 "class A { boolean b = o instanceof B<T>[]::m = (@X E) c::n(int x); }",
                 Some(48),
             ),
-            ("class A { boolean b = o instanceof void(); }", None),
-            ("class A { boolean b = o instanceof void(@X E x); }", None),
+        ];
+        for (source, offset) in cases {
+            let result = crate::parser::parse(source);
+
+            assert_eq!(
+                result.map(|_| "accepted").err(),
+                offset.map(|offset| ParseError::Diagnostic(Diagnostic {
+                    offset,
+                    message: "annotations not allowed on record patterns".to_owned(),
+                })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_each_operator_in_the_method_reference_of_a_record_pattern_then_returns_the_place_javac_reports_first()
+     {
+        let cases = [
             (
-                "class A { boolean b = o instanceof B<T>[]::m[() -> { a.@X B.f(); }](); }",
-                Some(55),
+                "class A { boolean b = o instanceof B<T>[]::m[a ? (@X E) c : 1](); }",
+                Some(50),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[a ? 1 : (@X E) c](); }",
+                Some(54),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[a = (@X E) c](); }",
+                Some(50),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[-((@X E) c)](); }",
+                Some(48),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[((@X E) c)++](); }",
+                Some(47),
             ),
         ];
         for (source, offset) in cases {
