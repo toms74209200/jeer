@@ -284,46 +284,10 @@ impl<'a> DeclaredTree<'a> {
     }
 
     pub(in crate::gjf) fn pattern(ty: &'a TypeOrVoid, rest: &'a TypeRest) -> Self {
-        match DeclaredType::selected(ty, rest) {
-            DeclaredType::Selected(
-                head @ (DeclaredHead::Type(Type {
-                    base:
-                        Base {
-                            kind:
-                                BaseKind::Class(ClassType {
-                                    name:
-                                        TypeName {
-                                            kind: NameKind::Var,
-                                            ..
-                                        },
-                                    ..
-                                }),
-                            ..
-                        },
-                    ..
-                })
-                | DeclaredHead::Tested {
-                    ty:
-                        Type {
-                            base:
-                                Base {
-                                    kind:
-                                        BaseKind::Class(ClassType {
-                                            name:
-                                                TypeName {
-                                                    kind: NameKind::Var,
-                                                    ..
-                                                },
-                                            ..
-                                        }),
-                                    ..
-                                },
-                            ..
-                        },
-                    ..
-                }),
-            ) => DeclaredTree::Dropped(head),
-            ty => DeclaredTree::Kept(ty),
+        let ty = DeclaredType::selected(ty, rest);
+        match (ty.var(), ty) {
+            (Some(_), DeclaredType::Selected(head)) => DeclaredTree::Dropped(head),
+            (_, ty) => DeclaredTree::Kept(ty),
         }
     }
 }
@@ -588,6 +552,7 @@ mod tests {
             assert_eq!(tree, expected, "{source}");
         }
     }
+
     #[test]
     fn when_returned_with_each_member_then_returns_the_type_before_its_name() {
         let cases = [
