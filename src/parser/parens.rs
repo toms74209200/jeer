@@ -121,9 +121,10 @@ fn analyze(parser: &Parser, at: usize, depth: isize, typed: bool, default: Paren
                 ) => Parens::ExplicitLambda(Explicitly(())),
                 (TokenKind::Punct(Punct::RParen), _) => {
                     match (parser.kind(at + 2), parser.scan.mode) {
-                        (TokenKind::Punct(Punct::Arrow), Mode::Type | Mode::Lambdas) => {
-                            Parens::ImplicitLambda(Implicitly(()))
-                        }
+                        (
+                            TokenKind::Punct(Punct::Arrow),
+                            Mode::Type | Mode::Lambdas | Mode::ExpressionOrType(_),
+                        ) => Parens::ImplicitLambda(Implicitly(())),
                         (TokenKind::Punct(Punct::Arrow), Mode::PatternType | Mode::NoLambda) => {
                             Parens::Parenthesized
                         }

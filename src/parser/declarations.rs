@@ -4039,7 +4039,7 @@ mod tests {
 
     #[test]
     fn when_parse_with_a_parameter_list_in_the_type_of_a_parameter_then_returns_javac_s_answer() {
-        let cases: [Case; 142] = [
+        let cases: [Case; 145] = [
             (
                 "class A { void f(A @X((int a) -> 1) ... c) { } }",
                 Err((19, "illegal start of type")),
@@ -4163,6 +4163,18 @@ mod tests {
             (
                 "class A { void f(int @X(() -> { int g; }) ... c) { } }",
                 Ok("accepted"),
+            ),
+            (
+                "class A { void f(int @X(() -> { b -> { } @A; }) ... c) { } }",
+                Err((32, "not a statement")),
+            ),
+            (
+                "class A { void f(int @X(() -> { b -> { }.g @A; }) ... c) { } }",
+                Err((40, "not a statement")),
+            ),
+            (
+                "class A { void f(int @X(() -> { b -> { }[] @A; }) ... c) { } }",
+                Err((40, "not a statement")),
             ),
             (
                 "class A { void f(int @X(() -> { for (int i : j) { } }) ... c) { } }",

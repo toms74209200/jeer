@@ -4,19 +4,20 @@ use super::Scan;
 use super::annotated::AnnotatedAfterArguments;
 use super::creators::{CREATOR, Creator, INNER, Inner, InnerGrammar};
 use super::grammar::{
-    Accept, Ahead, Alt, COMMA, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is, LEFT_BRACKET,
-    Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, PushBack, RIGHT_BRACKET, Ran,
-    Rule, Seq,
+    AT, Accept, Ahead, Alt, COMMA, Cut, DOT, Fail, Fails, Failure, Grammar, Input, Is,
+    LEFT_BRACKET, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition,
+    PushBack, RIGHT_BRACKET, Ran, Reason, Rule, Seq,
 };
 use super::literals::{Constant, Negated};
-use super::names::{LoopAnnotations, TypedStart};
+use super::names::{CLOSE_BRACKET, LoopAnnotations, TypedStart};
 use super::operators::{
     Assigned, Assignment, Expression, FIX, Mode, Operand, POSTFIX, SWITCH_EXPRESSION, SetMode,
     Term, Unary, illegal,
 };
 use super::switch::Switch;
 use super::types::{
-    ANNOTATIONS, ArgumentType, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar, TypeArguments,
+    ANNOTATIONS, ArgumentType, DIMENSIONS, EXPRESSION_ARGUMENTS, ExpressionArgumentsGrammar,
+    TypeArguments,
 };
 use crate::lexer::token::{Keyword, Punct, TokenKind};
 
@@ -438,6 +439,97 @@ impl RestSelectors {
             Ok((None, rest)) => Ok((read, rest)),
             Err(Some(failure)) => Err(failure),
             Err(None) => Ok((read, input)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Place {
+    Statement,
+    For,
+    Resource,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct StartSelectors {
+    pub(super) place: Place,
+    pub(super) at: usize,
+}
+
+impl Grammar for StartSelectors {
+    type Output = Vec<Rest>;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Vec<Rest>> {
+        self.gather(Vec::new(), input)
+    }
+}
+
+impl StartSelectors {
+    fn refused(&self, typed: usize, behind: &[Rest], rest: Input<'_>) -> Failure {
+        let at = match behind {
+            [] | [Rest::Dotted(_, Dotted::Select(Select::Field(_)))] => typed,
+            [.., Rest::Dotted(dot, Dotted::Select(Select::Field(_)))] => dot.at,
+            [.., Rest::Index(index)] => index.open.at,
+            [.., Rest::Reference(_) | Rest::Dotted(..)] => self.at,
+        };
+        let named = behind
+            .iter()
+            .all(|rest| matches!(rest, Rest::Dotted(_, Dotted::Select(Select::Field(_)))));
+        let (message, at) = match (self.place, rest.current().map(|lexeme| lexeme.token.kind)) {
+            (Place::For, Some(TokenKind::Punct(Punct::Colon))) if named => {
+                (Message::BadForInitializer, self.at)
+            }
+            (Place::Statement | Place::For, _) => (Message::NotAStatement, at),
+            (Place::Resource, _) => (Message::ResourceNeedsVariable, at),
+        };
+        Failure {
+            reason: Reason::Failed(Proposition {
+                message,
+                rule: Rule::Earlier(at),
+                at: rest.pos,
+                severed: rest.severed,
+            }),
+            committed: true,
+        }
+    }
+
+    fn gather<'a>(&self, mut read: Vec<Rest>, input: Input<'a>) -> Ran<'a, Vec<Rest>> {
+        let (_, after) = ANNOTATIONS.run(input)?;
+        match (
+            Peek(Ahead(OPEN_BRACKET, CLOSE_BRACKET)).run(after),
+            Peek(Ahead(DOT, AT)).run(after),
+        ) {
+            (Ok(_), _) => {
+                let (_, rest) = Term(Mode::Type, DIMENSIONS).run(after)?;
+                let (behind, rest) = Opt(Seq(Peek(COLON_COLON), RestSelectors)).run(rest)?;
+                let behind = behind.map_or(Vec::new(), |((), behind)| behind);
+                Err(self.refused(input.pos, &behind, rest))
+            }
+            (Err(_), Ok(_)) => {
+                let ((dot, (_, select)), rest) =
+                    Seq(DOT, Seq(ANNOTATIONS, FIELD_OR_CALL)).run(after)?;
+                let (behind, rest) = match select {
+                    field @ Select::Field(_) => {
+                        self.gather(vec![Rest::Dotted(dot, Dotted::Select(field))], rest)
+                    }
+                    invoked @ Select::Invoked(_) => {
+                        RestSelectors.gather(vec![Rest::Dotted(dot, Dotted::Select(invoked))], rest)
+                    }
+                }?;
+                Err(self.refused(after.pos + 1, &behind, rest))
+            }
+            (Err(_), Err(_)) => match RestSelector.run(after).map_err(Fails::settle) {
+                Ok((Some(field @ Rest::Dotted(_, Dotted::Select(Select::Field(_)))), rest)) => {
+                    read.push(field);
+                    self.gather(read, rest)
+                }
+                Ok((Some(selected), rest)) => {
+                    read.push(selected);
+                    RestSelectors.gather(read, rest)
+                }
+                Err(Some(failure)) => Err(failure),
+                Ok((None, _)) | Err(None) => RestSelectors.gather(read, input),
+            },
         }
     }
 }

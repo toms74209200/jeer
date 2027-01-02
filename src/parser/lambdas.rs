@@ -1,20 +1,20 @@
 use std::marker::PhantomData;
 
-use super::blocks::{Block, BlockGrammar};
+use super::blocks::{Block, BlockGrammar, LAX_IDENTIFIER};
 use super::declarations::{
     DimensionsOrQualifier, QualifiedParameter, Qualifier, VarargsAnnotations, VariableName, varargs,
 };
 use super::deprecation::Deprecation;
 use super::grammar::{
-    Accept, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE, Input,
-    Is, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, Pushing, Ran,
-    Reason, Refuse, Route, Rule, Seq, ThisIdent, Underscore,
+    Accept, Ahead, Alt, COMMA, Check, Cut, DOT, Fail, Failure, Grammar, Here, IDENT_OR_UNDERSCORE,
+    Input, Is, Lexeme, Many, Map, Message, Miss, Name, Not, OneOf, Opt, Peek, Proposition, Pushing,
+    Ran, Reason, Refuse, Route, Rule, Seq, ThisIdent, Underscore,
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Modified, Modifiers, OptFinalGrammar};
-use super::operators::{Assigned, Expression, Mode};
-use super::parens::{Explicitly, Implicitly};
-use super::selectors::{Rest, RestSelectors};
+use super::operators::{Assigned, Expression, FIX, Mode, Operand, POSTFIX, SelectExpression, Term};
+use super::parens::{Analyzed, Explicitly, Implicitly, Parens};
+use super::selectors::{Place, Rest, RestSelectors, StartSelectors};
 use super::types::{
     ArgumentType, Arrayed, DIMENSIONS, Dimension, Dimensions, PushedSelection, Restriction,
     Selection, TypeOrVoid, shape,
@@ -636,6 +636,34 @@ impl Grammar for SingleLambda {
 }
 
 #[derive(Clone, Copy)]
+pub(super) struct StartLambda(pub(super) Place);
+
+impl Grammar for StartLambda {
+    type Output = Operand;
+    type Failure = Miss;
+    #[inline(never)]
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand, Miss> {
+        let start = match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::LParen)) => match Analyzed.run(input)? {
+                (Parens::ExplicitLambda(_), _) => Start::Explicit,
+                (Parens::ImplicitLambda(_), _) => Start::Implicit,
+                (Parens::Cast | Parens::Parenthesized, _) => return Err(Miss::Declined),
+            },
+            _ => match Peek(Ahead(LAX_IDENTIFIER, ARROW)).run(input) {
+                Ok(_) => Start::Single,
+                Err(_) => return Err(Miss::Declined),
+            },
+        };
+        let (((lambda, rest), postfixes), after) = Cut(Seq(
+            Term(Mode::ExpressionOrType(self.0), LambdaTerm(start)),
+            Many(POSTFIX),
+        ))
+        .run(input)?;
+        Ok((FIX((Operand::Lambda(lambda, rest), postfixes)), after))
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct LambdaHead(pub(super) LambdaTerm);
 
 impl Grammar for LambdaHead {
@@ -669,7 +697,17 @@ impl Grammar for LambdaTerm {
             arrow: head.1,
             body,
         });
-        match RestSelectors.run(rest) {
+        let selected = match rest.scan.mode {
+            Mode::ExpressionOrType(place) => SelectExpression(StartSelectors {
+                place,
+                at: input.pos,
+            })
+            .run(rest),
+            Mode::Type | Mode::PatternType | Mode::Lambdas | Mode::NoLambda => {
+                RestSelectors.run(rest)
+            }
+        };
+        match selected {
             Ok((selectors, rest)) => Ok(((lambda, selectors), rest)),
             Err(failure) => Err(Failure {
                 committed: true,

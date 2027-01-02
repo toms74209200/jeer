@@ -8,7 +8,7 @@ use super::grammar::{
 };
 use super::instanceof::TypeRest;
 use super::modifiers::{Annotation, ModifiersGrammar, OptFinalGrammar, Sealed, sealed_modifier};
-use super::operators::{Assigned, Expression, Mode, STATEMENT, Term};
+use super::operators::{Assigned, Expression, FOR_START, Mode, RESOURCE, STATEMENT, Term};
 use super::projection::{Piece, Root, Rooted, Tree};
 use super::spelling::Spelling;
 use super::switch::{Yielding, yielding};
@@ -703,7 +703,7 @@ impl Grammar for ForInitGrammar {
                 }
                 Decision::Label | Decision::Select => Err(bad),
                 Decision::Expression => {
-                    let (assigned, rest) = STATEMENT.run(input)?;
+                    let (assigned, rest) = FOR_START.run(input)?;
                     let first = statement_expression(assigned, (input.pos, input.severed))?;
                     let (rest_expressions, rest) = Many(Seq(COMMA, CheckedExpression)).run(rest)?;
                     Ok((
@@ -795,7 +795,7 @@ fn resource_start(input: Input<'_>) -> Ran<'_, ResourceStart> {
                 }
             }
             Decision::Label | Decision::Select | Decision::Expression => {
-                let (assigned, rest) = STATEMENT.run(input)?;
+                let (assigned, rest) = RESOURCE.run(input)?;
                 match assigned.root() {
                     Root::Node(
                         NodeKind::Name
@@ -1204,6 +1204,192 @@ mod tests {
                     "(Block (ExpressionStmt (Assignment (ArrayAccess (Name) (Literal)) (Literal))))",
                 ),
             ),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect(source);
+            let mut parser = Parser::from(&scanned);
+
+            let result = parser
+                .read(BlockGrammar)
+                .map(|block| parser.weave(project(Construct::Block(block))).to_string());
+
+            assert_eq!(
+                result,
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message): (usize, &str)| {
+                        ParseError::Diagnostic(Diagnostic {
+                            offset,
+                            message: message.to_owned(),
+                        })
+                    }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_block_with_a_lambda_at_the_start_of_a_term_then_returns_its_tree_or_javac_s_error() {
+        let needs_variable = "the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable";
+        let cases = [
+            (
+                "{ b -> { }.g.h[0].i(); }",
+                Ok(
+                    "(Block (ExpressionStmt (MethodCall (ArrayAccess (FieldAccess (FieldAccess (Lambda (LambdaParameters) (Block)))) (Literal)) (Arguments))))",
+                ),
+            ),
+            (
+                "{ b -> { }.g::h++; }",
+                Ok(
+                    "(Block (ExpressionStmt (Postfix (MethodReference (FieldAccess (Lambda (LambdaParameters) (Block)))))))",
+                ),
+            ),
+            (
+                "{ b -> { }[0]::g = a; }",
+                Ok(
+                    "(Block (ExpressionStmt (Assignment (MethodReference (ArrayAccess (Lambda (LambdaParameters) (Block)) (Literal))) (Name))))",
+                ),
+            ),
+            ("{ b -> { }[]; }", Err((10, "not a statement"))),
+            ("{ b -> { }[]", Err((10, "not a statement"))),
+            ("{ b -> { }[] : c; }", Err((10, "not a statement"))),
+            ("{ try (b -> { }[] : c) { } }", Err((15, needs_variable))),
+            ("{ b -> { } @A []; }", Err((11, "not a statement"))),
+            ("{ b -> { } @A(1) @B [][]; }", Err((11, "not a statement"))),
+            ("{ b -> { }[] @A []; }", Err((10, "not a statement"))),
+            ("{ () -> { }[]; }", Err((11, "not a statement"))),
+            ("{ (b) -> { }[]; }", Err((12, "not a statement"))),
+            ("{ (int b, c d) -> { }[]; }", Err((21, "not a statement"))),
+            ("{ (@A int b) -> { }[]; }", Err((19, "not a statement"))),
+            (
+                "{ (@A(1) int b) -> { }[]; }",
+                Err((23, "illegal start of expression")),
+            ),
+            ("{ b -> { c -> { }[]; }; }", Err((17, "not a statement"))),
+            ("{ b -> { }[][c]; }", Err((13, "']' expected"))),
+            ("{ b -> { }[] @A; }", Err((13, "illegal start of type"))),
+            ("{ b -> { }[].g; }", Err((10, "not a statement"))),
+            ("{ b -> { }.g[]; }", Err((12, "not a statement"))),
+            ("{ b -> { }.g.h @A []; }", Err((15, "not a statement"))),
+            (
+                "{ b -> { }[0][]; }",
+                Err((14, "illegal start of expression")),
+            ),
+            (
+                "{ b -> { }::g[]; }",
+                Err((14, "illegal start of expression")),
+            ),
+            (
+                "{ b -> { }.g()[]; }",
+                Err((15, "illegal start of expression")),
+            ),
+            ("{ b -> { }[]::g; }", Err((2, "not a statement"))),
+            (
+                "{ b -> { }[]::g[]; }",
+                Err((16, "illegal start of expression")),
+            ),
+            ("{ b -> { }[]::g[0]; }", Err((15, "not a statement"))),
+            ("{ b -> { }[]::g.h; }", Err((15, "not a statement"))),
+            ("{ b -> { }[]::g::h; }", Err((2, "not a statement"))),
+            ("{ b -> { }[]::; }", Err((14, "<identifier> expected"))),
+            ("{ b -> { }.@A g; }", Err((11, "not a statement"))),
+            ("{ b -> { }.@A @B g; }", Err((11, "not a statement"))),
+            ("{ b -> { }.@A(1) g; }", Err((11, "not a statement"))),
+            ("{ b -> { }.@A g.h; }", Err((15, "not a statement"))),
+            ("{ b -> { }.@A g[]; }", Err((15, "not a statement"))),
+            ("{ b -> { }.@A g[0]; }", Err((15, "not a statement"))),
+            ("{ b -> { }.@A g::h; }", Err((2, "not a statement"))),
+            (
+                "{ b -> { }.@A g()[]; }",
+                Err((18, "illegal start of expression")),
+            ),
+            ("{ b -> { }.@A; }", Err((13, "<identifier> expected"))),
+            (
+                "{ b -> { }.@A(; }",
+                Err((14, "illegal start of expression")),
+            ),
+            (
+                "{ b -> { } @A .g; }",
+                Err((11, "illegal start of expression")),
+            ),
+            (
+                "{ b -> { }[c -> { }[]]; }",
+                Err((20, "illegal start of expression")),
+            ),
+            ("{ b -> { }.g; }", Err((10, "not a statement"))),
+            (
+                "{ (b -> { }[]); }",
+                Err((12, "illegal start of expression")),
+            ),
+            (
+                "{ (b) -> c -> { }[]; }",
+                Err((18, "illegal start of expression")),
+            ),
+            ("{ -b -> { }[]; }", Err((12, "illegal start of expression"))),
+            (
+                "{ (B) b -> { }[]; }",
+                Err((15, "illegal start of expression")),
+            ),
+            (
+                "{ a = b -> { }[]; }",
+                Err((15, "illegal start of expression")),
+            ),
+            (
+                "{ a + b -> { }[]; }",
+                Err((15, "illegal start of expression")),
+            ),
+            (
+                "{ f(b -> { }[]); }",
+                Err((13, "illegal start of expression")),
+            ),
+            (
+                "{ a[b -> { }[]]; }",
+                Err((13, "illegal start of expression")),
+            ),
+            ("{ l: b -> { }[]; }", Err((13, "not a statement"))),
+            ("{ if (a) b -> { }[]; }", Err((17, "not a statement"))),
+            ("{ for (b -> { }[]; ; ) { } }", Err((15, "not a statement"))),
+            (
+                "{ for (b -> { }[] : c) { } }",
+                Err((7, "bad initializer for for-loop")),
+            ),
+            (
+                "{ for (b -> { }.g[] : c) { } }",
+                Err((7, "bad initializer for for-loop")),
+            ),
+            (
+                "{ for (b -> { }.@A g; ; ) { } }",
+                Err((16, "not a statement")),
+            ),
+            (
+                "{ for (b -> { }.@A g : c) { } }",
+                Err((7, "bad initializer for for-loop")),
+            ),
+            (
+                "{ for (b -> { }.@A g.h : c) { } }",
+                Err((7, "bad initializer for for-loop")),
+            ),
+            (
+                "{ for (b -> { }.@A g[0] : c) { } }",
+                Err((20, "not a statement")),
+            ),
+            (
+                "{ for (b -> { }[]::g : c) { } }",
+                Err((7, "not a statement")),
+            ),
+            (
+                "{ for (; ; b -> { }[]) { } }",
+                Err((20, "illegal start of expression")),
+            ),
+            (
+                "{ for (a(), b -> { }[]; ; ) { } }",
+                Err((21, "illegal start of expression")),
+            ),
+            ("{ try (b -> { }[]) { } }", Err((15, needs_variable))),
+            ("{ try (b -> { }.g[]) { } }", Err((17, needs_variable))),
+            ("{ try (b -> { }[]::g) { } }", Err((7, needs_variable))),
+            ("{ try (b -> { }.@A g) { } }", Err((16, needs_variable))),
+            ("{ try (a; b -> { } @A []) { } }", Err((19, needs_variable))),
         ];
         for (source, expected) in cases {
             let (scanned, _) = Scanned::new(source).expect(source);

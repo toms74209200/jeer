@@ -1,0 +1,1 @@
+L3 google-java-format(google-java-format) error: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable

@@ -6,11 +6,11 @@ use super::grammar::{
 };
 use super::instanceof::{Target, TypeTestTarget};
 use super::lambdas::Lambda;
-use super::lambdas::SingleLambda;
+use super::lambdas::{SingleLambda, StartLambda};
 use super::literals::{Constant, Literal, Negated, Negative, Signed, Value};
 use super::names::{BasicTerm, BasicTermGrammar, NameTerm, Named};
 use super::parens::{Cast, Parenthesis, Parenthesized};
-use super::selectors::{Head, HeadGrammar, InvocationGrammar, Rest, RestSelectors};
+use super::selectors::{Head, HeadGrammar, InvocationGrammar, Place, Rest, RestSelectors};
 use super::switch::{Switch, SwitchGrammar, Switching};
 use crate::lexer::token::{Keyword, Punct, Token, TokenKind};
 use std::marker::PhantomData;
@@ -184,23 +184,24 @@ pub(super) const FIX: fn((Operand, Vec<Lexeme>)) -> Operand = |(leaf, postfixes)
 
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
+    ExpressionOrType(Place),
     Type,
-    PatternType,
     Lambdas,
+    PatternType,
     NoLambda,
 }
 
 impl Mode {
     fn expression(self) -> Mode {
         match self {
-            Mode::Type | Mode::Lambdas => Mode::Lambdas,
+            Mode::Type | Mode::Lambdas | Mode::ExpressionOrType(_) => Mode::Lambdas,
             Mode::PatternType | Mode::NoLambda => Mode::NoLambda,
         }
     }
 
     pub(super) fn selected_type(self) -> Mode {
         match self {
-            Mode::Type | Mode::Lambdas => Mode::Type,
+            Mode::Type | Mode::Lambdas | Mode::ExpressionOrType(_) => Mode::Type,
             Mode::PatternType | Mode::NoLambda => Mode::PatternType,
         }
     }
@@ -210,7 +211,9 @@ impl From<Mode> for Message {
     fn from(mode: Mode) -> Self {
         match mode {
             Mode::Type | Mode::PatternType => Message::IllegalStartOfType,
-            Mode::Lambdas | Mode::NoLambda => Message::IllegalStartOfExpression,
+            Mode::Lambdas | Mode::NoLambda | Mode::ExpressionOrType(_) => {
+                Message::IllegalStartOfExpression
+            }
         }
     }
 }
@@ -351,7 +354,7 @@ impl Grammar for Term3 {
             ),
         );
         match input.scan.mode {
-            Mode::Type | Mode::Lambdas => Alt(
+            Mode::Type | Mode::Lambdas | Mode::ExpressionOrType(_) => Alt(
                 Map(
                     Seq(SingleLambda, Many(POSTFIX)),
                     |((lambda, rest), postfixes)| FIX((Operand::Lambda(lambda, rest), postfixes)),
@@ -416,18 +419,37 @@ impl Grammar for Unary {
     }
 }
 
-pub(super) type StatementOperandGrammar =
-    Alt<Map<Seq<AnnotatedHead, Many<OneOf>>, fn((AnnotatedName, Vec<Lexeme>)) -> Operand>, Unary>;
+#[derive(Clone, Copy)]
+pub(super) struct StartOperand(pub(super) Place);
 
-pub(super) const STATEMENT_OPERAND: StatementOperandGrammar = Alt(
-    Map(Seq(AnnotatedHead, Many(POSTFIX)), |(head, postfixes)| {
-        FIX((Operand::AnnotatedName(Box::new(head)), postfixes))
-    }),
-    Unary,
+impl Grammar for StartOperand {
+    type Output = Operand;
+    type Failure = Failure;
+    fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Operand> {
+        Alt(
+            Map(Seq(AnnotatedHead, Many(POSTFIX)), |(head, postfixes)| {
+                FIX((Operand::AnnotatedName(Box::new(head)), postfixes))
+            }),
+            Alt(StartLambda(self.0), Unary),
+        )
+        .run(input)
+    }
+}
+
+type StartGrammar = Term<Assignment<StartOperand, Unary>>;
+
+pub(super) const STATEMENT: StartGrammar = Term(
+    Mode::Lambdas,
+    Assignment(StartOperand(Place::Statement), Unary),
 );
 
-pub(super) const STATEMENT: Term<Assignment<StatementOperandGrammar, Unary>> =
-    Term(Mode::Lambdas, Assignment(STATEMENT_OPERAND, Unary));
+pub(super) const FOR_START: StartGrammar =
+    Term(Mode::Lambdas, Assignment(StartOperand(Place::For), Unary));
+
+pub(super) const RESOURCE: StartGrammar = Term(
+    Mode::Lambdas,
+    Assignment(StartOperand(Place::Resource), Unary),
+);
 
 pub(super) const NO_LAMBDA: Term<Assignment<Unary, Unary>> =
     Term(Mode::NoLambda, Assignment(Unary, Unary));
