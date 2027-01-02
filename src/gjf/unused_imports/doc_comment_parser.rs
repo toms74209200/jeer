@@ -31,6 +31,8 @@ const PERCENT: u16 = b'%' as u16;
 const OPEN_PAREN: u16 = b'(' as u16;
 const CLOSE_PAREN: u16 = b')' as u16;
 
+const END: u16 = 0x1a;
+
 const PLACEHOLDER: &str = "\u{fffc}";
 
 enum Reader {
@@ -231,7 +233,7 @@ enum Pre {
 #[derive(Clone, Copy)]
 enum Run {
     Blank,
-    Text,
+    Text { end: usize },
 }
 
 enum Tree {
@@ -580,6 +582,7 @@ impl<'a> Parser<'a, Markdown> {
                     if self.run(term) == count {
                         return Ok(Code::Closed);
                     }
+                    self.advance(1);
                 }
                 _ => self.advance(1),
             }
@@ -600,17 +603,19 @@ impl Markup for Markdown {
                     .position(|&c| c == NEWLINE)
                     .unwrap_or(rest.len()),
             );
-            return Ok(Run::Text);
+            return Ok(Run::Text { end: parser.bp });
         }
         Ok(Run::Blank)
     }
 
     fn character(parser: &mut Parser<Self>, c: u16, phase: Phase) -> Result<Step, Thrown> {
-        match c {
+        let end = match c {
             BACKSLASH => {
                 parser.advance(2);
+                let end = parser.bp + 1;
                 parser.newline = false;
                 parser.advance(1);
+                end
             }
             BACKTICK | TILDE if c == BACKTICK || parser.markup.leaf == Leaf::FencedCode => {
                 parser.newline = false;
@@ -624,13 +629,15 @@ impl Markup for Markdown {
                     }
                     (Code::Closed, _) | (Code::Unclosed, true) => {}
                 }
+                parser.bp
             }
             _ => {
                 parser.newline = false;
                 parser.advance(1);
+                parser.bp
             }
-        }
-        Ok(Step::Text(phase, Run::Text))
+        };
+        Ok(Step::Text(phase, Run::Text { end }))
     }
 }
 
@@ -1040,7 +1047,7 @@ impl<M: Markup> Parser<'_, M> {
                     let (step, bp) = step?;
                     Ok(match step {
                         Step::Text(_, Run::Blank) => (outer, read, text),
-                        Step::Text(_, Run::Text) => (outer, read, text.start..bp),
+                        Step::Text(_, Run::Text { end }) => (outer, read, text.start..end),
                         Step::Tree(_, tree, trees) => {
                             read.trees.extend(trees);
                             read.texts.push(text.start..tree.start);
@@ -1238,7 +1245,7 @@ impl<M: Markup> Parser<'_, M> {
                         };
                         Step::Tree(deeper, at + 1..resumed, Vec::new())
                     }
-                    Brace::Unmatched => Step::Text(deeper, Run::Text),
+                    Brace::Unmatched => Step::Text(deeper, Run::Text { end: self.bp + 1 }),
                 }
             }
             CLOSE_BRACE => {
@@ -1247,9 +1254,9 @@ impl<M: Markup> Parser<'_, M> {
                 match phase {
                     Phase::Inline(depth) => NonZeroUsize::new(depth.get() - 1)
                         .map_or(Step::Closed(at), |depth| {
-                            Step::Text(Phase::Inline(depth), Run::Text)
+                            Step::Text(Phase::Inline(depth), Run::Text { end: self.bp })
                         }),
-                    Phase::Body => Step::Text(phase, Run::Text),
+                    Phase::Body => Step::Text(phase, Run::Text { end: self.bp }),
                 }
             }
             AT => match (
@@ -1268,7 +1275,7 @@ impl<M: Markup> Parser<'_, M> {
                 (false, _, _, _) | (true, _, _, Phase::Inline(_)) => {
                     self.newline = false;
                     self.advance(1);
-                    Step::Text(phase, Run::Text)
+                    Step::Text(phase, Run::Text { end: self.bp })
                 }
             },
             c => M::character(self, c, phase)?,
@@ -1284,15 +1291,16 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Result<Found, Thrown>>, Thrown> {
         .map(|line| skipped(line))
         .min()
         .unwrap_or(0);
-    let body: Vec<u16> = lines
+    let marked: Vec<u16> = lines
         .iter()
         .map(|line| line.get(indent..).unwrap_or_default())
         .collect::<Vec<&str>>()
         .join("\n")
         .encode_utf16()
+        .chain([END])
         .collect();
     let parsed = Parser::parse(
-        &body,
+        marked.split_at(marked.len() - 1).0,
         Markdown {
             containers: Vec::new(),
             leaf: Leaf::Absent,
@@ -1310,7 +1318,7 @@ pub fn parse(lines: &[&str]) -> Result<Vec<Result<Found, Thrown>>, Thrown> {
             Tree::Text(texts) => {
                 let texts: Vec<String> = texts
                     .into_iter()
-                    .map(|text| String::from_utf16_lossy(body.get(text).unwrap_or_default()))
+                    .map(|text| String::from_utf16_lossy(marked.get(text).unwrap_or_default()))
                     .collect();
                 Some(Ok(Found::Markdown(texts.join(PLACEHOLDER))))
             }
@@ -1944,8 +1952,32 @@ mod tests {
     #[test]
     fn when_parse_with_each_content_then_returns_the_markdown_text_of_its_list_with_its_trees_replaced()
      {
-        let cases: [(&[&str], &[&str]); 46] = [
+        let cases: [(&[&str], &[&str]); 70] = [
+            (&["x\\)"], &["x\\)\u{1a}"]),
+            (&["x\\"], &["x\\\u{1a}"]),
+            (&["x\\)", ""], &["x\\)\n"]),
+            (&["x\\)y"], &["x\\)y"]),
+            (&["x\\)yz"], &["x\\)yz"]),
+            (&["a{"], &["a{\u{1a}"]),
+            (&["a{b"], &["a{b"]),
+            (&["a{", "@since b"], &["a{\n", "b"]),
+            (&["@since x\\)"], &["x\\)\u{1a}"]),
+            (&["{@link C} x\\)"], &["\u{fffc} x\\)\u{1a}"]),
+            (&["{@summary a\\}b} c"], &["a\\}b", "\u{fffc} c"]),
+            (&["{@summary a\\)} c"], &[]),
+            (&["a}"], &["a}"]),
+            (&["{@summary a{b}} c"], &["a{b}", "\u{fffc} c"]),
+            (&["a@"], &["a@"]),
+            (&["a", "    b"], &["a\n    b"]),
+            (&["a", "", "    b"], &["a\n\n    b"]),
+            (&["`a`"], &["`a`"]),
+            (&["a `b"], &["a `b"]),
+            (&["```", "b"], &["```\nb"]),
             (&[" a [B]"], &["a [B]"]),
+            (&["a ` ``", "", "@see ` C"], &["a ` ``\n\n@see ` C"]),
+            (&["a ` ``", "- @see ` C"], &["a ` ``\n- @see ` C"]),
+            (&["a ` ``x", "", "@see ` C"], &["a ` ``x"]),
+            (&["a ` ``", "x", "", "@see ` C"], &["a ` ``\nx"]),
             (&["a \t", " "], &["a"]),
             (&["a", "", "    [B]", ""], &["a\n\n    [B]"]),
             (&["a {@code [B]} b"], &["a \u{fffc} b"]),
