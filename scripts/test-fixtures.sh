@@ -51,5 +51,13 @@ for dir in "${dirs[@]}"; do
 	fi
 	passed=$((passed + 1))
 done
+if [ "$judge_skipped" = false ]; then
+	python3 -I scripts/rare-forms.py check "$bin"
+	case $? in
+	0) ;;
+	1) failures=$((failures + 1)) ;;
+	*) exit 2 ;;
+	esac
+fi
 echo "fixtures: $passed passed, $failures failed, $skipped skipped"
 [ $failures -eq 0 ]

@@ -10,6 +10,8 @@ on:
       - 'scripts/oracle.sh'
       - 'scripts/check-fixtures-oracle.sh'
       - 'scripts/generate-fixture.sh'
+      - 'scripts/rare-forms.py'
+      - 'tools/refusal-places/**'
       - '.github/workflows/**'
 
 permissions:
