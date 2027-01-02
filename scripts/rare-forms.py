@@ -34,7 +34,6 @@ PROFILES = ("gjf", "unused-imports")
 CHUNK = 500
 
 
-
 def variant(name, *fields):
     return dataclasses.make_dataclass(name, fields, frozen=True)
 
@@ -181,17 +180,13 @@ def all_jeer_answers(jeer, profile, sources):
     return [answer for chunk in chunks for answer in jeer_answers(jeer, profile, chunk)]
 
 
-def jar(name):
-    caches = os.path.join(os.environ.get("GRADLE_USER_HOME", os.path.expanduser("~/.gradle")), "caches")
-    found = sorted(
-        os.path.join(directory, file)
-        for directory, _, files in os.walk(caches)
-        for file in files
-        if re.fullmatch(name, file)
-    )
-    if not found:
-        raise Misuse("no %s: run scripts/oracle.sh once so Gradle fetches it" % name)
-    return found[-1]
+def formatter_classpath():
+    script = os.path.join(ROOT, "tools", "refusal-places", "classpath.init.gradle.kts")
+    command = ["./gradlew", "-q", "--console=plain", "-I", script, "formatterClasspath"]
+    ran = subprocess.run(command, cwd=os.path.join(ROOT, "oracle"), capture_output=True, timeout=600)
+    if ran.returncode != 0:
+        raise Misuse("the jars of the oracle: " + ran.stderr.decode()[-2000:])
+    return ran.stdout.decode().strip()
 
 
 def read_placed(line):
@@ -210,14 +205,13 @@ def read_placed(line):
 
 def places(profile, directory):
     """The place and the message of each refusal, which Spotless gives without the column."""
-    names = ("google-java-format-2.0.0", r"guava-[\d.]+-jre", r"commonmark-[\d.]+", r"commonmark-ext-gfm-tables-[\d.]+")
-    jars = [jar(name + r"\.jar") for name in names]
     packages = ("api", "code", "comp", "file", "main", "parser", "tree", "util")
     exports = ["--add-exports=jdk.compiler/com.sun.tools.javac.%s=ALL-UNNAMED" % package for package in packages]
     tool = os.path.join(ROOT, "tools", "refusal-places", "RefusalPlaces.java")
     # A JVM that throws the same exception often leaves its message out without this flag, as Spotless's does at times.
     flags = ["-XX:-OmitStackTraceInFastThrow", *exports]
-    ran = subprocess.run(["java", *flags, "-cp", ":".join(jars), tool, profile, directory], capture_output=True, timeout=600)
+    command = ["java", *flags, "-cp", formatter_classpath(), tool, profile, directory]
+    ran = subprocess.run(command, capture_output=True, timeout=600)
     if ran.returncode != 0:
         raise Misuse("the places of the refusals: " + ran.stderr.decode()[-2000:])
     return [read_placed(line) for line in ran.stdout.decode().split("\n")[:-1]]
