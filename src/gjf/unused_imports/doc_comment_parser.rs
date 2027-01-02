@@ -580,6 +580,7 @@ impl<'a> Parser<'a, Markdown> {
                     if self.run(term) == count {
                         return Ok(Code::Closed);
                     }
+                    self.advance(1);
                 }
                 _ => self.advance(1),
             }
@@ -1944,8 +1945,12 @@ mod tests {
     #[test]
     fn when_parse_with_each_content_then_returns_the_markdown_text_of_its_list_with_its_trees_replaced()
      {
-        let cases: [(&[&str], &[&str]); 46] = [
+        let cases: [(&[&str], &[&str]); 50] = [
             (&[" a [B]"], &["a [B]"]),
+            (&["a ` ``", "", "@see ` C"], &["a ` ``\n\n@see ` C"]),
+            (&["a ` ``", "- @see ` C"], &["a ` ``\n- @see ` C"]),
+            (&["a ` ``x", "", "@see ` C"], &["a ` ``x"]),
+            (&["a ` ``", "x", "", "@see ` C"], &["a ` ``\nx"]),
             (&["a \t", " "], &["a"]),
             (&["a", "", "    [B]", ""], &["a\n\n    [B]"]),
             (&["a {@code [B]} b"], &["a \u{fffc} b"]),

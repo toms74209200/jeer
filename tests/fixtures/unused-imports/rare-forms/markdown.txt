@@ -1,6 +1,5 @@
 # Markdown comments
 
-~
 < import a.B;
 < /// a ` ``
 < ///
@@ -9,7 +8,6 @@
 <
 =
 
-~
 < import a.B;
 < /// a ` ``
 < ///
@@ -18,7 +16,6 @@
 <
 =
 
-~
 < import a.B;
 < /// a ` ``
 < /// * * *
@@ -27,7 +24,6 @@
 <
 =
 
-~
 < import a.B;
 < /// a ` ``
 < /// - @see ` [B]
@@ -53,7 +49,6 @@
 <
 =
 
-~
 < import a.B;
 < import a.C;
 < /// a ` ``
