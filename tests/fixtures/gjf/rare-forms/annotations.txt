@@ -415,7 +415,6 @@
 <"class D {\t} int x; }) @A public"
 ! 2:24: ';' expected
 
-~
 < class A { int . x a @ A ( @ B ) "x
 ! 1:33: unclosed string literal
 
@@ -545,7 +544,6 @@
 < class A { void f ( ) { case ! a :
 ! 1:24: orphaned case
 
-~
 < class A { int . @ a . B x f ( ) @ A ( new int [ ] @ ''
 < // c
 ! 1:53: empty character literal
@@ -1733,7 +1731,6 @@
 <   t""" @a.D("t" @E) @D('\'')) B<T>[]::m c) [] ... p) { } }
 ! 1:45: expected token: '""" (...)
 
-~
 < class A { int.x[] x /*
 ! 1:21: unclosed comment
 
@@ -1755,7 +1752,6 @@
 < class A { a.B<A<a. "
 ! 1:20: unclosed string literal
 
-~
 <"class A { int.x[] x; "
 ! 1:21: reached end of file while parsing
 

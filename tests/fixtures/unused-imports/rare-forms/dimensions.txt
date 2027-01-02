@@ -258,12 +258,10 @@
 < enum A implements int.f, var { B }
 ! 1:26: 'var' is not allowed here
 
-~
 < class A { boolean.E<void>
 < x[][] = { 1 }; }
 =
 
-~
 < class A { public static @N a.b.C // e
 < [ ].f<C<?, ? extends @X @N boolean[][ ]>, // e
 < ?> record = z.f(); }
@@ -288,7 +286,6 @@
 < class A implements @Y(1) boolean.E<?>[], void { }
 =
 
-~
 < boolean.E[] var = z.f(), record = z.f(), y = z.f();
 =
 
@@ -316,7 +313,6 @@
 < public static void record[] = { 1 };
 ! 1:15: class, interface, annotation type, enum, record, method or field expected
 
-~
 < boolean // e
 < [ ].E // e
 < x = 1, // e
@@ -344,7 +340,6 @@
 < class A { void f() { for (final B[ ] record : z) { } } }
 =
 
-~
 < class A { final <T> boolean.E /* c */ f(int record) { } }
 =
 

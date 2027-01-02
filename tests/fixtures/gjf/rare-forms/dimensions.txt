@@ -1,135 +1,111 @@
 # Dimensions behind types and names, and array creators
 
-~
 < class A { int.x y; }
 > class A {
 >   int.x y;
 > }
 
-~
 < class A { B[].c y; }
 > class A {
 >   B[].c y;
 > }
 
-~
 < class A { B[].@X c y; }
 > class A {
 >   B[].@X c y;
 > }
 
-~
 < class A { int.x<D>[] f() { } }
 > class A {
 >   int.x<D>[] f() {}
 > }
 
-~
 < class A { int.F c() { } }
 > class A {
 >   int.F c() {}
 > }
 
-~
 < class A { int[].F c() { } }
 > class A {
 >   int[].F c() {}
 > }
 
-~
 < class A { int.F c, d; }
 > class A {
 >   int.F c, d;
 > }
 
-~
 < class A { int.F[] c[], d; }
 > class A {
 >   int.F[] c[], d;
 > }
 
-~
 < class A { int.F @X [] c, d; }
 > class A {
 >   int.F @X [] c, d;
 > }
 
-~
 < class A { B[].F @X [] c @Y [] = d; }
 > class A {
 >   B[].F @X [] c @Y [] = d;
 > }
 
-~
 < class A { @X int.y c; }
 > class A {
 >   @X int.y c;
 > }
 
-~
 < class A { @X B @Y [].y c; }
 > class A {
 >   @X B @Y [].y c;
 > }
 
-~
 < class A { @X int.y f() { } }
 > class A {
 >   @X
 >   int.y f() {}
 > }
 
-~
 < class A { <T> @X int.y f() { } }
 > class A {
 >   <T> @X int.y f() {}
 > }
 
-~
 < class A { <T> @X B[].y[] f() { } }
 > class A {
 >   <T> @X B[].y[] f() {}
 > }
 
-~
 < class A { <T> int.@X y f() { } }
 > class A {
 >   <T> int.@X y f() {}
 > }
 
-~
 < class A { <T> @X B @Y [].y c() { } }
 > class A {
 >   <T> @X B @Y [].y c() {}
 > }
 
-~
 < int.x f() { }
 > int.x f() {}
 
-~
 < int . x y;
 > int.x y;
 
-~
 < A[] . x y;
 > A[].x y;
 
-~
 < A[] . x f() { }
 > A[].x f() {}
 
-~
 < class A { var[].c var; }
 > class A {
 >   var[].c var;
 > }
 
-~
 < class A { int.x y z; }
 ! 1:18: ';' expected
 
-~
 < class A { var[].c y; }
 ! 1:1: expected token: '['; generated y instead
 
@@ -942,7 +918,6 @@
 < class A<T extends C & var> { }
 ! 1:23: 'var' is not allowed here
 
-~
 < class A { boolean.E<void>
 < x[][] = { 1 }; }
 > class A {
@@ -952,7 +927,6 @@
 < void var = z.f();
 ! 1:1: class, interface, annotation type, enum, record, method or field expected
 
-~
 < boolean // e
 < [ ].E // e
 < x = 1, // e
@@ -1030,7 +1004,6 @@
 < y[][ ];
 ! 1:15: class, interface, annotation type, enum, record, method or field expected
 
-~
 < class A { public static @N a.b.C // e
 < [ ].f<C<?, ? extends @X @N boolean[][ ]>, // e
 < ?> record = z.f(); }
