@@ -1,4 +1,4 @@
-"""Regression set of short sources in rare forms, in tests/fixtures/rare-forms/<profile>/<topic>.txt.
+"""Regression set of short sources in rare forms, in tests/fixtures/<profile>/rare-forms/<topic>.txt.
 
 usage (python3 -I scripts/rare-forms.py ...):
   check <jeer> [--unmark]                       jeer's answers against the set; --unmark deletes the marks that went stale
@@ -26,7 +26,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SET = os.path.join(ROOT, "tests", "fixtures", "rare-forms")
+FIXTURES = os.path.join(ROOT, "tests", "fixtures")
 PROFILES = ("gjf", "unused-imports")
 CHUNK = 500
 
@@ -101,8 +101,12 @@ def write_file(path, head, entries):
         file.write("\n".join([head + "\n"] * bool(head) + [written(entry) for entry in entries]))
 
 
+def set_directory(profile):
+    return os.path.join(FIXTURES, profile, "rare-forms")
+
+
 def read_set(profile):
-    directory = os.path.join(SET, profile)
+    directory = set_directory(profile)
     names = sorted(os.listdir(directory)) if os.path.isdir(directory) else []
     return {os.path.join(directory, name): read_file(os.path.join(directory, name)) for name in names}
 
@@ -310,7 +314,7 @@ def check(jeer, unmark):
                     failures.append("FAIL %s: jeer answers otherwise\n%sjeer:\n%s" % (shown(path), written(entry), written(Entry(entry.source, answer, False))))
                 total += 1
     if not total:
-        raise Misuse("no source in " + SET)
+        raise Misuse("no source in " + FIXTURES)
     print("rare forms: %d of %d agree, %d are known differences, %d failures" % (agreeing, total, marks, len(failures)))
     print("\n".join(failures))
     return not failures
@@ -370,7 +374,7 @@ def add(jeer, topic, file, most):
     text = read_source(file)
     sources = list(dict.fromkeys(source for source in text.split("\0" if "\0" in text else "\n") if source))
     files = read_set(profile)
-    path = os.path.join(SET, profile, name + ".txt")
+    path = os.path.join(set_directory(profile), name + ".txt")
     head, old = files.get(path, ("# " + name, []))
     entries = [entry for _, held in files.values() for entry in held]
     held = {entry.source for entry in entries}
