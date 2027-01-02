@@ -3518,3 +3518,291 @@
 < }
 <
 =
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// # `😀 {@index x [N2]{}
+< /// @throws N2 ````
+< /// 1. {{@link N2} ``@} ` {@code [N1#f(N1)]{😀
+< /// @throws N2 {[N3][] ```\\\}
+< record A(int x) {}
+<
+> import p.N2;
+> /// # `😀 {@index x [N2]{}
+> /// @throws N2 ````
+> /// 1. {{@link N2} ``@} ` {@code [N1#f(N1)]{😀
+> /// @throws N2 {[N3][] ```\\\}
+> record A(int x) {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< ///     \\) `{ | @
+< ///
+< /// \@ ```😀
+< ///
+< /// @throws N2 \\
+< /// - `\ [N4]: x````
+< ///
+< /// @throws N2 {@link N1 {@link N4} `\[}} `{ ```
+< class A {}
+<
+> import p.N2;
+> import p.N4;
+> ///     \\) `{ | @
+> ///
+> /// \@ ```😀
+> ///
+> /// @throws N2 \\
+> /// - `\ [N4]: x````
+> ///
+> /// @throws N2 {@link N1 {@link N4} `\[}} `{ ```
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// \\{\\\ ```~
+< ///
+< /// ``
+< /// @return [N1]: x{
+< class B {}
+< }
+<
+> import p.N1;
+> class A {
+> /// \\{\\\ ```~
+> ///
+> /// ``
+> /// @return [N1]: x{
+> class B {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @since [N2]: x "y"@
+< ///     \\\
+< /// * * *
+< /// [N2]: http://x``
+< ///
+< class A {
+< /// @param x [N2]: x{@@{
+< int x;
+< }
+<
+> import p.N2;
+> /// @since [N2]: x "y"@
+> ///     \\\
+> /// * * *
+> /// [N2]: http://x``
+> ///
+> class A {
+> /// @param x [N2]: x{@@{
+> int x;
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// `` {@index x {@link N1}@} `
+< /// > [N1]: x\`
+< interface A {}
+<
+> import p.N1;
+> /// `` {@index x {@link N1}@} `
+> /// > [N1]: x\`
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @since ``@ ``
+< /// [N4]: <x@`😀
+< ///
+< /// `\
+< ///
+< /// [N2]: x@\`
+< record A(int x) {}
+<
+> import p.N2;
+> import p.N4;
+> /// @since ``@ ``
+> /// [N4]: <x@`😀
+> ///
+> /// `\
+> ///
+> /// [N2]: x@\`
+> record A(int x) {}
+
+< /// ```x ``| `
+< /// 1. {@code [N2][]@}}```
+< ///
+< ///   [N4]: x "y"}
+< /// {
+< package q;
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {}
+<
+> /// ```x ``| `
+> /// 1. {@code [N2][]@}}```
+> ///
+> ///   [N4]: x "y"}
+> /// {
+> package q;
+> import p.N2;
+> import p.N4;
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @foo ```` `
+< /// x
+< ///
+< /// @return [N2]: x{a
+< /// @since `😀 ``
+< ///
+< /// @since [N2]: x}\{
+< class A {}
+<
+> import p.N2;
+> /// @foo ```` `
+> /// x
+> ///
+> /// @return [N2]: x{a
+> /// @since `😀 ``
+> ///
+> /// @since [N2]: x}\{
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @since ````} ````
+< ///
+< /// ``} `
+< ///
+< /// @throws N2 | ``😀[N4][]
+< /// ``{
+< ///
+< /// xa
+< /// [N1]: x\😀
+< class A {}
+<
+> import p.N1;
+> /// @since ````} ````
+> ///
+> /// ``} `
+> ///
+> /// @throws N2 | ``😀[N4][]
+> /// ``{
+> ///
+> /// xa
+> /// [N1]: x\😀
+> class A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// {@link N2 x}``😀 {@link N4} ```
+< ///
+< /// ``{@code x}\a \<
+< ///     x
+< /// - ``}\\ [N3]:}
+< class B {}
+< }
+<
+> import p.N2;
+> import p.N3;
+> class A {
+> /// {@link N2 x}``😀 {@link N4} ```
+> ///
+> /// ``{@code x}\a \<
+> ///     x
+> /// - ``}\\ [N3]:}
+> class B {}
+> }
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// @return ````😀``} [N4]: x "y"
+< /// @foo [N4]: <x{}
+< ///
+< /// \<
+< /// @since ````{{`@
+< /// @foo [N3]: \"
+< interface A {}
+<
+> import p.N3;
+> import p.N4;
+> /// @return ````😀``} [N4]: x "y"
+> /// @foo [N4]: <x{}
+> ///
+> /// \<
+> /// @since ````{{`@
+> /// @foo [N3]: \"
+> interface A {}
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< class A {
+< /// `{@code x}| *`@
+< /// @throws N2 [N4]: <x>} [N1]: <x> `-
+< /// {@code [x][N4]\\} ````-{@link N3 x}
+< ///
+< /// [N4]: x%{
+< int x;
+< }
+<
+=
+
+< import p.N1;
+< import p.N2;
+< import p.N3;
+< import p.N4;
+< /// > ~~~ [N3]
+< ///
+<"/// [N2]: "
+< /// ==={
+< class A {
+< /// @see ~~~ [][N1]
+< /// ===
+< /// [x][N4]
+< /// [N3]: x``
+< /// - ``😀 ```{@code x} \\
+< int x;
+< }
+<
+> import p.N2;
+> /// > ~~~ [N3]
+> ///
+>"/// [N2]: "
+> /// ==={
+> class A {
+> /// @see ~~~ [][N1]
+> /// ===
+> /// [x][N4]
+> /// [N3]: x``
+> /// - ``😀 ```{@code x} \\
+> int x;
+> }
