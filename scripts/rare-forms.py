@@ -15,7 +15,8 @@ A file starts with a "#" line; a blank line ends each entry. The marks at the st
   >  a line of the formatted text, which ends in a line end unless ">\\" follows
   =  the oracle leaves the source as it is
   !  the refusal: line:column: message, or the message alone where the oracle gives no place
-  ~  a known difference: jeer answers otherwise today
+  ~  a known difference: jeer answers otherwise today. Only a new source comes with this mark; the commit of the
+     implementation that settles the difference may delete it, and nothing else in the set
 A blank and the text follow the mark, or a JSON string where the text holds what a reader would not see.
 """
 
