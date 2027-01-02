@@ -41,7 +41,7 @@ pub fn entry(input: &Input, judged: Judged) -> Entry {
     let (worst, result) = match judged {
         Judged::Unchanged => (Worst::Unchanged, "\"status\":\"unchanged\"".to_owned()),
         Judged::Changed(Change { source, formatted }) => {
-            let changes: Vec<String> = lines::edits(source.as_bytes(), formatted.as_bytes())
+            let changes: Vec<String> = lines::edits(&source, &formatted)
                 .into_iter()
                 .map(|Edit { old, new }| {
                     format!(

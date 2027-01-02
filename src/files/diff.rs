@@ -55,7 +55,7 @@ pub fn unified(path: &Path, change: &Change) -> String {
         true => format!("{},0", lines.start),
         false => format!("{},{}", lines.start + 1, lines.len()),
     };
-    let edits = lines::edits(change.source.as_bytes(), change.formatted.as_bytes());
+    let edits = lines::edits(&change.source, &change.formatted);
     let hunks = edits
         .into_iter()
         .fold(Vec::<Hunk>::new(), |mut hunks, edit| {
