@@ -17,11 +17,11 @@ So one alternative beside `Void` and `Type` reaches every place but those two. A
 
 ## What stands in the way
 
-`src/gjf` matches `TypeOrVoid` in full in `walk.rs`, `visitor/declared.rs` and `visitor/declarations.rs`, and `BaseKind` in `walk.rs`, `visitor/types.rs` and `visitor/ends.rs`, so a new variant of either changes two bounded contexts at once. 217z65c solved the same for `DimensionsOrQualifier` with a `Deref` to the old type, which 217z65e removed when `src/gjf` matched on it. A `Deref` needs a value of the old type for the new alternative, and a switch expression has no `Type`.
+`src/gjf` matches `TypeOrVoid` in full in `walk.rs` and `visitor/declared.rs`, and `BaseKind` in `walk.rs`, `visitor/types.rs` and `visitor/ends.rs`, so a new variant of either changes two bounded contexts at once. 217z65c solved the same for `DimensionsOrQualifier` with a `Deref` to the old type, which 217z65e removed when `src/gjf` matched on it. A `Deref` needs a value of the old type for the new alternative, and a switch expression has no `Type`.
 
 One way that compiles `src/gjf` unchanged: the `keyword` of `TypeOrVoid::Void` becomes a sum of the `void` keyword and a boxed expression (`Operand`), which derefs to its first lexeme. The parser builds the value and refuses it as before; 217z3c makes `src/gjf` match on it; 217z3d accepts it and drops the `Deref`. Look for a better one first: the name `Void` then covers an expression, and no context may rename it alone.
 
-217z22 widens `Field`, `Returns`, `LocalVariable`, `Superclass`, `Clause`, `Bound` and `Catch` to a type with its `TypeRest`. Whatever holds the expression must sit in `TypeOrVoid` (or in the one type 217z22 puts in its place), not in each field.
+217z22c to 217z22e widen `Field`, `Returns`, `LocalVariable`, `Superclass`, `Clause`, `Bound` and `Catch` to a type with its `TypeRest`. Whatever holds the expression must sit in `TypeOrVoid`, not in each field.
 
 ## Stack
 

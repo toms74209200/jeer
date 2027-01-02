@@ -828,7 +828,7 @@ impl<'a> Visitor<'a> {
                 self.token(&comma.token, ZERO, None)?;
                 self.builder.add(FILL_SPACE)?;
             }
-            self.typed_argument_type(argument)?;
+            self.typed_type_or_void(argument)?;
         }
         self.builder.add(CLOSE)?;
         match &arguments.close {

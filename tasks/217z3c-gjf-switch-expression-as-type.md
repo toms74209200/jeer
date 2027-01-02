@@ -2,7 +2,7 @@
 
 Bounded context: `gjf`. Prerequisite: 217z3b (the tree holds such a type; the parser still refuses it). 217z3d follows.
 
-The oracle formats a switch expression where javac reads a type (`JavaInputAstVisitor` scans the type of a variable, a type argument and a bound as any other tree, so `visitSwitchExpression` writes it), and `RemoveUnusedImports` counts the names inside it as used. `src/gjf` reads a `TypeOrVoid` in `walk.rs` (the walk of `unused-imports` and of the cleanups), in `visitor/declared.rs` (`DeclaredType`, `typed_type_or_void`, `typed_declared`) and in `visitor/declarations.rs`.
+The oracle formats a switch expression where javac reads a type (`JavaInputAstVisitor` scans the type of a variable, a type argument and a bound as any other tree, so `visitSwitchExpression` writes it), and `RemoveUnusedImports` counts the names inside it as used. `src/gjf` reads a `TypeOrVoid` in `walk.rs` (the walk of `unused-imports` and of the cleanups), in `visitor/declared.rs` (`DeclaredType`) and nowhere else: every declared type is read as a `DeclaredType`, and `typed_element` in `visitor/types.rs` writes it without its annotations and dimensions.
 
 Measured at 202b03ff0 with the profile gjf; the oracle formats every source and jeer refuses it with "illegal start of type". The closing brace of the block keeps the indentation of the tokens behind the type:
 
