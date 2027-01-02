@@ -28,7 +28,7 @@ use super::selectors::{
 use super::switch::{Entry, Label, RuleBody, SwitchBlock};
 use super::type_declarations::{Clause, EnumItem, Form, TypeDeclaration, TypeParameters};
 use super::types::{
-    Annotated, Base, BaseKind, CreatorArguments, Dimension, TypeOrVoid, Unrestricted,
+    Annotated, ArgumentType, Base, BaseKind, CreatorArguments, Dimension, TypeOrVoid, Unrestricted,
     annotated_dimension,
 };
 
@@ -532,7 +532,7 @@ fn below<'t>(node: Node<'t>) -> ControlFlow<usize, Vec<Node<'t>>> {
         Node::Member(Member::Field(field)) => declared(
             Some(&field.modifiers),
             &field.declarators.first.dimensions,
-            field.ty.annotated(field.ty.base.annotations.first()),
+            field.ty.annotated(),
         )
         .chain(declarators(
             &field.declarators.first,
@@ -542,8 +542,15 @@ fn below<'t>(node: Node<'t>) -> ControlFlow<usize, Vec<Node<'t>>> {
         Node::Member(Member::Method(method)) => {
             let (annotations, returned): (&[Annotation], _) = match &method.returns {
                 Returns::Constructor => (&[], None),
-                Returns::Void { annotations, .. } => (annotations, None),
-                Returns::Value(ty) => (&ty.base.annotations, ty.annotated(None)),
+                Returns::Void { annotations, .. }
+                | Returns::Value(ArgumentType {
+                    ty: TypeOrVoid::Void { annotations, .. },
+                    ..
+                }) => (annotations, None),
+                Returns::Value(ArgumentType {
+                    ty: TypeOrVoid::Type(ty),
+                    rest,
+                }) => (&ty.base.annotations, rest.annotated(None, ty, None)),
             };
             let formals = method.formals.parameters.iter().flat_map(|(first, rest)| {
                 std::iter::once(first).chain(rest.iter().map(|(_, parameter)| parameter))
@@ -2408,6 +2415,102 @@ mod tests {
             (
                 "class A { boolean b = o instanceof B<T>[]::m[new E() { D c = { (@X E) c }; }](); }",
                 Some(64),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { int.@X F c; }](); }",
+                Some(59),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { @X int.F c; }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { @X D c; }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { @X D[].F c; }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D @X [].F c; }](); }",
+                Some(57),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F @X [] c; }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F<@X E> c; }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F c; }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F c @X []; }](); }",
+                Some(66),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { int.@X F f() { } }](); }",
+                Some(59),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> @X int.F f() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> @X int.@Y F f() { } }](); }",
+                Some(66),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> @X(new @Z B()) int.@Y F f() { } }](); }",
+                Some(66),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> @X int f() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> @X D[].F f() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> D @X [].F f() { } }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> @X D @Y [].F f() { } }](); }",
+                Some(64),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F @X [] f() { } }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F f() @X [] { } }](); }",
+                Some(68),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F<@X E> f() { } }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F f() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> @X void f() { } }](); }",
+                None,
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { D[].F.@X G f() { } }](); }",
+                Some(61),
+            ),
+            (
+                "class A { boolean b = o instanceof B<T>[]::m[new E() { <T> @X(new @Z B()) D f() { } }](); }",
+                Some(66),
             ),
         ];
         for (source, offset) in cases {

@@ -10,10 +10,11 @@ Today `Untyped` in `src/parser/types.rs` reads the switch expression for its err
 
 The result of `term3` in the type mode is a `TypeOrVoid` in jeer, and these hold one (measured at 202b03ff0):
 
-- `LocalVariable::ty`, `Superclass::ty`, `Clause<TypeOrVoid>`, `Bound::first` and `rest`, `Component::ty`, `Parameter::Formal::ty` and `Receiver::ty`, `Explicit::declared` of a lambda, `Catch::first` and `rest`, `ArgumentType::ty` (casts, patterns, type arguments, wildcard bounds), `TestedType::Void` (the target of `instanceof`)
-- `Field::ty` and `Returns::Value` hold a `Type`. Both need it: the oracle formats `switch (a) { } x;` and `switch (a) { } f() { }` at the top level of a file and `class A { <T> switch (a) { } f() { } }`. In a class body a field has no such type (`class A { <T> switch (a) { } x; }` is refused with "'(' expected")
+- `Field::ty`, `Returns::Value`, `LocalVariable::ty`, `Superclass::ty`, `Clause<TypeOrVoid>`, `Bound::first` and `rest`, `Component::ty`, `Parameter::Formal::ty` and `Receiver::ty`, `Explicit::declared` of a lambda, `Catch::first` and `rest`, `ArgumentType::ty` (casts, patterns, type arguments, wildcard bounds), `TestedType::Void` (the target of `instanceof`)
 
-So one alternative beside `Void` and `Type` reaches every place but those two. A void type ends the term in the same way (`case VOID` returns without `term3Rest`), and `ArgumentType` and `TestedType::Void` already hold a void type with an empty `TypeRest`.
+`Field::ty` and `Returns::Value` hold an `ArgumentType` since 217z22c. Both need the expression: the oracle formats `switch (a) { } x;` and `switch (a) { } f() { }` at the top level of a file and `class A { <T> switch (a) { } f() { } }`. In a class body a field has no such type (`class A { <T> switch (a) { } x; }` is refused with "'(' expected")
+
+So one alternative beside `Void` and `Type` reaches every place. A void type ends the term in the same way (`case VOID` returns without `term3Rest`), and `ArgumentType` and `TestedType::Void` already hold a void type with an empty `TypeRest`.
 
 ## What stands in the way
 
@@ -21,7 +22,13 @@ So one alternative beside `Void` and `Type` reaches every place but those two. A
 
 One way that compiles `src/gjf` unchanged: the `keyword` of `TypeOrVoid::Void` becomes a sum of the `void` keyword and a boxed expression (`Operand`), which derefs to its first lexeme. The parser builds the value and refuses it as before; 217z3c makes `src/gjf` match on it; 217z3d accepts it and drops the `Deref`. Look for a better one first: the name `Void` then covers an expression, and no context may rename it alone.
 
-217z22c to 217z22e widen `Field`, `Returns`, `LocalVariable`, `Superclass`, `Clause`, `Bound` and `Catch` to a type with its `TypeRest`. Whatever holds the expression must sit in `TypeOrVoid`, not in each field.
+## Shared with 217z22d, 217z22e, 217z3c, 217z3d and 217z78
+
+A switch expression and a lambda stand where javac reads a type as well (`case SWITCH` and the lambda of `term3` return in any mode). An expression beside `Void` and `Type` in `TypeOrVoid` reaches every field that holds a `TypeOrVoid` at once. So
+
+- 217z22d and 217z22e widen `LocalVariable`, `Catch`, `Superclass`, `Clause` and `Bound` to a type with its `TypeRest` by keeping its `TypeOrVoid` (as `ArgumentType`, `Parameter::Formal`, `Component`, `Field` and `Returns::Value` do), not by a type of its own
+- `src/gjf` reads all of them through `DeclaredType`, so 217z3c can add the expression in that one place
+- `ArgumentType` takes 256 bytes. `Returns` holds it beside variants of 56 bytes, and clippy refuses a difference over 200, so it must not grow
 
 ## Stack
 

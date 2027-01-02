@@ -10,7 +10,7 @@ use super::modifiers::{Modifiers, ModifiersGrammar, RecoveredAnnotations};
 use super::projection::{Construct, Piece, Tree, project};
 use super::syntax::NodeKind;
 use super::type_declarations::{RecoveredTypeParameters, TypeDeclaration, TypeDeclarationGrammar};
-use super::types::TYPE;
+use super::types::{Selection, TYPE, TypeOrVoid};
 use super::units::{IMPORT, Import, MODULE_BODY, ModuleBody, PACKAGE_BODY, PackageBody};
 use super::{Scan, TypeContext};
 use crate::lexer::token::{Keyword, Punct, TokenKind};
@@ -390,21 +390,26 @@ fn speculated(input: Input<'_>) -> Result<Start, Failure> {
             _ => Start::Refused,
         },
         first => match (TYPE.run(after), first) {
-            (Ok((ty, named)), _) => match (kind(named, 0), ty.dimensions.as_slice()) {
-                (TokenKind::Identifier, _) => match (kind(named, 1), parameters) {
-                    (TokenKind::Punct(Punct::LParen), _)
-                    | (TokenKind::Punct(Punct::Assign | Punct::Semicolon), Parameters::Untyped) => {
-                        Start::Member
+            (Ok((ty, named)), _) => match TypeOrVoid::Type(ty).select(named) {
+                Ok((selection, named)) => match (kind(named, 0), selection) {
+                    (TokenKind::Identifier, _) => match (kind(named, 1), parameters) {
+                        (TokenKind::Punct(Punct::LParen), _)
+                        | (
+                            TokenKind::Punct(Punct::Assign | Punct::Semicolon),
+                            Parameters::Untyped,
+                        ) => Start::Member,
+                        (_, _) => Start::Refused,
+                    },
+                    (
+                        TokenKind::Punct(Punct::Lt | Punct::ColonColon),
+                        Selection::Plain(TypeOrVoid::Type(ty)),
+                    ) if !ty.dimensions.is_empty() && kind(named, 1) == TokenKind::Eof => {
+                        Start::Recovered
                     }
                     (_, _) => Start::Refused,
                 },
-                (TokenKind::Punct(Punct::Dot), _)
-                | (TokenKind::Punct(Punct::Lt | Punct::ColonColon), [_, ..])
-                    if kind(named, 1) == TokenKind::Eof =>
-                {
-                    Start::Recovered
-                }
-                (_, _) => Start::Refused,
+                Err(failure) if let Route::Logged = failure.reason.route() => return Err(failure),
+                Err(_) => Start::Refused,
             },
             (Err(failure), _) if let Route::Logged = failure.reason.route() => return Err(failure),
             (Err(_), TokenKind::Identifier) => Start::Recovered,
@@ -1708,6 +1713,145 @@ mod tests {
                     offset,
                     message: message.to_owned(),
                 })),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_top_level_member_of_a_selected_type_then_returns_its_tree_or_javac_s_error()
+     {
+        let cases: [Case; 23] = [
+            (
+                "int.x y;",
+                Ok("(CompilationUnit (FieldDecl (Modifiers) (ClassType) (VariableDeclarator)))"),
+            ),
+            (
+                "B[].x y = 1;",
+                Ok(
+                    "(CompilationUnit (FieldDecl (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))) (VariableDeclarator (Literal))))",
+                ),
+            ),
+            (
+                "int[].x<C>[] y() { }",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (ArrayType (ClassType (ArrayType (PrimitiveType) (Dimension)) (TypeArguments (ClassType))) (Dimension)) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> int.x y() { }",
+                Ok(
+                    "(CompilationUnit (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (ClassType) (FormalParameters) (Block)))",
+                ),
+            ),
+            (
+                "<T> int.x y;",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "int.x y, z;",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "B<C>[].x y;",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "int.x",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "B[]. & y;",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "B[]. & #",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "B[].@X( :: #",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "B<C>[]. #",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            ("B[]. #", Err((5, "illegal character: '#'"))),
+            ("B[].x y #", Err((8, "illegal character: '#'"))),
+            ("B[]< #", Err((5, "illegal character: '#'"))),
+            (
+                "int.x[]< #",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "int.x[]. #",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            ("int._ y;", Err((4, "underscore not allowed here"))),
+            ("int._ & y;", Err((4, "underscore not allowed here"))),
+            (
+                "B[].enum #",
+                Err((
+                    4,
+                    "as of release 5, 'enum' is a keyword, and may not be used as an identifier",
+                )),
+            ),
+            (
+                "int.x<09> y;",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            (
+                "B[].x y z;",
+                Err((
+                    0,
+                    "class, interface, annotation type, enum, record, method or field expected",
+                )),
+            ),
+            ("int.x y() 1", Err((9, "'{' or ';' expected"))),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(
+                crate::parser::parse(source)
+                    .map(|unit| crate::parser::syntax::Node::from(&unit).to_string()),
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })),
                 "{source}"
             );
         }

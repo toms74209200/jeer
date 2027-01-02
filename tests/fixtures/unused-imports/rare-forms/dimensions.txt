@@ -258,12 +258,10 @@
 < enum A implements int.f, var { B }
 ! 1:26: 'var' is not allowed here
 
-~
 < class A { boolean.E<void>
 < x[][] = { 1 }; }
 =
 
-~
 < class A { public static @N a.b.C // e
 < [ ].f<C<?, ? extends @X @N boolean[][ ]>, // e
 < ?> record = z.f(); }
@@ -288,7 +286,6 @@
 < class A implements @Y(1) boolean.E<?>[], void { }
 =
 
-~
 < boolean.E[] var = z.f(), record = z.f(), y = z.f();
 =
 
@@ -316,7 +313,6 @@
 < public static void record[] = { 1 };
 ! 1:15: class, interface, annotation type, enum, record, method or field expected
 
-~
 < boolean // e
 < [ ].E // e
 < x = 1, // e
@@ -344,7 +340,6 @@
 < class A { void f() { for (final B[ ] record : z) { } } }
 =
 
-~
 < class A { final <T> boolean.E /* c */ f(int record) { } }
 =
 
@@ -366,3 +361,80 @@
 
 < final var var = 1;
 ! 1:7: 'var' is not allowed here
+
+< import a.X;
+< import a.B;
+< import a.D;
+<
+< class A { a.b.C[] @X /* c */ [ ]. E<int[]>.y.E@X @W({1, 2}) [][] sealed, sealed; }
+> import a.X;
+>
+> class A { a.b.C[] @X /* c */ [ ]. E<int[]>.y.E@X @W({1, 2}) [][] sealed, sealed; }
+>\
+
+< import a.X;
+< import a.B;
+< import a.D;
+<
+< @interface A { <T> record@X [].x // e
+< record()[ ][ ] default @X; }
+> import a.X;
+>
+> @interface A { <T> record@X [].x // e
+> record()[ ][ ] default @X; }
+>\
+
+< import a.X;
+< import a.B;
+< import a.D;
+<
+< @interface A { @Y(1) @X int.@X E // e
+< sealed(@W({1, 2}) B[].c B.this)[ ] throws E, a.F { return 1; } }
+> import a.X;
+> import a.B;
+>
+> @interface A { @Y(1) @X int.@X E // e
+> sealed(@W({1, 2}) B[].c B.this)[ ] throws E, a.F { return 1; } }
+>\
+
+< import a.X;
+< import a.B;
+< import a.D;
+<
+< class A { default var@W({1, 2}) /* c */ [ ].y // e
+< record = () -> 1, sealed = () -> 1; }
+>
+> class A { default var@W({1, 2}) /* c */ [ ].y // e
+> record = () -> 1, sealed = () -> 1; }
+>\
+
+< import a.X;
+< import a.B;
+< import a.D;
+<
+< class A { boolean[ ].@a.Z @a.Z Fffffffffffffffffffffffffffffffffffffffffff<int.x, ?> sealed[]; }
+>
+> class A { boolean[ ].@a.Z @a.Z Fffffffffffffffffffffffffffffffffffffffffff<int.x, ?> sealed[]; }
+>\
+
+< import a.X;
+< import a.B;
+< import a.D;
+<
+< class A { var[]@W({1, 2}) @a.Z [] .E f, var, sealed; boolean sealed@a.Z @Y(1) [] @a.Z [], record, x = { 1, 2 }; }
+>
+> class A { var[]@W({1, 2}) @a.Z [] .E f, var, sealed; boolean sealed@a.Z @Y(1) [] @a.Z [], record, x = { 1, 2 }; }
+>\
+
+< import a.X;
+< import a.B;
+< import a.D;
+<
+< class A { boolean b = o instanceof R(B @X [] x) & new C() { @a.Z B@W({1, 2}) // e
+< @W({1, 2}) [ ][] .E y() default { }; } == c; }
+> import a.X;
+> import a.B;
+>
+> class A { boolean b = o instanceof R(B @X [] x) & new C() { @a.Z B@W({1, 2}) // e
+> @W({1, 2}) [ ][] .E y() default { }; } == c; }
+>\

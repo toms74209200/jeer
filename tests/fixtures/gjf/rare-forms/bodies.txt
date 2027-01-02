@@ -1619,7 +1619,6 @@
 < class A { void f() { switch (o) { case D d when super.<D>g() | _ -> { } -> { for (@a.X(x = {_ -> 1}) int x : y) { } } } } }
 ! 1:64: underscore not allowed here
 
-~
 < class A { D[] .@X(new D() { void f() throws @X((a) -> { g(); } ? 1 : 2) D { } }) F x; }
 > class A {
 >   D[].@X(

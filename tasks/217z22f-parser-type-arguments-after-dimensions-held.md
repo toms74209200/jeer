@@ -1,6 +1,6 @@
 # Hold type arguments behind the dimensions of a name in the tree
 
-Bounded context: `parser`. A refactoring: no answer changes. Prerequisites: 217z22c to 217z22e. 217z22g and 217z22h follow.
+Bounded context: `parser`. A refactoring: no answer changes. Prerequisites: 217z22d, 217z22e. 217z22g and 217z22h follow.
 
 javac's rule (`JavacParser` of JDK 25): `typeArgumentsOpt` in `term3` takes type arguments behind the dimensions of a name, and `term3Rest` goes on behind them: `a[]<T>.b[]` is a type. Behind a primitive type with dimensions there are none.
 
@@ -12,5 +12,5 @@ Do not accept such a type before `src/gjf` reads the arguments: the formatter wo
 - The parser reads the arguments into the tree and refuses the type where it does today, with the same message, line and column
 - The order of annotations (`TypeRest::annotated`) counts those of the arguments
 - `src/gjf` compiles unchanged, and no source changes its answer in any profile
-- The trees are no larger, no nesting shape takes more stack, and ordinary sources are parsed no more slowly
+- The trees are no larger (`ArgumentType` has no room to grow, see 217z3b under "Shared with"), no nesting shape takes more stack, and ordinary sources are parsed no more slowly
 - The dev corpus still matches every file, and every fixture passes
