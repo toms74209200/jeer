@@ -1317,3 +1317,128 @@
 < class A { A(@a(new B() { int d; }) var /* c */  p, final a[].Foo.y @Someotherlongishtypename(new B() { int d; }) []  []  p, final @Foo Someotherlongishtypename [ ] /* c */ @Averyveryverylongnameindeed("xxxxxxxxxxxxxxxxxxxxxxx") [] @B ... // d
 <  var) { } }
 ! 1:36: 'var' is not allowed here
+
+< class A { default int[][] .y[] var;[}
+! 1:36: illegal start of type
+
+< class A { <T> C[].x g()@W({1, 2< }) [ ]; }
+! 1:34: illegal start of expression
+
+< @interface A { @a.Z B[]. y f() default]1; }
+! 1:39: illegal start of expression
+
+< class A { public int.y y = new ...[] {1}; }
+! 1:31: <identifier> expected
+
+< enum A { B { static boolean. y.x .y x[] = 1? } }
+! 1:46: illegal start of expression
+
+< enum A { B; var[ ]@Y(1) [] .y<@a.Z F> /* c */ var void
+! 1:50: ';' expected
+
+< enum A { B; private static final var @X [ ][].E<D<E>> var = class() -> 1; }
+! 1:61: illegal start of expression
+
+< @interface A { var[] .y var if[]; private static final B[].E<@Y(1) F>[] g; }
+! 1:29: = expected
+
+< record A(int a) { B[][ ].E<B> .E .E<B[].@X c, int.x> // e
+< var(= default @X; }
+! 2:5: illegal start of type
+
+< class A { boolean[] .@a.Z E @a.Z [] g[], y@W({1, 2}) [ ][ ] = () -> 1 var[]; }
+! 1:70: ';' expected
+
+< @interface A { default var @X [][].E sealed(B[].c y, @W({1, 2})
+< int x) default>  1; }
+! 2:15: illegal start of expression
+
+< record A(int a) { boolean[ ].Fffffffffffffffffffffffffffffffffffffffffff[] g = ?) -> 1; }
+! 1:80: illegal start of expression
+
+< interface A { private static final Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa[].E[][] var() { return & 1; } }
+! 1:98: illegal start of expression
+
+~
+< class A { private static final B[ ].E.Fffffffffffffffffffffffffffffffffffffffffff.x record = { 1, 2...}; }
+! 1:102: illegal '.'
+
+< record[ ].y record() throws  this
+! 1:30: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { boolean b = o instanceof R(B @X [] x) && new C() { var[].E . E .@Y(1) x var = () -> 1; }final== c; }
+! 1:99: ';' expected
+
+< record A(int a) { var[ ].x f[][]; }
+! 1:28: field declaration must be static (...)
+
+< @interface A { @a.Z B[ ].x x, g[]; }
+! 1:29: = expected
+
+< enum A { B; @Y(1) Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@a.Z [][].@X @a.Z E g = () ->> 1, var = new int[] {1}; }
+! 1:86: illegal start of expression
+
+< record A(int a) { B[] .y[] x[], x; }
+! 1:28: field declaration must be static (...)
+
+< record A(int a) { boolean. x x, x; }
+! 1:30: field declaration must be static (...)
+
+< class A { B[].y.@X @X x[] x()  1 { } }
+! 1:30: '{' or ';' expected
+
+< interface A { public int.y[] var, y; }
+! 1:33: = expected
+
+< class A { default <T> B[][] .x g()>default 1; <T extends B> B .Fffffffffffffffffffffffffffffffffffffffffff.E f() { } }
+! 1:35: '{' or ';' expected
+
+< @interface A { public @a.Z int. E var; }
+! 1:38: = expected
+
+< class A { boolean b = o instanceof R(B @X [] x) && new C() { static B[].y. E.y<@W({1, 2}) @a.Z /* c */ F> y(); } === c; }
+! 1:116: illegal start of expression
+
+< record A(int a) { record[]. x x =  @ 1; }
+! 1:37: <identifier> expected
+
+< record A(int a) { var[]. @a.Z
+< x.E[ ] g; }
+! 2:8: field declaration must be static (...)
+
+< record A(int a){ @Y(1) C[][]. y // e
+< g; }
+! 2:1: field declaration must be static (...)
+
+< class A { Object o = new B() { default @Y(1) a.b.C[][] .@a.Z y.E var(@Y(1) int B.this, int x) throws E, a.F default 1;->}; }
+! 1:119: illegal start of type
+
+< record A() { B[].x y[if 1e
+! 1:22: ']' expected
+
+< record A() { B[].x y(if ) { }
+! 1:22: illegal start of type
+
+< class A { int.x<C> y@;
+! 1:22: <identifier> expected
+
+< class A { int.x y()if { }
+! 1:20: '{' or ';' expected
+
+< record A() { int.x y? = 1;
+! 1:21: ';' expected
+
+< interface A { int.x y = ::1;
+! 1:25: illegal start of expression
+
+< interface A { int.x y, ]  z;
+! 1:22: = expected
+
+< record A() { int.x y():: { }
+! 1:23: '{' or ';' expected
+
+< class A { int.x y = 1 class ;
+! 1:22: ';' expected
+
+< class A { B[].x y[] = {  void};
+! 1:26: illegal start of expression
