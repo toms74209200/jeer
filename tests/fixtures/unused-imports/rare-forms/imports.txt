@@ -1,0 +1,1092 @@
+# Import lines and the comments that name what they import
+
+< import a.L;
+< public static < @X T extends Q & R , U > List < /// {@link L}
+< ? super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+<
+> public static < @X T extends Q & R , U > List < /// {@link L}
+> ? super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+
+< import a.L;
+< int x ;
+< public /// {@link L}
+< sealed interface A < T > extends I , J permits K { int x = 1 ; @X void f ( ) ; default @X int g ( ) { return 1 ; } non-sealed class K { } } int y ;
+<
+> int x ;
+> public /// {@link L}
+> sealed interface A < T > extends I , J permits K { int x = 1 ; @X void f ( ) ; default @X int g ( ) { return 1 ; } non-sealed class K { } } int y ;
+
+< import a.L;
+< class C {
+< int f ( Object o ) { return /// {@link L}
+< switch ( o ) { case Q ( int a , var b ) when a > 1 -> 1 ; case final R r -> { int c ; yield 2 ; } default -> throw e ; } ; }
+< }
+<
+> class C {
+> int f ( Object o ) { return /// {@link L}
+> switch ( o ) { case Q ( int a , var b ) when a > 1 -> 1 ; case final R r -> { int c ; yield 2 ; } default -> throw e ; } ; }
+> }
+
+< import a.L;
+< void f ( ) { switch ( a ) { case 1 /** {@link L} */ /* c */: int x ; class I { } break ; default : @X int y ; } }
+<
+> void f ( ) { switch ( a ) { case 1 /** {@link L} */ /* c */: int x ; class I { } break ; default : @X int y ; } }
+
+< import a.L;
+< void /// {@link L}
+< f ( ) { label : while ( a ) { do { break label ; } while ( b ) ; } synchronized ( c ) { } assert d : e ; }
+<
+> void /// {@link L}
+> f ( ) { label : while ( a ) { do { break label ; } while ( b ) ; } synchronized ( c ) { } assert d : e ; }
+
+< import a.L;
+< Object o = x -> /** {@link L} */ /* c */new Q < T > ( ) { @X int a ; } ;
+<
+> Object o = x -> /** {@link L} */ /* c */new Q < T > ( ) { @X int a ; } ;
+
+< import a.L;
+< void f ( ) { for ( @X int /// {@link L}
+< i = 0 ; i < 1 ; i ++ ) { } for ( final Q q : r ) g ( ) ; try ( @X Q s = t ; u ) { } catch ( @X E | F e ) { } finally { } }
+<
+> void f ( ) { for ( @X int /// {@link L}
+> i = 0 ; i < 1 ; i ++ ) { } for ( final Q q : r ) g ( ) ; try ( @X Q s = t ; u ) { } catch ( @X E | F e ) { } finally { } }
+
+< import a.L;
+< void f ( ) { @X class M { int a ; } final class N { } record R ( int a ) { } interface I { } enum /// {@link L}
+< E { P } }
+<
+> void f ( ) { @X class M { int a ; } final class N { } record R ( int a ) { } interface I { } enum /// {@link L}
+> E { P } }
+
+< import a.L;
+< public @X final class A < T extends Q > /// {@link L}
+< extends G < T > implements I , J { static { int a ; } { int b ; } @X public A ( ) { this ( 1 ) ; } < T > A ( int a ) { } ; class N { } }
+<
+> public @X final class A < T extends Q > /// {@link L}
+> extends G < T > implements I , J { static { int a ; } { int b ; } @X public A ( ) { this ( 1 ) ; } < T > A ( int a ) { } ; class N { } }
+
+< import a.L;
+< class C {
+< enum /** {@link L} */A { P , Q , }
+< }
+<
+> class C {
+> enum /** {@link L} */A { P , Q , }
+> }
+
+< import a.L;
+< @X ( a = 1 , b /// {@link L}
+< = { @Y , @Z ( 2 ) } ) @Y static final int x = 1 ;
+<
+> @X ( a = 1 , b /// {@link L}
+> = { @Y , @Z ( 2 ) } ) @Y static final int x = 1 ;
+
+< import a.L;
+< Object o = new /// {@link L}
+< Object ( ) { int a ; @X public void g ( ) { } class I { } } ;
+<
+> Object o = new /// {@link L}
+> Object ( ) { int a ; @X public void g ( ) { } class I { } } ;
+
+< import a.L;
+< void f ( ) { abstract class /// {@link L}
+< M { abstract void g ( ) ; } static class O { } }
+<
+! 3:29: illegal start of expression
+
+< import a.L;
+< class C {
+< void f ( ) { switch ( a ) { case 1 /// {@link L}
+< : int x ; class I { } break ; default : @X int y ; } }
+< }
+<
+> class C {
+> void f ( ) { switch ( a ) { case 1 /// {@link L}
+> : int x ; class I { } break ; default : @X int y ; } }
+> }
+
+< import a.L;
+< @X public @ interface A { @X int a ( ) default 1 ; String [ /// {@link L}
+< ] b ( ) default { } ; int c = 1 ; @ interface N { } }
+<
+> @X public @ interface A { @X int a ( ) default 1 ; String [ /// {@link L}
+> ] b ( ) default { } ; int c = 1 ; @ interface N { } }
+
+< import a.L;
+< @X public @ interface A { @X int a ( ) default 1 ; String [ /** {@link L} */] b ( ) default { } ; int c = 1 ; @ interface N { } }
+<
+> @X public @ interface A { @X int a ( ) default 1 ; String [ /** {@link L} */] b ( ) default { } ; int c = 1 ; @ interface N { } }
+
+< import a.L;
+< public static < @X T extends Q & R , U > List < ? /// {@link L}
+< super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+<
+> public static < @X T extends Q & R , U > List < ? /// {@link L}
+> super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+
+< import a.L;
+< public enum A implements /// {@link L}
+< I { @X P , Q ( 1 ) { @X int z ; void f ( ) { } } , @X @Y R ; @X int y ; A ( ) { } enum N { S } }
+<
+> public enum A implements /// {@link L}
+> I { @X P , Q ( 1 ) { @X int z ; void f ( ) { } } , @X @Y R ; @X int y ; A ( ) { } enum N { S } }
+
+< import a.L;
+< public static < @X T extends Q & R , U > List < /** {@link L} */? super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+<
+> public static < @X T extends Q & R , U > List < /** {@link L} */? super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+
+< import a.L;
+< enum /* c */ /** {@link L} */A { P , Q , }
+<
+> enum /* c */ /** {@link L} */A { P , Q , }
+
+< import a.L;
+< public static < @X T extends Q & R , U > List < ? /* c */ /** {@link L} */super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+<
+> public static < @X T extends Q & R , U > List < ? /* c */ /** {@link L} */super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+
+< import a.L;
+< public static < @X T extends Q & R , U > List < ? /** {@link L} */ /* c */super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+<
+> public static < @X T extends Q & R , U > List < ? /** {@link L} */ /* c */super @Y T > [ ] f ( T @Z [ ] a ) throws @X E , F { return a :: b ; }
+
+< import a.L;
+< class C {
+< void f ( ) { label : /* c */ /** {@link L} */while ( a ) { do { break label ; } while ( b ) ; } synchronized ( c ) { } assert d : e ; }
+< }
+<
+> class C {
+> void f ( ) { label : /* c */ /** {@link L} */while ( a ) { do { break label ; } while ( b ) ; } synchronized ( c ) { } assert d : e ; }
+> }
+
+< import a.L;
+< @X public record A < T > ( @X int a , Q ... /// {@link L}
+< b ) implements I { static int c ; @X public A { } A ( int a ) { this ( a , b ) ; } void f ( ) { } record N ( ) { } }
+<
+> @X public record A < T > ( @X int a , Q ... /// {@link L}
+> b ) implements I { static int c ; @X public A { } A ( int a ) { this ( a , b ) ; } void f ( ) { } record N ( ) { } }
+
+< import a.L;
+< int f ( Object o ) { return switch ( o ) { case Q ( int a , var b ) when a > 1 -> 1 ; case final R r -> { int c ; yield 2 ; } default -> /* c */ /** {@link L} */throw e ; } ; }
+<
+> int f ( Object o ) { return switch ( o ) { case Q ( int a , var b ) when a > 1 -> 1 ; case final R r -> { int c ; yield 2 ; } default -> /* c */ /** {@link L} */throw e ; } ; }
+
+< import a.L;
+< Object o = x -> /// {@link L}
+< new Q < T > ( ) { @X int a ; } ;
+<
+> Object o = x -> /// {@link L}
+> new Q < T > ( ) { @X int a ; } ;
+
+< import a.L;
+< Object o = x -> new Q < T /// {@link L}
+< > ( ) { @X int a ; } ;
+<
+> Object o = x -> new Q < T /// {@link L}
+> > ( ) { @X int a ; } ;
+
+< import a.L;
+< Object o = /** {@link L} */x -> new Q < T > ( ) { @X int a ; } ;
+<
+> Object o = /** {@link L} */x -> new Q < T > ( ) { @X int a ; } ;
+
+< import a.L;
+< Object o = x -> new /** {@link L} */Q < T > ( ) { @X int a ; } ;
+<
+> Object o = x -> new /** {@link L} */Q < T > ( ) { @X int a ; } ;
+
+< import a.L;
+< Object o = x -> new Q /** {@link L} */< T > ( ) { @X int a ; } ;
+<
+> Object o = x -> new Q /** {@link L} */< T > ( ) { @X int a ; } ;
+
+<"package \\u0070\u0080.q;"
+<"import \\uu0070.\\u0071\u0001\u00ad.B\\uu0063;"
+<
+<"import a.b\u00ad.D;"
+<"/** @exception B\\u0063 {@link #f(B\u007f...)} */ class A extends E\udb40\udc01 implements \\u0042 { /// [\\u0044\u0080](\u0001D)"
+<"void B\udb40\udc01\ufeff\u00ad() { } }"
+<
+>"package \\u0070\u0080.q;"
+>
+>"import a.b\u00ad.D;"
+>"/** @exception B\\u0063 {@link #f(B\u007f...)} */ class A extends E\udb40\udc01 implements \\u0042 { /// [\\u0044\u0080](\u0001D)"
+>"void B\udb40\udc01\ufeff\u00ad() { } }"
+
+< /**
+<  * @see C#f(\u0044[])
+<" * {@link C<B\ufeff>}"
+<  */
+< @B package p.q; import a.* ;/* c */
+<
+=
+
+< import p.D;/* c */
+<"/** <a href=\"D\u0600\"> */ class A extends \\u0042 implements D\\u00ad { /** {@link D\u2065\\u00ad.Bc} */ int x = \"C\\u00ad\"; }"
+=
+
+< import a.*;
+< import java.lang.E\u003b import a.b.B\u003b
+<"// {@link E#f(B, Bc\\u00ad\u0600 x)}"
+< void \uu0045() { } q.\u0042 x; void main() { }
+> import a.*;
+>"// {@link E#f(B, Bc\\u00ad\u0600 x)}"
+> void \uu0045() { } q.\u0042 x; void main() { }
+>\
+
+< import jav\u0061.lang.Bc\u003b
+< /// {@link #f(\uu0042\u0063...)}
+<"class A extends E implements B\u00ad { /// [E][]"
+< class \uu0042\u0063 extends C { } }
+<
+> /// {@link #f(\uu0042\u0063...)}
+>"class A extends E implements B\u00ad { /// [E][]"
+> class \uu0042\u0063 extends C { } }
+
+< import java.lang.D;
+<
+< import a.E; /**
+<" * {@link m/E\udb40\udc01}"
+<" * {@code Bc\u00ad\u0001\\u0000\u0080}"
+<  */
+<"interface A { /// `E` [D\\\\u001a\u001a\u2065\\\\u001a]"
+<"D\u200b f(\\u0045<E\u0301> x) throws \\u0042\u001ac { return \"C\ufeff\"; } }"
+>
+> import a.E; /**
+>" * {@link m/E\udb40\udc01}"
+>" * {@code Bc\u00ad\u0001\\u0000\u0080}"
+>  */
+>"interface A { /// `E` [D\\\\u001a\u001a\u2065\\\\u001a]"
+>"D\u200b f(\\u0045<E\u0301> x) throws \\u0042\u001ac { return \"C\ufeff\"; } }"
+>\
+
+< package p.q;
+<"import a.b.\\uu0043\u00ad;"
+<"/** {@link D#f(C, B\u200b x)} {@link \\u0043.B} */ "
+> package p.q;
+>"/** {@link D#f(C, B\u200b x)} {@link \\u0043.B} */ "
+>\
+
+< import p.q.Bc ;/* c */
+< // <a href="E">
+<"class A<T extends D> { E\u007f\u2065\\u0000 f(q.D\u2065\u0001 x) throws C { return switch (x) { case B\u0600(C y) -> 1; default -> E; }; } }"
+<
+! 3:26: illegal character: '\u2065'
+
+< import a.*;
+<
+<"/// <a href=\"C\u001a\">"
+< class A extends Bc implements Bc { @C int x; }
+<
+=
+
+< /** {@link \u0045} text D */ @Bc package p.q;
+< import module a ;
+<"/** {@link D} */ @B class A { /* {@link C\ufeff ##x} */ <T extends \\uu0045> void f() { } }"
+<
+=
+
+< import a.C;
+<"class A { /** <\\u0043> &B; {@link \\\\uu0042\u0001} @throws \\u0043 x */ int x = D -> C; class \\u0042\u0001\\uu0063 extends B { } /// {@link B\\ufeff.B\u2065}"
+<"@B\u0600(\\u0042c = C) int x; }"
+=
+
+< import a.b.*;
+<"/// [B\u0080#f(E\u0001)]"
+< class A extends B implements Bc { /** @provides B x {@link D ##x} */ @D int x; }
+<
+=
+
+< package p\u00AD.q;
+<"import static java.C.Bc\u200b; /** text Bc */ interface A { /**"
+<" * {@li\u001ank\\u00AD \u00adE\u0301\u00ad\\u0000\\u00AD}"
+<" * {@link \\u0042\\u0063#f(\\u0044, D\u0001 x)}"
+<  */
+< int \uu0043; int E; /** {@link m/Bc} */ int x = "E"; }
+<
+! 6:12: = expected
+
+< import a.b.Bc;/* c */
+< import module p\u003b
+<
+<"@B\u00ad class A {  }"
+> /* c */
+> import module p\u003b
+>
+>"@B\u00ad class A {  }"
+>\
+
+< /** <a href="\u0042"> */ @\u0043 package p.q;
+< import p.E;/* c */
+<"import static jav\\u0061.l\u001aan\\u0067.B.C ;"
+<
+< interface A { int D; }
+<
+! 5:20: = expected
+
+< import java.util.E;
+<"/* {@link Bc#f} */ @\\uu0044 module m { uses B; provides a.B\u0301c with B\udb40\udc01c\u0080, x.D\u2065\u0080\u0301; }"
+! 2:78: illegal character: '\u2065'
+
+<"import java.lang.D;   "
+<"/** @see Bc#f(E[]) */ module m { uses \u0600B; provides a.C with \\u0043, x.B\\u00AD\\u001a; }"
+! 2:39: illegal character: '\u0600'
+
+< import a.b.*;
+<"// {@snippet B\u0600\\u0063\u2065}"
+< interface A { class Bc extends D { } }
+=
+
+<"import \\u0061.\u0080\\u0042;"
+<
+< /// [D#f(Bc)]
+<
+! 1:15: illegal character: '\u0080'
+
+<"import j\u0080a\u00adva.la\\u0000n\\u0067.B;"
+<"/** {@link B\u007f\u0001<\\u0045\ufeff>} */ @E(\\u0044 = B\\u0000c\u0600) int x; /// [C\u00ad\u0001]"
+<"\\u0042\\u0000\\uu0063 f(@E \\u0045 x) throws C { return E\ufeff\u00ad; } void main() { }"
+>"/** {@link B\u007f\u0001<\\u0045\ufeff>} */ @E(\\u0044 = B\\u0000c\u0600) int x; /// [C\u00ad\u0001]"
+>"\\u0042\\u0000\\uu0063 f(@E \\u0045 x) throws C { return E\ufeff\u00ad; } void main() { }"
+>\
+
+< // @see C#f(C[])
+<"package p.q; import static j\\u0061\\u00AD\\u0076\u2065\u001aa.u\\uu0074i\u0001l\u0001.B\udb40\udc01\\u0063.D; import static a\u0001\\u00ad.E.D\u0600;   "
+<
+< import \uu0061.C; class A { enum F { E, G(E.D()) } }
+! 2:47: illegal character: '\u2065'
+
+<"import a\u200b.C\\u003b"
+< /**
+<  * @param \u0043 x
+<" * {@snippet C\u0080}"
+<  */
+<"class A { B<Bc> f(B x) throws D\u00ad { return \\uu0045 -> \\u0042c; } @D(\u0080B\\u0063 = B) int x; }"
+<
+! 6:68: illegal character: '\u0080'
+
+< package p; import java.D;/* c */
+<"class A<T extends B\u00ad\\u0063> { <T extends B> void f() { } /// [B][]"
+<"enum F { \\u0043, G(\"C\") } record D\u0001(C\u0600<\u0600B> x) { } }"
+<
+! 3:40: illegal character: '\u0600'
+
+< package p;
+< import static p.C.E\u003b
+< import p.q.C;   /* c */
+< import java.util.D;
+<"interface A { B f(@C C x) throws B { return x -> { E: for (;;) break E; }; } /// [\\uu0042\u0001\u007f\u007fc\udb40\udc01](\\uu0045)"
+< void C() { } }
+<
+> package p;
+> import p.q.C;   /* c */
+>"interface A { B f(@C C x) throws B { return x -> { E: for (;;) break E; }; } /// [\\uu0042\u0001\u007f\u007fc\udb40\udc01](\\uu0045)"
+> void C() { } }
+
+<"import a.D;   "
+< import p.C ;
+<"import a.b.E; /** <a href=\"E\"> */ class A { /// [C\u0600]"
+<"class \u00adE\u2065\u0600 extends C\u200b { } }"
+<
+! 4:7: illegal character: '\u00ad'
+
+<"import p.C; interface A { /// [E\u001a][]"
+<"int C; void E\u200b() { } }"
+<
+! 2:6: = expected
+
+< @Bc package p.q; import static java.lang.C.C;
+<"import a.D;   "
+<
+<"/* @see \\u0042\u2065\\u0063#f(\\u0042\\u001a\\u00ad\\u0063[]) */ class A<T extends D> { void f() { D y = x; try { } catch (B | D e) { } } /** text E {@link C#f} */ @D(Bc = C) int x; C<C> f(int x) throws E { return b(); } }"
+=
+
+< import static a.b.*;
+<
+<"import static a.*;   "
+< import a.Bc\u003b interface A { E[] x; <T extends D> void f() { } int E; }
+<
+! 4:38: = expected
+
+< import a.b.Bc;
+<"import p.q.D;    // {@link \\u005cu0042#f(D\\u00AD\u007f\u001a, \\u0044 x)}"
+< class A extends Bc implements E { D.D x; /// `B` [\uu0045]
+< @E(B\u0000 = \uu0042\u0063) int x; }
+<
+=
+
+<"package p; import static p.*;   "
+<"/// [\\u0042](B\u00ad)"
+<"class A<T extends \\u0042c\u200b> { /// [E](B)"
+<"@\\u0045\u001a(B = \u007f\\u0043) int x; }"
+<
+! 4:14: illegal character: '\u007f'
+
+< import é.b;
+< import b.a; /*/
+< class C { String s = """
+<  import a.b;
+< import a.a;
+< """; }
+<
+! 2:13: unclosed comment
+
+< import a.e; """;
+< {
+< // /*
+<"\ufeff"
+< // /*
+< class C { }
+<
+! 1:16: illegal text block open delimiter sequence, missing line terminator
+
+< // {
+< """
+< a.d;
+< class C { }
+! 2:1: unclosed text block
+
+<";\r/* c\u2028\timport a.d;\r@A({\"/*\"})"
+< */
+<"\u00a0\u2029"
+! 5:1: illegal character: '\u00a0'
+
+< import a1.b;
+< import static java.util.Map; /*/
+< @A({"/*"})
+< // /*
+< @A({"/*"})
+< /* import a.d; */
+< class C {
+<   /* import a.b; */
+< }
+<
+> /*/
+> @A({"/*"})
+> // /*
+> @A({"/*"})
+> /* import a.d; */
+> class C {
+>   /* import a.b; */
+> }
+
+<"// h\u2029import java.util.Map;\u2029@A({\"/*\"})\u2029"
+=
+
+<"\"\"\"\u2028\"\"\"\u0085*\u2028"
+! 1:4: illegal text block open delimiter sequence, missing line terminator
+
+<"package p;\rimport \uff71.b; /** d\r@A({\"/*\"})\rimport \uff71.*;\rclass A {\r"
+! 2:13: unclosed comment
+
+< import a.e; """;
+< String s = "import a.b; /*";
+< */
+< */ import a.a;
+<
+<
+! 1:16: illegal text block open delimiter sequence, missing line terminator
+
+< package p; /* c
+< class A
+< class A {
+< """
+< class C { }
+<
+! 1:12: unclosed comment
+
+<"/* c\r"
+<"import a_b.*;\r"
+<"\r"
+<"\r"
+<
+! 1:1: unclosed comment
+
+< {
+< import a
+< {
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.B; "/*"
+< import a.b; {
+<
+! 1:13: class, interface, annotation type, enum, record, method or field expected
+
+< }
+< import a1.b;
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"\ufeff"
+< import a_b.c; */
+<
+! 1:1: illegal character: '\ufeff'
+
+<"// */\u0085import a.d; */\u0085interface I { } // {\u0085class C { String s = \"\"\""
+<  import a.b;
+< import a.a;
+<"\"\"\"; }\u0085\u0085"
+! 4:4: illegal text block open delimiter sequence, missing line terminator
+
+< import 𝒜.b; /*/
+< import a_b.c;
+< class C {
+<   /* import a.b; */
+< }
+<
+! 5:1: class, interface, annotation type, enum, record, method or field expected
+
+< import static ｱ.b;
+< import A.b; /*/
+< import static a.c; class C { }
+< import a1.*;
+< import a.b; /* c */ /* d
+<
+! 5:21: unclosed comment
+
+< // {
+< /* c
+<" "
+< class A
+<"\ufeff"
+<
+<
+<
+! 2:1: unclosed comment
+
+< import a.a;
+< import static a.*; /** d
+< class C { String s = """
+<  import a.b;
+< import a.a;
+< """; }
+<
+! 2:20: unclosed comment
+
+<"\timport a.d;"
+< @A
+< import ; /* c
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+< // h
+<"\"\"\"\r"
+< @A
+! 2:1: unclosed text block
+
+< *
+< import b.a;
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"// */\r"
+<"*/\r"
+<"*\r"
+<"{\r"
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< """
+<
+<"\u3000"
+<  import a.d;
+<"import\ta.d;"
+< import a.d; */
+<
+! 1:1: unclosed text block
+
+< import .a; { // c
+<
+<
+! 1:7: <identifier> expected
+
+< @A({"/*"})
+< import
+< class C {
+<   /* import a.b; */
+< }
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"import a1.b;\rimport a.*; */\r/* c */\rimport \ud835\udc9c.b;\rimport a.b /* x */; /*/\rclass C { }\r"
+! 2:13: class, interface, annotation type, enum, record, method or field expected
+
+< class Z {
+< import ｱ.b; {
+! 2:1: illegal start of type
+
+< import a. /* x;
+< {
+< }
+<
+<
+<
+<
+<
+<
+! 1:11: unclosed comment
+
+< import a.B;
+< import a.D;
+< @X int [
+< // {@link D}
+< ] x ;
+<
+> @X int [
+> // {@link D}
+> ] x ;
+
+< import a.B;
+< /** {@link C} */ int f ( ) [ /* c */ ] /* {@link D} */ { }
+<
+> /** {@link C} */ int f ( ) [ /* c */ ] /* {@link D} */ { }
+
+< import a.B;
+< sealed @X class A < T > permits P { }
+<
+< /// {@link C}
+< int x =
+< // {@link B}
+< 1 , y [ ] , z ;
+<
+> sealed @X class A < T > permits P { }
+>
+> /// {@link C}
+> int x =
+> // {@link B}
+> 1 , y [ ] , z ;
+
+< ; ; interface /* {@link D} */ A { ; }
+<
+=
+
+< ; a . b . /** {@link C} */ /**/ Q x ;
+<
+! 1:1: extraneous semicolon
+
+< ; ; /* c */ @X Q x = f ( 1 /* c */ ) ;
+<
+! 1:1: extraneous semicolon
+
+< import a.B;
+< import a.C;
+< import a.D;
+< @X public List < T /** {@link B} */ > x ;
+< @X int x = 1 , y [ ]
+< /// {@link B}
+< , z ;
+<
+> @X public List < T /** {@link B} */ > x ;
+> @X int x = 1 , y [ ]
+> /// {@link B}
+> , z ;
+
+< import a.D;
+< @ a . Z < T > Q f ( T a , /***/ int ... /** @see D */ b ) { }
+< public @X @ interface /** {@link C} */ A1 { }
+<
+> @ a . Z < T > Q f ( T a , /***/ int ... /** @see D */ b ) { }
+> public @X @ interface /** {@link C} */ A1 { }
+
+< import a.B;
+< import a.C;
+< import a.D;
+< sealed @X class A /* c */ permits P { @ interface I0 { ; } @X a . b
+< /// [D]
+< . Q x ; }
+<
+> sealed @X class A /* c */ permits P { @ interface I0 { ; } @X a . b
+> /// [D]
+> . Q x ; }
+
+< ;
+< /// {@link D}
+< record A ( )
+< /// {@link C}
+< { }
+<
+! 1:1: extraneous semicolon
+
+< import a.B;
+< /** {@link C} */ /* c */ import a.C;
+< import a.D;
+< @X Q
+< /// a
+<
+< /// {@link B}
+< [ ] f ( @Z int a ) throws
+< /// a
+<
+< /// {@link D}
+< E { }
+<
+> /** {@link C} */ /* c */ @X Q
+> /// a
+>
+> /// {@link B}
+> [ ] f ( @Z int a ) throws
+> /// a
+>
+> /// {@link D}
+> E { }
+
+< ; static final a . Q f ( int a
+< /// {@link D}
+< ) { }
+<
+! 1:1: extraneous semicolon
+
+< ; final @X ( 1 ) record A ( int a ) { A { } }
+< @X Q [ ] f ( @Z /** {@link C} */ /* c */ int a
+< /// {@link C}
+< ) throws E { }
+< @X ( 1 ) Q x = f ( 1 ) ;
+<
+! 1:1: extraneous semicolon
+
+< import a.B;
+< import a.C;
+< import a.D;
+< final @X ( 1
+< // {@link B}
+< ) interface A { @X static @Y ( a = 1 ) List < T > f ( ) { } }
+< static final int x = 1 ;
+<
+> final @X ( 1
+> // {@link B}
+> ) interface A { @X static @Y ( a = 1 ) List < T > f ( ) { } }
+> static final int x = 1 ;
+
+< ; @ a . Z a . Q f ( int
+< /// a
+<
+< /// {@link C}
+< a ) { } ;
+<
+! 1:1: extraneous semicolon
+
+< import a.B;
+< import a.C;
+< @X @Y < T
+< // {@link C}
+< > void f ( ) { }
+<
+> @X @Y < T
+> // {@link C}
+> > void f ( ) { }
+
+< import a.B;
+< import a.C;
+< import a.D;
+< @X public void /**/ f ( ) { @Z int x ; class /** {@link C} */ /* c */ L { int y ; } } /** {@link B} */
+< @X static @Y ( a = 1 ) Q x ;
+<
+> import a.B;
+> @X public void /**/ f ( ) { @Z int x ; class /** {@link C} */ /* c */ L { int y ; } } /** {@link B} */
+> @X static @Y ( a = 1 ) Q x ;
+
+< ; ; sealed
+< /// {@link C}
+< @X class A permits P { }
+< /// {@link B}
+<
+<
+=
+
+< import a.B;
+< import a.C;
+< import a.D;
+< public interface
+< /// {@link C}
+< A < T > { int [ ] x ; List < T > x ; /* {@link B} */ }
+< public @X int f ( )
+< /// {@link C}
+< { return 1 ; }
+<
+! 6:21: = expected
+
+< import a.B;
+< import a.C;
+< import a.D;
+< static final a . b .
+< /// a
+< Q x ;
+<
+> static final a . b .
+> /// a
+> Q x ;
+
+< import a.D;
+< @ interface A { }
+< interface A1 < /* {@link C} */ T > { }
+<
+> @ interface A { }
+> interface A1 < /* {@link C} */ T > { }
+
+< import a.B;
+< import a.C;
+< public List < T /* c */ > f /** {@link D} */ ( ) { }
+<
+> public List < T /* c */ > f /** {@link D} */ ( ) { }
+
+< import a.B;
+< import a.C;
+< private static void
+< // {@link B}
+< f ( ) /** {@link B} */ { }
+<
+> private static void
+> // {@link B}
+> f ( ) /** {@link B} */ { }
+
+< import a.C;
+<
+< /// {@link D}
+< import a.D;
+< static final int f ( ) { return /** a */ 1 ; }
+<
+>
+> /// {@link D}
+> static final int f ( ) { return /** a */ 1 ; }
+
+< import a.B;
+< import a.C;
+< import a.D;
+< @X public interface A { int @Z [ ] x /* {@link D} */ ; }
+<
+! 4:54: = expected
+
+< import a.C;
+< import a.D;
+< /** {@link D} */ /* c */ static final < @Z T , U > int [ ] f ( ) { }
+<
+> import a.D;
+> /** {@link D} */ /* c */ static final < @Z T , U > int [ ] f ( ) { }
+
+< import a.B;
+< import a.C;
+< import a.D;
+< interface A { /* {@link D} */ @X int x = 1 , y [ ] , z ; }
+<
+! 4:52: = expected
+
+< import a.B;
+< import a.C;
+< import a.D;
+< @X static @Y
+< // {@link D}
+< ( a = 1 ) void f ( ) { int x = 1 ; }
+<
+> @X static @Y
+> // {@link D}
+> ( a = 1 ) void f ( ) { int x = 1 ; }
+
+< import a.B;
+< import a.C;
+< import a.D;
+< Q x /* c */ = f ( 1 ) ;
+< final @X ( 1 ) class A1 { int [ ] x ; }
+<
+> Q x /* c */ = f ( 1 ) ;
+> final @X ( 1 ) class A1 { int [ ] x ; }
+
+< import a.C;
+< import a.D;
+< public /** {@link D} */ @ interface A { a . b . Q x ; @X @Y List < T > x ; }
+<
+! 3:53: = expected
+
+< sealed record A ( ) { } /// a
+< /// b
+<
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< /// a
+< /// b
+< non-sealed record A ( ) { }
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< /** {@link L} */non-sealed record A ( ) { }
+<
+! 2:17: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< class Q { void g() {
+< /// a
+< /// b
+< sealed enum A { B }
+< } }
+<
+! 5:1: sealed or non-sealed local classes are not allowed
+
+< package p;
+< import a.L;
+< strictfp @X final record /** {@link L} */A ( ) { }
+<
+> package p;
+> strictfp @X final record /** {@link L} */A ( ) { }
+
+< open module /// a
+< /// b
+< m { }
+<
+=
+
+< import a.L;
+< /// {@link L}
+< int x [ ] ;
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+< @X package /// a
+< /// b
+< p ;
+< import a.L;
+<
+> @X package /// a
+> /// b
+> p ;
+>
+
+< @X sealed /// a
+< /// b
+< record A ( ) { }
+<
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< @X sealed record A ( ) { /// a
+< /// b
+< }
+<
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< /// a
+< /// b
+< @X int x , y ;
+<
+! 4:4: class, interface, annotation type, enum, record, method or field expected
+
+< sealed @ interface A { /// {@link L}
+< }
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @X sealed @ interface /// a
+< /// b
+< A { }
+<
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< /** {@link L} */int x [ ] ;
+<
+! 2:17: class, interface, annotation type, enum, record, method or field expected
+
+< non-sealed record /// a
+< /// b
+< A ( ) { }
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< sealed /** {@link L} */@ interface A { }
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @X /// {@link L}
+< sealed @ interface A { }
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< @X int /** {@link L} */x , y ;
+<
+! 2:4: class, interface, annotation type, enum, record, method or field expected
+
+< /// a
+< /// b
+< @X ( 1 ) package p ;
+< import a.L;
+<
+> /// a
+> /// b
+> @X ( 1 ) package p ;
+>
+
+< import a.L;
+< /// {@link L}
+< public int x [ ] ;
+<
+! 3:8: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< @X ( /// a
+< /// b
+< 1 ) int x , y ;
+<
+! 4:5: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< @X ( 1 ) int /// a
+< /// b
+< x [ ] ;
+<
+! 2:10: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< @X public int /// a
+< /// b
+< x , y ;
+<
+! 2:11: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< class Q { }
+< int x [ ] /// a
+< /// b
+< ;
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< public @X int /// {@link L}
+< x , y ;
+<
+! 2:11: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< sealed record /// a
+< /// b
+< A ( ) { }
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< static final int x , /// a
+< /// b
+< y ;
+<
+! 2:14: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< /// {@link L}
+< sealed record A ( ) { }
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< sealed @ interface /// {@link L}
+< A { }
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< import a.L;
+< static final int /// {@link L}
+< x [ ] ;
+<
+! 2:14: class, interface, annotation type, enum, record, method or field expected

@@ -1,0 +1,1271 @@
+# Comments of every kind in front of declarations and between words
+
+<  ;interface I {
+< ;;}/// a
+< /** i */
+< /// {@code x}
+<"\t  ;  /// b"
+< //g
+<"  "
+<
+=
+
+< /* j
+<  * k */
+<
+<   /** l
+<  * m
+<  */
+< ;;
+<   /// c
+<"; class C { "
+< //
+<   ;/**/
+<"/***/ } "
+< ;
+< /* j
+<  * k */
+<"\t//// d"
+<"  "
+<
+=
+
+<  module m {
+< requires a;
+< /// - f
+< }
+<
+<
+< ;
+! 4:2: <end of input> expected
+
+< //g
+<";@a.B()\t enum E {"
+<
+<
+< /** l
+<  * m
+<" */ "
+<"Y  /***/   "
+< ( )
+<
+< ,
+<"  }\t;; "
+<
+=
+
+<
+<"\t/// a"
+<
+<";\t/// a"
+< enum E {
+<
+<
+< X
+<"\t()"
+<
+< /// {@code x}
+<"\t, ; // e"
+<"  ;; "
+< /// a
+< /// c
+< //
+< //
+<"  } "
+< /* h */
+<   ;
+=
+
+<
+< /**/
+<  package p;
+<"\t///g"
+<
+<
+=
+
+<" package p;/***/ "
+< //
+<
+<   /// c
+<  /***/
+<
+<
+< import a.B; ;
+<
+< /// a
+<"\t  ; ;// e"
+<"\t/** i */"
+<
+<"\t"
+<
+>" package p;/***/ "
+> //
+>
+>   /// c
+>  /***/
+>
+>
+> ;
+>
+> /// a
+>"\t  ; ;// e"
+>"\t/** i */"
+>
+>"\t"
+
+<
+<
+<
+< //g
+<
+< ;
+<
+<
+< ;/***/
+<   class C {  int y = 1; ;
+<
+<
+< /// b
+<"  "
+<
+< @A
+<"\t///"
+<"\t"
+<
+< //// d
+<"\t int z;"
+< ;}
+<
+<
+< ;  ;;enum E {
+<" "
+< /// a
+<"  "
+<"\t//g"
+<"\t"
+<"\t/* h */} //g"
+<"; "
+< //g
+<
+<"  ; "
+<"; "
+=
+
+<
+<   //g
+<"\t"
+<
+<
+< ;
+<
+< @A()
+< /// b
+<"  "
+<  enum E {
+< /** i */
+<
+< @A(
+<
+< //// d
+<
+< )
+<  X ()
+<"\t,\tX"
+< () {
+< ;
+<
+< /// a
+<"\t"
+<
+< // e
+<"  "
+< /// b
+<
+<   static {
+<
+<
+< /// b
+< ;do ; while (a);
+<   /// a
+<   ;;}
+< static {/* h */
+<
+<
+< ;  switch (x) { case 1:
+< ;
+< ;
+<   case 2:
+<
+< /***/;g(); }
+< ;}
+<   /** i */
+<
+<
+< /***/
+<
+< ;  /// b
+< ;
+<   }
+<"\t/** l"
+<  * m
+<  */
+<"\t,\t/* h */"
+<
+<   /// a
+<"  "
+<"; ;  }\t;"
+<"\t"
+<
+=
+
+<  ;
+<
+< module m {
+<
+< ///
+<"requires a; "
+< } ;
+! 1:2: extraneous semicolon
+
+<  // e
+<"  "
+<" "
+< ;  void main() { ;
+< return;
+<"\t/// - f"
+<"\t/// c"
+<";} "
+< /***/
+<
+<
+< ; int x;
+<
+<
+< //
+<
+<" ;;  "
+=
+
+<   /// b
+<
+< // e
+<   module m {  /* h */
+<
+<
+< //
+<"\t/// b"
+<   requires a;
+<
+<"}\t//// d"
+<
+< ;
+<
+< /// a
+< /// c
+<"  "
+<
+! 11:2: <end of input> expected
+
+<
+< /// a
+<   /// a
+< /* j
+<  * k */
+=
+
+<
+< ;
+< ///g
+<
+<
+<   /**/
+<
+< enum E {
+<
+<
+< /// a
+<"Z  (() -> { g(); }) {\tR r = x\t-> "
+< /// c
+<
+<"\t{"
+<"\t//// d"
+<"\t;  ///"
+<
+< /// c
+<"\t};\t;\t/// b"
+<
+<
+<
+<
+< ;
+<
+<
+< /// b
+<" ;} , "
+< ;
+< /// a
+<"\t;/* h */"
+<
+<
+< }
+<
+< //// d
+<"\t"
+=
+
+< //// d
+< ;record R(int a) {
+< //
+< ; }
+<
+< ;
+<"\t"
+<
+! 2:1: extraneous semicolon
+
+<" "
+< // e
+<"import a.B;\t;"
+<
+<"\t//// d"
+<"  "
+< import a.C; /// a
+<"  "
+< /// c
+<"  "
+< /// a
+<   ;
+< class C {
+<
+< /// b
+<"  "
+< /// a
+<
+< ;//// d
+<"  "
+< ;/// - f
+<
+< }
+<"\t; "
+<
+! 3:17: extraneous semicolon
+
+<"\t"
+<
+=
+
+<"\timport a.B;  /** i */\t;@interface I {"
+< /**/
+<"int f(); /**/ "
+<";} interface I {\t/**/"
+<"\t///"
+< ;  /// c
+<"\t "
+<"void f();\t/// c"
+<";;;\t//// d"
+<
+<
+<
+< }
+<"; "
+>"\t/** i */\t;@interface I {"
+> /**/
+>"int f(); /**/ "
+>";} interface I {\t/**/"
+>"\t///"
+> ;  /// c
+>"\t "
+>"void f();\t/// c"
+>";;;\t//// d"
+>
+>
+>
+> }
+>"; "
+>\
+
+<
+<
+< /***/
+<
+<
+< /* h */
+<   import a.B; /// b
+< ;  //// d
+<   ; //// d
+<   enum E {
+<"\t//// d"
+<
+< /// a
+<
+<
+<"\t@A()"
+<  X
+<
+<
+< /// b
+<"\t/* j"
+<" * k */ ,\t///g"
+< }
+< ;
+<
+< ///
+<
+>
+>
+> /***/
+>
+>
+> /* h */
+>   /// b
+> ;  //// d
+>   ; //// d
+>   enum E {
+>"\t//// d"
+>
+> /// a
+>
+>
+>"\t@A()"
+>  X
+>
+>
+> /// b
+>"\t/* j"
+>" * k */ ,\t///g"
+> }
+> ;
+>
+> ///
+
+< //// d
+<"\t;@A("
+<   /* h */
+<
+<   )  class C {
+< /// a
+<
+< //// d
+< /* j
+<" * k */ "
+< /// b
+< ; R r = x/// a
+<"  "
+<"->  x; "
+< /***/ ;
+< /// a
+<"  "
+<"; "
+< ;//g
+< }
+< /// a
+<
+<
+<
+<
+<";\t; "
+<
+=
+
+<   /// b
+< ;;
+<"\t// e"
+<"  "
+< /// b
+< //
+<"  "
+< void main() {
+<
+< /// - f
+<
+< ; //// d
+<"  "
+< ;
+<"\t//// d"
+<"  "
+<
+<
+< /// b
+<
+<
+<
+< for (;;)
+<
+<
+<"/**/ "
+< /// a
+<   /** l
+<  * m
+<  */;
+<
+< /// c
+<
+< ;
+< //g
+<"  "
+<
+<
+<
+< /// c
+<" "
+< } //// d
+<
+<
+< /* h */
+<" ;\t//"
+<"\t"
+< int x;/////
+< ;  /// b
+<
+=
+
+<" "
+< /// {@code x}
+<
+< record R(int a) {  /// b
+<"\t;"
+<
+< ;int x;
+<
+< ;}
+<"\t; "
+<
+! 7:6: field declaration must be static (...)
+
+< //// d
+< module m {  /* j
+<  * k */
+<
+<
+< /* j
+<  * k */  requires a;/// b
+<
+<
+< }
+<
+< ;
+<
+! 10:2: <end of input> expected
+
+<
+< /// c
+<
+< ;//g
+<   enum E {
+< X  () { /// b
+< /// c
+< //// d
+<"  "
+< //g
+<"  "
+<   @A  void g() {}//
+<"  "
+< ; } ,  X  () {  ;
+<   ///g
+<"  ;\t/** l"
+<  * m
+<" */\tint y = 1;"
+<
+< //// d
+< ;
+< } /// b
+<" "
+< // e
+< , //
+< /////
+<
+<"}\t/** l"
+<  * m
+<  */
+<
+=
+
+<  ;
+< ;
+<"\tclass C {/// - f"
+<    ;
+<   ;@A(/***/  )
+<  int z;
+<
+<
+< /***/  ///
+<
+< /**/
+< ;}
+<
+< ;
+<"\t"
+=
+
+<
+<"\t;"
+<"\t;"
+<
+< ;/** i */
+<   module m {
+< /////
+<"  "
+< requires a;
+<
+< } ;// e
+<   ;/// b
+<"  "
+<
+< /// b
+<"\t"
+! 2:9: extraneous semicolon
+
+<
+< ///g
+<"  "
+<
+<"  package p;\t//// d"
+<
+< /// c
+<"\t;module m { requires a;"
+< }
+< ;//// d
+<"  "
+<
+<
+< /// a
+<"\t"
+! 8:9: extraneous semicolon
+
+<   //// d
+<    /// b
+<
+<"class C {\t/** i */"
+<"\t;"
+<"\t@A( //g"
+<"\t)"
+<  int z;
+<"  /* h */ "
+< }
+<
+<
+< /// c
+<"; "
+=
+
+<" "
+<"import a.B;\t;;/// c"
+<"\t"
+<
+<
+<
+< //
+< ; enum E {
+<"  Z\t//// d"
+<"\t//// d"
+<
+< (1)
+<
+<
+< //// d
+<   /// c
+<"\t,"
+< Y
+<"  (1) "
+<
+< }
+< ;/// b
+<"\t"
+<
+< @a.B()  record R(int a) {
+<   /** l
+<  * m
+<  *///// d
+< ; //// d
+<"  "
+<
+<
+< ;/// c
+<"\t/// c"
+<"  "
+< ;int y = 1;
+<"\t/// a"
+< }
+< // e
+<"  "
+<
+! 36:6: field declaration must be static (...)
+
+< //// d
+< ;
+< @a.B()  record R(int a) {  /////
+<"  "
+<
+<"\t/////"
+< // e
+<
+<   ;
+< /// b
+<  } ;///
+<"  "
+<
+< /// b
+<"  "
+<
+<
+! 2:1: extraneous semicolon
+
+< enum A { /**
+<  * a @deprecated
+<  * </pre>
+<" */B,// * @deprecated1  */ /** "
+<
+< /** @\u0064eprecated */C }
+=
+
+< class A { Object o = f((
+<"//*@deprecated\\u0020x  */ /** "
+<  B b) -> { }, 1); }
+=
+
+~
+< class A { void f() { record R(
+< /*** @deprecated: */
+< /*/{@deprecated}/ ***/ enum a) { } } }
+! record components cannot have modifiers (...)
+
+<"class A { void f() { switch (a) { case///\u3000@deprecated1  */ /** "
+<"/**\f@deprecated/ */1: case this,  final B b,  'c': } } }"
+=
+
+<"record R( /* *\r\\u0040deprecated"
+<  * </pre>
+<" **/@A,  /**-@deprecated\f*/\t/** @deprecated: **/\t// *  *<p>@deprecated a "
+<  int this) { }
+! 4:7: illegal start of type
+
+< record R( /**{@code
+<  <p>@deprecated *a */ /**@deprecated\u002''
+! 2:42: illegal unicode escape
+
+< record R(/**\u0 "x
+! 1:16: illegal unicode escape
+
+<"class A { Object o = f(( //\u3000\\u0040deprecated\t"
+<"int a,  /* *\t@ deprecated***/ /*\r"
+<" "
+! 2:34: unclosed comment
+
+< record R(
+< /* *<pre>
+<" * @deprecated\u001a*/static int a) { }"
+! 3:18: record components cannot have modifiers
+
+< class A {''
+! 1:10: empty character literal
+
+<"class A { void f() { switch (a) { case/**\\u002a {@deprecated}\f**/ 'c', // *"
+<
+< enum: g(); } } }
+! 3:1: modifier enum not allowed here
+
+<"class A { record R( // * \t*\t{@code @deprecated} "
+<  static int a) { } }
+! 2:2: record components cannot have modifiers
+
+< record R(
+< /**
+<" * - @deprecated\u001a ***/"
+< int 1) { }
+! 4:4: <identifier> expected
+
+<"class A { record R(// *@deprecated\\u0020x "
+< var #
+! 2:5: illegal character: '#'
+
+<"class A { record R( /**\t\\u0040deprecated */\t/* \"x"
+! 1:49: unclosed comment
+
+< class A { void f( /*{@code @deprecated}*/ @A int a,  var a) { } }
+! 1:54: 'var' is not allowed here
+
+~
+<"record R(/// \t*\t@ deprecated "
+< /**
+<  * a
+<  * @\u0064eprecated*/
+< int a[]) { }
+! record components cannot have modifiers (...)
+
+<"class A { void f() { switch (a) { case 1L, "
+<"///  * * @deprecated/ "
+<
+<"null, "
+<"// * * * @deprecated. @deprecated "
+< assert -> g(); } } }
+! 6:1: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { Object o = f((/*
+< @deprecatedX/ **/ int) -> { }, 1); }
+! 2:24: illegal start of expression
+
+< class A { Object o = f(( /*''
+! 1:26: unclosed comment
+
+< record R( e\u00g
+! 1:16: illegal unicode escape
+
+< class A { void f() { switch (a) { case B.C,  /**@deprecated. a */
+<"/**\r * @Deprecateda*/"
+<"///@deprecated\t"
+<
+<"B[] b, "
+<"///-@deprecatedX "
+<
+< assert: g(); } } }
+! 9:1: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { void f() { switch (a) { case
+<"//** * @param a b\t"
+<
+<
+< /**a @deprecated*/
+< null: g(); } } }
+=
+
+< class A { void f() { switch (a) { /*** @deprecated: */
+< case
+< /* *
+<  * a
+<" * @deprecated\r"
+<  *////   * @\u0064eprecated
+<
+<"1: case int a, "
+< /**
+< @param a b****/
+< R(B c),  /**- @ deprecated**/ void: } } }
+! 11:31: illegal start of expression
+
+< /**\u000a@\u00\u00g
+! 1:15: illegal unicode escape
+
+<"class A { void f() { record R(// *\\u002a @deprecated\u001a *a "
+<  @A int a,  /* **@Deprecate
+! 2:13: unclosed comment
+
+< class A { void f() { switch (a) { case /**<pre>
+<  * @deprecated */
+<
+< /**
+< x***/ this -\u00g
+! 5:7: illegal start of type
+
+< record R(/* * @deprecated: *a */ int this) { }
+! 1:38: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+<"class A { void f() { record R(/*/@ deprecated\r*/\t/****\u3000@deprecated\\u002a *a ***/int a) { } } }"
+> class A { void f() { record R(/*/@ deprecated
+>"*/\t/****\u3000@deprecated\\u002a *a ***/int a) { } } }"
+>\
+
+< class A { Object o = ( @A final int a,  /**-{@code @deprecated}*/B,  /''
+! 1:70: illegal start of type
+
+<
+< /* */ /* {@link N1} */ // {@link N2}
+<
+<   import a.N1;
+<
+< /**/ import a.N2;
+<
+< import a.N3;
+<"final/*N3*/\t enum A { }"
+>
+> /* */ /* {@link N1} */ // {@link N2}
+>
+>"  "
+>"/**/ "
+>"final/*N3*/\t enum A { }"
+>\
+
+<
+<" "
+< /* */ /* */import a.N1;
+< import a.N2;
+< import a.N3;
+<
+<
+< /** {@link N1#f(N2)} **/
+<" "
+< /** {@link N3} */ public
+<  enum A { }
+<
+>
+>" "
+> /* */ /* */import a.N3;
+>
+>
+> /** {@link N1#f(N2)} **/
+>" "
+> /** {@link N3} */ public
+>  enum A { }
+
+<
+< import a.N1;
+< /***/
+<
+< /**//// [N1]
+<"\tfinal"
+<  enum A { }
+<
+=
+
+<  /* *//** */
+<" "
+< /** */ import a.N1;
+<  public @interface A {
+<
+< /**
+<  */
+< int f() default 1; }
+>  /* *//** */
+>" "
+> /** */  public @interface A {
+>
+> /**
+>  */
+> int f() default 1; }
+>\
+
+<
+< import a.N1;
+<
+< /* *//// {@link N1}
+<
+<" "
+< /** */
+< final
+< ///
+<
+<  interface A { }
+>
+>
+> /* *//// {@link N1}
+>
+>" "
+> /** */
+> final
+> ///
+>
+>  interface A { }
+>\
+
+<
+<
+<"interface A {\t/* */default void f() { }}"
+<
+=
+
+<
+< import a.N1;
+< import a.N2;
+< import a.N3;
+< import a.N4;
+< import a.N5;
+< import a.N6;
+< import a.N7;
+< import a.N8;
+<
+<
+< /* {@link N1} */
+<   /// {@link N2}
+<
+< /** */@X class A { final
+<"  /**/\t class C {/**/"
+<   /**{@link N2}*/
+< /// a
+<
+<
+< <T> T f(int a) { return null; }} void f() {/***/
+<
+< record C(int a) { }}}
+>
+>
+>
+> /* {@link N1} */
+>   /// {@link N2}
+>
+> /** */@X class A { final
+>"  /**/\t class C {/**/"
+>   /**{@link N2}*/
+> /// a
+>
+>
+> <T> T f(int a) { return null; }} void f() {/***/
+>
+> record C(int a) { }}}
+>\
+
+<
+<   /* *//**/
+<
+< /** */ package p;
+< import a.N2;
+< import a.N1;
+<  public /**
+<  */
+< /**
+<  * @see N1
+<" */\t interface A { }"
+<
+>
+>   /* *//**/
+>
+> /** */ package p;
+>  public /**
+>  */
+> /**
+>  * @see N1
+>" */\t interface A { }"
+
+<"\t/**/"
+< /***/
+<
+< /* */
+< package p;
+< import a.N1;
+<
+< /***/
+< @X enum A { }
+>"\t/**/"
+> /***/
+>
+> /* */
+> package p;
+>
+> /***/
+> @X enum A { }
+>\
+
+<  /**/ /** *//**/
+<   @X package p;
+< import a.N1;
+<  public interface A { }
+<
+>  /**/ /** *//**/
+>   @X package p;
+>  public interface A { }
+
+<
+<
+<
+< /* *//**/@X module m { }
+=
+
+<
+<
+<  /***/
+<" "
+< open module m { }
+=
+
+<
+<
+<"class A {\t/** *//**/"
+<
+< { }}
+<
+=
+
+<
+<
+<"\t/** */"
+< static void f() { }
+<
+=
+
+<
+< import a.N1;
+<
+< import a.N2;
+<
+< import a.N3;
+< class A {
+< /* */
+< /// [N1]
+<  /* */
+<   public
+< /* */ /* */
+<
+<  interface I { }}
+>
+> import a.N1;
+>
+>
+> class A {
+> /* */
+> /// [N1]
+>  /* */
+>   public
+> /* */ /* */
+>
+>  interface I { }}
+>\
+
+<
+<
+<
+< /* */
+<
+< /***/final interface A { }
+<
+=
+
+<  /** */ /**/ // {@link N1}
+<  package p;
+< import a.N1;
+< import a.N2;
+< import a.N3;
+<
+<"  public\t/// [N2]"
+<
+<
+<  interface A { }
+<
+>  /** */ /**/ // {@link N1}
+>  package p;
+>
+>"  public\t/// [N2]"
+>
+>
+>  interface A { }
+
+<
+<
+< interface A { /* */ /* */
+<
+< void f();}
+=
+
+<"import java.io.File; /* */ "
+<
+< class A { }
+>"/* */ "
+>
+> class A { }
+>\
+
+<
+< import a.N1;
+< /// [N1]
+<
+< public  class A { }
+=
+
+<
+<
+<"interface A {\t/** */"
+< default void f() { }}
+<
+=
+
+<  /***/
+<"/** */\timport a.N1;"
+< final
+<
+<  class A { }
+>  /***/
+>"/** */\tfinal"
+>
+>  class A { }
+>\
+
+<
+< import a.N1;
+<
+< import a.N2;
+<
+< import a.N3;
+<
+< import a.N4;
+<
+< import a.N5;
+<
+< /** {@link N1} */
+< /** {@link N2} *//** */public //
+<  interface A { }
+<
+>
+>
+>
+>
+>
+>
+> /** {@link N1} */
+> /** {@link N2} *//** */public //
+>  interface A { }
+
+<
+<
+<
+<"  /**/ /***/\tfinal\t/* */"
+<
+<  record A(int x) { }
+<
+=
+
+<
+<
+< class A {/* */
+< /* */
+<"/** */\t@X interface I { }}"
+<
+=
+
+<
+<
+<"/***/ /**/\timport a.N1;"
+<
+< //
+<
+<   record A(int x) { }
+>
+>
+>"/***/ /**/\t"
+> //
+>
+>   record A(int x) { }
+>\
+
+<
+< import a.N1;
+<
+< /// [N1]
+<"\t/** */\t@X record A(int x) { }"
+>
+>
+> /// [N1]
+>"\t/** */\t@X record A(int x) { }"
+>\
+
+<
+< import a.N1;
+< interface A {/// [N1]
+<"\tdefault void f() { }}"
+=
+
+<
+< import a.N1;
+< class A {
+<
+< /**/
+<
+< /// [N1]
+<
+<   final  void f() { }}
+<
+=
+
+<
+< /// [N1]
+<  import a.N1;
+<  /** */
+< /** */public  record A(int x) { }
+<
+=

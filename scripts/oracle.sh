@@ -31,11 +31,11 @@ rm -rf "$work" && mkdir -p "$work" || workflow_failure "cannot create $work"
 
 list=$(mktemp) || workflow_failure "mktemp failed"
 trap 'rm -f "$list" "$list.log"' EXIT
-(cd "$input_root" && find . -type f -name '*.java' | sed 's#^\./##' | LC_ALL=C sort) >"$list"
+(set -o pipefail && cd "$input_root" && find . -type f -name '*.java' | sed 's#^\./##' | LC_ALL=C sort | xargs -r -d '\n' sha256sum) >"$list" ||
+	workflow_failure "cannot hash the inputs of $input_root"
 
 pending=0
-while IFS= read -r rel; do
-	hash=$(sha256sum <"$input_root/$rel" | cut -c1-64)
+while read -r hash rel; do
 	if [ ! -e "$cache/$hash.java" ] && [ ! -e "$cache/$hash.error" ] && [ ! -e "$work/$hash.java" ]; then
 		cp "$input_root/$rel" "$work/$hash.java" || workflow_failure "cannot copy $rel"
 		pending=$((pending + 1))
@@ -66,8 +66,7 @@ if [ "$pending" -gt 0 ]; then
 fi
 rm -rf "$work"
 
-while IFS= read -r rel; do
-	hash=$(sha256sum <"$input_root/$rel" | cut -c1-64)
+while read -r hash rel; do
 	mkdir -p "$(dirname "$output_root/$rel")"
 	rm -f "$output_root/$rel" "$output_root/$rel.error"
 	if [ -e "$cache/$hash.error" ]; then

@@ -1,0 +1,1980 @@
+# Bodies of anonymous classes, enum constants and nested declarations
+
+< enum
+< E
+< {
+< @
+< X
+< (
+< a
+< (
+< )
+< .
+< new
+< <
+< T
+< /* c
+< >
+< B
+< (
+< )
+< {
+< int
+< x
+< ;
+< }
+< )
+< X
+< X
+< }
+! 14:1: unclosed comment
+
+< class
+< A
+< {
+< Object
+< o
+< =
+< (
+< )
+< ->
+< new
+< @
+< A
+< B
+< (
+< )
+< {
+< Object
+< s
+< =
+< switch
+< (
+< a
+< )
+< {
+< case
+< 1
+< /* c
+< ->
+< 2
+< ;
+< default
+< ->
+< ->
+< {
+< yield
+< 3
+< ;
+< }
+< @A
+< }
+< ;
+< }
+< .
+< h
+< [
+< 1
+< ]
+< ;
+< }
+! 27:1: unclosed comment
+
+< enum E { X { : , Y }
+! 1:14: illegal start of type
+
+< enum E { X , Y ( 2 ) { ; void f ( ) { } } , ; : }
+! 1:47: illegal start of type
+
+< class A { void f ( ) try ( new B ( )
+! 1:21: '{' or ';' expected
+
+< class A { void f ( ) { var v = new < T > B ( ) { final int /* c k = a < b ? c c : d ; } ; } }
+! 1:60: unclosed comment
+
+< class A { enum E { X { int x = if , y ; } } }
+! 1:32: illegal start of expression
+
+< @ X ( a . new B ( ) { class C { int z ; } } ) package a ; this class A { }
+! 1:59: class, interface, enum, or record expected
+
+< class A { Object o = a [ new B < > ( ) { void ( ) { } ; ; } . f ( ( ) ] ; }
+! 1:46: <identifier> expected
+
+< enum
+< E
+< {
+< X
+< {
+< case
+< }
+! 6:1: illegal start of type
+
+~
+< void main ( ) { new B [ ] { new B ( ) { public A f ( ) return throws E { return a ; } void f ( ) { } } } ; }
+! 1:70: not a statement
+
+< @
+< interface
+< A
+< {
+< int
+< f
+< (
+< )
+< default
+< new
+< B
+< [
+< ->
+< ]
+< {
+< new
+< B
+< (
+< )
+< {
+< {
+< g
+< (
+< )
+< ;
+< }
+< }
+< }
+< ;
+< }
+! 13:1: illegal start of expression
+
+< class
+< A
+< {
+< void
+< f
+< (
+< )
+< {
+< @
+< X
+< (
+< new
+< B
+< throws
+< [
+< record
+< {
+! 14:1: '(' or '[' expected
+
+< enum E { X , Y ( 2 ) { void f ( ) { throws } } , ; }
+! 1:37: illegal start of expression
+
+< class A { Object o = .
+! 1:22: illegal start of expression
+
+< enum
+< E
+< {
+< X
+< {
+< A
+< <
+< ::
+< <
+< C
+! 8:1: illegal start of type
+
+< enum E { @ A X ( 1 ) { void f case ) { } } ; void f ( )
+! 1:31: '(' expected
+
+< enum E { X { } , "x
+<  Y }
+! 1:18: unclosed string literal
+
+< class A { void f ( ) { do
+! 1:26: reached end of file while parsing
+
+< class A { Object o = a . new B ( ) { static import } } ; }
+! 1:45: illegal start of type
+
+~
+< void main ( ) { new B ( ) { boolean b = o instanceof R ( int p , A q ) & & q . r ( ) ; int int [ ] a = { 1 , 2 } ; } . g ; }
+! 1:118: not a statement
+
+~
+< void main ( ) { , ( x -> {
+! 1:21: not a statement
+
+< class A { void f ( ) { new B [ int ] { new B ( ) { } } ; } }
+! 1:36: '.class' expected
+
+< enum E { X { record } , Y }
+! 1:14: 'record' is not allowed here
+
+< class A { @ X ( a = ( B ) new B ( instanceof ) { } ) int z ; }
+! 1:35: illegal start of expression
+
+< enum E { X if int x ; } , Y }
+! 1:11: ',', '}', or ';' expected
+
+< enum E { X { int enum x ; } }
+! 1:18: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { Object o = a ? new B
+! 1:31: reached end of file while parsing
+
+< class A { void f ( < ) { x = new a . B < C > ( x -> x ) { } ; } }
+! 1:20: illegal start of type
+
+< record Q ( int a ) { Q { g ( sealed new B < > ( ) { } . g ) ; } }
+! 1:36: ')' or ',' expected
+
+< Object o = new B ( ) { public A f ( ... throws E { return a ; } } ;
+! 1:37: illegal start of type
+
+< enum E { X , Y ( 2 ) { + } , ; }
+! 1:24: illegal start of type
+
+< class
+< A
+< {
+< Object
+< o
+< =
+< f
+< (
+< 1
+< ,
+< .
+< ->
+< {
+< return
+< new
+< B
+< (
+< )
+< {
+< }
+< ;
+< }
+< ,
+< 2
+< )
+< ;
+< }
+! 11:1: illegal start of expression
+
+< class A { Object o = a + . new B (
+! 1:26: illegal start of expression
+
+< enum E { X , Y ( 2 ) { ; int = 1 ,
+! 1:29: <identifier> expected
+
+< enum E { X { void f ( ) { } enum E
+! 1:35: reached end of file while parsing
+
+< class A { Object o = < { > f ( new B ( 1 ) { class C { int z ; } } ) ; }
+! 1:24: illegal start of type
+
+< enum E { X { . I { void m ) ; } } }
+! 1:14: illegal start of type
+
+< @ X ( new B import [ ] { new B ( ) {
+! 1:13: '(' or '[' expected
+
+< enum E { X { record R ( int record )
+! 1:37: reached end of file while parsing
+
+< class
+< A
+< {
+< void
+< f
+< (
+< )
+< {
+< x
+< =
+< new
+< @
+< A
+< B
+< (
+< )
+< {
+< ;
+< }
+< instanceof
+< .
+< h
+< [
+< 1
+< }
+< ]
+< ;
+< }
+< }
+! 21:1: illegal start of type
+
+< class A { void f ( ) enum E { X { } }
+! 1:21: '{' or ';' expected
+
+< class A { Object o = new @ X ( new < T > B ( ) { static case { } } ) B ( ) ; }
+! 1:57: illegal start of type
+
+< class A { enum E { X { instanceof } } }
+! 1:24: illegal start of type
+
+< enum E { X { int x = 1 import y ; , Y }
+! 1:23: ';' expected
+
+< enum E { X , Y interface 2 ) { { g ( ) ;
+! 1:15: ',', '}', or ';' expected
+
+< @
+< X
+< (
+< x
+< ->
+< {
+< return
+< /* c
+< new
+< B
+< (
+< )
+< {
+< void
+< n
+< (
+< )
+< {
+< new
+< B
+< [
+< ]
+< {
+< new
+< B
+< (
+< )
+< {
+< A
+< <
+< B
+< <
+< C
+< >
+< >
+< m
+< =
+< new
+< A
+< <
+< >
+< (
+< )
+< ;
+< }
+< }
+< ;
+< }
+< ;
+< void
+< n
+< (
+< )
+< {
+< x
+< ->
+< {
+< return
+< new
+< B
+< (
+< )
+< {
+< @
+< X
+< (
+< new
+< B
+< [
+< ]
+< {
+< new
+< B
+< (
+< )
+< {
+< enum
+< E
+< {
+< P
+< ,
+< Q
+< {
+< int
+< w
+< ;
+< }
+< ;
+< int
+< v
+< ;
+< }
+< {
+< g
+< (
+< )
+< ;
+< }
+< }
+< )
+< int
+< n
+< ;
+< }
+< ;
+< }
+< ;
+< }
+< }
+< ;
+< }
+< )
+< int
+< f
+< (
+< )
+< {
+< }
+! 8:1: unclosed comment
+
+< class A { void f ( ) { try ( new B [ ] { new B ( ) { @ A int x ; :: } } ) { } } }
+! 1:66: illegal start of type
+
+< class A { void f class "s" ) { return new
+! 1:18: '(' expected
+
+< class A { Object o # = new B < > ( ) } ; }
+! 1:20: illegal character: '#'
+
+< @ X ( new B ( 1 ) { = = ; } ) int f ( ) { }
+! 1:21: illegal start of type
+
+< class A { Object o = new B '' ( 1 ) { } ; }
+! 1:28: empty character literal
+
+< class A { int @ X ( new ( ) { } ) [ ] l ; }
+! 1:24: <identifier> expected
+
+< class A { Object o = new B ( 1 ) { class C { int z ; } interface void f ( ) { } } ; }
+! 1:65: <identifier> expected
+
+< @ X ( new B ( ) { static { } # } + + ) A { }
+! 1:30: illegal character: '#'
+
+< class A { @ X ( x -> { return return new B (
+! 1:31: illegal start of expression
+
+< class
+< A
+< {
+< void
+< f
+< (
+< )
+< {
+< enum
+< E
+< {
+< X
+< {
+< }
+< =
+< }
+< }
+< }
+! 14:2: ',', '}', or ';' expected
+
+< class A { void f ( ) { new B ( ) { } + + ; } }
+! 1:42: illegal start of expression
+
+< class A { void f ( ) { switch ( a ) { case ( B ) new B ( ) { sealed g ( ) @A ; } } : } } }
+! 1:62: 'sealed' is not allowed here
+
+< enum E { X , Y ( 2 ) { void f ( ) { } } , new }
+! 1:43: enum constant expected here
+
+~
+<"static <T> with(int) throws = 1; <T> @X to throws var { "
+! 1:51: not a statement
+
+< default <@X T> open( throws { }
+! 1:22: illegal start of type
+
+<"class module { public class when  "
+! 1:33: reached end of file while parsing
+
+< non() = 1;
+! 1:6: '{' or ';' expected
+
+<"package a; class when { non permits(int x, A y) throws var = "
+! 1:59: '{' or ';' expected
+
+< when[] to() throws T { } record "
+! 1:33: unclosed string literal
+
+< if int
+! 1:3: '(' expected
+
+<"B\u00ad<A> var\""
+! 1:10: unclosed string literal
+
+< permits.()
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< ; non to, y#
+! 1:1: extraneous semicolon
+
+< class module<T> { default yield { } }
+! 1:27: 'yield' is not allowed here
+
+~
+< default <T> permits(record r) throws T, U { } enum E { A, B; final with
+< () /*
+! 1:21: 'record' is not allowed here
+
+< default var(A this)
+! 1:20: reached end of file while parsing
+
+< @interface B { public yield yield, y; }
+! 1:23: 'yield' is not allowed here
+
+<"class B { @X open record( = 1; } if (a) { record R(int x) { "
+! 1:27: illegal start of type
+
+< void f() { yield 1; } class B { when<A>() }
+! 1:40: <identifier> expected
+
+< static open throws T { }
+! 1:13: expected 'module'
+
+< @X(1) \u0076ar throws T, U
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< static permits[] yield, y;
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< <T> var permits() throws { }
+! 1:5: 'var' is not allowed here
+
+< @X(new B() { int permits; }/*
+! 1:28: unclosed comment
+
+< void #
+! 1:6: illegal character: '#'
+
+< interface B { <T> sealed(var/*
+! 1:19: 'sealed' is not allowed here
+
+~
+<"; abstract class module { private <T extends A> non() { } E A = 1; } sealed <T> @X @Y(1) y\u00adield() { }"
+! 1:81: illegal start of type
+
+< final <
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< public"
+! 1:7: unclosed string literal
+
+< void permits\u00ad() throws { }
+! 1:28: <identifier> expected
+
+< class when { open[] sealed = 1; non-sealed sealed.() { } abstract with( default 1; } class when<T> { <T> @X permits(A this) { }
+! 1:51: <identifier> expected
+
+<"import a.b; default when module "
+! 1:21: class, interface, annotation type, enum, record, method or field expected
+
+< class int
+! 1:6: <identifier> expected
+
+< <T extends A> yield module( throws
+! 1:15: 'yield' is not allowed here
+
+< class B { @X(1) when throws var { }
+! 1:21: <identifier> expected
+
+< ; if (a)int
+! 1:9: not a statement
+
+< @interface}
+! 1:11: <identifier> expected
+
+< class B<T> }
+! 1:11: '{' expected
+
+< abstract permits\u00ad yield\u00ad = 1;
+! 1:10: 'permits' is not allowed here
+
+<"<T> A\u00ad(int x)}"
+! 1:14: '{' or ';' expected
+
+< @X(new B() { with.B permits = 1; }) class
+! 1:42: reached end of file while parsing
+
+< abstract .B R;
+! 1:10: class, interface, annotation type, enum, record, method or field expected
+
+< int sealed, y;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< record R(int x) { <T> @X to(A this); private sealed<A> non = 1; { } }
+! 1:56: field declaration must be static (...)
+
+< sealed module[]x;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class B<T> { @X(1"
+! 1:18: unclosed string literal
+
+< enum E { A { int }
+! 1:17: <identifier> expected
+
+< import a.b; @X(new B() { non.{ } }) void f() { }
+! 1:30: <identifier> expected
+
+< static <T> @X when#
+! 1:19: illegal character: '#'
+
+< @X(new B() { <@X T> record throws T { } }) int x;
+! 1:21: 'record' is not allowed here
+
+< class module { @X(1) class;when<T> { int Var; } }
+! 1:27: <identifier> expected
+
+<"@X @Y when.() @X(new "
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< if (a) { if (a) { @int
+! 1:20: <identifier> expected
+
+< enum E { A { public <@"
+! 1:23: unclosed string literal
+
+< import a.b; @interface"
+! 1:23: unclosed string literal
+
+< package a; final sealed
+! 1:18: reached end of file while parsing
+
+< abstract <T> @X @Y(1) open(int x, A y) throws default 1;
+! 1:46: <identifier> expected
+
+< interface B { @X void to
+! 1:25: reached end of file while parsing
+
+< class when { default record.B yield = 1; } interface B { <T extends A> yield var(int x, A y) throws var { } public <T> @X
+! 1:72: 'yield' is not allowed here
+
+< default open() throws { }
+! 1:13: expected 'module'
+
+< class A { void f() { x = f(new B() { default non { }); } }
+! 1:49: <identifier> expected
+
+<"@X(1) permits(record r) { "
+! 1:15: 'record' is not allowed here
+
+< class A { void f() { yield "
+! 1:28: unclosed string literal
+
+< class A { {
+< /* c */ if (a) { } else { f(); }
+< /** d */
+< }
+<
+< }
+<
+> class A {
+>   {
+>     /* c */ if (a) {
+>     } else {
+>       f();
+>     }
+>     /** d */
+>   }
+> }
+
+< class A { void f() { g(new B() { static { // c
+< if (a) { } else { f(); }
+<
+< }
+< /** d */
+< default { } /* c */ }, 1); } }
+<
+! 6:1: expected token: 'default'; generated { instead
+
+< enum E { A {
+< /// d
+< default /** d */ { } } }
+<
+! 3:1: expected token: 'default'; generated { instead
+
+< class A { /* c */ default static /** d */ { } }
+<
+! 1:19: expected token: 'default'; generated static instead
+
+< class A { static default { int y; } @X int z; }
+<
+! 1:11: expected token: 'default'; generated static instead
+
+< enum E { ;
+<
+<
+< default static { /* c */
+< }
+< /// d
+< }
+<
+! 4:1: expected token: 'default'; generated static instead
+
+< enum E { A, B; /** d */ static {
+< /* c */ }
+< /// d
+< {
+< /// d
+< } /** d */ static
+<
+< {
+< /// d
+< try { } finally { } int y; // c
+< try { } finally { }
+< } int x; }
+<
+> enum E {
+>   A,
+>   B;
+>
+>   /** d */
+>   static {
+>     /* c */ }
+>
+>   /// d
+>   {
+>     /// d
+>   }
+>
+>   /** d */
+>   static {
+>     /// d
+>     try {
+>     } finally {
+>     }
+>     int y; // c
+>     try {
+>     } finally {
+>     }
+>   }
+>
+>   int x;
+> }
+
+< record R(int a) { static /* c */ default { f(); }
+<
+<
+< }
+<
+! 1:19: expected token: 'default'; generated static instead
+
+< class A { static // c
+< { }
+<
+< static
+< /* c */ default { } }
+<
+! 4:1: expected token: 'default'; generated static instead
+
+< record R(int a) { default static { // c
+< f();
+<
+< }
+<
+<
+< ;
+<
+<
+< }
+<
+! 1:19: expected token: 'default'; generated static instead
+
+< class A { { /** d */ } /* c */ default /* c */
+< { f(); }
+<
+< }
+<
+! 1:32: expected token: 'default'; generated { instead
+
+< enum E { ; static default {
+< /* c */ } record Q() {  ;  } }
+<
+! 1:12: expected token: 'default'; generated static instead
+
+< enum E { A { int x; /* c */
+< static default { } /* c */
+< } }
+<
+! 2:1: expected token: 'default'; generated static instead
+
+< record R(int a) {
+<
+< static {
+< /* c */ try { } finally { }
+<
+< } }
+<
+> record R(int a) {
+>
+>   static {
+>     /* c */ try {
+>     } finally {
+>     }
+>   }
+> }
+
+< class A { void f() { g(new B() {
+< /// d
+< default { }
+<
+<
+< }, 1); } }
+<
+! 3:1: expected token: 'default'; generated { instead
+
+< class A {
+< /// d
+< default static { }
+<
+<
+<"record Q() { "
+<
+<
+<  } class C {   } }
+<
+! 3:1: expected token: 'default'; generated static instead
+
+< enum E { A, B; default
+<
+< // c
+<
+< {
+< /* c */ ;
+< /** d */
+< }
+< /** d */
+<
+< /* e */ }
+<
+! 1:16: expected token: 'default'; generated { instead
+
+< enum E { A, B; static
+< /// d
+< {
+< } default // c
+< static {
+<
+<
+< int y; } int x; }
+<
+! 4:3: expected token: 'default'; generated static instead
+
+< class A { // c
+< default { ;
+< Object o = new B() {   }; }
+< /** d */
+<
+< /* e */ }
+<
+! 2:1: expected token: 'default'; generated { instead
+
+< enum E { A { static {
+< /** d */
+< int y; /** d */ } default
+< /// d
+< { // c
+< }
+< } }
+<
+! 3:19: expected token: 'default'; generated { instead
+
+< class A { void f() { class C { ; default /* c */ static { } { /** d */ }
+<
+< } } }
+<
+! 1:31: expected token: 'default'; generated static instead
+
+< enum E { A, B; void f() { }
+<
+< // c
+<
+< default static { /** d */ synchronized (a) { } } }
+<
+! 5:1: expected token: 'default'; generated static instead
+
+< class A {
+< static { synchronized (a) { } /** d */ { }
+< /// d
+< } void f() { } default { } }
+<
+! 4:16: expected token: 'default'; generated { instead
+
+< enum E { A { record Q() {  static {
+<
+< // c
+<
+< }  } /** d */ default static /** d */ { }
+<
+< } }
+<
+! 5:15: expected token: 'default'; generated static instead
+
+< class A { /** d */ static
+< /// d
+< default { /** d */ Object o = new B() {  ;
+<
+<  }; /** d */ }
+< }
+<
+! 1:20: expected token: 'default'; generated static instead
+
+< record R(int a) {
+< /** d */
+< default /** d */ static /** d */ {
+<
+<"} /* c */ class C { "
+<
+< // c
+<
+<  } }
+<
+! 3:1: expected token: 'default'; generated static instead
+
+< class A { {
+< /** d */
+<
+< /* e */ f();
+< /// d
+< } default
+< /** d */
+< static {
+< /// d
+< }
+< /** d */
+<
+< /* e */ }
+<
+! 6:3: expected token: 'default'; generated static instead
+
+< enum E { ; class C {  default /* c */
+< static { f(); ; }
+<
+< // c
+<
+< void f() { }
+<
+< // c
+<
+<  } /** d */ }
+<
+! 1:23: expected token: 'default'; generated static instead
+
+< class A { void f() { record C() {
+< /** d */
+<
+< /* e */ static
+< /** d */
+< default
+<
+<
+< { }
+< /* c */ ;
+< } } }
+<
+! 4:9: expected token: 'default'; generated static instead
+
+< enum E { ;
+<
+< // c
+<
+< static // c
+< { int x = 1;
+< /// d
+< if (a) { } else { f(); }
+<
+< }
+<
+< // c
+<
+< {
+< /// d
+< int y; } }
+<
+> enum E {
+>   ;
+>
+>   // c
+>
+>   static // c
+>   {
+>     int x = 1;
+>     /// d
+>     if (a) {
+>     } else {
+>       f();
+>     }
+>   }
+>
+>   // c
+>
+>   {
+>     /// d
+>     int y;
+>   }
+> }
+
+< enum E { A, B; ; /* c */
+< default {
+<
+< } /* c */ { f();
+<
+< // c
+<
+< synchronized (a) { }
+< /** d */
+<
+< /* e */ } }
+<
+! 2:1: expected token: 'default'; generated { instead
+
+< class A { static
+<
+< // c
+<
+< default /** d */ {
+< }
+< /// d
+< enum F { P;   } void f() { } record Q() {   }
+< /* c */ }
+<
+! 1:11: expected token: 'default'; generated static instead
+
+< record R(int a) { static { class L {  // c
+<  }
+< { }
+< /// d
+< }
+<
+<
+< default static
+< /* c */ {
+< try { } finally { } }
+<
+<
+< }
+<
+! 8:1: expected token: 'default'; generated static instead
+
+< int x; class B { static
+<
+< { } /* c */
+< static /* c */
+< default { /* c */ synchronized (a) { } class L {   } { } } }
+<
+! 4:1: expected token: 'default'; generated static instead
+
+~
+< enum E { A, B; { synchronized (a) { }
+< /** d */
+<
+< /* e */ } @X int z;
+< /// d
+< ;
+< /// d
+< static /** d */ {
+< /** d */
+< } /** d */ }
+<
+! error: cleanups modified comments (...)
+
+< class A { void f() { class C { /** d */ {
+< /** d */
+<
+< /* e */ if (a) { } else { f(); } } default /* c */ {
+<
+< }
+< /** d */
+< } } }
+<
+! 4:36: expected token: 'default'; generated { instead
+
+< class A { // c
+< static {
+<
+<
+<"int y; Object o = new B() { "
+<
+< // c
+<
+< static default
+< /** d */
+< { ; // c
+< { } /* c */
+< } /* c */
+<  };
+< /* c */ }
+<
+< // c
+<
+< }
+<
+! 9:1: expected token: 'default'; generated static instead
+
+< enum E { ; /** d */ static { Runnable r = () -> { }; Runnable r = () -> { };
+<
+<
+<"class L { "
+<
+< // c
+<
+< default
+< /** d */
+< { }
+<
+<
+<  } } int x = 1, y;
+< /// d
+< }
+<
+! 8:1: expected token: 'default'; generated { instead
+
+< class A { Object o = new B() {
+< /// d
+< static { /* c */
+< } /* c */
+< @X int z;
+<
+< // c
+<
+< static
+< /* c */ default
+< /** d */
+<
+< /* e */ { ; int x = 1; }
+< /** d */
+< }; }
+<
+! 9:1: expected token: 'default'; generated static instead
+
+< class A { void f() { record C() {
+<"/* c */ record Q() { "
+< /** d */
+<
+< /* e */  } static { int x = 1; /* c */ f(); } static default
+<
+< // c
+<
+< { } /** d */ } } }
+<
+! 5:47: expected token: 'default'; generated static instead
+
+< int x; class B { static {
+< /// d
+< int y;
+<
+<
+< ;
+<
+< // c
+<
+< { }
+< } static
+< /// d
+< default // c
+< {
+<
+< // c
+<
+< } static
+< {
+<
+< // c
+<
+< ;
+< synchronized (a) { }
+< /** d */
+<
+< /* e */ } {
+< }
+< }
+<
+! 10:3: expected token: 'default'; generated static instead
+
+< class A { void f() { class C { { }
+<
+< // c
+<
+< {
+< /// d
+< } { Runnable r = () -> { };
+<
+< }
+< /* c */ default /** d */ { // c
+< int y;
+<
+< // c
+<
+< if (a) { } else { f(); } } } } }
+<
+! 10:9: expected token: 'default'; generated { instead
+
+< enum E { ; static
+< /** d */
+< default
+< { ;
+< /// d
+<"Object o = new B() { "
+< { } // c
+<"enum F { P; "
+< /* c */  } // c
+<  };
+< /** d */
+< int x = 1;
+< /* c */ } default static {
+< } }
+<
+! 1:12: expected token: 'default'; generated static instead
+
+< class A { void f() { g(new B() { int x = 1, y;
+<
+<
+< default {
+< /** d */
+<
+< /* e */ }
+< /** d */
+< default { f();
+< /// d
+< } static /* c */
+< {
+< /** d */
+<
+< /* e */ f();
+<
+< }
+< }, 1); } }
+<
+! 4:1: expected token: 'default'; generated { instead
+
+< enum E { A, B; /** d */ static
+<
+<
+< {
+< /// d
+< ;
+<
+< int y; } static {
+<
+< // c
+<
+< int y; try { } finally { }
+< /* c */ try { } finally { } /* c */ }
+<
+<
+< default /** d */ static { } }
+<
+! 15:1: expected token: 'default'; generated static instead
+
+< enum E { ;
+< /** d */
+<
+< /* e */ void f() { } /** d */ static
+< default // c
+< {
+< /** d */
+<
+< /* e */ int x = 1;
+< /* c */ f();
+< /* c */ } ; { // c
+< int y; /** d */ { } } /** d */ }
+<
+! 4:31: expected token: 'default'; generated static instead
+
+< class A { Object o = new B() {
+<
+< default
+< /// d
+< static /** d */ { { } /* c */
+< synchronized (a) { } // c
+< { } } int x = 1, y; /* c */ {
+< /// d
+< int y; // c
+< int y; } /** d */ }; }
+<
+! 3:1: expected token: 'default'; generated static instead
+
+< class A {
+< /** d */
+< static
+< { } // c
+< static
+< /** d */
+<
+< /* e */ default /* c */
+< { Runnable r = () -> { }; class L {  @X int z; /* c */ void f() { }  } /* c */
+< int y;
+<
+< }
+<
+< // c
+<
+< }
+<
+! 5:1: expected token: 'default'; generated static instead
+
+< enum E { A, B;
+< /// d
+< default
+< /// d
+< static { // c
+< } /* c */ void f() { }
+<
+< {
+<
+<
+< Object o = new B() {  int x; ; /** d */  }; int x = 1;
+<
+< Runnable r = () -> { }; /** d */ }
+< /** d */
+< }
+<
+! 3:1: expected token: 'default'; generated static instead
+
+< class A {
+< /** d */
+<
+< /* e */ { }
+<
+<
+< int x; default
+< /** d */
+<
+< /* e */ static
+<
+< // c
+<
+< { // c
+<"Object o = new B() { "
+< /** d */
+<  };
+< /** d */
+<
+< /* e */ f(); /* c */
+< ; } /** d */ void f() { }
+<
+< // c
+<
+< }
+<
+! 7:8: expected token: 'default'; generated static instead
+
+< class A { Object o = () -> { return new B() { class C {  /* c */
+< static
+< { int x = 1; } {
+< /* c */ }  } enum F { P;  default
+< /// d
+< { /** d */ { }
+<
+<
+< Runnable r = () -> { }; try { } finally { } } /* c */
+<  } static default
+< /* c */ { /* c */
+< } }; }; }
+<
+! 4:27: expected token: 'default'; generated { instead
+
+< enum E { A, B; static /* c */ default
+< /* c */ { /* c */ synchronized (a) { } synchronized (a) { }
+<
+< // c
+<
+< f();
+< } /* c */ {
+< synchronized (a) { } Runnable r = () -> { }; }
+< /** d */
+< static {
+<
+< f(); class L {  /* c */ static { }
+< /* c */  } /** d */ }
+<
+< // c
+<
+< }
+<
+! 1:16: expected token: 'default'; generated static instead
+
+< class A { default // c
+< static { // c
+<"Object o = new B() { "
+<
+<
+< int x = 1, y;  };
+<
+< // c
+<
+<"Object o = new B() { "
+<
+< // c
+<
+< static { } /* c */
+<  }; Runnable r = () -> { }; /* c */ } default { ;
+< /* c */ } @X int z; {
+< /** d */
+<
+< /* e */ int x = 1; /* c */
+< } /* c */
+< }
+<
+! 1:11: expected token: 'default'; generated static instead
+
+<"int x; class B { @X int z; class C { "
+<
+<
+< static /** d */ default { if (a) { } else { f(); } } record Q() {  /* c */ default
+< static {
+< /** d */
+<"Object o = new B() { "
+< /** d */
+<  }; /* c */ Object o = new B() {  // c
+<  }; /* c */
+< int y; } /* c */  } /* c */  } }
+<
+! 4:1: expected token: 'default'; generated static instead
+
+< class A {
+<"/* c */ record Q() { "
+< class C {  {
+< /** d */
+<
+< /* e */ synchronized (a) { }
+< }
+<
+< // c
+<
+< class C {  // c
+<  }
+<
+<  }
+< static { ; class L {  static /* c */
+< default /** d */ { { } try { } finally { } class L {  /* c */  }
+<
+< // c
+<
+< }
+< /** d */
+<  }
+<
+< }  }
+<
+< // c
+<
+< int x;
+< /// d
+< void f() { } /* c */ }
+<
+! 15:20: expected token: 'default'; generated static instead
+
+< class A { Object o = () -> { return new B() { // c
+< static /** d */ {
+<
+< ;
+< /** d */
+< class L {   } Object o = new B() {  ; static /* c */ default {
+< /** d */
+<
+< /* e */ class L {  /* c */
+<  } /* c */ Runnable r = () -> { };
+< ; }
+< /// d
+<  }; }
+<
+< static
+< /** d */
+< { // c
+< int y; /* c */
+< } // c
+< int x;
+< /** d */
+<
+< /* e */ }; }; }
+<
+! 5:35: expected token: 'default'; generated static instead
+
+< class A { /* c */
+< record Q() {  /* c */
+< static
+< /** d */
+<
+< /* e */ {
+<
+<
+< try { } finally { }
+< /// d
+< } static
+< /// d
+< { { } { } /** d */ } /* c */
+<  } @X int z; static {
+< /// d
+< { } Runnable r = () -> { }; /** d */ if (a) { } else { f(); }
+<
+< }
+< /** d */
+<
+<"/* e */ class C { "
+< /// d
+< static
+< /** d */
+< default
+< {
+<
+< // c
+<
+< f(); } static
+< { int y; try { } finally { }
+<
+< }  } /* c */
+< }
+<
+! 23:1: expected token: 'default'; generated static instead
+
+< int x; class B {
+< /* c */ {
+<
+<
+<"class L { "
+<
+< { /** d */ Runnable r = () -> { };
+<
+< // c
+<
+< ; }
+< /// d
+<  } /** d */ } /** d */ static /** d */ {
+< /* c */ int y; }
+< /// d
+< {
+< /// d
+<"class L { "
+< /** d */
+<  } }
+< /// d
+< static
+<
+< default { /* c */ { } /* c */
+< class L {  {
+< ;
+<
+< // c
+<
+< try { } finally { }
+< /** d */
+< try { } finally { } /** d */ }
+< /// d
+< static /* c */ { }  }
+<
+<
+< if (a) { } else { f(); } } }
+<
+! 22:1: expected token: 'default'; generated static instead
+
+< class A { void f() { try #
+! 1:26: illegal character: '#'
+
+< class A { void f() { switch #
+! 1:29: illegal character: '#'
+
+< class A { int x = switch (o) { case _ -> (a); }; }
+! 1:37: underscore not allowed here
+
+< class A { void f() { switch (o) { case D d when new int[1] @X({1, (int a) -> { }}) [] -> { try { } catch #
+! 1:106: illegal character: '#'
+
+< class A { boolean b = o instanceof R(int x, D @X(f().<D>g() | -1
+! 1:65: reached end of file while parsing
+
+~
+< class A { void f() { switch (o) { case D d when (D @Y(a -> 1) [] b) -> b -> { final int.@X((var a) -> 1) F x; } } } }
+! 1:112: : or -> expected
+
+< class A { void f() { switch (o) { case D d when super.<D>g() | _ -> { } -> { for (@a.X(x = {_ -> 1}) int x : y) { } } } } }
+! 1:64: underscore not allowed here
+
+~
+< class A { D[] .@X(new D() { void f() throws @X((a) -> { g(); } ? 1 : 2) D { } }) F x; }
+> class A {
+>   D[].@X(
+>           new D() {
+>             void f()
+>                 throws
+>                     @X(
+>                         a -> {
+>                               g();
+>                             }
+>                             ? 1
+>                             : 2)
+>                     D {}
+>           })
+>       F
+>       x;
+> }
+
+< class A { void f() { switch (o) { case D<E, @X(@Y(((var a) -> b -> 1))) F>  -> { } } } }
+! 1:74: <identifier> expected
+
+< class A { void f() { switch (o) { case D d when -(final D a) -> b -> { x = (D a, E b) -> (b); } } } }
+! 1:96: : or -> expected
+
+< class A { void f() { f((a) -> 1
+! 1:32: reached end of file while parsing
+
+< class A { Object o = @a.X(x = {(
+! 1:33: reached end of file while parsing
+
+< class A { void f() { switch (o) { case D d when _ -> b -> { try (@X({(D<E> a) -> b}) D x = y) { } } } } }
+! 1:49: underscore not allowed here
+
+< class A { boolean b = o instanceof
+! 1:35: reached end of file while parsing
+
+< class A { boolean b = o instanceof R
+! 1:37: reached end of file while parsing
+
+< class A { void f() { ((a) -> 1); } }
+! 1:22: not a statement
+
+< class A { void f() { f((a -> 1); } }
+! 1:32: ')' or ',' expected
+
+< class A { void f() { switch (o) { case super.<D>g() | -1 -> { for (@X(x = 1, y = (_, a) -> { }) int x : y) { } } } } }
+! 1:40: illegal start of type
+
+< class A { void f() { switch (o) { case D d when D @a.X(1) [::m -> { int x @X(x = 1, y = (D[] a) -> { }) [] = b; } } } }
+! 1:60: illegal start of expression
+
+< class A { void f() { switch (o) { case @
+! 1:41: reached end of file while parsing
+
+< class A { void f() { switch (o) { case D
+! 1:41: reached end of file while parsing
+
+< class A { Object o = a ? (a) -> 1 : -1; }
+> class A {
+>   Object o = a ? a -> 1 : -1;
+> }
+
+< class A { boolean b = o instanceof R(@a.X({
+! 1:44: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(S(D c))
+! 1:45: reached end of file while parsing
+
+< class A { void f() { switch (o) { case D(D _
+! 1:45: reached end of file while parsing
+
+< class A { void f() { switch (o) { case final
+! 1:45: reached end of file while parsing
+
+< class A { Object o = @a.X(x = {(D) (D @Y(a ->
+! 1:46: reached end of file while parsing
+
+< class A { void f() { switch (o) { case @X((_,
+! 1:46: reached end of file while parsing
+
+< class A { void f() { switch (o) { case D(D _)
+! 1:46: reached end of file while parsing
+
+< class A { void f() { switch (o) { case D<E, @
+! 1:46: reached end of file while parsing
+
+< class A { void f() { switch (o) { case D d when
+! 1:48: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(@a.X({(D...
+! 1:49: reached end of file while parsing
+
+< class A { void f() { switch (o) { case D(D _): {
+! 1:49: reached end of file while parsing
+
+< class A { void f() { switch (o) { case final int
+! 1:49: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(int x, var _
+! 1:50: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(var(D d)); }
+! 1:36: expected token: 'var'; generated ( instead
+
+< class A { void f() { switch (o) { case D d when (
+! 1:50: reached end of file while parsing
+
+< class A { void f() { switch (o) { case D d when D
+! 1:50: reached end of file while parsing
+
+< class A { void f() { switch (o) { case final int.
+! 1:50: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(@a.X({(D... a
+! 1:51: reached end of file while parsing
+
+< class A { void f() { switch (o) { case _: { } } } }
+! 1:40: underscore not allowed here
+
+< class A { boolean b = o instanceof R(@X(D @X(1) []::
+! 1:53: reached end of file while parsing
+
+< class A { boolean b = o instanceof Rint x, var _); }
+! 1:47: ';' expected
+
+< class A { void f() { switch (o) { case D<D @X((var a
+! 1:53: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(final D(D d)); }
+! 1:38: modifier final not allowed here
+
+< class A { void f() { try { } catch (@X(x = 1, y = D::
+! 1:54: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(int x, D @X(f().<
+! 1:55: reached end of file while parsing
+
+< class A { void f() { switch () { case D(D _): { } } } }
+! 1:30: illegal start of expression
+
+< class A { void f() { switch (o) { case D d when (D<E> a
+! 1:56: reached end of file while parsing
+
+< class A { void f() { switch (o) { case var _: { } } } }
+! 1:40: 'var' is not allowed here
+
+< class A { void f() { switch (o) { case var c: { } } } }
+! 1:40: 'var' is not allowed here
+
+< class A { boolean b = o instanceof R(S(T(@X(x = {new D[(
+! 1:57: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(int x, var(D d)); }
+! 1:38: expected token: 'var'; generated ( instead
+
+< class A { boolean b = o instanceof R(@a.X(1) D(int x)); }
+! 1:38: annotations not allowed on record patterns
+
+< class A { boolean b = o instanceof R(final var(int x)); }
+! 1:38: modifier final not allowed here
+
+< class A { boolean b = o instanceof R(@a.X({(D... a) -> 1})
+! 1:59: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(int x, D[] @X(@Y(-_ #
+! 1:56: underscore not allowed here
+
+< class A { void f() { switch (o) { case D d when new int[1]
+! 1:59: reached end of file while parsing
+
+< class A { boolean b = o instanceof R(int x, D[] @X(@Y(-_ ->
+! 1:56: underscore not allowed here
+
+< class A { boolean b = o instanceof R(int.@X(1) F(int x)); }
+! 1:42: annotations not allowed on record patterns
+
+< enum K { @B(x = @Y) Y(1), <T
+! 1:27: illegal start of type
+
+< @A((new B[] { null })) package #
+! 1:32: illegal character: '#'
+
+< @B(a instanceof @B(D::m) B b && null #
+! 1:38: illegal character: '#'
+
+< @a.C
+! 1:5: did not generate token "@"
+
+< @B(x = {@
+! 1:10: reached end of file while parsing
+
+< @a.C package
+! 1:13: reached end of file while parsing
+
+< final @interface K { int f() [] default @Y(1); @A int y @Z = 1; }
+! 1:57: illegal start of expression
+
+< B x; int x @Z;
+! 1:6: class, interface, annotation type, enum, record, method or field expected
+
+< enum K { <T> X
+! 1:10: illegal start of type
+
+< final @B(x = {
+! 1:15: reached end of file while parsing
+
+< public @A(null
+! 1:15: reached end of file while parsing
+
+< @B package p; @
+! 1:16: reached end of file while parsing
+
+< @a.C @interface
+! 1:16: reached end of file while parsing
+
+~
+< @a.C(x = {}) int x = (b()); <T> @B(null) int f() @A(1) [] { B x, y []; }
+! 1:36: java.lang.StringIndexOutOfBoundsException: Range [35, -1) out of bounds for length 72 (...)
+
+< @a.C(x = {@Y({})}
+! 1:18: reached end of file while parsing
+
+< B<C> x; @B B x @Z;
+! 1:12: class, interface, annotation type, enum, record, method or field expected
+
+< enum K { @B(b()) <T
+! 1:18: illegal start of type
+
+< class K<T> implements
+! 1:22: reached end of file while parsing
+
+< interface K<@a.C T> {
+! 1:22: reached end of file while parsing
+
+< package p; @A({,}) enum
+! 1:24: reached end of file while parsing
+
+< package p; static record
+! 1:19: reached end of file while parsing
+
+< record K<>(int y @Z) { }
+! 1:10: <identifier> expected
+
+< B[] f() { return a ? a.<B>f(a) : switch (a) { case B b -> null; default: return 1; }; } B<C> x @Z;
+! 1:89: class, interface, annotation type, enum, record, method or field expected
+
+< public interface K<T> { @A int
+! 1:31: reached end of file while parsing
+
+< record KT>(@A() B... x @Z) { }
+! 1:10: '(' expected
+
+< @a.C(x = 1) enum K { @A <T> Y }
+! 1:25: illegal start of expression
+
+~
+< @B(x = @Y) B<C x = a; B<C> x @Z;
+! 1:16: > or ',' expected
+
+< @interface K { int f() default 1
+! 1:33: reached end of file while parsing
+
+< @interface K { int f() default @
+! 1:33: reached end of file while parsing
+
+< @A @interface K { int f() @Z; int
+! 1:27: illegal start of type
+
+< public interface K { int f(); int
+! 1:34: reached end of file while parsing
+
+< enum K { @B(-1) Y(1), X } public @
+! 1:35: reached end of file while parsing
+
+< final @B interface K { int f() [];
+! 1:35: reached end of file while parsing
+
+< final @a.C record K(B<C> @Z z) { }
+! 1:26: illegal start of type
+
+< static @A(a -> 1) enum K { <T> X }
+! 1:28: illegal start of expression
+
+< @A(x = {}) interface K { B f() @Z; #
+! 1:32: illegal start of expression
+
+< @B(1) @interface K { int f() default
+! 1:37: reached end of file while parsing
+
+< record KB<C> z) { @A B x @Z, y []; }
+! 1:13: '(' expected
+
+< static record K<T>() { @A B<C> x, y; }
+! 1:32: field declaration must be static (...)
+
+~
+< @A B x; <T> @B({@Y}) int f() @Z { try (
+! 1:30: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< <T> @a.C(a -> 1) void f() @Z { B x, y; }
+! 1:26: '{' or ';' expected
+
+< <T> void f(B.C z) @Z { f(null); } int x;
+! 1:18: '{' or ';' expected
+
+< @A enum  { W { { if (a) { B x @Z; } } } }
+! 1:8: <identifier> expected
+
+< public @A({}) class K<@a.C(@Y) T> extends
+! 1:42: reached end of file while parsing
+
+< record K<A T>(@B(x = 1) B y, B.C y @Z) { }
+! 1:11: > expected
+
+< @A(() -> { }) @ K { int f(); int y @Z = 1; }
+! 1:19: class, interface, annotation type, enum, record, method or field expected
+
+< @interface K { int f() default ; int y = 1; }
+! 1:32: illegal start of expression
+
+< public @a.C enum K { X(switch (a) { default ->
+! 1:47: reached end of file while parsing
+
+< static class K<T> { @interface K { int f() default @Y(1); int y @A(1) [] = 1; } } B<C> x = switch (a) { case B b -> a instanceof B b && #
+! 1:137: illegal character: '#'
+
+< final enum K { @a.C Y((null)), @B <T> X(x -> a) }
+! 1:35: illegal start of type
+
+< static record K<@Aa.<B>f(null)) T>(@A B.C y @Z) { }
+! 1:21: <identifier> expected
+
+< @A({1}) enum K { @A({@Y}) <T> W(a = f(B::m, B::m)) }
+! 1:27: illegal start of expression
+
+< package p; final @a.C((a)) record K<T(B... x @Z) { }
+! 1:38: > expected
+
+< final class K extends B { @A(1) K() { } int x = a ? B
+! 1:54: reached end of file while parsing
+
+< B x; <> @A(null) B[] f(int y) @Z { a: { B x = null; } }
+! 1:7: <identifier> expected
+
+< @B B<C> x @Z; @a.C void f() { @A(a.b) B x @A(1) [], y; }
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< public @a.C record K() { K { for (B.@a.C(x = {@Y({})}) C
+! 1:37: not a statement
+
+< void f() [] { for (int x @Z : y) { @A(x = @Y) B x, y; } }
+! 1:9: '{' or ';' expected
+
+< final @A(a) @interface K { int f() default @Y; int y  1; }
+! 1:55: = expected
+
+< final @A(a) @interface K { int f) default @Y; int y = 1; }
+! 1:33: = expected

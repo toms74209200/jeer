@@ -1,0 +1,1296 @@
+# Two errors in one source, in both orders
+
+~
+< class A { Object x = a..b; }
+! 1:24: illegal '.'
+
+~
+< import a..b;
+! 1:10: illegal '.'
+
+~
+< class A { int x = ..; }
+! 1:20: illegal '.'
+
+~
+< class A { Object x = a..5; }
+! 1:24: illegal '.'
+
+~
+< class A { Object x = 1...5; }
+! 1:25: illegal '.'
+
+< class A { int 1; Object x = a..b; }
+! 1:14: <identifier> expected
+
+< class A { Object x = a. .b; }
+! 1:24: <identifier> expected
+
+< class A { Object x = a....b; }
+! 1:23: ';' expected
+
+< class A { Object x = 1..5; }
+! 1:24: ';' expected
+
+< class A { }.....
+! 1:12: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object v = (a 1...) c; }
+! 1:24: ')' expected
+
+< char ch = ..... ] ;
+! 1:11: illegal start of expression
+
+< static a.b.*..
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { char ch = 'a' ; String str = \"s\" + '\\n' + /* \"t\\\"u\" \"t\\\"u\" ; } "
+! 1:53: unclosed comment
+
+<"/** doc@ A < p ; "
+! 1:1: unclosed comment
+
+< "\uXY' interface { class K { int x = 1 ; } }
+! 1:4: illegal unicode escape
+
+< package /* c */ a
+< . b /* c */ ;  class A { Object l =  (  x  + 1  )  * ( y -  2  ) ; void w /* c */ ( """
+< abc when )
+< { while ( a < b  ) { /* c */ a
+< ++
+< ; } do {  b --
+< ; }  while ( b
+< > 0  ) ; }
+< Object /* c */ t  = ( /* c */ a , b )
+< -> a  . f ( b  ) /* c */ ;  }
+! 2:85: unclosed text block
+
+<"interface J { class K { Object cnd = a ? ( ( b ) -> '\\u12\" c : ( D ) e ; long big = 1_000L + 0x1F + 0b11 + 1.5e3f ; } } "
+! 1:58: illegal unicode escape
+
+< import a// \u12 */ . . C ; class A { void outer ( ) { new Object ( ) { void w ( ) { while ( a < b ) { a ++ ; } do { b -- ; } while ( b > 0 ) ; } } ; } }
+! 1:16: illegal unicode escape
+
+< package a . b ; public final class A < T > extends B implements C { /* a
+<  b int [ ] arr { 1 , 2 , ( 3 ) } ; }
+! 1:69: unclosed comment
+
+< import static 'a a . b ? * ;
+! 1:15: unclosed character literal
+
+<"import a ./** doc b . C C ; record Q ( int a ) { int [ ] arr = { 1 , 2 , ( 3 ) } ; void y ( ) { var a = ( b ) . c ; label : for ( ; ; ) { break label ; } assert a : \"m\" ; } } "
+! 1:11: unclosed comment
+
+<"import static a . b . \"\\u12 */ * ; class A { Object s = = ( int a , int b ) -> { return a ; } ; } "
+! 1:28: illegal unicode escape
+
+< import static a . b . * ; enum En { X , Y ; void y ( ) { var a = ( b ) . c ; label : for ( ; ; ) { break label ; } assert a : "m" ; } Object r = ( a ) /* \uXY") -> a + 1 ; }
+! 1:157: illegal unicode escape
+
+~
+< import static a /* a
+<  b a
+< . b /* c */ . *
+<"; "
+! Expected ; after import (...)
+
+<"class A { { \"\"\"x\"\"\" } "
+! 1:16: illegal text block open delimiter sequence, missing line terminator
+
+< interface J { class K { int [ ] arr = { 1 , 2 , ( 3 ) } ; char ch = 'a' ; String str = "s" + '\n' + "t\"u" ; Object n = new A < B > ( c , d ) { int e ; } . f ( ) ; @ Y ( '\u12" "s" ) @ Z void g ( @ P int a , final B < C > b ) { } } }
+! 1:176: illegal unicode escape
+
+<"@ A package p ;1_ "
+! 1:17: illegal underscore
+
+< import a . b . C  ; record /* c */ Q
+< ( int a  )
+< { void
+< yl/** doc /* c */ ( int /* c */ i  )
+< {  int  r =  switch ( /* c */ i /* c */ ) { /* c */ case 1 -> { yield /* c */ 2 ; } default /* c */ -> /* c */ { yield  ( 3  )
+< ; /* c */ }  } ; }
+< record S <  T /* c */ > /* c */ (
+< T
+< t  ) implements I < T >
+< { static  int z
+< =  0 ;
+<"} } "
+> record /* c */ Q(int a) {
+>   void yl
+>       /** doc /* c */
+>       (int /* c */ i) {
+>     int r = switch (
+>         /* c */ i /* c */) {
+>           /* c */
+>           case 1 -> {
+>             yield /* c */ 2;
+>           }
+>           default /* c */ -> /* c */ {
+>             yield (3); /* c */
+>           }
+>         };
+>   }
+>
+>   record S<T /* c */> /* c */(T t) implements I<T> {
+>     static int z = 0;
+>   }
+> }
+
+<"x /*a . b ; "
+! 1:3: unclosed comment
+
+< enum En { X , Y ; void z ( Object o ) { if ( ! ( o instanceof List < ? > l ) ) { return ; } synchronized ( o ) { o . f ( ( A ) ( B ) c , ( d ) + e , ( f ) ) ; } } } "\u12'
+! 1:171: illegal unicode escape
+
+< "abc a . b ; class A { void outer ( ) { new Object ( ) { void lp ( ) { for ( int i = 0 , j = 1 ; i < j ; i ++ , j -- ) { a [ i ] = b [ j ] ; } for ( A a : as ) { } } } ; } }
+! 1:1: unclosed string literal
+
+<"class A { void outer ( ) { new Object ( ) { @ Y ( \"s\" ) @ Z void g ( @ P int a , final B < C > b \u007f) { } else ; } }"
+! 1:98: illegal character: '\u007f'
+
+< import a
+< . /* c */ b . C
+< ; interface J {
+< class K { int
+< [ ] /* c */ [ ] dims  = new int [ a
+<"] [  b + "
+! 6:10: reached end of file while parsing
+
+< class // \uXY A /* c */ { Object t = ( a
+< ,  b )
+< ->
+< a .
+< f ( b
+< ) ;
+< int
+< [ ] arr /* c */ = {
+<"1 , /* c */ "
+! 1:12: illegal unicode escape
+
+< interface /* c */ J
+< { class K
+< { /* c */ interface
+< I {  default  void /* c */ d ( ) /* c */ { } static
+< < T  > void s ( T /* c */ t ) { } /* c */ } void w  (
+< ) { while
+< (  a < /* c */ b )  { a ++
+< ; } do { b
+< -- ; }  '  while /* c */ ( /* c */ b
+< > 0 /* c */ ) ;  } /* c */ } }
+! 9:9: unclosed character literal
+
+< package ''a . b b ;
+! 1:9: empty character literal
+
+< \u00g0 package . b ;
+! 1:5: illegal unicode escape
+
+< /** doc  a . b
+< .  C
+< ;
+! 1:1: unclosed comment
+
+< `` import a . b . C ;
+! 1:1: illegal character: '`'
+
+<"/* open enum En { X , Y ; Object v = ( A & B ) c ; } "
+! 1:1: unclosed comment
+
+< import a . b . C ; record Q ( int a ) { void an ( ) { @ A int a = 1 ; final @ B ( c ) List < @ D E > f = null ; } record R ( int a , @ N String"""
+<"abc b , List < C > ... c ) { R \"s\" { g ( a ) ; } } int [ ] arr = { 1 , 2 , ( 3 ) } ; } "
+! 1:144: unclosed text block
+
+<"package a . b\\u default ; "
+! 1:16: illegal unicode escape
+
+< > "\ a . b ;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A `{ <
+! 1:9: illegal character: '`'
+
+< package a . b ; interface J { class K { Object q = ( A < B > ) c ; sealed interface Sh permits Ci , Sq { } final class Ci implements Sh { } Object q = ( A < B > ) c ; Object cnd = a ? ( b ) -> c : ( D ) e ; long big = 1_000L + 0x1F + /** doc 0b11 + 1.5e3f ; } }
+! 1:235: unclosed comment
+
+< import /* c */ static a . b /* c */ . /* open *  ;
+! 1:39: unclosed comment
+
+< import
+< static /* c */ a
+< . b .
+< * ; enum En  {  X /* c */ , Y ; void
+< f
+< ( ) {
+< if /* c */ ( /* c */ o /* c */ instanceof A
+< a /* c */ && a . b
+< ( /* c */ )
+< ) { return ; /* c */ } } @
+< interface /* c */ An
+< { int
+< v ( )  default  1
+< ; String /* c */ [ /* c */ ] w ( )  default
+<"{ \"a\" ,  \"b\" } ; }  /** doc (  } /* c */ "
+! 15:19: reached end of file while parsing
+
+<"package a . : b ; "
+! 1:12: <identifier> expected
+
+<"@ @ A package p'a ; "
+! 1:2: <identifier> expected
+
+<"package a . b ; ; \\ "
+! 1:19: illegal character: '\'
+
+< public final class A < T > extends B
+< implements C  { Object
+< mr /* = A  :: b /* c */ ; /* c */ Object /* c */ ms
+< = A < B
+< > /* c */ ::
+<"new ; Object mt = /* c */ int "
+! 6:31: reached end of file while parsing
+
+< import a . b . C ; interface J { class K { void s ( int i ) { switch ( i ) { case 1 : case 2 , 3 : g ( ) ; break ; default : h ( else ; } } } }
+! 1:130: illegal start of expression
+
+<"@ A package p ; class A { Object mr = A :: b ; Object ms = A < B B > ':: new ; Object mt = int [ ] :: new ; int [ ] arr = { 1 , 2 , ( 3 ) } ; } "
+! 1:70: unclosed character literal
+
+< ? package
+< a . '
+<"b  ;  "
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< package \u12a  .  b ;
+<
+! 1:14: illegal unicode escape
+
+<"import a . b . C ; enum En { X , Y ; int [ ] [ ] dims = new int [ a ] [ b + 1 ] ; int e [ ] = new int [ ] { 1 , 2 } ; A < ? extends B > w = f ( g ( h ( 1 , 2 ) , 3 ) ,// \\u12\" ( 4 ) ) ; } "
+! 1:175: illegal unicode escape
+
+<  }
+! 1:2: class, interface, annotation type, enum, record, method or field expected
+
+<"... static a . b . * ; "
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< 1 /* c */ A
+< '\uXY"{
+<"}  "
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"] "
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @  A  package p
+< ;
+< "abc  J { class /* c */ K /* c */ { Object  t
+< = (  a  ,  b /* c */ ) ->
+< a . f = ( b )
+< ; }
+<"} "
+! 3:1: unclosed string literal
+
+<"@ A package p import ; ' "
+! 1:14: ';' expected
+
+< package
+<"a . '' * /* c */ "
+! 2:5: empty character literal
+
+< import static a . b . "\ * ;
+! 1:25: illegal escape character
+
+<"var package a . // \\u12 b ; "
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class instanceof { } \"\"\"x\"\"\" "
+! 1:6: <identifier> expected
+
+<" ; } } "
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< import static a . b  . /* c */ * /* c */ ; public
+< final /* c */ class
+< A < T > /* c */ extends B  implements
+< C { Object v = ( A &
+< B ) c  ; /* c */ < T extends
+< A & /* c */ B > T gen ( Class
+< < /* c */ T  > c
+< ,  Map < /* c */ ? super T  , /* c */ List < /* c */ ? extends
+< U > /* c */ > m )  throws  E {
+< return /* c */ 0x.p1  . cast
+< ( m /* c */ ) ;
+< }  Object u
+<"=  x /* c */ -> y -> z ; ; } "
+! 10:16: hexadecimal numbers must contain at least one hexadecimal digit
+
+< import & a """
+<"\\q\"\"\" . b . C ; "
+! 1:7: <identifier> expected
+
+< @ A package p ; record Q ( /** doc{ a ) { interface I {
+! 1:28: unclosed comment
+
+< // \uXY"package ] . b ; enum En { X , Y ; int [ ] [ ] dims = new int [ a ] [ b + 1 ] ; int e [ ] = new int [ ] { 1 , 2 } ; @ X ( a = 1 , b = { 2 , 3 } ) int an ; void lp ( ) { for ( int i = 0 , j = 1 ; i < j ; i ++ , j -- ) { a [ i ] = b [ j ] ; } for ( A a : as ) { } } int y = ( int ) z + 2 ; }
+! 1:6: illegal unicode escape
+
+< @ A package p else
+< ;
+< '
+< ' /* c */
+! 1:14: ';' expected
+
+< import a/* a
+<  b 1_..b.C;enum En{X,Y;Object o=(String)a.b(c);Object v=(A&B)c;void lp(){for(int i=0,j=1;i<j;i++,j"s"--0x.\u002e..){a[i]=b[j];}for(A a:as){}}}
+! 1:9: unclosed comment
+
+< enum En{X,Y;@Y("s")@Z void g(@P int a,final B<C>b){}void lp(){for(int i=0,j=1;i<j;i++,j--){a"abc[i]=b[j];}for(A a:as){}}void lb(){Runnable r=()->{g();};F<A,B>f=(A a)->a.b;int v=c?d:e;}Object 1_..t=final(a,b)->a.f(b);}
+! 1:93: unclosed string literal
+
+< class A{void// \u12 */gn(){A.<B>f(c);a.<B,C>g()07...\uu002e.\uu002E new D<E>();this.<T>h();}}
+! 1:20: illegal unicode escape
+
+< package a"""
+< abc.b;record Q(int a){void z(Object o\u002E.\uu002e.class){if(!(o instanceof List<?>l)){return;}synchronized(o){o.f((A)(B)c,(d)+e,(f));}}void cp(Object o){boolean b=o instanceof(A a)&&(o)instanceof final B c;}}
+! 1:10: unclosed text block
+
+< package'a 0x..*b;public final class A<T>extends B implements C{char ch='a';String str="s"+'\n'+"t\"u";void yl(int i){int r=switch(i){case 1->{yield 2;}default->{yield(3);}};}int x=1;}
+! 1:8: unclosed character literal
+
+~
+< import static a.b.*;class A{void outer(){new Object(){enum E{A(1),B{void f(){}},C;int z;}char ch='a';String str="s"+'\n'+"t\"u";Object t=(a,b)->a.f(b).\u002E#;};}}
+! 1:152: illegal '.'
+
+< package a.b 1_..\u002.;
+! 1:14: illegal underscore
+
+~
+< enum /* c */ En {  X /* c */ , /* c */ Y ;  @ /* c */ X
+< ( a = 1 , b
+< = { 2  , 3 }  ) /** doc /* c */ int an  ; .. } /* c */
+! 3:44: illegal '.'
+
+< import// \uXY a 1..b.C..5e;
+! 1:12: illegal unicode escape
+
+~
+< package a
+< . b ; /* c */ public
+< final /* c */ class /* c */ A  < /* c */ T /* c */ >
+< extends
+< B /* c */ implements  C { Object  u
+< = x -> y /* c */ -> /* c */ z ; /* c */ } ..\u12
+! 6:49: illegal unicode escape
+
+< @A package p;class A{void outer(){new Object(){void w(){while(a<b){a++;}do{b--;}while(b>0);}int y=(int)z+2;enum E{A(1),B{void"\uXY'f(){}},C;int z;}int y=(int)z+2;void gn(){A.<B>f(c))...\u002e.\uu15;a.<B,C>g()..5e1 new D<E>();this.<T>h();}Object r=(a)->a+1;};}}
+! 1:129: illegal unicode escape
+
+< import é.....;static
+! 1:9: '.' expected
+
+< class A{else}'c'....a
+! 1:9: illegal start of type
+
+< @A package...\u002._...;
+! 1:19: illegal unicode escape
+
+< class A {  }
+<"\u00e9.\\u002e.. "
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< import a.b.C;record Q(int a){void z(Object o){if(!(o instanceof List<?>l)){return;}synchronized(o){o.f((A)(B)c,(d)+1.\u002E.e,(f));}}}
+! 1:124: illegal '.'
+
+< @A package p;interface J{class K{void lb(){Runnable r=()->{g();};F<A,B>f=(A a)->a.b;int v=c?d:e;}record S<T>(T t)implements I<T>{static/* \uXY'int z=0;}Object l=(x+1)*(y-2);void f(){if(a..\u12 o instanceof A a&&a.b()).{return;}}}}
+! 1:141: illegal unicode escape
+
+~
+< interface J{class K{int k(Object o){return switch(o){case A a->1;case B(C c,D d)when c.e()->2;case null,default->3;};}}}a..
+! 1:123: illegal '.'
+
+< @package"s"..\u12 p 0x\uu002E.;
+! 1:2: <identifier> expected
+
+< import static......\u002Ea b.*;
+! 1:14: <identifier> expected
+
+~
+< import a.b.C;interface J{class K{sealed interface Sh permits Ci,Sq{}final class Ci implements Sh{}Object mr=A::b;Object ms=A<B>::new;Object mt=int[]::new;Object mr=A::b;Object ms=A<B ..::new;Object mt=int[]::new;}}
+! 1:185: illegal '.'
+
+~
+< package
+< a . /* c */ b ; /* c */ class A { enum  E
+< { /* c */ A
+< ( /* c */ 1 )  , /* c */ B /* c */ {
+< void f ( )  { } /* c */ } , C ; int /* c */ z ;
+< }  void y (
+< ) { var  a /* c */ =
+< (
+< b /* c */ )  'c'.\uu002e'
+< c ; /* c */ label
+! 9:18: illegal '.'
+
+< package a....0 b;
+! 1:10: ';' expected
+
+~
+< @ ..5e /* c */ ...\u002E\u12.. A package
+<"p  ;  "
+! 1:4: illegal '.'
+
+~
+< import a.b.C;class A{Object v=(A&B)c;void y(){var a=(b).c;label:for(;;){break label;}assert a:"m";}}..<A>
+! 1:102: illegal '.'
+
+< class''A"s"..\uXY..}
+! 1:6: empty character literal
+
+< @A package..\uu002E.p
+! 1:11: <identifier> expected
+
+< enum /* c */ En  { X
+< ,
+! 2:2: reached end of file while parsing
+
+< import"\static a.b.*;record Q(int a){char ch='a';String str="s"+'\n'+"t\"u";int k(Object o){return switch(o){case A a->1;case B(C c,D d)when c.e()->.\u002e\uu15 2;case null,default->3;};}}
+! 1:7: <identifier> expected
+
+~
+< record Q
+< ( int a )  {
+< void
+< s
+< ( int  i  ) { switch /* c */ (  i
+< ) { case 1 :  case  2 , 3 :
+< g ( )  ; break ; default
+< : /* c */ h
+< (
+< 'c'..
+< ) ;  }
+< }
+< @ interface
+< An
+< {
+< int
+< v ( ) /* c */ default /* c */ 1 ;
+< String  [ ] w  ( /* c */ )  default {
+<"\"a\" ,  \"b\" } ;  }  } "
+! 10:5: illegal '.'
+
+< import..\u002E5.6 a..0 b.C;
+! 1:7: <identifier> expected
+
+~
+<  ..5e import a.b.C;interface J{class K{void h(){if(o instanceof P(A a,B(var c,int d))){g(a);}}}}
+! 1:3: illegal '.'
+
+< import
+< static a
+< . ; . 1.. * ;
+! 3:2: <identifier> expected
+
+~
+< import a.b.\uu002E C..\u0025;
+! 1:12: illegal '.'
+
+~
+< package a.b;class A{@interface An{int v()default 1;String[]w()default{"a","b"};}void w(){while(a<b){a++;}do{b--;}while("s".. ..b>0);}Object t=(a,b)->a.f(b);void f(){if(o instanceof A a&&a.b()){return;}}}
+! 1:124: illegal '.'
+
+~
+< package a.b;enum En{X,Y;void yl(int i){int r=switch(i){case 1->{yield 2;}default->{yield(.\uu002e...3);}};}void lb(){Runnable r=()->{g();};F<A,B>f=(A a)->a.b;int v=c?d:e;}}
+! 1:100: illegal '.'
+
+< package a.b;interface J{class K/* a
+<  b{int k(Object o){return switch(o){case A a->1;case B B(.\uu002e\uu002e.\uu002E\uu002e.5_ C c,D d)when c.e()->2;case null,default->3;};}}}
+! 1:32: unclosed comment
+
+< import 1.]..... ..b 07.\u002e..C;
+! 1:7: <identifier> expected
+
+<"[import a.b..\\uXY..C'c'...\t.;\\u123"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< import static a.b.*].....\uu002e.;
+! 1:20: ';' expected
+
+< package'c'\uu002e\u..a .....\uu1.b;
+! 1:8: <identifier> expected
+
+< import...
+< a \uu002e\u002e.b./** doc C;
+! 1:7: <identifier> expected
+
+< package a.b;interface J 1_....{class K
+! 1:26: illegal underscore
+
+< package a  é.\u002e.\u002e.)
+< b ; class  A /* c */ {
+< void outer
+<"( ) { new Object "
+! 1:10: ';' expected
+
+< import static a'c'..\u002E_]..\uu15 b.**;
+! 1:16: '.' expected
+
+< .
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< package package
+< a  ..
+<  /* c */ b
+< ; /* c */
+! 1:8: <identifier> expected
+
+< @ A package é.... p ; \u002e..//
+<". /* c */ "
+! 1:14: ';' expected
+
+~
+< package a . /* c */ b ; class
+< A { /* c */ void
+< lb
+< (
+< )
+< { /* c */ Runnable  r /* c */ =  ( /* c */ ) /* c */ ->
+< { g ( ) /* c */ ; } ;  F /* c */ < A
+< , B > f = /* c */ ( /* c */ A a ) /* c */ ->
+< a . b ; /* c */ int v = c /* c */ ? d  : e ; } /* c */ void /* c */ w ( ) { /* c */ while ( /* c */ a  <
+< é..class
+< b
+< ) /* c */ { a ++  ; a.....\ua } do { b --
+< ; } /* c */ while
+< (
+< b  > 0 ) ;  }
+< }
+! 10:3: illegal '.'
+
+< import=static a.'c'...b.*;public final class A<T>extends B implements C{int y=(int)z+2;}
+! 1:7: <identifier> expected
+
+~
+< import static a.b.*;class A{int y=(int)1...z+2;}
+! 1:43: illegal '.'
+
+< interface J{class K{Object n=new.A< .\u002E B>(c
+! 1:33: <identifier> expected
+
+< package +
+< . b /* c */ "s".\u002E..\uXY /* c */ ;
+! 1:8: <identifier> expected
+
+< class A{@Y(a...@A"s")@Z void g(@P a,final B<C>b){}}
+! 1:13: ')' expected
+
+<"@  A  "
+! 1:7: did not generate token "@"
+
+< @A package p;interface J{....(class K{{x=1;}{y=2;}}}
+! 1:26: illegal start of type
+
+< import a.else 0x\uu002E\u002e_ C;sealed interface Sh permits Ci,Sq{}final class Ci implements Sh{}
+! 1:10: <identifier> expected
+
+< package 07....\u12.. /* c */ a /* c */ import . b  ;
+! 1:8: <identifier> expected
+
+~
+< package a.b;enum En{X,Y;sealed interface Sh permits Ci,Sq{final a\u002E.class Ci implements Sh..é{}}
+! 1:72: illegal '.'
+
+<"@ /* c */ A 'c'..... package  p \\u12 ; \u00e9\\uu002e.\\u0061 "
+! 1:13: class, interface, annotation type, enum, record, method or field expected
+
+~
+< void f() { else List<A> _; ; #
+! 1:25: variable declaration not allowed here
+
+<"void f() { finally 1; "
+! 1:20: not a statement
+
+~
+< void f() { finally @X record B<> { } ;
+! 1:23: class, interface or enum declaration not allowed here
+
+< class A { static { else else int y; ) #
+! 1:34: variable declaration not allowed here
+
+< enum E<T, U> \u12
+! 1:18: illegal unicode escape
+
+< while (x) y(); ) #
+! 1:1: statements not expected outside of methods and initializers
+
+~
+< class A { record R(@X @X A a.b.c) { R throws "abc
+! 1:39: invalid compact constructor in record R (...)
+
+<"package a; finally { } ] "
+! 1:12: class, interface, enum, or record expected
+
+< class A { static { else (a); 1_
+! 1:25: not a statement
+
+< void f() { catch (@X A _) { } ;
+! 1:12: 'catch' without 'try'
+
+< class A { void f() { else "s"; }
+! 1:27: not a statement
+
+< class A { static { finally "s"; ;
+! 1:28: not a statement
+
+< class A { void f() { finally ; ; #
+! 1:22: 'finally' without 'try'
+
+< class A { static { else yield(); 0x
+! 1:25: invalid use of a restricted identifier 'yield' (...)
+
+< class A { static { finally a.b; ) #
+! 1:29: not a statement
+
+< void f() { finally var y = "s"; ) (
+! 1:24: variable declaration not allowed here
+
+<"class A { void f() { g(a.yield(1) ] "
+! 1:34: ')' or ',' expected
+
+~
+< void f() { else var[] y = a.b; ; } }
+! 1:23: variable declaration not allowed here
+
+< void f() { finally @X A y = "s"; ; #
+! 1:25: variable declaration not allowed here
+
+< class A { static { for (@X A a : ) 0x
+! 1:34: illegal start of expression
+
+< record Q() { <T> List<A> this = f(x);
+! 1:26: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f() { else -a; ); } } #
+! 1:27: not a statement
+
+< class A { void f() { else var a[]; /* c
+! 1:27: 'var' is not allowed as an element type of an array
+
+~
+< void f() { catch (final int _) { } 1; }
+! 1:36: not a statement
+
+~
+< void f() { switch (x) { case null, default when b -> abstract enum B<T> { } ) (
+! 1:70: enums cannot be generic
+
+< class A { static { finally continue a; ;
+! 1:20: 'finally' without 'try'
+
+< void f() { else @X record B<>() { } \u12
+! 1:41: illegal unicode escape
+
+< class A { static { finally if (x) y(); 09.e
+! 1:40: malformed floating-point literal
+
+< class A { void f() { finally int[] c; } class
+! 1:36: variable declaration not allowed here
+
+< class A { void f(@X(() -> { finally yield(); ) #
+! 1:37: invalid use of a restricted identifier 'yield' (...)
+
+< -a; 1_
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { void f() { g(() -> { finally assert x; ; #
+! 1:32: 'finally' without 'try'
+
+< class A { static { x = o instanceof var() g(1 2); } }
+! 1:37: 'var' is not allowed here
+
+< enum E { A; <T> final int a.b.c(int a) { } ; x + 1; }
+! 1:17: illegal start of type
+
+< class A { void f() { g(() -> { finally (int q) -> q; }
+! 1:40: not a statement
+
+<"record Q() { record R(@X A<B<C>> a @Y []) { R throws ] "
+! 1:47: invalid compact constructor in record R (...)
+
+< void f() { switch (x) { default -> final enum B<> { } 1_
+! 1:48: enums cannot be generic
+
+< class A { void f() { g(() -> { finally final int a.b; } #
+! 1:51: ';' expected
+
+< a::b; ) (
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { void f() { g(() -> { if (x) do ; while (x); "abc
+! 1:55: unclosed string literal
+
+~
+< class A { void f() { if (a) { for ((int q) -> q a :  } } #
+! 1:54: illegal start of expression
+
+< return; ;
+! 1:1: statements not expected outside of methods and initializers
+
+< int a; } #
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< void f() { x = switch (y) { case 1 -> var[] y = int.class; }
+! 1:45: '.class' expected
+
+< @X(a = _) ;
+! 1:8: underscore not allowed here
+
+<"if (x) { } "
+! 1:1: statements not expected outside of methods and initializers
+
+< class A { static { x = switch (y) { case 1 -> else { }; ); } } #
+! 1:47: illegal start of expression
+
+< class A { void f() { g(() -> { else final interface B<> { A } 0x
+! 1:55: <identifier> expected
+
+< class A { void f() { g(() -> { x = switch (y) { case 1 -> "s" "\q"
+! 1:65: illegal escape character
+
+< class A { void f() { if (a) { switch (o) { case R() when b ->  } }
+! 1:64: illegal start of statement
+
+~
+< class A { void f() { class B { record R(int[] a.b.c) { R throws ) #
+! 1:58: invalid compact constructor in record R (...)
+
+< class A { void f(@X(() -> { finally abstract interface B() { } "\q"
+! 1:57: '{' expected
+
+< class A { void f() { g(() -> { switch (o) { case var(int y) -> { }''
+! 1:50: 'var' is not allowed here
+
+< enum E<T, U> ;
+! 1:8: enums cannot be generic
+
+< package a; a;#
+! 1:12: class, interface, enum, or record expected
+
+< class A { Object o = new B() { void g() { finally record B { A } "abc
+! 1:59: '(' expected
+
+< class A { void f() { if (a) { switch (x) { case 1 when b -> record x; }
+! 1:51: guards are only allowed for case with a pattern
+
+< (a); g(1 2); } }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object o = new B() { void g() { x = new A<B>[] @X [] int z = ;
+! 1:64: array dimension missing
+
+< var a @Y []; ) (
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class >
+! 1:6: <identifier> expected
+
+< class 0x
+! 1:7: hexadecimal numbers must contain at least one hexadecimal digit
+
+< class ::
+! 1:6: <identifier> expected
+
+< class <
+<
+! 1:6: <identifier> expected
+
+< module a { provides this to d ; }
+! 1:21: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class class
+! 1:6: <identifier> expected
+
+< @ A ( o instanceof public static @ new
+! 1:35: <identifier> expected
+
+~
+<"void main ( ) { else else @ A a . b < C > . class [ 0 ] ; } /* c */ "
+! 1:53: variable declaration not allowed here
+
+< class A { < T > int f ( int x [ ] ) { & } }
+! 1:39: illegal start of expression
+
+<"record R ( default "
+! 1:12: record components cannot have modifiers
+
+~
+< void main ( ) { try
+! 1:17: 'try' without 'catch', 'finally' or resource declarations
+
+< void main ( ) { if ;
+! 1:19: '(' expected
+
+< void
+< main
+< (
+< )
+< {
+< if
+< ::
+! 6:3: '(' expected
+
+< class A { void f ( @ &
+! 1:21: <identifier> expected
+
+~
+<"void main ( ) . yield "
+! 1:17: not a statement
+
+<"Object o = 1e-999 this "
+! 1:12: floating-point number too small
+
+< class A { A ( A @ final
+! 1:18: <identifier> expected
+
+< class A { Object o = ::
+! 1:22: illegal start of expression
+
+< record R ( int a , @ >>
+! 1:21: <identifier> expected
+
+< @ interface { X ; R { } }
+! 1:12: <identifier> expected
+
+~
+<"abstract final A ( final default @ A ( 1 @A var [ /* c */ "
+! 1:45: modifier default not allowed here
+
+< interface
+< I
+< {
+< final
+< <
+< // c
+! 5:2: reached end of file while parsing
+
+~
+< void main ( ) { switch ( a ) { default when a -> x = 1e-999
+<
+! 1:54: floating-point number too small
+
+~
+< void main ( ) { try ( a ; (
+! 1:27: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< void main ( ) { x = this 0x
+! 1:26: hexadecimal numbers must contain at least one hexadecimal digit
+
+< class A { void f ( ) { for [
+! 1:27: '(' expected
+
+~
+<"void main ( ) { try /* c */ "
+! 1:17: 'try' without 'catch', 'finally' or resource declarations
+
+< class
+< A
+< {
+< void
+<"final /* c */ "
+! 4:5: <identifier> expected
+
+< class A { Object o = @ static
+! 1:23: <identifier> expected
+
+< class A { void f static ) { x
+! 1:18: '(' expected
+
+< class A { enum new < T > { X } }
+! 1:15: <identifier> expected
+
+< class A { void f ( ) { l : for >
+! 1:31: '(' expected
+
+< class A { void f ( ) { for ( a . =
+! 1:33: <identifier> expected
+
+<"class A { { @ a . B @ void x ; } } "
+! 1:22: <identifier> expected
+
+<"enum E { X ; @ . B int f ( @ a . B "
+! 1:15: <identifier> expected
+
+< record R ( int a , A < ? extends void
+! 1:38: reached end of file while parsing
+
+< void
+< main
+< (
+< )
+< {
+< x
+< =
+< o
+< instanceof
+< void
+! 10:5: reached end of file while parsing
+
+<"@ A module a { provides a . assert to "
+! 1:29: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+<"import a . B ; @ A ( 1 public int x ; "
+! 1:23: ')' expected
+
+< class
+< A
+< {
+< Object
+< o
+< =
+< @
+< a
+< .
+< B
+< b
+< .
+< class
+< [
+! 14:2: reached end of file while parsing
+
+< class A { Object o = void . class .
+< // c
+! 1:36: reached end of file while parsing
+
+<"class A { class permits C { } } /* c */ "
+! 1:17: 'permits' not allowed here (...)
+
+< class A { void f ( ) { if ( a ) for
+< // c
+! 1:36: reached end of file while parsing
+
+< class
+< A
+< {
+< Object
+< o
+< =
+< @
+< A
+< void
+< ::
+< m
+< ;
+< }
+< // c
+! 9:1: illegal start of expression
+
+< import a . B ; module ... a { exports _ ; }
+! 1:22: <identifier> expected
+
+< record
+< R
+< (
+< A
+< <
+< ?
+< extends
+< A
+< >
+< &
+< ...
+< x
+< )
+< {
+<"R "
+! 9:2: <identifier> expected
+
+< record R ( int a , @ A @ B @ A @ B final ''
+! 1:42: empty character literal
+
+< @ A ( b @ : A [ ] . class ) class A { }
+< // c
+! 1:10: <identifier> expected
+
+< class A { void f ( ) { a . B [ ] [ & x ; } }
+! 1:35: ']' expected
+
+< open
+< module
+< a
+< {
+< uses
+< B
+< .
+< this
+<"final /* c */ "
+! 8:1: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class
+< A
+< {
+< void
+< f
+< (
+< )
+< {
+< if
+< (
+< a
+< )
+< if
+< (
+< a
+< )
+< !
+< this
+! 17:1: not a statement
+
+< class
+< A
+< {
+< sealed
+< interface
+< B
+< permits
+< static
+< // c
+! 7:8: <identifier> expected
+
+< class A { < : > int f ( sealed a . B this ) { } }
+! 1:12: <identifier> expected
+
+<"@ interface ... { default R ( var [ ] x [ ] ) ; } "
+! 1:12: <identifier> expected
+
+< A _ =
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< int x
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class
+< A
+< {
+< Object
+< o
+< =
+< @
+< (
+< a
+< .
+< B
+< a
+< .
+< b
+< <
+< C
+< >
+< ::
+< m
+< ;
+< }
+! 7:2: <identifier> expected
+
+< class
+<
+! 1:6: reached end of file while parsing
+
+< sealed
+! 1:1: reached end of file while parsing
+
+< class A { A ( . A @ A @ B private a . B ... x ) { } }
+! 1:15: illegal start of type
+
+< case ... ( ''
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< enum E<extends 09
+! 1:8: <identifier> expected
+
+< class A { } _ new #
+! 1:13: underscore not allowed here
+
+< import a.B; throws #
+! 1:13: class, interface, annotation type, enum, record, method or field expected
+
+< public + > sealed
+< "abc
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< class A { void f() { yield (extends enum "abc
+! 1:42: unclosed string literal
+
+< class A extends ++ ... #
+! 1:17: illegal start of type
+
+< class E { <T> switch ; #
+! 1:21: '(' expected
+
+< import a.B; & super ( 0x
+! 1:13: class, interface, annotation type, enum, record, method or field expected
+
+< void x ( ? extends [] ''
+! 1:23: empty character literal
+
+< class A<-> [] ) = final #
+! 1:9: <identifier> expected
+
+< class A<T extends record
+< `
+! 2:1: illegal character: '`'
+
+<"enum E { X; ++ enum public "
+! 1:13: illegal start of type
+
+< @A(a = {1, = ? @interface /*
+! 1:12: illegal start of expression
+
+< enum E { X, :: int & { /** d
+! 1:13: enum constant expected here
+
+< open case < x , transitive #
+! 1:6: expected 'module'
+
+< class A<& > int[] non-sealed "
+! 1:9: <identifier> expected
+
+< :: , 09
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @A({@ `
+! 1:7: illegal character: '`'
+
+< class A { @A(& import enum (
+< 1_
+! 1:14: illegal start of expression
+
+< class A { Object v = (A<B ? extends ( sealed case -> ''
+! 1:54: empty character literal
+
+< class A extends ] throws enum /*
+! 1:17: illegal start of type
+
+< class A { Object v = a.extends
+< `
+! 1:24: <identifier> expected
+
+< int[]  `
+! 1:8: illegal character: '`'
+
+< class A { Object v = a.super "abc
+! 1:30: unclosed string literal
+
+< module m { provides a ! ++ + ,
+< 'a
+! 1:23: 'with' expected
+
+< enum E< `
+! 1:9: illegal character: '`'
+
+< class A { Object v = new sealed 0x
+! 1:33: hexadecimal numbers must contain at least one hexadecimal digit
+
+<"class A { void f() { yield ++ _ & "
+! 1:31: underscore not allowed here
+
+< class A<interface new ? extends ''
+! 1:9: <identifier> expected
+
+< @A({! . /*
+! 1:7: illegal start of expression
+
+< interface I {  /** d < ? extends []
+! 1:16: unclosed comment
+
+< record +
+< #
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< enum E { X, implements -> case "a\q"
+! 1:13: enum constant expected here
+
+<"enum E { "
+< `
+! 2:1: illegal character: '`'
+
+< class A { Object v = (int case case
+< `
+! 1:27: '.class' expected
+
+< public  """x
+! 1:12: illegal text block open delimiter sequence, missing line terminator
+
+< sealed - A
+< `
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A extends new > 09
+< int[] record :
+! 1:17: illegal start of type
+
+<"class A { Object v = new assert throws "
+! 1:26: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< open 1 < 'ab'
+! 1:6: expected 'module'
+
+< open new @A #
+! 1:6: expected 'module'
+
+< sealed when "
+! 1:13: unclosed string literal
+
+< class A { Object v = new int[] extends 'a
+! 1:32: array dimension missing
+
+< class A { void f() { A + implements :: (
+<
+! 1:26: illegal start of expression
+
+<"enum E<import "
+! 1:8: <identifier> expected
+
+< import ( x { #
+! 1:7: <identifier> expected
+
+< record :: a 09
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object v = (A<B> import when ;
+< "
+! 1:28: illegal start of expression
+
+< class A { Object v = A<B> @ non /** d ( = !
+! 1:33: unclosed comment
+
+< @A(a ) super ] #
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< @A(this assert #
+! 1:8: ')' expected
+
+< class A { Object v = (A[ case ? extends
+< "abc
+! 1:26: illegal start of expression
+
+< import -> b A 0x
+! 1:7: <identifier> expected
+
+< class A { void f() { non ? extends throws a #
+! 1:28: illegal start of expression
+
+< class A { @A < ''
+! 1:16: empty character literal
+
+< class A<this ++ #
+! 1:9: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< enum E<1 ++ int #
+! 1:8: <identifier> expected
+
+< import a.B; . ! `
+! 1:13: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object v = o instanceof R(import -
+< #
+! 1:37: illegal start of type

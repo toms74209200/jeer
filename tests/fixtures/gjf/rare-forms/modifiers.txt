@@ -1,0 +1,1124 @@
+# Modifiers in every order and in every place
+
+~
+< non-sealed static non-sea\u006ced interface A { }
+! 1:23: repeated modifier
+
+~
+< class I { \u006eon-sealed // d
+< non-sealed class A { } }
+! 2:5: repeated modifier
+
+<"interface I { abstract\u0001 // d"
+<"non-\u0001sealed record A() { } }"
+! 2:5: illegal character: '\u0001'
+
+~
+<"interface I { sea\\u006ced @X({1, 2}) non-sea\u00adled @a.B non-sealed\u00ad class A { } }"
+! 1:59: repeated modifier
+
+~
+<"non\\u002dsealed public n\u0001on-sealed interface A { }"
+! 1:29: repeated modifier
+
+< enum I { Z; publi\u0063 sealed var x; }
+! 1:25: 'sealed' is not allowed here
+
+<"final\u200b"
+< private
+< transient interface A { }
+> private final transient interface A {}
+
+<"@X\u00ad non-sealed"
+! 1:5: class, interface, annotation type, enum, record, method or field expected
+
+~
+<"enum I { Z; \\u0061bstract non-sealed non\u0001-sealed @Y record A() { } }"
+! 1:43: repeated modifier
+
+<"@X\u00ad final synchronized sealed record A() { }"
+! 1:24: class, interface, annotation type, enum, record, method or field expected
+
+~
+< interface I { non-sealed non-sealed enum A { } }
+! 1:30: repeated modifier
+
+< a\u0062stract enum A { }
+! 1:1: expected token: 'a\u0062stract'; generated enum instead
+
+< pub\u006cic synchronized
+! 1:25: reached end of file while parsing
+
+< nat\u0069ve record A() { }
+! 1:1: expected token: 'nat\u0069ve'; generated record instead
+
+<"@X\u00ad /* c */ @X() /* c */ non-"
+! 1:26: class, interface, annotation type, enum, record, method or field expected
+
+< enum I { Z; nativ\u0065 var x; }
+! 1:25: 'var' is not allowed here
+
+<"static\u0001 @X(1) native\u00ad class A { }"
+!"1:9: did not generate token \"static\u0001\""
+
+< class I { @X transient final { } }
+! 1:30: illegal start of type
+
+< transient native native enum A { }
+! 1:18: repeated modifier
+
+< enum I { Z; p\u0075blic void f(); }
+! 1:25: did not generate token "p\u0075blic"
+
+~
+< enum I { Z; non-sealed // d
+< static // d
+< non-sealed // d
+<"@X\u00ad record A() { } }"
+! 3:5: repeated modifier
+
+<"class I { native\u0001 int f() { return 1; } }"
+!"1:19: did not generate token \"native\u0001\""
+
+< class I { void g() { sealed enum A { } } }
+! 1:22: sealed or non-sealed local classes are not allowed
+
+~
+< non-seale\u0064 non-se\u0061led enum A { }
+! 1:21: repeated modifier
+
+~
+< enum I { Z; stri\u0063tfp /* c */ non-sealed /* c */ non-sealed class A permits B { } }
+! 1:58: repeated modifier
+
+< interface I { final default volatile int x; }
+! 1:43: = expected
+
+<"enum I { Z; non-sealed\u00ad private @X\u00ad interface A"
+! 1:48: reached end of file while parsing
+
+< non-s
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class I { privat\u0065 /**/strictfp @Y void f() { } }
+! 1:37: did not generate token "privat\u0065"
+
+~
+<"private @X(1) nativ\u0001e p\\u0075blic class A extends B { int x; } non-se\u00adaled non-sea\\u006ced class Z { }"
+! 1:80: repeated modifier
+
+< @X // d
+<
+! 1:9: did not generate token "@"
+
+< @Y
+< no\u0
+! 2:6: illegal unicode escape
+
+< interface
+! 1:10: reached end of file while parsing
+
+< abstract //
+! 1:12: reached end of file while parsing
+
+< class I { void g() { default volat\u0069le @Y @X var x = 1; } }
+! 1:22: orphaned default
+
+<"@X\u00ad // d"
+< publ
+! 2:1: reached end of file while parsing
+
+< class I { non
+! 1:14: reached end of file while parsing
+
+< default // d
+< public // d
+< final // d
+< strictfp class A permits B { }
+! 4:18: invalid permits clause (...)
+
+<"non\u0001-sealed @"
+! 1:14: reached end of file while parsing
+
+< class I { non-
+! 1:14: <identifier> expected
+
+<"@Y n\\u0061tive "
+! 1:16: did not generate token "@"
+
+< @a.B se\u0061le
+! 1:6: reached end of file while parsing
+
+< enum I { Z; non
+! 1:16: reached end of file while parsing
+
+< protected non-s
+! 1:11: class, interface, annotation type, enum, record, method or field expected
+
+< native @a.B class
+! 1:18: reached end of file while parsing
+
+<"priv\u0001ate non-seal"
+! 1:10: class, interface, annotation type, enum, record, method or field expected
+
+< priva\u0074e clas
+! 1:14: reached end of file while parsing
+
+<"volat\u200bile non-\u0001se"
+! 1:15: illegal character: '\u0001'
+
+< @X({1, 2}) non-sea
+! 1:12: class, interface, annotation type, enum, record, method or field expected
+
+<"@X\u00ad non\\u002dseale"
+! 1:5: class, interface, annotation type, enum, record, method or field expected
+
+< class I { abstract
+! 1:19: reached end of file while parsing
+
+<"defa\u00adult enum A { }"
+!"1:1: expected token: 'defa\u00adult'; generated enum instead"
+
+< interface I { non-s
+! 1:18: <identifier> expected
+
+<
+< abstract public pro
+! 2:17: reached end of file while parsing
+
+< class I { non-sealed
+! 1:14: <identifier> expected
+
+< enum I { Z; @a.B non
+! 1:21: reached end of file while parsing
+
+<"@Y nat\u00adive enum A { }"
+!"1:2: expected token: 'nat\u00adive'; generated enum instead"
+
+<"interface I { transi\\u0065nt \\u0064efault final @X\u00ad non-se\u200baled @interface A { } }"
+! 1:49: did not generate token "transi\u0065nt"
+
+<"strictfp\u200b class A { }"
+!"1:1: expected token: 'strictfp\u200b'; generated class instead"
+
+< n on-sealed class A { }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< void f() { class B { non-sealed sealed /** {@link B} */ { /* c */ default /** d */ int x = 1, y; non-sealed  void f() { } } }
+! 1:101: not a statement
+
+< default  int 1;
+! 1:10: class, interface, annotation type, enum, record, method or field expected
+
+~
+< import a.B;
+<"void f() { class B { default sealed /** {@link B} */ } /** {@link B} */ sealed non-sealed "
+<  { g(); return; } } }
+! 2:84: not a statement
+
+< class A { static non /** @deprecated */ A() { } sealed  } }
+! 1:49: 'sealed' is not allowed here
+
+< interface A { static  = 1; }
+! 1:23: illegal start of type
+
+< class A { non  /* c = 1; non-sealed default /* c */ sealed  { ; } }
+! 1:59: ';' expected
+
+< default static /** @deprecated */ "x
+<  {
+! 1:35: unclosed string literal
+
+< class A { /* c */ sealed  if (a) { } } }
+! 1:19: 'sealed' is not allowed here
+
+< class A { static /* c */ default  = 1; }
+! 1:35: illegal start of type
+
+< import a.B;
+< non default // c
+<  { } int 1;
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< record R(int a) { default static   '' { } }
+! 1:36: empty character literal
+
+< class A { @X(new B() { default  if (a) { } }
+! 1:33: statements not expected outside of methods and initializers
+
+< import a.B; /** d */ static #  non-sealed  }
+! 1:29: illegal character: '#'
+
+< @interface ''  A { static default  int f(); }
+! 1:12: empty character literal
+
+< @interface A { default /** d */ static  if (a) { } }
+! 1:41: statements not expected outside of methods and initializers
+
+< import a.B;
+< enum E { ; abstract  record Q "x
+< () {  } }
+! 2:31: unclosed string literal
+
+< enum E { ; default default  { } // c
+<  default // c
+<  defa
+! 1:20: repeated modifier
+
+< class A { default static non- '' sealed  { int x = 1; } }
+! 1:31: empty character literal
+
+~
+< void f() { class B { static /** {@link B} */ { g(); return; } default non-sealed  { } non-sealed  { x } } }
+! 1:101: not a statement
+
+< class A { void f() { new B() { @X /** d */ if (a) { } }; } }
+! 1:44: statements not expected outside of methods and initializers
+
+< import a.B; @ "x
+< interface A { public strictfp default  x; }
+! 1:15: unclosed string literal
+
+~
+<"void f() { class B { protected non-sealed "
+<  static  R { } // c
+<  static /** d */ static default  if (a) { } } }
+! 3:18: repeated modifier
+
+< static  } }
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< record R() {  # static default /* c */ { } // c
+<  strictfp  { } }
+! 1:15: illegal character: '#'
+
+< static  {} }
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< class A { sealed /* c */ "x
+<  sealed /** {@link B} */ static  { } }
+! 1:26: unclosed string literal
+
+< class A { } }
+! 1:13: class, interface, annotation type, enum, record, method or field expected
+
+< enum E { #  ; /** @deprecated */ default default sealed  { int x = 1; } }
+! 1:10: illegal character: '#'
+
+< class A { R { } }
+! 1:12: <identifier> expected
+
+< enum E { ; { x } }
+! 1:14: not a statement
+
+< static  {  /* cx }
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< enum E { ; /** @deprecated */ default / /* c** {@link B} */ static  { { } } }
+! 1:39: illegal start of type
+
+< class A { void f() { class C { non- # sealed /* c */ default  { int 1; } } } }
+! 1:37: illegal character: '#'
+
+< class A { { } nativ
+! 1:20: reached end of file while parsing
+
+< interface A { { } }
+! 1:15: initializers not allowed in interfaces
+
+< @X(new B() { default
+! 1:21: reached end of file while parsing
+
+< class A { default  @interface J { default  interface I { static sealed  {} } } }
+! 1:65: 'sealed' is not allowed here
+
+< int x; sealed  { ; }
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< class A { static  } }
+! 1:19: illegal start of type
+
+< interface A { { ; } }
+! 1:15: initializers not allowed in interfaces
+
+< class A { default  } }
+! 1:20: illegal start of type
+
+< class A { sealed  {} }
+! 1:11: 'sealed' is not allowed here
+
+< class A { sealed non-s
+! 1:11: 'sealed' is not allowed here
+
+< enum E { A, B; default
+! 1:23: reached end of file while parsing
+
+<"enum E { A, B; static "
+! 1:23: reached end of file while parsing
+
+< import a.B; default  }
+! 1:22: class, interface, annotation type, enum, record, method or field expected
+
+< record R(int a) { { } }
+! 1:19: instance initializers not allowed in records
+
+< interface A { /** {@link B} */  "x
+< default synchronized  { Object o = new B() {  }; } }
+! 1:33: unclosed string literal
+
+< /** @deprecated */ { } }
+! 1:20: class, interface, annotation type, enum, record, method or field expected
+
+< class A { default  { } }
+! 1:11: expected token: 'default'; generated { instead
+
+<"class A { static public "
+! 1:25: reached end of file while parsing
+
+< class A { void f() { int
+! 1:22: not a statement
+
+< class A { void f() { new B() { non transient static /** @deprecated */ { int 1; } }; } }
+! 1:35: <identifier> expected
+
+<"@X(new B() { default "
+<" { "
+! 2:3: reached end of file while parsing
+
+< enum E { A(1) { } }, B; }
+! 1:20: class, interface, annotation type, enum, record, method or field expected
+
+< import a.B;
+< default native
+! 2:15: reached end of file while parsing
+
+< interface A { default  ; }
+! 1:24: illegal start of type
+
+< interface A { static  x; }
+! 1:24: <identifier> expected
+
+< @interface A { if (a) { } }
+! 1:16: statements not expected outside of methods and initializers
+
+< class A { abstract  { } } }
+! 1:21: illegal start of type
+
+~
+< void f(protected @ @ enum a
+! 1:22: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< @B(f((interface int a) -> )) void g()
+! 1:7: illegal start of expression
+
+< class A { void f() { for (class non-seal
+! 1:27: illegal start of expression
+
+< void f(enum final
+! 1:8: modifier enum not allowed here
+
+< class A { boolean b = a instanceof interface var a; }
+! 1:36: modifier interface not allowed here
+
+< class A { <T> T f(var''
+! 1:22: empty character literal
+
+< class A { void f() { for''
+! 1:25: empty character literal
+
+< class A { void f() { try''
+! 1:25: empty character literal
+
+< class A { void f() { try "x
+! 1:26: unclosed string literal
+
+< class A { <T> T f(sealed _); }
+! 1:19: 'sealed' is not allowed here
+
+< @B(f((@a.B final synchronized @ enum ... a, final final void b) -> {
+! 1:33: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { void f() { switch (a) { case class default @ var a -> { } } } }
+! 1:40: illegal start of expression
+
+< @B(f((@A @interface enum A a) -> 1)) #
+! 1:11: modifier interface not allowed here
+
+~
+< class A { Object o = a ? (a.B a.b) -> x -> 1 : (public A<B> this) -> { g(); }; }
+! 1:49: illegal start of expression
+
+< class A { void f(native interface) { } }
+! 1:25: modifier native not allowed here
+
+< class A { Object o = f((var d) -> , 1); }
+! 1:35: illegal start of expression
+
+< class A { void f(@A(1) sealed ... a) { } }
+! 1:24: 'sealed' is not allowed here
+
+<"class A { void f() { for (sealed this = 0; "
+! 1:27: not a statement
+
+< class A { <T> T f(volatile @A( @ var a[]); }
+! 1:37: ')' expected
+
+< class A { Object o = (default enum _) -> 1; }
+! 1:23: illegal start of expression
+
+< @B(f((var d, final final) -> { })) class A { }
+! 1:20: repeated modifier
+
+< enum E { X { void f(enum static enum _) { } } }
+! 1:21: modifier enum not allowed here
+
+< class A { boolean b = a instanceof private void; }
+! 1:44: modifier private not allowed here
+
+< class A { boolean b = a instanceof record A a.b; }
+! 1:36: 'record' is not allowed here
+
+< class A { void f() { try (final ... a = a) { } } }
+! 1:33: illegal start of type
+
+< class A { Object o = new B() { void f(@A record int
+! 1:42: 'record' is not allowed here
+
+< class A { boolean b = a instanceof default A a[]; }
+! 1:44: modifier default not allowed here
+
+< class A { Object o = a ? (class synchronized A enum,
+! 1:27: illegal start of expression
+
+< class A { boolean b = a instanceof non-sealed a[]; }
+! 1:46: ';' expected
+
+< class A { void f() { for (@interface default A | B i
+! 1:28: modifier interface not allowed here
+
+< class A { void f(class final class int[] a @D []) { } }
+! 1:18: illegal start of type
+
+< class A { Object o = a ? (A[] interface, int b, @A({1, 2}) @C A enum) -> { } : (var d) -> { int 1; }; }
+! 1:31: '.class' expected
+
+< interface
+< A
+< {
+< void f(public int interface, final enum); }
+! 4:15: modifier public not allowed here
+
+< class A { boolean b = a instanceof static var interface; }
+! 1:43: modifier static not allowed here
+
+< class A { void f() { for (@A({1, 2}) A<B> = 0; ; ) { } } }
+! 1:42: <identifier> expected
+
+< class A { void f() { g((int b, final interface _) -> ); } }
+! 1:38: modifier interface not allowed here
+
+< class A { void f() { try (@A(1) A<B> interface = a) { } } }
+! 1:37: <identifier> expected
+
+<"void f(b) "
+! 1:9: <identifier> expected
+
+< class
+< A { void f(@interface final @A(1) final enum a[]) { } }
+! 2:13: modifier interface not allowed here
+
+< class A { void f() { for (interface static int a.b : x) { } } }
+! 1:27: illegal start of expression
+
+< class A { void f() { for (record void a[] = 1, c = 2; ; ) ; } }
+! 1:27: not a statement
+
+< class A { <T> T f(strictfp @A enum interface, @A private A b); }
+! 1:31: modifier strictfp not allowed here
+
+< class A { void f() { for (final record var enum = 0; ; ) { } } }
+! 1:33: 'record' is not allowed here
+
+< class A { void f() { switch (a) { case native int[] -> { } } } }
+! 1:47: modifier native not allowed here
+
+< class A { Object o = a ? (b) ->  : (@a.B final sealed a[]) -> 1; }
+! 1:34: illegal start of expression
+
+< class A { void f() { for (interface sealed record a @D [] : x) { }
+! 1:27: illegal start of expression
+
+< void f(A b)''
+! 1:12: empty character literal
+
+< void f(b) { }
+! 1:9: <identifier> expected
+
+< class A { void f() { try (@A(1) @A native volatile void = a) { } } }
+! 1:52: modifier volatile not allowed here
+
+~
+< class
+< A
+< {
+< @B(f((final A a.b, @A @A @a.B @A( sealed) -> { })) int x; }
+! 4:43: illegal start of type
+
+< class A { void f() { for (class interface final int[] a.b : x) { } } }
+! 1:27: illegal start of expression
+
+< class A { void f() { g((@ sealed A[] _, b, interface A | B) -> 1); } }
+! 1:44: modifier interface not allowed here
+
+< @B(f((class A ''
+! 1:7: illegal start of expression
+
+< class
+< A
+< {
+< A(@A({1,
+< 2})
+< @A(x
+< =
+< @B)
+< interface
+< interface, final int c) { } }
+! 9:1: modifier interface not allowed here
+
+< class A { void "x
+! 1:16: unclosed string literal
+
+< class A { void f() { switch (a) { case sealed @A(1) @ int a[] -> { } } } }
+! 1:54: <identifier> expected
+
+<"@B(f((var enum, A "
+! 1:11: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { void f() { for (@A(1) /* c */ final void interface = 0; ; ) { } } }
+! 1:51: <identifier> expected
+
+~
+< class A { @B(f((/* c */ int a.b, transient enum interface) -> x -> 1)) int x; }
+! 1:44: modifier transient not allowed here
+
+< @B(f((@A(1) transien
+! 1:7: reached end of file while parsing
+
+< final
+< default class A { @A non-sealed sealed // d
+<"int x;}\r"
+<
+! 2:33: 'sealed' is not allowed here
+
+< class A {  sealed
+<   int x;}
+<
+! 1:12: 'sealed' is not allowed here
+
+<"class A {\r"
+<"strictfp\rtransient\r"
+<"int x;}\r"
+<
+! 2:18: <identifier> expected
+
+<"final\rclass A {"
+<"int y = non - sealed;}\r"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A {\rsealed\rtransient void f() { g(); }}\r"
+<
+! 1:25: <identifier> expected
+
+<"native\rprivate\r"
+< class A { volatile class B {}}
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { non-sealed sealed\r"
+<"void f() { g(); }}\r"
+<
+! 1:22: 'sealed' is not allowed here
+
+<"synchronized\rclass A {  private\r"
+< strictfp
+<"int x;}\r"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { /* c */ sealed native\tvoid f() { g(); }}\r"
+<
+! 1:19: 'sealed' is not allowed here
+
+< volatile/**/class A {/**/sealed
+<   void f() { g(); }}
+! 1:26: 'sealed' is not allowed here
+
+< sealed default
+< static class A { @B(1) static int x;}
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A {\tfinal"
+< sealed /* c */ int y = non - sealed;}
+<
+! 2:1: 'sealed' is not allowed here
+
+< final
+<"  sealed non-sealed\r"
+<"native\r"
+<"class A {\tint x;}\r"
+<
+! 2:10: class, interface, annotation type, enum, record, method or field expected
+
+<"volatile public abstract\rclass A {\r"
+< void f() { g(); }}
+! 1:17: class, interface, annotation type, enum, record, method or field expected
+
+<"transient\rdefault"
+<   class A {
+<"  transient\r"
+<"final\rint x;}"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"native\r"
+<"static\rsealed\r"
+< public class A { native class B {}}
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"sealed\r"
+< synchronized  class A { public  private
+<   int x;}
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< private
+< final volatile
+<"sealed\r"
+< class A {
+<"default\rstatic int x;}"
+! 5:14: <identifier> expected
+
+<"final\tprivate class A {\tfinal sealed/**/int y = non - sealed;}\r"
+<
+! 1:39: 'sealed' is not allowed here
+
+<"abstract\tnon-sealed  private\rnative\tclass A {  void f() { g(); }}\r"
+<
+! 1:17: class, interface, annotation type, enum, record, method or field expected
+
+<"default\rfinal/**/synchronized // d"
+< class A {  default
+<"class B {}}\r"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"strictfp @B(1) class A {\tnon-sealed synchronized"
+< void f() { g(); }}
+! 1:36: <identifier> expected
+
+< public // d
+<"transient\rclass A { native"
+< abstract
+<"void f() { g(); }}\r"
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"sealed @B(1) default/**/class A {\rprivate\rstatic @B(1) class B {}}\r"
+<
+! 1:48: illegal start of type
+
+< class A { @A synchronized/**/public // d
+<"strictfp\tsealed class B {}}"
+<
+! 1:24: 'sealed' is not allowed here
+
+< protected
+<"synchronized @B(1) class A {\r"
+<"final\rvolatile  class B {}}\r"
+<
+! 3:14: <identifier> expected
+
+<"transient class A { abstract\rfinal\tsealed @B(1) strictfp class B {}}\r"
+<
+! 1:48: illegal start of type
+
+< final
+<"default\rstrictfp class A { native public @B(1) void f() { g(); }}\r"
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< volatile non-sealed @B(1) public
+<"native\tclass A { // d"
+< static @A int x;}
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { /* c */ strictfp\rpublic  final abstract int y = non - sealed;}\r"
+<
+! 1:33: <identifier> expected
+
+<"final\r"
+<"abstract\rclass A {/**/default abstract"
+<"interface I { void h(); }}\r"
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"sealed protected synchronized class A { private\rsealed /* c */ class B {}}"
+! 1:11: class, interface, annotation type, enum, record, method or field expected
+
+< native // d
+<"private\rsynchronized @A class A {\r"
+< native/**/void f() { g(); }}
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"transient final\tclass A {/**/non-sealed\r"
+<"interface I { sealed void h(); }}\r"
+<
+! 2:15: 'sealed' is not allowed here
+
+< volatile /* c */ synchronized  class A { // d
+<"default\rvolatile\tclass B {}}\r"
+<
+! 2:16: <identifier> expected
+
+<"non-sealed\r"
+< class A {
+< synchronized @B(1) sealed /* c */ int y = non - sealed;}
+! 3:20: 'sealed' is not allowed here
+
+< public class A { @A transient  default sealed  private
+< int y = non - sealed;}
+<
+! 1:38: 'sealed' is not allowed here
+
+< non-sealed  class A {
+<   static // d
+<"abstract\tsealed /* c */ void f() { g(); }}"
+<
+! 3:17: 'sealed' is not allowed here
+
+<"final\rsynchronized protected @A private class A { transient final // d"
+<"int x;}\r"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< private
+<   non-sealed
+<"  class A { private\rpublic /* c */ int y = non - sealed;}\r"
+<
+! 3:26: <identifier> expected
+
+< public strictfp
+< class A { strictfp  synchronized
+<"  volatile\rnative class B {}}\r"
+<
+! 3:17: <identifier> expected
+
+< sealed /* c */ static
+<"default\rpublic @A class A { native\r"
+< transient
+<"class B {}}\r"
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A {\tprivate non-sealed @A native"
+<"public final\tsealed // d"
+< void f() { g(); }}
+! 2:17: 'sealed' is not allowed here
+
+< native
+<"  sealed/**/strictfp static @A class A {\tprotected // d"
+< void f() { g(); }}
+<
+! 2:3: class, interface, annotation type, enum, record, method or field expected
+
+< public @B(1) volatile // d
+<"class A { sealed\rprotected interface I { void h(); }}\r"
+<
+! 2:26: <identifier> expected
+
+< class A {  static /* c */ abstract @B(1) sealed
+<   default  public
+<"private\tint x;}\r"
+<
+! 1:42: 'sealed' is not allowed here
+
+<"static @A public\rvolatile  synchronized @B(1) transient sealed\r"
+<"class A {\rint x;}\r"
+<
+! 1:11: class, interface, annotation type, enum, record, method or field expected
+
+< class A {
+<   final
+<"  protected transient  interface I { sealed /* c */ void h(); }}\r"
+<
+! 3:38: 'sealed' is not allowed here
+
+<"sealed\r"
+< strictfp class A { /* c */ private interface I { sealed
+< private void h(); }}
+! 3:1: 'sealed' is not allowed here
+
+< static
+<"native/**/sealed\r"
+<"class A { native\r"
+< volatile final @A int y = non - sealed;}
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< transient synchronized/**/protected
+<"  static\tsealed\rdefault  class A {"
+<"class B {}}\r"
+<
+! 2:17: class, interface, annotation type, enum, record, method or field expected
+
+<"final sealed @A protected  synchronized/**/class A { @B(1) strictfp  sealed int x;}\r"
+<
+! 1:70: 'sealed' is not allowed here
+
+< default
+<"  synchronized @A native/**/class A { private public\rnative"
+<"  default\r"
+< int x;}
+! 2:59: <identifier> expected
+
+<"public private @B(1) volatile\tclass A {\r"
+<"final  strictfp\rsealed/**/static // d"
+< int x;}
+! 2:22: <identifier> expected
+
+<"class A {\r"
+< sealed
+< native  default @A private interface I { public /* c */ void h(); }}
+<
+! 2:1: 'sealed' is not allowed here
+
+<"default native @A volatile/**/class A {\rsynchronized\rsealed/**/public transient int x;}"
+! 3:1: 'sealed' is not allowed here
+
+<"synchronized\tsealed @A class A { non-sealed  static/**/default  int y = non - sealed;}"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"private/**/synchronized final @A class A {/**/sealed\r"
+< volatile @A private
+<   class B {}}
+<
+! 1:47: 'sealed' is not allowed here
+
+<"default\rstrictfp/**/class A {"
+<"  protected  interface I { public\rnon-sealed"
+<"void h(); }}\r"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< volatile
+<"  protected/**/class A {\r"
+< sealed
+<"  non-sealed\tabstract/**/int y = non - sealed;}"
+! 4:20: <identifier> expected
+
+~
+< non-sealed
+< final
+< non-sealed
+< \u0073ealed[] non_sealed(sealed x) { }
+! 3:5: repeated modifier
+
+< enum non { Z; sealed protected int static; }
+! 1:35: <identifier> expected
+
+< public non sealed[];
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< final // d
+< int non, y;
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+<"class non { n\u00adon-sealed /* c */ protected\u00ad /* c */ a\\u0062stract /* c */ non-seal\u00aded /* c */ sealed(int x, int y) throws E { int x"
+! 1:78: repeated modifier
+
+< sealed
+< strictfp
+< @X
+< void non(non... x) throws non { int x = 1; }
+> sealed strictfp @X void non(non... x) throws non {
+>   int x = 1;
+> }
+
+< strictfp non-sealed enum permits { }
+! 1:26: 'permits' not allowed here (...)
+
+< class A { private default permits() { } }
+! 1:27: 'permits' is not allowed here
+
+< non-sealed @Nullable @X void public(non... x);
+! 1:25: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { @X() non-sealed private void sealed(sealed "
+! 1:47: reached end of file while parsing
+
+< @X non(
+! 1:8: reached end of file while parsing
+
+< interface A { non-sealed // d
+< @Y(1) // d
+< non record; }
+! 3:11: = expected
+
+< record A(int x) { private <T> static(final int x) { } }
+! 1:31: illegal start of type
+
+~
+< sealed // d
+< strictfp // d
+< public // d
+< void nonsealed(non..
+! 4:20: illegal '.'
+
+< @X() non { }
+! 1:6: class, interface, annotation type, enum, record, method or field expected
+
+< sealed int sea
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< static int x[];
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< strictfp \u0073
+! 1:10: reached end of file while parsing
+
+< final sealed pri
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< non-sealed final
+! 1:17: reached end of file while parsing
+
+< sealed sealed { }
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< enum A { Z; sealed
+! 1:13: reached end of file while parsing
+
+~
+< sealed /* c */ final /* c */ sealed /* c */ <T> @X sealed1(int x, int y) { }
+! 1:49: illegal start of type
+
+<"sealed Sealed() { "
+! 1:1: 'sealed' is not allowed here
+
+< static x Sealed[];
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< public int record[];
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< <T> non non() throws E
+! 1:23: reached end of file while parsing
+
+<"@Nullable @X() sealed "
+! 1:16: reached end of file while parsing
+
+< @a.B public @X non { }
+! 1:16: class, interface, annotation type, enum, record, method or field expected
+
+< abstract value static;
+! 1:10: class, interface, annotation type, enum, record, method or field expected
+
+< non-sealed private non
+! 1:20: reached end of file while parsing
+
+<"sealed non non(sealed "
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< sealed non(A this) { }
+! 1:1: 'sealed' is not allowed here
+
+< sealed static int non;
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< sealed static sealed s
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+< @X sealed non value, y;
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< @X transient sealed { }
+! 1:14: class, interface, annotation type, enum, record, method or field expected
+
+< strictfp sealed.@X B x;
+! 1:16: class, interface, annotation type, enum, record, method or field expected
+
+< @X sealed int public, y;
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< @X sealed static non { }
+! 1:18: class, interface, annotation type, enum, record, method or field expected
+
+< enum A { Z; sealed publi
+! 1:13: 'sealed' is not allowed here
+
+< private public sealed[];
+! 1:16: class, interface, annotation type, enum, record, method or field expected
+
+< sealed sealed(int x) { }
+! 1:1: expected token: 'int'; generated ( instead
+
+~
+< non-sealed public @X int sealed; non-sealed non-sealed @X <T> record sealed(sealed x) { }
+! 1:49: repeated modifier
+
+< import org.jspecify.annotations.Nullable; class non { @Nullable strictfp permits non, y; }
+! 1:74: 'permits' is not allowed here
+
+< non-sealed abstract A { }
+! 1:21: class, interface, annotation type, enum, record, method or field expected
+
+<"@X() strictfp p\u00adublic non;"
+! 1:23: class, interface, annotation type, enum, record, method or field expected
+
+< interface A { value non; }
+! 1:24: = expected
+
+< non-sealed @X non.B A = 1;
+! 1:13: java.util.NoSuchElementException (...)
+
+< sealed record A(int x) { }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< static // d
+< non_sealed { }
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"@X() seale\u00add non<B> n\u00adon[];"
+! 1:6: class, interface, annotation type, enum, record, method or field expected
+
+<"record non(int x) { sealed "
+! 1:21: reached end of file while parsing
+
+< abstract sealed int non = 1;
+! 1:10: class, interface, annotation type, enum, record, method or field expected
+
+< non-sealed
+< @Y(1)
+< non sealed;
+! 2:4: java.util.NoSuchElementException (...)
+
+< sealed protected value() { }
+! 1:11: 'sealed' is not allowed here
+
+< strictfp @Y(1) nonsealed { }
+! 1:16: class, interface, annotation type, enum, record, method or field expected
+
+< @X publi\u0063 int sealed, y;
+! 1:16: class, interface, annotation type, enum, record, method or field expected
+
+< @X() record sealed(int x) { }
+! 1:13: 'sealed' not allowed here (...)
+
+< non-sealed final int seal, y;
+! 1:18: class, interface, annotation type, enum, record, method or field expected

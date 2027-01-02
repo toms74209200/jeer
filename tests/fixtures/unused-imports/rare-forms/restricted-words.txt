@@ -1,0 +1,368 @@
+# var, yield, record, sealed and permits as types and names
+
+< import a.b.K;
+< import static q.Z.Q;
+< import static q.Z.var;
+<
+< class A { void f() { var /* c */ _; var var = var(1); } }
+<
+! 5:35: = expected
+
+< import a.E;
+< import a.b.L;
+< import a.M;
+< import static q.Z.N;
+<
+< class A { void f() { for (var @N [] var : var) { } var var = var; } }
+<
+>
+> class A { void f() { for (var @N [] var : var) { } var var = var; } }
+
+~
+< import static q.Z.T;
+< import static q.Z.var;
+<
+< void f(var _) { }
+<
+! 4:12: underscore not allowed here
+
+< import static q.Z.E;
+< import a.b.K;
+< import a.b.L;
+< import a.b.T;
+<
+<"enum A { V; void f() { switch (o) { case var\u001a @N [] var -> { } default -> { } } final D _ = new D(); } }"
+<
+>
+>"enum A { V; void f() { switch (o) { case var\u001a @N [] var -> { } default -> { } } final D _ = new D(); } }"
+
+< import a.D;
+< import static q.Z.L;
+< import static q.Z.var;
+<
+< interface A { default void f() { for (var /* c */ _ : y) { } for (final var.L @M [] _ @P(Q.c) [] = 1; ; ) { } } }
+<
+> import static q.Z.var;
+>
+> interface A { default void f() { for (var /* c */ _ : y) { } for (final var.L @M [] _ @P(Q.c) [] = 1; ; ) { } } }
+
+~
+< import a.b.E;
+< import static q.Z.Q;
+< import static q.Z.var;
+<
+< void f() { switch (o) { case List<var @N []> @M((var x) -> K.k) @a.N [] y -> { } default -> { } } }
+<
+! 5:73: not a statement
+
+< import static q.Z.M;
+< import a.b.N;
+< import static q.Z.var;
+<
+< class A { void f() { for (Var y = var; ; ) { } switch (o) { case 1: final List<var @N []> @N(value = Q.c) @N [] _ = var(1); default: for (var @M((var x) -> K.k) [] var @N [] : D.all()) { } } } }
+<
+> import a.b.N;
+> import static q.Z.var;
+>
+> class A { void f() { for (Var y = var; ; ) { } switch (o) { case 1: final List<var @N []> @N(value = Q.c) @N [] _ = var(1); default: for (var @M((var x) -> K.k) [] var @N [] : D.all()) { } } } }
+
+< import a.M;
+< import static q.Z.N;
+<
+< class A { void f(final va\u0072 [] x) { } }
+<
+! 4:33: 'var' is not allowed here
+
+< import a.b.N;
+< import static q.Z.T;
+< import static q.Z.var;
+<
+< void f(List<D> _) { }
+<
+! 5:16: underscore not allowed here
+
+< import a.D;
+< import a.E;
+< import static q.Z.K;
+< import a.b.L;
+< import a.b.N;
+< import static q.Z.Q;
+<
+< class A { Object h = new D() { { if (o instanceof K.R(final // e
+< D var)) { } if (o instanceof var var) { } } }; }
+<
+! 9:30: 'var' is not allowed here
+
+< import a.b.D;
+< import a.b.K;
+< import static q.Z.L;
+< import static q.Z.N;
+< import a.b.T;
+<
+< class A { Object o = (final var var, final var _ []) -> var; }
+<
+! 7:48: the underscore keyword '_' is not allowed to be followed by brackets
+
+< import a.K;
+< import a.M;
+< import static q.Z.N;
+<
+< static { for (var xs : var) { } } void main() { }
+<
+! 5:8: class, interface, annotation type, enum, record, method or field expected
+
+< import a.E;
+< import a.K;
+< import static q.Z.P;
+<
+< class A { void f() { if (o instanceof @P(Q.c) var x) { } } }
+<
+! 5:47: 'var' is not allowed here
+
+< import static q.Z.D;
+< import a.E;
+< import static q.Z.N;
+< import a.Q;
+<
+< var<D> @a.N [] x @N []; void main() { }
+<
+! 6:1: class, interface, annotation type, enum, record, method or field expected
+
+< import static q.Z.D;
+< import static q.Z.var;
+<
+< class A { void f(@P() /* c */ var x @M(new E() { L l; }) @N []) { } }
+<
+! 4:31: 'var' is not allowed here
+
+< import a.D;
+< import a.E;
+< import a.b.K;
+< import a.b.L;
+< import static q.Z.T;
+<
+< class A { Object o = (\u0076ar _) -> var; }
+<
+>
+> class A { Object o = (\u0076ar _) -> var; }
+
+< import a.b.P;
+< import a.Q;
+< import static q.Z.var;
+<
+< { switch (o) { case var x -> { } default -> { } } } void main() { }
+<
+! 5:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< import a.b.D;
+< import static q.Z.E;
+< import a.b.K;
+< import a.b.M;
+< import a.T;
+< import static q.Z.var;
+<
+< void f(var _ @M []) { }
+<
+! 8:12: underscore not allowed here
+
+< import static q.Z.K;
+< import a.b.P;
+< import a.Q;
+<
+< class A { void f() { switch (o) { case @a.N var x -> { } default -> { } } } }
+<
+! 5:45: 'var' is not allowed here
+
+< import a.D;
+< import a.L;
+< import a.b.N;
+< import a.b.T;
+<
+< class A { void f() { switch (o) { case 1: if (o instanceof D  x) { } default: \u0076ar x, z = 1; } } }
+<
+! 6:79: 'var' is not allowed in a compound declaration
+
+< import a.b.D;
+< import a.b.P;
+<
+< class A { void f(var x) { } }
+<
+! 4:18: 'var' is not allowed here
+
+< import static q.Z.M;
+< import a.N;
+<
+< class A { var [] x = y; }
+<
+! 4:15: 'var' is not allowed here
+
+< import a.b.D;
+< import a.L;
+< import static q.Z.M;
+< import static q.Z.N;
+< import a.b.P;
+< import static q.Z.var;
+<
+< class A { void f(@M(new E() { L l; }) va\u0072 var @N []) { } }
+<
+! 8:39: 'var' is not allowed here
+
+< import a.b.L;
+< import static q.Z.M;
+< import a.b.P;
+< import a.b.T;
+< import static q.Z.var;
+<
+< class A { void f() { int var; g((var _, \u0076ar y, var x) -> { var x = y; }); } }
+<
+>
+> class A { void f() { int var; g((var _, \u0076ar y, var x) -> { var x = y; }); } }
+
+< import a.b.D;
+< import a.E;
+< import a.K;
+< import a.L;
+< import a.b.M;
+< import static q.Z.T;
+< import static q.Z.var;
+<
+< void f() { for (int x @N [] : var) { } try { } catch (var var) { } }
+<
+! 9:55: 'var' is not allowed here
+
+< import a.b.D;
+< import a.E;
+< import static q.Z.N;
+< import a.b.P;
+< import a.b.T;
+< import static q.Z.var;
+<
+< enum A { V; void f() { switch (o) { case va\u0072 x -> { } default -> { } } } }
+<
+! 8:42: 'var' is not allowed here
+
+~
+< import static q.Z.E;
+< import a.K;
+< import static q.Z.P;
+< import a.T;
+<
+< void f() { class L { void f() { var xs = new D(), z = 1; g((final \u0076ar x, @P(Q.c) List<D> _) -> var); } } }
+<
+! 6:60: invalid lambda parameter declaration (...)
+
+< import a.b.D;
+< import static q.Z.K;
+< import static q.Z.N;
+< import a.b.P;
+< import a.Q;
+<
+<"class A { void f() { g((final @N var x) -> { class L { D [] x = E.f(); } }); var\u001a [] _ [] = var; } }"
+<
+! 7:86: the underscore keyword '_' is not allowed to be followed by brackets
+
+< import a.b.N;
+< import a.T;
+< import static q.Z.var;
+<
+< void f() { final E _; }
+<
+! 5:21: = expected
+
+< import a.b.E;
+< import a.M;
+<
+< void f(@P(o instanceof T(var x)) va\u0072 x) { }
+<
+! 4:34: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(var v\u0061r) { }
+! 1:52: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(@X var<C> v\u0061r[]) { }
+! 1:70: legacy array notation not allowed on record components
+
+< import org.jspecify.annotations.Nullable; record R(B _) { }
+! 1:54: underscore not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { B _[]; }
+! 1:55: underscore not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { var x; }
+! 1:53: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { va\u00adr x; }"
+! 1:53: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { int _[]; }
+! 1:57: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; record R(B x\u00ad[]) { }"
+! 1:56: legacy array notation not allowed on record components
+
+< import org.jspecify.annotations.Nullable; class A { @X int _; }
+! 1:60: underscore not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(@X var _) { }
+! 1:55: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { v\u0061r _; }
+! 1:53: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(B _ @A []) { }
+! 1:54: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; record R(va\u00adr va\u00adr) { }"
+! 1:52: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { @X var<C> _; }
+! 1:63: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { @X va\u00adr x[]; }"
+! 1:56: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { var @A [] _; }
+! 1:63: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; record R(fin\u00adal B _) { }"
+! 1:52: record components cannot have modifiers
+
+< import org.jspecify.annotations.Nullable; record R(v\u0061r x) { }
+! 1:52: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { final in\u00adt _; }"
+! 1:64: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { final va\u00adr _; }"
+! 1:59: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(int _ @A []) { }
+! 1:56: underscore not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { @X v\u0061r _; }
+! 1:56: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { @X v\u0061r x; }
+! 1:56: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; class A { final var _[]; }
+! 1:59: 'var' is not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(v\u0061r var) { }
+! 1:52: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { fin\u00adal var var; }"
+! 1:60: 'var' is not allowed here
+
+<"import org.jspecify.annotations.Nullable; class A { var @A [] x\u00ad[]; }"
+! 1:53: 'var' is not allowed as an element type of an array
+
+< import org.jspecify.annotations.Nullable; class A { var<C> _ @A []; }
+! 1:60: underscore not allowed here
+
+< import org.jspecify.annotations.Nullable; record R(var @A [] _[]) { }
+! 1:62: underscore not allowed here
+
+<"import org.jspecify.annotations.Nullable; record R(final var[] x\u00ad) { }"
+! 1:52: record components cannot have modifiers

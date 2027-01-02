@@ -28,7 +28,7 @@ jobs:
           {
             echo "# Fixtures"
             echo '```'
-            tail -1 fixtures.txt
+            grep -E '^(rare forms|fixtures): ' fixtures.txt
             echo '```'
           } >> $GITHUB_STEP_SUMMARY
           exit $status

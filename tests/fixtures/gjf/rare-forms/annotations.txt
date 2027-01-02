@@ -1,0 +1,2202 @@
+# Annotations at every place a type, a name or a bracket can stand
+
+~
+< class A { void f() { a.@X b[]::m; } }
+! 1:22: not a statement
+
+~
+< class A { void f() { a.@X b[]::new(); } }
+! 1:22: not a statement
+
+~
+< class A { void f() { String.@X b[]:: <D, E>new::m; } }
+! 1:22: not a statement
+
+~
+< class A { void f() { x.b.x.@X E[]::<D>m.this; } }
+! 1:41: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f() { x = a.@X b[]::new; } }
+! 1:28: <identifier> expected
+
+< class A { void f() { g(D<?> @Y []::m); } }
+! 1:26: illegal start of expression
+
+~
+< class A { void f(int @X("""
+<   s
+<   """ @B) ... c) { } }
+! 1:25: expected token: '""" (...)
+
+~
+< class A { void f(int @X("""
+<   s
+<   """
+<  @B) ... c) { } }
+! 1:25: java.lang.StringIndexOutOfBoundsException: Range [0, -1) out of bounds for length 2 (...)
+
+~
+< class A { void f(int @X("""
+<   s
+<   """
+<  @
+< B) ... c) { } }
+! 1:25: java.lang.StringIndexOutOfBoundsException: Range [0, -2) out of bounds for length 1 (...)
+
+~
+< class A { void f() { try (final void y @Y [] = z) { } } }
+! 1:33: com.google.common.base.VerifyException (...)
+
+~
+< class A { void f() { try (final void y[] @Y [] = z) { } } }
+! 1:33: com.google.common.base.VerifyException (...)
+
+~
+< class A { void f() { try (@X void y @Y [] = z; w) { } } }
+! 1:30: com.google.common.base.VerifyException (...)
+
+~
+< class A { void f() { try (w; final void y @Y [] = z) { } } }
+! 1:36: com.google.common.base.VerifyException (...)
+
+< class A { void f() { try (final void y[] = z) { } } }
+> class A {
+>   void f() {
+>     try (final void y[] = z) {}
+>   }
+> }
+
+< class A { void f() { final void y @Y [] = z; } }
+> class A {
+>   void f() {
+>     final void y @Y [] = z;
+>   }
+> }
+
+< class A { void f() { for (final void y @Y [] : z) { } } }
+> class A {
+>   void f() {
+>     for (final void y @Y [] : z) {}
+>   }
+> }
+
+<
+<
+< import
+< /*// c
+<
+! 4:1: unclosed comment
+
+< // c
+<"non-sealed/** {@link B} */ @record @open @record transient ;\t"
+! 2:60: class, interface, annotation type, enum, record, method or field expected
+
+< @A(b /* a
+<    b */
+<
+< =
+< /*/** d */
+<
+! 6:1: reached end of file while parsing
+
+< ;
+<   @X(new B() /** d
+<  * e */ {
+< // c
+<
+< static  { ; }// c
+<" })\r"
+<"non-sealed static\t"
+! 8:25: reached end of file while parsing
+
+< @A(1) final
+< // ;
+<
+< @sealed
+<"\t"
+! 5:9: did not generate token "@"
+
+~
+< ; non-sealed @A private non-sealed
+<"\t@A /* c */"
+! 1:29: repeated modifier
+
+< @A((x) ->
+< /* c// c
+! 2:1: unclosed comment
+
+< /* c */ @sealed @X({@B(a// ;
+<
+< = A.class), {{A.class, {}}, {A.class, A.class}}})
+<
+! 3:51: did not generate token "@"
+
+< import /**/ a.B; @X(1
+< // c
+<
+<
+< + 2)// c
+<
+< default
+! 7:8: reached end of file while parsing
+
+<"@A public/*\r"
+<
+! 1:10: unclosed comment
+
+< @sealed "x// c
+! 1:9: unclosed string literal
+
+< @module transient @A final
+<
+<
+! 2:2: did not generate token "@"
+
+< @A(b = 1) strictfp transient/**/
+<
+< @A((int
+< /** d
+<  * e */ x)
+< -> { ;/** d */
+< try/** d */
+< { if (a) ;
+<"\telse g(); }"
+<
+< finally { } })// c
+<
+! 9:17: ';' expected
+
+< default
+<
+< @A(switch
+< /** {@link B} */
+< (a) {/** {@link B} */
+< case
+< /**/
+<
+< 1 -> 2; default /** d */ -> /** d
+<  * e */
+< { return; } })// c
+<
+< sealed
+<
+! 13:1: reached end of file while parsing
+
+< package // ;
+<
+< a; @open
+! 3:9: reached end of file while parsing
+
+< /** {@link B} */
+< package a; @record
+< /** d
+<  * e */
+< static default abstract }
+! 5:25: class, interface, enum, or record expected
+
+< @a.B @open
+< // c
+<
+<"final ;\r"
+<
+! 4:7: class, interface, annotation type, enum, record, method or field expected
+
+<
+< @X(v = 1/* c */
+< +
+< // c
+<
+<
+< 2) final/** d */
+<
+! 7:18: did not generate token "@"
+
+<
+< @A(b =/**
+! 2:7: unclosed comment
+
+<
+< @open
+< /* c */
+<
+< sealed// c
+<
+! 5:1: reached end of file while parsing
+
+< // c
+<"@X(\"s\t"
+! 2:4: unclosed string literal
+
+< @a.B default abst
+! 1:14: reached end of file while parsing
+
+< @record enum// c
+<
+! 1:13: reached end of file while parsing
+
+<"/** d */ @A record "
+! 1:13: reached end of file while parsing
+
+< /** d */ @A()
+< /**
+<"\t"
+! 2:1: unclosed comment
+
+< @X(1 + 2)  sealed non-sealed  final// c
+<
+! 1:41: did not generate token "@"
+
+< /* c */ @record ;// c
+! 1:17: class, interface, annotation type, enum, record, method or field expected
+
+< /** d */ ; @A() .// c
+! 1:17: class, interface, annotation type, enum, record, method or field expected
+
+< @A final abstract// c
+! 1:22: did not generate token "@"
+
+<
+<
+< @A class
+< /* c */
+< C
+< // c
+<
+< {/**/ } /* c */
+> @A
+> class
+> /* c */
+> C
+> // c
+>
+> {
+>   /**/
+> } /* c */
+
+< @module sealed /* c */
+! 1:9: reached end of file while parsing
+
+<"@A(b = 1) @A() @A enum "
+! 1:23: reached end of file while parsing
+
+<
+<
+<"@A  sealed default\t@A\r"
+<
+! 3:5: class, interface, annotation type, enum, record, method or field expected
+
+< @record default ; /* c */
+! 1:17: class, interface, annotation type, enum, record, method or field expected
+
+< // c
+< import a.B; @open /** d */
+<
+<"non-sealed "
+<" "
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+< /** d */ sealed
+< @record// c
+<
+! 3:1: reached end of file while parsing
+
+< ; @X(v =// ;
+<
+<
+< new B() { int
+! 4:14: reached end of file while parsing
+
+<"/* c */ package a; @module static final module m\t{ }"
+! 1:41: modifier static not allowed here
+
+< // c
+< @A strictfp non/** d */
+<
+! 2:13: reached end of file while parsing
+
+< @// c
+<
+! 1:2: reached end of file while parsing
+
+<"final "
+<
+! 2:1: reached end of file while parsing
+
+< /* c */ import// ;
+<
+<
+< a.B; @a.B
+<
+! 5:1: reached end of file while parsing
+
+<"@A # "
+<" "
+<
+! 1:4: illegal character: '#'
+
+<"@A(new "
+<
+! 1:7: reached end of file while parsing
+
+< @open
+<"/\t"
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"@open ;\t"
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+<
+< @A()
+<
+< strictfp
+<   public sealed ;
+! 5:10: class, interface, annotation type, enum, record, method or field expected
+
+< @open @a.B/* c */
+< default sealed
+<
+! 2:9: reached end of file while parsing
+
+< // c
+< ; @A
+! 2:5: reached end of file while parsing
+
+< @ /* c */
+! 1:2: reached end of file while parsing
+
+<"/* c */ final/* c */ @A() void "
+<" "
+<
+! 1:27: class, interface, annotation type, enum, record, method or field expected
+
+< @X(@B)
+< /** {@link B} */
+<
+< void// c
+<
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+<"@record\t)"
+<
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< /** {@link B} */
+< @open default final
+! 2:20: did not generate token "@"
+
+< @X(a = 1 /**/
+<
+< + 2) strictfp /* c */
+! 3:22: did not generate token "@"
+
+< @open int
+<
+<
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< @A non-sealed @X((x) // c
+<
+< -> x)// c
+<
+! 3:11: did not generate token "@"
+
+< @X(g(() ->  { final int z/**/
+< = 2; }))
+! 2:4: ';' expected
+
+< package /**/ a; @X(() -> { return; }) @A({g(A.class), new/* c */
+< B() {/** {@link B} */
+<
+< }}) "x
+! 4:5: unclosed string literal
+
+<"@X(v = new B() { interface I {  ; }\r"
+<"class D {\t} int x; }) @A public"
+! 2:24: ';' expected
+
+~
+< class A { int . x a @ A ( @ B ) "x
+! 1:33: unclosed string literal
+
+~
+< class A { class B < @ A @ a . B T extends int . x > extends @ A ( @ B ) A < @ A ( { 1 ,
+< // c
+! 2:5: reached end of file while parsing
+
+< record R ( A < void , A < @ A ? > [ ] "x
+< // c
+! 1:39: unclosed string literal
+
+< class
+< A
+< {
+< Object
+< o
+< =
+< <
+< int
+< @
+< A
+< (
+< {
+< 1
+< ,
+< 2
+< }
+< )
+< @
+< A
+< [
+< ]
+< >
+< @
+< A
+< (
+< x
+< =
+< 1
+< )
+< @
+< A
+< new
+< int
+< @
+< A
+< (
+< @
+< B
+< )
+< [
+< // c
+! 41:5: reached end of file while parsing
+
+< class B < @ a . B T extends int > extends @ B ( 1 ) A < var @ A > [ ]
+! 1:61: illegal start of type
+
+< Object o = a . new B ( ) ? x -> a . b : @ A ( @ B )
+! 1:52: reached end of file while parsing
+
+< class A { sealed ? I permits B { } }
+! 1:11: 'sealed' is not allowed here
+
+< class A { void f ( ) throws @ A @ ...
+! 1:34: <identifier> expected
+
+< class
+< A
+< {
+< void
+< f
+< (
+< )
+< {
+< x
+< =
+< +
+< +
+< @
+< A
+< (
+< ''
+! 16:1: empty character literal
+
+< class A { ) interface I permits @ A B { }
+! 1:11: illegal start of type
+
+<"enum E implements @ a . B @ A ( { 1 case "
+! 1:36: annotation is missing element value
+
+< class
+< A
+< {
+< record
+< B
+< (
+< A
+< <
+< @
+< A
+< (
+< @
+< B
+< )
+< ''
+< // c
+! 15:1: empty character literal
+
+< class A { void this a [
+! 1:16: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f ( ) { return ( ( void ) @ A x
+< // c
+! 1:42: reached end of file while parsing
+
+< class A { void f ( ) { x = x -> ! b ; assert f ( x -> "s" @ A ) @ A ( { 1 int , 2 } ) . c ( ) ; } }
+! 1:59: illegal start of expression
+
+~
+<"interface I { class B < T extends int . @ A ( x = 1 ) x [ ] > extends String implements @ A < ? super @ A ( x = 1 ) var [ ] [ ] @ B ( 1 ) > /* c */ "
+! Unexpected type tree: (ERROR) ? (ERROR) : (ERROR)[][] > (ERROR) (...)
+
+< class A { A . B f ( ) @ A [ this
+! 1:28: ']' expected
+
+< class A { void f ( ) { case ! a :
+! 1:24: orphaned case
+
+~
+< class A { int . @ a . B x f ( ) @ A ( new int [ ] @ ''
+< // c
+! 1:53: empty character literal
+
+< class A { Object o = - new int @ a . B [ f ( ) ] [ void ] @ A ( new int [ ] @ B { } )
+! 1:52: illegal start of expression
+
+< class A { A < boolean , A . @ A B "x
+! 1:35: unclosed string literal
+
+< class A { Object o = a = int + A ...
+! 1:30: '.class' expected
+
+<"class A '' "
+! 1:9: empty character literal
+
+<"class A { void f ( ) { a . @ B ( ] '' "
+! 1:34: illegal start of expression
+
+< void f ( A < String > [ ] ... this , @ a . B String @ A ( x = 1 )
+! 1:36: varargs notation not allowed on receiver parameter
+
+< class
+< A
+< {
+< void
+< f
+< (
+< )
+< {
+< g
+< (
+< a
+< .
+< <
+< A
+< <
+< void
+< >
+< >
+< b
+< [
+< ]
+< ::
+< m
+<") /* c */ "
+! 22:1: illegal start of expression
+
+< void @ A [ ] a
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { void f ( ) { x = f ( switch ( a ) { case \"s\" -> int ; } ) @ A ( { 1 , 2 } ) @ /* c */ "
+! 1:63: '.class' expected
+
+< enum E { X ; void f ( ) { x -> 1 ? int : int ; new int [ f ( b @ A ( { 1 , 2 } ) ) [ 1 ] ] @ A ( x
+! 1:40: '.class' expected
+
+< enum E { -> ; void f ( ) throws E , F { } }
+! 1:10: enum constant expected here
+
+< record R ( A < ? super @ B ( 1 ) A < ?
+< // c
+! 2:5: reached end of file while parsing
+
+< class A { ? sealed interface I permits B @ A
+! 1:11: illegal start of type
+
+< class A { [ ] 0x
+! 1:11: illegal start of type
+
+< class A { enum E implements int . @ A ( { 1 , super } ) x { X @ A } }
+< // c
+! 1:52: '.' expected
+
+< void f ( ) throws
+! 1:18: reached end of file while parsing
+
+< class
+< A
+< {
+< sealed
+< interface
+< I
+< permits
+< B
+< {
+< =
+< }
+< }
+! 10:1: illegal start of type
+
+< class A { Object o = ( A < @ A ? > [ ] & [ ] )
+! 1:42: illegal start of type
+
+< class
+< A
+< {
+< void
+< f
+< (
+< )
+< {
+< x
+< =
+< f
+< (
+< -
+< "s"
+<"< /* c */ "
+! 15:11: reached end of file while parsing
+
+< class A { A < @ A ? > @ B ( 1 ) [ ] f ( [ ) ; }
+! 1:41: illegal start of type
+
+<"void f ( ) { yield f ( A [ ] @ A [ ] :: /* c */ "
+! 1:40: reached end of file while parsing
+
+<"class A { @ a . B @ A ( new int [ ] @ '' /* c */ "
+! 1:39: empty character literal
+
+< class A { void f ( ) { x = ( final int a @ A ( { 1 , 2 } ) [ ] ) -> @ A ( { 1 , ,
+! 1:81: illegal start of expression
+
+<"record R ( @ A ( @ = "
+! 1:19: <identifier> expected
+
+< Object o = < A @ A ( ,
+! 1:22: illegal start of expression
+
+< class A { boolean
+< // c
+! 1:18: reached end of file while parsing
+
+< class A { void f (
+< // c
+! 2:5: reached end of file while parsing
+
+~
+< A < @ B ( 1 ) ? > [ ] @ B ( 1 ) f ( ) @ a . B [ ] .
+< // c
+! 1:23: illegal start of type
+
+< class A { void f ( ) { + + a instanceof final String @ A ( x = 1 ) [ } b @ B ( 1 ) ; } }
+! 1:69: ']' expected
+
+< class
+< A
+< {
+< <
+< @
+< A
+< T
+< extends
+! 8:8: reached end of file while parsing
+
+< class A { A < @ a . B ? #
+! 1:25: illegal character: '#'
+
+< class A { void f ( ) { class A extends @ A ( new int [ @ 0x
+! 1:58: hexadecimal numbers must contain at least one hexadecimal digit
+
+< enum E { X ; < T extends @
+! 1:27: reached end of file while parsing
+
+< class A { sealed interface permits @ A B @ A ( x = 1 ) { } }
+! 1:28: 'permits' not allowed here (...)
+
+< class A { A a [ ] , 0x
+< // c
+! 1:21: hexadecimal numbers must contain at least one hexadecimal digit
+
+<"record R ( int ... /* c */ "
+! 1:19: reached end of file while parsing
+
+< class A { sealed interface =
+! 1:27: <identifier> expected
+
+< enum E implements void [ ] @ A ( x = 1 ) @ A ( x = 1 ) [ ] @ A
+! 1:23: '{' expected
+
+< class A { void f ( ) throws :
+! 1:28: <identifier> expected
+
+< class A { @ B ( 1 ) A < A @ B ( 1 ) [ ] class @ A f ( ) [ ] ; }
+<
+! 1:41: > or ',' expected
+
+< class A { Object o = a instanceof A ( A [ ] super , int c ) ; }
+<
+! 1:44: <identifier> expected
+
+< class A { void f() { x.y(D::m | "s" | 1 | @X a.D<?>::mmmmmm | null | (a) | (a) | a[0] | a.b).z(); } }
+> class A {
+>   void f() {
+>     x.y(D::m | "s" | 1 | @X a.D<?>::mmmmmm | null | (a) | (a) | a[0] | a.b).z();
+>   }
+> }
+
+< class A { static { g(@X super::<D>new); } }
+> class A {
+>   static {
+>     g(@X super::<D>new);
+>   }
+> }
+
+< class A { void f() { return "s" ? @X(1)
+<
+< super.a::<D, E>m : (a); } }
+! 3:1: did not generate token "@"
+
+< import zz.E;
+< import static zz.Y.a;
+< class A { void f() { g(a, f() <= "s" - (a) / a < 1 << new D() & @Y D<?>[] @Y []::mmmmmm | new D() % a, b); } }
+! 3:68: did not generate token "@"
+
+< class A { void f() { return switch (x) { case D d when (F) x -> ddddddddddddddddddddddddddddd + b + (a) + 1 + @X null::<D, E>mmmmmm + null -> 1; }; } }
+! 1:139: ';' expected
+
+< enum E { X(a.b ? @Xxxxxxxxxxxx /* c */ @X this::new : 1) }
+> enum E {
+>   X(a.b ? @Xxxxxxxxxxxx /* c */ @X this::new : 1)
+> }
+
+< void main() { g(null < a[0] < @a.b.X new D()::<D, E>m < (a)); }
+> void main() {
+>   g(null < a[0] < @a.b.X new D()::<D, E>m < (a));
+> }
+
+< class A { void f() { try (D d = bbbbbbbbb & "s" & @Xxxxxxxxxxxx @X(a = 1, b = 2) D::m & a & a[0] & cccccccccccccccccc & b & 1 & null) { } } }
+> class A {
+>   void f() {
+>     try (D d =
+>         bbbbbbbbb
+>             & "s"
+>             & @Xxxxxxxxxxxx @X(a = 1, b = 2) D::m
+>             & a
+>             & a[0]
+>             & cccccccccccccccccc
+>             & b
+>             & 1
+>             & null) {}
+>   }
+> }
+
+< Object o = !@Xxxxxxxxxxxx D.class
+< ::mmmmmm ? f() : "s";
+! 1:27: did not generate token "@"
+
+< class A { Object o = a + @X super
+< ::new ? (a) : new D(); }
+> class A {
+>   Object o = a + @X super::new ? (a) : new D();
+> }
+
+< class A { void f() { do { } while (a[null ? @X(1) a.f()::m : a[0]]); } }
+> class A {
+>   void f() {
+>     do {} while (a[null ? @X(1) a.f()::m : a[0]]);
+>   }
+> }
+
+< class A { void f() { return @X()
+<
+< @Y @X 1::<D>new instanceof R(D d); } }
+! 3:7: did not generate token "@"
+
+< class A { void f() { assert new int[] {@Y @Y /* c */ (D) a::new, 1} : a; } }
+> class A {
+>   void f() {
+>     assert new int[] {@Y @Y /* c */(D) a::new, 1} : a;
+>   }
+> }
+
+< class A { Object[] o = {null >>> "s" < "s" == a > @X()
+< @X D @Y [][]::mmmmmmmmmmmmmmmm * D::m > null - f() * b, 1}; }
+! 2:4: did not generate token "@"
+
+< record R(int x) { R { g(switch (x) { case D d when @X int
+< ::m >= a.b -> 1; }); } }
+! 1:55: did not generate token "@"
+
+< class A { void f() { synchronized (@X // c
+< this /* c */ ::<D>m instanceof R(int x)) { } } }
+! 2:1: did not generate token "@"
+
+< class A { void f() { assert b : switch (@a.b.X
+<
+< @X /* c */ this::new) { default -> a; }; } }
+> class A {
+>   void f() {
+>     assert b
+>         : switch (@a.b.X @X /* c */ this::new) {
+>           default -> a;
+>         };
+>   }
+> }
+
+< import zz.Y;
+< import zz.D;
+< record R(int x) { R { g(@X @a.b.X // c
+< "s"::<D>new += x.y(z)); } }
+! 4:1: did not generate token "@"
+
+< class A { void f() { assert !(1 && a.b + f() >> @X null::m + null * null >>> 1 < null <= a[0]) : a; } }
+! 1:52: did not generate token "@"
+
+< class A { Object o = (F) x -> !@X D<?>
+< ::m ? "s" : f(); }
+> class A {
+>   Object o = (F) x -> !@X D<?>::m ? "s" : f();
+> }
+
+< class A { void f() { switch (x) { case 1 -> g(a = bbbbbbbbb & @X() new D() { }::<D>new & (a) & f()); } } }
+> class A {
+>   void f() {
+>     switch (x) {
+>       case 1 -> g(a = bbbbbbbbb & @X new D() {}::<D>new & (a) & f());
+>     }
+>   }
+> }
+
+< class A { void f() { @X D d = switch (x) { case D d when a[cccccccccccccccccc == @X() // c
+< @X Dddd::new] -> 1; }; } }
+> class A {
+>   void f() {
+>     @X
+>     D d =
+>         switch (x) {
+>           case D d
+>               when a[
+>                   cccccccccccccccccc
+>                       == @X // c
+>                           @X Dddd
+>                           ::new] ->
+>               1;
+>         };
+>   }
+> }
+
+< Object o = x.y(z) + @X
+<
+< super::<D, E>m < b >> a[0] + "s" >>> a.b;
+> Object o = x.y(z) + @X super::<D, E>m < b >> a[0] + "s" >>> a.b;
+
+< class A { Object o = @X // c
+< <D>this()::<D>new instanceof @Y D; }
+! 2:1: did not generate token "@"
+
+< import zz.X;
+< record R(int x) { R { g(@X @X()
+< this::m < 1 < a); } }
+! 3:1: did not generate token "@"
+
+< class A { Object o = @Xxxxxxxxxxxx @X // c
+< super::m instanceof D; }
+! 2:1: did not generate token "@"
+
+< class A { void f() { for (D d : @X(1) null::<D, E>m ? b : (a)) { } } }
+! 1:39: did not generate token "@"
+
+< class A { void f() { if (a[!(!@Y D<?> @Y []::mmmmmmmmmmmmmmmm)]) { } } }
+! 1:31: illegal start of expression
+
+< class A { void f() { throw b << @X({1, 2}) <D>this()::<D, E>new != b; } }
+> class A {
+>   void f() {
+>     throw b << @X({1, 2}) <D>this()::<D, E>new != b;
+>   }
+> }
+
+< class A { Object o = null - @X(1) a.b.c().d::<D>mmmmmmmmmmmmmmmm - a[0]; }
+! 1:35: did not generate token "@"
+
+< import zz.X;
+< class A { Object o = @X /* c */ super.a::<D>mmmmmmmmmmmmmmmm; }
+! 2:33: did not generate token "@"
+
+< class A { void f() { g(a, @X @X super /* c */ ::<D, E>m ? x.y(z) : x.y(z), b); } }
+! 1:33: did not generate token "@"
+
+< Object o = x -> @X() /* c */ new D[1]::<D, E>mmmmmmmmmmmmmmmm instanceof @Y D && b;
+! 1:28: did not generate token "@"
+
+< class A { Object o = (F) x -> switch (x) { case D d when @X
+<
+< D::n.a::mmmmmm -> 1; }; }
+! 3:1: did not generate token "@"
+
+< class A { void f() { try (D d = f(a, new D() ? @a.b.X D::<D>new : null, b).g()) { } } }
+> class A {
+>   void f() {
+>     try (D d = f(a, new D() ? @a.b.X D::<D>new : null, b).g()) {}
+>   }
+> }
+
+< import zz.X;
+< record R(int x) { R { g(a[0] ? @X(a = 1, b = 2) D<?> @Y []::m : a[0]); } }
+! 2:32: illegal start of expression
+
+< class A { void f() { for (D d : cccccccccccccccccc >>> a >>> a[0] >>> x.y(z) >>> 1 >>> @X // c
+< @Y D[][]::<D, E>new >>> x.y(z) >>> null >>> a.b) { } } }
+! 2:4: did not generate token "@"
+
+< class A { void f() { switch (x) { case D d when @a.b.X
+<
+< <D>this()::new += a -> { } } } }
+! 3:27: : or -> expected
+
+~
+< import zz.E;
+< import static zz.Y.a;
+< void main() { g(@X D<?> @Y [] /* c */ ::m ? a : 1); }
+! 3:43: not a statement
+
+< enum E { X(a = @X() D[]::m) }
+! 1:19: did not generate token "@"
+
+< import zz.Y;
+< import zz.D;
+< class A { void f() { switch (x) { case 1 -> g(@X // c
+< int.class::mmmmmm); } } }
+! 4:1: did not generate token "@"
+
+< class A { void f() { assert b : a[switch (x) { case 1 -> (F) x -> @a.b.X @X() @X({1, 2}) a.b[0]::new & x.y(z); default -> { yield ((F) x -> @a.b.X @X() @X({1, 2}) a.b[0]::new & x.y(z)); } }]; } }
+! 1:88: did not generate token "@"
+
+< class A { Object o = @X (D) a::m += a; }
+! 1:29: did not generate token "@"
+
+< import zz.X;
+< class A { void f() { assert cccccccccccccccccc < @Y @X({1, 2}) // c
+< @X // c
+< <D>this()::mmmmmm < null : a; } }
+> import zz.X;
+>
+> class A {
+>   void f() {
+>     assert cccccccccccccccccc
+>             < @Y @X({1, 2}) // c
+>                 @X // c
+>                 <D>this()
+>                 ::mmmmmm
+>             < null
+>         : a;
+>   }
+> }
+
+< import zz.Y;
+< import zz.D;
+< class A { void f() { for (i = @X null /* c */ ::m - null - cccccccccccccccccc - f(); b; ) { } } }
+! 3:34: did not generate token "@"
+
+< enum E { X(@X({1, 2}) // c
+< D::<D>m += b) }
+! 2:1: did not generate token "@"
+
+< import zz.Y;
+< import zz.D;
+< class A { void f() { return x -> a[x -> new D() >>> @X({1, 2}) D<?>[] @Y []::m >>> bbbbbbbbb]; } }
+! 3:64: did not generate token "@"
+
+< enum E { X(@X /* c */ D<?>.E::mmmmmm + b) }
+! 1:23: did not generate token "@"
+
+< Object o = @Xxxxxxxxxxxx
+< @X super.a::m <= b;
+! 2:4: did not generate token "@"
+
+< class A { Object o = @X int.class::mmmmmm; }
+! 1:25: did not generate token "@"
+
+< class A { Object o = @X(1) a[0]
+< ::m < a.b; }
+! 1:28: did not generate token "@"
+
+< class A { void f() { try (D d = (null > null & D::m + D::m <= bbbbbbbbb == @X D.this::<D, E>mmmmmmmmmmmmmmmm) instanceof D) { } } }
+! 1:79: did not generate token "@"
+
+< enum E { X(@X({1, 2}) @X @X f()[0]::m = a[0]) }
+! 1:29: did not generate token "@"
+
+< enum E { X(a[@X /* c */ D @Y [][]::m == "s"]) }
+! 1:25: did not generate token "@"
+
+< import zz.E;
+< import static zz.Y.a;
+< class A { static { g(@X({1, 2})
+< "s" /* c */ ::mmmmmm ^ a.b / "s" && new D() > a.b + bbbbbbbbb); } }
+! 4:1: did not generate token "@"
+
+< class A { static { g(@X -1::m ? a[0] : f()); } }
+! 1:25: did not generate token "@"
+
+< Object o = a += @X // c
+< D<?>.E<?>.F::<D, E>mmmmmm;
+! 2:1: did not generate token "@"
+
+< class A { void f() { if (@X this::m % a.b) { } } }
+! 1:29: did not generate token "@"
+
+< class A { Object o = @X({1, 2}) int.class::<D>new; }
+! 1:33: did not generate token "@"
+
+< class A { Object o = a + @X @X @X D<?> @Y []::new; }
+! 1:26: illegal start of expression
+
+< class A { Object o = (var @Z [] @X(x -> f() ? ++"""
+<   t""" /* c */ @A( ) ++ : ++a.<T>f()@A.b()) @Z() [] @X(-/* c */""@B) [] @Z(1) @W [][] p) -> 1; }
+! 2:66: illegal start of type
+
+< record R(a.B @X(++"s"[0]) [][] [][] [] @X(super.a@A.b("s" @E)) ... p) { }
+! 1:43: expected token: '@'; generated ) instead
+
+~
+< class A { A(int[] @X(b[-/* c */"""
+<   t"""
+<   @C( )]) @Z() [] [] @V ... p) { } }
+! 1:32: expected token: '""" (...)
+
+~
+< interface I { void f(D @X(new B('c')) [] [] [] @X(++"""
+< t
+< """ /* c */ @A) ... p); }
+! 1:53: expected token: '""" (...)
+
+< record R(@P B<C> @X(b[(B) int[].class + """
+<   t
+<   """
+<   @A.b(1)]) [] @X({"s" @A(() -> { return (void.class); })}) [] [][] [] ... p) { }
+! 4:54: ';' expected
+
+< class A { A(a.B[] @X({++1 @B() /* c */, ""@A({1, 2})}) ... p) { } }
+! 1:25: expected token: '1'; generated 1 @B() instead
+
+< class A { void f(B @Y [] q, @P a.@X(false @a.D) B [][] @X(@Y(x = 017
+<   @C("s" @E) ? - a::m : new int[] {!1, 2})) [] @V ... p[]) { } }
+! 2:56: legacy array notation not allowed on variable-arity parameter
+
+~
+< class A { A(int q, @P B<C> @X({'c', """
+<   t
+<   """ @C(1) @C @a.D({1, 2}) /* c */}) @Z [] ... p) { } }
+! 1:37: expected token: '""" (...)
+
+< class A { A(B<C> @Z [] @X(@Y(new int[+int[]::new
+<   @A .a])) ... p) { } }
+! 1:39: expected token: '@'; generated ] instead
+
+< class A { void f(B<C> @X(x = -/* c */true instanceof int) @Z() [] ... p) { } }
+> class A {
+>   void f(B<C> @X(x = - /* c */true instanceof int) @Z []... p) {}
+> }
+
+< class A { void f() { try { } catch (B<C> @X({b["s".length()]}) [] ... p) { } } }
+! 1:66: <identifier> expected
+
+~
+< class A { A(B @Y [] q, B<C> @X(@Y(- -"""
+<   t""" @B(017))) [] [] @Z() [] @Z(1) @W [] [] @X(false
+<   @A.b({1, 2})::m) ... p) { } }
+! 1:38: expected token: '""" (...)
+
+< class A { void f(@P B<C> @X(x = 'c' @C) ... p) { } }
+! 1:33: expected token: ''c''; generated 'c' @C instead
+
+< interface I { void f(a.B @X({switch (int.class @a.D( )) { case -1 @K -> - -this @C
+< @a.D( ); default -> 2; }}) [][] @X({f(1L, 1e3)}) [] [] ... p); }
+! 1:81: did not generate token "@"
+
+< interface I { void f(int q, B<C> @X((B) """
+<   t""" instanceof B<?> instanceof B<?>) [] [] []... p); }
+> interface I {
+>   void f(
+>       int q,
+>       B<C>
+>               @X(
+>                   (B)
+>                               """
+>                               t\
+>                               """
+>                           instanceof B<?>
+>                       instanceof B<?>)
+>               [][][]...
+>           p);
+> }
+
+~
+< class A { void f() { g((B @Y [] q, a.B[] @X({'c' ? new int[1] : """
+< t
+< """@A.b(super.f()), new Object() { int f @X; } @A.b(1)}) @Z [][] ... p) -> { }); } }
+! 1:65: expected token: '""" (...)
+
+< class A { A(B @Y [] q, int @X(@Y(1)) [] @X(1.5f) [] @X({0b1 @C, ++this.a @A(1)}) [] @Z [] @Z(1) @W [] p) { } }
+! 1:74: illegal start of type
+
+< interface I { void f(D @X(x = ++017 instanceof B ? - -"s" : new int[(int y) -> (int[]::new @B)]) @Z [] ... p); }
+! 1:92: illegal start of expression
+
+< class A { void f() { g((B @Y [] q, a.@X(b[-a.f() ? x = new B(0 @B(1) [0]) : """
+< t
+< """]) B[] @X("s") p) -> { }); } }
+! 3:11: illegal start of type
+
+< class A { void f(a.B @X((int y) -> """
+<   t
+<   """) [] [] ... p) { } }
+> class A {
+>   void f(
+>       a.B
+>               @X(
+>                   (int y) ->
+>                       """
+>                       t
+>                       """)
+>               [][]...
+>           p) {}
+> }
+
+< class A { void f(B @Y [] q, D[] @X({~"""
+<   t""" ? new B() : new int[] {1} @A.b("s" @E)}) @Z [][] [] @Z() [] @X(1) ... p) { } }
+! 2:31: expected token: '@'; generated } instead
+
+< class A { void f(a.@X((int y) -> new B() { int y = () -> { return 1.5; }; }) B @X({"""
+<   t
+<   """, false @C()}) [] ... p) { } }
+! 3:14: illegal start of expression
+
+< class A { void f(int q, final B<C> [] @Z [] @Z() [] @X(() -> { return ++new B() { int x; } @A() /* c */ @B ++; }) ... p) { } }
+! 1:81: expected token: '@'; generated + instead
+
+< class A { void f(@P B<C> @X(x = void.class /* c */ @A--, y = 2) [] p) { } }
+! 1:52: illegal start of type
+
+~
+< class A { void f(int q, final D @X({"""
+<   t""" @A(1), 1L}) [][] ... p) { } }
+! 1:37: expected token: '""" (...)
+
+~
+< class A { void f(int @X(@Y(() -> { return """
+<   t"""
+<   @A; })) [] ... p) { } }
+! 1:43: java.lang.StringIndexOutOfBoundsException: Range [0, -1) out of bounds for length 2 (...)
+
+< class A { void f(int q, B<C> @X(x = f(() -> { return new int[] {1e3, 2}; }, new int[b[++false]]), y = 2) [] [] @X(null) [] [] ... p) { } }
+> class A {
+>   void f(
+>       int q,
+>       B<C>
+>               @X(
+>                   x =
+>                       f(
+>                           () -> {
+>                             return new int[] {1e3, 2};
+>                           },
+>                           new int[b[++false]]),
+>                   y = 2)
+>               [][] @X(null) [][]...
+>           p) {}
+> }
+
+< class A { Object o = (var @X(x = new B(b[b[int[].class]] ? !false : "s" @a.D::m ? x -> "s" : a.g(new B() @C))) [] @X(switch (x = 1) { case "s" -> x = null
+<   @B(x = 1); default -> 2; }) [] p) -> 1; }
+! 2:3: illegal start of type
+
+< class A { Object o = (a.@X(x = this.a @A(x = 1)) B[] @X(int.class)... p) -> 1; }
+! 1:32: expected token: '@'; generated ) instead
+
+< class A { void f(B<C> @X(x = 'c', y = 2) [] @Z [] @X(- 017 @A.b(1)) ... p) { } }
+! 1:56: expected token: '017'; generated 017 @A.b(1) instead
+
+~
+< class A { void f(@P a.B @X(x = a.g(!"""
+<   t
+<   """ @a.D).h()) @Z [] [] ... p) { } }
+! 1:37: expected token: '""" (...)
+
+< class A { void f(int q, a.B @X({- super.a, int[]::new@A.b(x = 1)}) [] ... p) { } }
+! 1:44: expected token: '@'; generated } instead
+
+< record R(a.B @X('c') @Z [] @X({(B) 1.5f @B(null) @A.b}) [] @Z() [] [] []... p) { }
+! 1:41: did not generate token "@"
+
+< record R(a.B @X(@Y(false
+<   @B( ) ++ && a.<T>f() @B)) [] [] @Z() [] [] [] ... p) { }
+! 2:24: did not generate token "@"
+
+< class A { void f(final int @X(x = super.a @A(new int["s"]), y = 2) @Z [][] ... p) { } }
+! 1:35: expected token: '@'; generated , instead
+
+< class A { void f(B @Y [] q, @P D @X((int y) -> (a) instanceof B b) [] @X({super.f() /* c */ @A.b(f(new B(), 017)), (int y) -> a.g(a.g(017))}) [] []... p) { } }
+! 1:93: illegal start of expression
+
+< class A { void f(final int @Z [] @X("s" @A ? null
+<   @a.D : "s") @Z [] @Z() [] [] ... p) { } }
+! 2:3: did not generate token "@"
+
+< record R(a.@X({f(), x -> x = 1 .a}) B @X(null) [] [] @X(x = """
+<   t""" @a.D(x = 1)) [] p) { }
+! 2:8: illegal start of type
+
+< class A { A(var ... p) { } }
+! 1:13: 'var' is not allowed here
+
+~
+< class A { void f(B @Y [] q, int [] [] @X(x = """
+<   t""" /* c */ @B(x = 1), y = 2) []... p) { } }
+! 1:46: expected token: '""" (...)
+
+< class A { void f(D @X(new B() { int y = new int['c']; }) @X(x = null @B("s" @E) .a) []... p) { } }
+! 1:65: expected token: '@'; generated . instead
+
+~
+< class A { void f(@P a.@X(x = ++"""
+< t
+< """ @a.D("s"), y = 2) B @X(x = 'c') [] [] [][] [] ... p) { } }
+! 1:32: expected token: '""" (...)
+
+< class A { void f(B @Y [] q, @P B<C> @X(@Y(~this@A)) [] [] @X(x = new B()
+<   @A .f()) [] @V ... p) { } }
+! 1:44: expected token: '@'; generated ) instead
+
+< class A { void f(int @X(x = ~new Object() { int f @X; }) @Z [] @X({A.this @B(!"s"::m)}) [] ... p) { } }
+! 1:45: expected token: '@'; generated } instead
+
+< class A { void f(final int @X(@Y(new B())) [] [] @X((new int[new int[] {1} == "s"])) [][] [] ... p) { } }
+> class A {
+>   void f(final int @X(@Y(new B())) [][] @X((new int[new int[] {1} == "s"])) [][][]... p) {}
+> }
+
+< class A { void f(B @Y [] q, int @Z [] @X(new int[f() == b["""
+< t
+< """ @A(x = 1)]]) @Z() [] @Z []... p) { } }
+! 3:5: did not generate token "@"
+
+< class A { A(A<int @X> ... p) { } }
+! 1:15: expected token: '@'; generated > instead
+
+< class A { A(int q, var ... p) { } }
+! 1:20: 'var' is not allowed here
+
+< class A { void f() { g((int q, int @X(new int[a.<T>f()@a.D( ) .a]) @X(x = "s"::m ? "" : f(A.this @A({1, 2}) ? 1.5f : this, """
+< t
+< """ /* c */ @A)) [] @Z() [] @Z(1) @W [] ... p) -> { }); } }
+! 3:13: did not generate token "@"
+
+< record R(@P var @Z() [] []... p) { }
+! 1:11: expected token: '@'; generated p instead
+
+< record R(var[] [] @Z() [] ... p) { }
+! 1:10: expected token: '['; generated p instead
+
+< class A { A(@P a.B @X({'c'}) [] @X(@Y(1 .a /* c */ @a.D(x = 1))) [] @X(x = null @A({1, 2}) @A, y = 2) ... p) { } }
+! 1:39: expected token: '@'; generated ) instead
+
+< class A { void f(B @Y [] q, @P D @X(@Y(() -> { return ~"s" /* c */ @A.b(1); })) @Z(1) @W [][][] @Z() [] @V ... p) { } }
+! 1:56: expected token: '"s"'; generated "s" /* c */ @A.b(1) instead
+
+< class A { void f(int q, final B<C> @X(- 'c' @A ++ ? () -> { return -/* c */1 .a; } : a.g(-/* c */null
+<   @C("s" @E) .a).h() ? "s".length() @A [0] : 0b1
+<   @B ? int[]::new
+<   @A : new int[switch ("s") { case null -> a[0].b; default -> 2; }] ? """
+<   t
+<   """
+<   @B @B : new B() { int y = (1 @B); }) [] [] [] @X({(int y) -> - (1 @B) /* c */ @A.b}) [] [] @V ... p) { } }
+! 7:32: illegal start of type
+
+< class A { void f(int @X(@Y((1))) p) { } }
+! 1:22: illegal start of type
+
+< class A { void f(var @Z() [] ... p) { } }
+! 1:18: expected token: '@'; generated p instead
+
+< class A { A(B @Y [] q, @P var ... p) { } }
+! 1:27: 'var' is not allowed here
+
+< class A { void f(a.@X(f(-/* c */0, !0x1F /* c */ @a.D(x = 1) == "s" /* c */ @A.b())) B @X(@Y("""
+<   t
+<   """)) [] ... p) { } }
+! 1:37: expected token: '0x1F'; generated 0x1F /* c */ @a.D(x = 1) instead
+
+< record R(int q, var [] @Z [] [] ... p) { }
+! 1:17: expected token: '['; generated p instead
+
+< class A { void f() { g((int @X(@Y(a::m
+<   @A.b( ))) @Z [] [] [] @X({new int[1]
+<   @B(x = 1) @a.D(x = 1) ++}) ... p) -> { }); } }
+! 3:27: illegal start of expression
+
+< class A { void f() { return new "  B(a.this) @B @A({1, 2}) ...; } }
+! 1:33: unclosed string literal
+
+< class A { void f(B @ /* c Y [] q, a.@X({a @A(switch (var @C...) { case (B @a.D []) a[] @C [0] -> new B[] @C ... ...; }) [0]}) B p) { } }
+! 1:22: unclosed comment
+
+< record R(B< " int @X(a.this @a.D ? new B[1] ? (B @Y [] p) -> new int[] {1} @A[] ... : (@X({@E B.@F G, 1}) int a.b) -> (a.B @X(x = a.b.c) [] @Z ... p) -> a[] @C[] ...) []> p) { }
+! 1:13: unclosed string literal
+
+~
+< void f(B<C @X({(B<int @X({new B() { { return int.class; } } @a.D ...}) []> p) -> switch (a @a.D ...) { case switch (var @A ...) { case record @C [] -> B; } -> () -> { for (int i : "s" @a.D .b) { } }; }})> ... p) {  }
+! 1:160: not a statement
+
+< class A { void f() { return x -> yield ? a @A [ : <T>f() @A(x = 1) [0]; } }
+! 1:49: illegal start of expression
+
+~
+< void f(int... p) { if (void ? a[(B & C) a.<T>b.c @A ...] @A({ }) .b : ++() -> { a++ @A ... x; }) g(); }
+! 1:92: not a statement
+
+< class A { Object o = var @A []...; }
+! 1:31: '.class' expected
+
+~
+< void f(@X(1, @E B @A(null @C [] ? a : B @B ? B[].class : a[a.f() @B] @A ())...) int this) { B b  @a.D @A(a.<T>b) ::m; }
+! 1:81: not a statement
+
+<"class A { A(int @X(@Y(yield @A @A @A...) "
+! 1:37: ')' expected
+
+~
+< void f(B @Y ... p) { for (int i : int ? f() = (var @X(new B() @C [0]) ... this) -> "s")#  { } }
+! 1:75: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void 0x
+! 1:16: hexadecimal numbers must contain at least one hexadecimal digit
+
+< class A { a.@X(new B[] {++++B<D> @A ...}) B x; }
+! 1:37: illegal start of expression
+
+~
+< void f(int p) { throw f() @C /* c */ ... += a::m; }
+! 1:45: not a statement
+
+< class A { void f(B<C @X( /* c {(a), 1})> ... p) { } }
+! 1:26: unclosed comment
+
+~
+< void f(B @X(new B[null] @A(switch (int.class @a.D []...) { case @E B.@F G -> (B<D>[] @A); }) [) [] @Z ... p[]) {  }
+! 1:108: legacy array notation not allowed on variable-arity parameter
+
+~
+< void f(B<int @X({switch (new B[(B) record]) { case 1 @B ... ... && @E a.b @a.D ... x -> a.class @A(-B<D>::m @a.D ...) .b; }}) []> p) { throw (B @C []) f() @B ... ? _ : -a.this @B ::m; }
+! 1:84: not a statement
+
+< class A { void f(B @Y [] q, B<C @X({null}) # > ... p) { } }
+! 1:44: illegal character: '#'
+
+< record R(B @Y ... p) #  { }
+! 1:22: illegal character: '#'
+
+< class A { void f(B<int @X((B @Y ... p /* c ) -> a.<T>b @A(switch ("s" @A ...) { case a.class @A () -> B<D>; }) ...) []> p) { } }
+! 1:39: unclosed comment
+
+< class A { Object o = a# .b; }
+! 1:23: illegal character: '#'
+
+< class A { A(B<int @X(new B[super.a @A...] @A(1) ...) []> a.b) { } }
+! 1:38: ']' expected
+
+< record R(B<C @X({a.b.c ? b : !f(int.class) @A..., 1})> ... a.b) { }
+! 1:46: annotation is missing element value
+
+< class A { @X({B<D>, 1}) int x; }
+! 1:19: illegal start of expression
+
+< class A { A # (B @Y ... p) { } }
+! 1:13: illegal character: '#'
+
+< void f(@X({new B[1] @B []... ? a
+! 1:26: annotation is missing element value
+
+~
+< void f(int... p) { return x -> <T>f
+! 1:35: not a statement
+
+< class A { void f() { throw a[(B @A({1, 2}) []) new B[yield]] @B[] ...; } }
+! 1:65: illegal start of expression
+
+~
+< void f(int... p) { for (int i : switch (a.<T>b) { case new B(() -> { return B<D>[] @C[] ...; }) @A(x = 1) ... -> x -> int[] ? super.a : @E B; }) { } }
+! 1:114: not a statement
+
+< class A { 0x  void f(B @Y [] p) { } }
+! 1:11: hexadecimal numbers must contain at least one hexadecimal digit
+
+< class A { Object o = B<D>.E @C [ \u12
+! 1:38: illegal unicode escape
+
+< class A { Object o = b#  @A(1) ...; }
+! 1:23: illegal character: '#'
+
+< class A { void f() { if (a++ @A) g()
+<
+! 1:29: ')' expected
+
+< class A { void f(a.@X(++_) B p) { } }
+! 1:25: underscore not allowed here
+
+< void f(B< # C @X(a.b)> ... this) {  }
+! 1:11: illegal character: '#'
+
+< class A { void f(int... p) { } \u12  }
+! 1:36: illegal unicode escape
+
+<"class A { B<int @X(record ? B[].class @ "
+! 1:40: reached end of file while parsing
+
+< class A { void f() {#  return a.f(); } }
+! 1:21: illegal character: '#'
+
+< void f(@X(switch (yield) { case new B[B<D>::m] @B ... -> a.new B(); }) int p[]) { return x -> new B[] {new int[] {1}}; }
+! 1:55: illegal start of expression
+
+< class A { @X(@Y(this @a.D#  [])) int x; }
+! 1:26: illegal character: '#'
+
+< class A { @X(this @ \u12 C ... x) int x; }
+! 1:25: illegal unicode escape
+
+< class A { void f() { try { } catch (int @X(var ? a::m @A({ }) [0] : _) ... p) { } } }
+! 1:69: underscore not allowed here
+
+< class A { void f(B<C> @X(-<T>f() @C @B ... "
+! 1:30: illegal start of expression
+
+< class A { void f(a.@X(1, (new B[record] @A(new B[] @A...) []...)) B this, int r) { } }
+! 1:54: array dimension missing
+
+< void f(B @Y [] p) { #  int y = new B[f()]; }
+! 1:21: illegal character: '#'
+
+< class A { void f() { ++yield @A({ }) ...; } }
+! 1:30: illegal start of expression
+
+~
+< void f(B<@X(new B[1] @C ... instanceof B b) C> p) { f(() -> { int y = _ @a.D ... ...; }); }
+! 1:71: underscore not allowed here
+
+< class A { Object o = (int p) -> record @A ...; }
+! 1:40: illegal start of expression
+
+< class A { Object o = (int... p) -> this @C []; }
+! 1:45: illegal start of expression
+
+< class A { void f(B @Y [] q, B @Y ... p # ) { } }
+! 1:40: illegal character: '#'
+
+< void f(a.@X(int.class @B @A({1, 2}) ... x) B p) { for (int i : new B() { "  { a.<T>f() @A(1) ... x; } } @A((int @A ... p) -> B<D>[] @A ... instanceof B @a.D ...) /* c */ ...) { } }
+! 1:74: unclosed string literal
+
+< class A { void f() { if (int.class \u12 ) g(); } }
+! 1:40: illegal unicode escape
+
+< class A { @X((@X(f(record)) int p[]) -> _) int x; }
+! 1:41: underscore not allowed here
+
+< class A { void f() { return int.class @A() ...; } }
+! 1:39: illegal start of expression
+
+< class A { void f(@X(B[].class = (f())) int p) { } }
+! 1:30: ')' expected
+
+< class A { /* c  A(B<@X((B) a[int] @B ...) C> p) { } }
+! 1:11: unclosed comment
+
+< record R(B<C @X(x = B<D> # ::m @a.D ...)> ... p[]) { }
+! 1:26: illegal character: '#'
+
+< class A { @X({new B[1] @A ... + int.class, 1}) int x; }
+! 1:42: ']' expected
+
+< class A { void f() { try { } catch (int... "  p) { } } }
+! 1:40: <identifier> expected
+
+< class A { Object o = (int... p) -> @E a.b @A(new int @A((int @C [] p) -> ++super.a @C [) [] {1})[] ...; }
+! 1:88: illegal start of expression
+
+< class A { Object o = (int... p) -> x -> new B(int < int @A
+! 1:51: '.class' expected
+
+< class Z { void f(int @X(a instanceof @A B<T>[]::m.n(x -> b[+"@D" @D--])) ... p) { } }
+! Unexpected type tree: B<T>[]::m.n((x)->b[+"@D"--]) (...)
+
+~
+< class Z { void f(int @X(a instanceof @A((int) """
+<   t"""
+<   @D('\'')) B<T>[]::m c) ... p) { } }
+! 1:47: expected token: '""" (...)
+
+~
+< class Z { void f(int @X(a instanceof @A({!"s" + -"""
+<   t
+<   """ @D(), 2}) B<T>[]::m c) [] ... p) { } }
+! 1:50: expected token: '""" (...)
+
+~
+< class Z { void f(int @X(a instanceof @A({c ? """
+<   t"""@a.D .f() : - "\"t" /* c */ @D('\'') @a.D() .x}) B<T>[]::m c) ... p) { } }
+! 1:46: expected token: '""" (...)
+
+< class Z { void f(int @X(a instanceof @A("\"t"@D) B<T>[]::m c) ... p) { } }
+! 1:41: expected token: '"\"t"'; generated "\"t"@D instead
+
+< class Z { void f(int @X(a instanceof @A(-1 @D) B<T>[]::m c) [] ... p) { } }
+! 1:41: expected token: '1'; generated 1 @D instead
+
+< class Z { void f(int @X(a instanceof @A({""@D(1)}) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '""'; generated ""@D(1) instead
+
+< class Z { void f(int @X(a instanceof @A(-'\'' @D()) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: ''\'''; generated '\'' @D() instead
+
+< class Z { void f(int @X(a instanceof @A({1.5f@a.D}) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '1.5f'; generated 1.5f@a.D instead
+
+< class Z { void f(int @X(a instanceof @A(!"\n" @D .x) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '"\n"'; generated "\n" @D .x instead
+
+< class Z { void f(int @X(a instanceof @A(('\n' @D--)) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '@'; generated - instead
+
+< class Z { void f(int @X(a instanceof @A({'\n'@D, 2}) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: ''\n''; generated '\n'@D instead
+
+< class Z { void f(int @X(a instanceof @A((int) "@D"@D) B<T>[]::m c) ... p) { } }
+! 1:47: expected token: '"@D"'; generated "@D"@D instead
+
+< class Z { void f(int @X(a instanceof @A(1e3
+<   @a.D()) B<T>[]::m c) ... p) { } }
+! 1:41: expected token: '1e3'; generated 1e3 (...)
+
+< class Z { void f(int @X(a instanceof @A(b[b[1 @D--]]) B<T>[]::m c) ... p) { } }
+! 1:45: expected token: '@'; generated - instead
+
+< class Z { void f(int @X(a instanceof @A(null@D(1)) B<T>[]::m c) [] ... p) { } }
+! 1:41: expected token: 'null'; generated null@D(1) instead
+
+< class Z { void f(int @X(a instanceof @A(- "" @D ++) B<T>[]::m c) [] ... p) { } }
+! 1:43: expected token: '@'; generated + instead
+
+< class Z { void f(int @X(a instanceof @A({-1L @a.D, 2}) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '1L'; generated 1L @a.D instead
+
+< class Z { void f(int @X(a instanceof @A('c' /* c */ @D) B<T>[]::m c) ... p) { } }
+! 1:41: expected token: ''c''; generated 'c' /* c */ @D instead
+
+< class Z { void f(int @X(a instanceof @A({!1@a.D .x, 2}) B<T>[]::m c) ... p) { } }
+! 1:43: expected token: '1'; generated 1@a.D .x instead
+
+< class Z { void f(int @X(a instanceof @A({null @D("t")}) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: 'null'; generated null @D("t") instead
+
+< class Z { void f(int @X(a instanceof @A(x = !'\'' @D) B<T>[]::m c) [] ... p) { } }
+! 1:46: expected token: ''\'''; generated '\'' @D instead
+
+< class Z { void f(int @X(a instanceof @A(-1e3 /* c */ @D()) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '1e3'; generated 1e3 /* c */ @D() instead
+
+< class Z { void f(int @X(a instanceof @A(-true @D("t") [0]) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '@'; generated [ instead
+
+< class Z { void f(int @X(a instanceof @A(x = 1@a.D("t")) B<T>[]::m c) [] ... p) { } }
+! 1:45: expected token: '1'; generated 1@a.D("t") instead
+
+< class Z { void f(int @X(a instanceof @A((int) 1
+<   @D(1) .x) B<T>[]::m c) ... p) { } }
+! 1:47: expected token: '@'; generated . instead
+
+< class Z { void f(int @X(a instanceof @A(x = "a b"@a.D() .x) B<T>[]::m c) ... p) { } }
+! 1:45: expected token: '@'; generated . instead
+
+< class Z { void f(int @X(a instanceof @A(x = -1L /* c */ @D) B<T>[]::m c) ... p) { } }
+! 1:45: expected token: '1L'; generated 1L /* c */ @D instead
+
+< class Z { void f(int @X(a instanceof @A(x = (int) null@D) B<T>[]::m c) [] ... p) { } }
+! 1:51: expected token: 'null'; generated null@D instead
+
+< class Z { void f(int @X(a instanceof @A(c ? "@D" : -1L@a.D) B<T>[]::m c) [] ... p) { } }
+! 1:52: expected token: '1L'; generated 1L@a.D instead
+
+< class Z { void f(int @X(a instanceof @A(x -> (int) '\n'
+<   @a.D) B<T>[]::m c) ... p) { } }
+! 1:52: expected token: ''\n''; generated '\n' (...)
+
+< class Z { void f(int @X(a instanceof @A({'\'' /* c */ @a.D, 2}) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: ''\'''; generated '\'' /* c */ @a.D instead
+
+< class Z { void f(int @X(a instanceof @A({null /* c */ @D("t")}) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: 'null'; generated null /* c */ @D("t") instead
+
+< class Z { void f(int @X(a instanceof @A({x -> "" @a.D("t")}) B<T>[]::m c) [] ... p) { } }
+! 1:47: expected token: '""'; generated "" @a.D("t") instead
+
+< class Z { void f(int @X(a instanceof @A((int) "@D" /* c */ @D()) B<T>[]::m c) ... p) { } }
+! 1:47: expected token: '"@D"'; generated "@D" /* c */ @D() instead
+
+< class Z { void f(int @X(a instanceof @A({"@D" /* c */ @D, 2}) B<T>[]::m c) [] ... p) { } }
+! 1:42: expected token: '"@D"'; generated "@D" /* c */ @D instead
+
+< class Z { void f(int @X(a instanceof @A("""
+<   t
+<   """ @a.D("t") ++) B<T>[]::m c) ... p) { } }
+! 1:41: expected token: '@'; generated + instead
+
+< class Z { void f(int @X(a instanceof @A((int) 0x1F /* c */ @a.D) B<T>[]::m c) [] ... p) { } }
+! 1:47: expected token: '0x1F'; generated 0x1F /* c */ @a.D instead
+
+< class Z { void f(int @X(a instanceof @A(true /* c */ @D("t" @E)) B<T>[]::m c) [] ... p) { } }
+! 1:41: expected token: 'true'; generated true /* c */ @D("t" @E) instead
+
+< class Z { void f(int @X(a instanceof @A(x = 1 /* c */ @a.D /* d */) B<T>[]::m c) ... p) { } }
+! 1:45: expected token: '1'; generated 1 /* c */ @a.D instead
+
+< class Z { void f(int @X(a instanceof @A(x = x -> - 1
+<   @D('\'') .x) B<T>[]::m c) ... p) { } }
+! 1:50: expected token: '@'; generated . instead
+
+< class Z { void f(int @X(a instanceof @A({"""
+<   t""" @D('\'')--, 2}) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '@'; generated - instead
+
+~
+< class Z { void f(int @X(a instanceof @A({x -> !"""
+<   t"""@D(1)}) B<T>[]::m c) [] ... p) { } }
+! 1:48: expected token: '""" (...)
+
+< class Z { void f(int @X(a instanceof @A B<T>[]::m.n(c ? "" : '\n' @a.D('\'') .x)) ... p) { } }
+! Unexpected type tree: B<T>[]::m.n(c ? "" : '\n'.x) (...)
+
+< class Z { void f(int @X(a instanceof @A(+"""
+<   t""" /* c */ @D() .x) B<T>[]::m c) ... p) { } }
+! 1:42: expected token: '@'; generated . instead
+
+< class Z { void f(int @X(a instanceof @A(x -> 0x1F@a.D('\'') @a.D(1)) B<T>[]::m c) ... p) { } }
+! 1:46: expected token: '0x1F'; generated 0x1F@a.D('\'') @a.D(1) instead
+
+< class Z { void f(int @X(a instanceof @A(x = b["\n" /* c */ @a.D]) B<T>[]::m c) [] ... p) { } }
+! 1:47: expected token: '"\n"'; generated "\n" /* c */ @a.D instead
+
+< class Z { void f(int @X(a instanceof @A B<T>[] @C(c ? '\'' @a.D : x -> 1) []::m) [] ... p) { } }
+! Unexpected type tree: B<T>[] @C(c ? '\'' : (x)->1) []::m (...)
+
+~
+< class Z { void f(int @X(a instanceof @A((int) """
+<   t
+<   """
+<   @D()) B<T>[]::m c) [] ... p) { } }
+! 1:47: java.lang.StringIndexOutOfBoundsException: Range [0, -1) out of bounds for length 2 (...)
+
+< class Z { void f(int @X(a instanceof @A({(+"@D" /* c */ @D::m), 2}) B<T>[]::m c) [] ... p) { } }
+! 1:44: expected token: '@'; generated : instead
+
+< class Z { void f(int @X(a instanceof @A("a b" /* c */ @a.D @D('\'')) B<T>[]::m c) [] ... p) { } }
+! 1:41: expected token: '"a b"'; generated "a b" /* c */ @a.D @D('\'') instead
+
+< class Z { void f(int @X(a instanceof @A(1e3 /* c */ @a.D() @D('\'') .x) B<T>[]::m c) ... p) { } }
+! 1:41: expected token: '@'; generated . instead
+
+< class Z { void f(int @X(a instanceof @A({-'c' /* c */ @a.D("t"), 2}) B<T>[]::m c) [] ... p) { } }
+! 1:43: expected token: ''c''; generated 'c' /* c */ @a.D("t") instead
+
+< class Z { void f(int @X(a instanceof @A B<T>.@C(!"\n" /* c */ @D ++ + - "\n") D[]::m) ... p) { } }
+! Unexpected type tree: B<T>.@C(!"\n"++ + -"\n") D[]::m (...)
+
+< class Z { void f(int @X(a instanceof @A(x -> """
+<   t"""
+<   @D("t") .x) B<T>[]::m c) [] ... p) { } }
+! 1:46: expected token: '@'; generated . instead
+
+< class Z { void f(int @X(a instanceof @A({x -> null @D("t" @E)::m, 2}) B<T>[]::m c) [] ... p) { } }
+! 1:47: expected token: '@'; generated : instead
+
+< class Z { void f(int @X(a instanceof @A({b["" @D("t" @E)::m + -true]}) B<T>[]::m c) [] ... p) { } }
+! 1:44: expected token: '@'; generated : instead
+
+< class Z { void f(int @X(a instanceof @A({x -> (-"""
+<   t""" @D [0]), 2}) B<T>[]::m c) [] ... p) { } }
+! 1:49: expected token: '@'; generated [ instead
+
+< class Z { void f(int @X(a instanceof @A(new int[] {0x1F /* c */ @a.D @a.D()}) B<T>[]::m c) ... p) { } }
+! 1:52: expected token: '0x1F'; generated 0x1F /* c */ @a.D @a.D() instead
+
+~
+< class Z { void f(int @X(a instanceof @A(x = """
+<   t""" @a.D("t" @E) @D('\'')) B<T>[]::m c) [] ... p) { } }
+! 1:45: expected token: '""" (...)
+
+~
+< class A { int.x[] x /*
+! 1:21: unclosed comment
+
+< class A { void f() throws char
+! 1:26: <identifier> expected
+
+< class A { A(A<?>
+! 1:17: reached end of file while parsing
+
+< class A { void /*
+! 1:16: unclosed comment
+
+< class A { A(A<?> @
+! 1:19: reached end of file while parsing
+
+< class A { A(A<?> @X
+! 1:18: reached end of file while parsing
+
+< class A { a.B<A<a. "
+! 1:20: unclosed string literal
+
+~
+<"class A { int.x[] x; "
+! 1:21: reached end of file while parsing
+
+< class A extends char @Y
+! 1:22: reached end of file while parsing
+
+<"class A { void f() { for ( "
+! 1:28: reached end of file while parsing
+
+< class A { A(A<?> @X((t) -> "
+! 1:28: unclosed string literal
+
+< enum E { X; E(final @Y(switch
+! 1:30: reached end of file while parsing
+
+< class A { void f(final @Z A<?,
+! 1:31: reached end of file while parsing
+
+< class A { void f() { for (E[] "
+! 1:31: unclosed string literal
+
+<"class A { void f() { for (E[]. "
+! 1:31: reached end of file while parsing
+
+< enum E { X; E(final @Y(switch (
+! 1:32: reached end of file while parsing
+
+< class A { void f() { for (E[].x "
+! 1:31: class expected
+
+< class A { void f() { for (B<A<void
+! 1:35: reached end of file while parsing
+
+< class A { Object o = (final @B(this
+! 1:36: reached end of file while parsing
+
+< class A { boolean b = x instanceof @
+! 1:37: reached end of file while parsing
+
+< class A { void f() { for (B<A<void.x
+! 1:35: > or ',' expected
+
+< class A { void f() { for (E[].x x /*
+! 1:31: class expected
+
+< class A { void f() { for (B<A<void. "
+! 1:35: > or ',' expected
+
+< class A { A(A<?> @X((t) -> 1).x ... this
+! 1:41: varargs notation not allowed on receiver parameter
+
+< class A { A(A<?> @X((t) -> 1).x ... this)
+! 1:41: varargs notation not allowed on receiver parameter
+
+<"class A { Object o = (final @B(this @Y @B "
+! 1:37: reached end of file while parsing
+
+< class A { Object o = (final @B(this @Y @B) "
+! 1:37: illegal start of expression
+
+< class A { A(A<?> @X((t) -> 1).x ... this) { /*
+! 1:41: varargs notation not allowed on receiver parameter
+
+< class A { Object o = (char [] @Y(x = new a.B<@
+! 1:47: reached end of file while parsing
+
+< class A { Object o = (char [] @Y(x = new a.B< /*
+! 1:47: unclosed comment
+
+< class A { Object o = (char [] @Y(x = new a.B<@Z ?
+! 1:50: reached end of file while parsing
+
+<"class A { Object o = (B<@Z ? extends double @X(x = "
+! 1:28: illegal start of expression
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { void g() { h((final @Z long @C(new B<? super var
+! 9:56: reached end of file while parsing
+
+< enum E { X; E(final @Y(switch (o) { case @X(x = this @
+! 1:55: reached end of file while parsing
+
+< class A { Object o = (char [] @Y(x = new a.B<@Z ? super #
+! 1:57: illegal character: '#'
+
+< class A { Object o = (char [] @Y(x = new a.B<@Z ? super a
+! 1:58: reached end of file while parsing
+
+< class A { Object o = (char [] @Y(x = new a.B<@Z ? super a.@X B<int
+! 1:67: reached end of file while parsing
+
+< class A { Object o = (char [] @Y(x = new a.B<@Z ? super a.@X B<int @Z() [ "
+! 1:75: unclosed string literal
+
+< class A { Object o = (B<@Z ? extends double @X(x = () -> { for (a.B<@Y(1) var[] [ /*
+! 1:83: unclosed comment
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class /*
+! 9:7: unclosed comment
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { @Y(x = int
+! 9:21: reached end of file while parsing
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { Object o = /*
+! 9:22: unclosed comment
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { void g() { h((final "
+! 9:31: unclosed string literal
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { @Y(x = int @Y .class #
+! 9:26: <identifier> expected
+
+<"class A { void f(final @Z A<?, char @Z(x = a.<@Z(1) a.@X(1) b.@Y D @Z(1) [][] @B.x>f()) [].x[]>.@Y C<B @Z [] @X @X(). "
+! 1:118: reached end of file while parsing
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { @Y(x = int @Y .class) /*
+! 9:26: <identifier> expected
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+<"class A { void f(char[].x @C @C ... _ "
+! 9:37: underscore not allowed here
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+<"class A { void f(char[].x @C @C ... _) "
+! 9:37: underscore not allowed here
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+<"class A { void g() { h((final @Z long @C(new B<? super "
+! 9:56: reached end of file while parsing
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { void g() { h((final @Z long @C(new B<? super var[]
+! 9:59: reached end of file while parsing
+
+< class A { Object o = (char [] @Y(x = new a.B<@Z ? super a.@X B<int @Z() [][] @Z().x[]>[] [].x[], A<a.@X B.x> @X(f(x) @X(1) .g()).x[]> @Z(x = new /*
+! 1:146: unclosed comment
+
+< class A { void f(final @Z A<?, char @Z(x = a.<@Z(1) a.@X(1) b.@Y D @Z(1) [][] @B.x>f()) [].x[]>.@Y C<B @Z [] @X @X().x>.x[] @C(x = 1) @C(x instanceof /*
+! 1:151: unclosed comment
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { void g() { h((final @Z long @C(new B<? super var[] @X(1).x[]>
+! 9:72: reached end of file while parsing
+
+< class A { void f(final @Z A<?, char @Z(x = a.<@Z(1) a.@X(1) b.@Y D @Z(1) [][] @B.x>f()) [].x[]>.@Y C<B @Z [] @X @X().x>.x[] @C(x = 1) @C(x instanceof R(void @ /*
+! 1:157: <identifier> expected
+
+< import p.X;
+< import p.Y;
+< import p.Z;
+< import p.B;
+< import p.C;
+< import p.D;
+< import p.Q;
+<
+< class A { Object o = (@B(a @Z()) @B(x = new Object() { D @Z @Y.x g(@Z D @B.x ... c @Y []) @Y(1) { return null /*
+! 9:111: unclosed comment
+
+< class A { Object o = a + \u0061::<D, E>b::<D>new++.this; }
+! 1:51: ';' expected
+
+< @X(new D[1]::\u006d.this) class A { }
+! 1:21: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< import zz.D;
+< class A { Object o = x.x<@X D> // c
+< ::<D, E>new.this instanceof D; }
+! 3:13: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f() { g('c'::\u006d.d[0].e); } }
+! 1:24: expected token: '\'; generated m instead
+
+< import static zz.Y.a;
+< class A { Object o = x -> super::\u006d; }
+! 2:27: expected token: '\'; generated m instead
+
+< import zz.D;
+< class A { void f() { return void:: // c
+< m.new F(); } }
+! 2:29: illegal start of expression
+
+~
+< import a.b;
+< import zz.E;
+< class A { void f() { a.\u0061.E.@X x[]::m.super.d(); } }
+! 3:48: '(' expected
+
+< class A { Object o = \u
+! 1:24: illegal unicode escape
+
+< Object o = D.\u0061.a::b;
+! 1:12: expected token: '\'; generated a instead
+
+< Object o = new D()::m.class;
+! 1:23: <identifier> expected
+
+< class A { Object o = a + Stri
+! 1:30: reached end of file while parsing
+
+<"@X(a\u00adb<@X D>::m++) class A { }"
+!"1:4: expected token: 'a\u00adb'; generated ab instead"
+
+< Object o = (D[])::<D, E>m.this;
+! 1:17: illegal start of expression
+
+< @X((a -> b)::\u006d) class A { }
+! 1:10: expected token: '\'; generated m instead
+
+< class A { Object o = x -> 1.5f::
+! 1:33: reached end of file while parsing
+
+< @X(@X b.String.b::
+< b) class A { }
+! 1:6: ')' expected
+
+< Object o = \u0061.x.super::b::new;
+! 1:12: expected token: '\'; generated a instead
+
+< Object o = x.D::<D, E>b.super.d();
+! 1:30: '(' expected
+
+<"class A { Object o = a\u00adb.b.D::m; }"
+!"1:22: expected token: 'a\u00adb'; generated ab instead"
+
+< import zz.D;
+< Object o = x::m.this;
+! 2:17: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< Object o = (a -> b) ::<D, E>\u006d;
+! 1:27: expected token: '\'; generated m instead
+
+<"class A { void f() { switch (a\u00adb.String.bbbbbbbbbbbbbbbbbbbbbbbbb:: /* c */ new::<D>m()) { default -> { } } } }"
+! 1:86: ')' expected
+
+< @X(void
+< ::new.super.d()) class A { }
+! 1:4: illegal start of expression
+
+< class A { Object o = (F) \u0061.x.\u
+! 1:37: illegal unicode escape
+
+<"class A { Object o = (F) a\u00adb.E::m; }"
+!"1:26: expected token: 'a\u00adb'; generated ab instead"
+
+< class A { void f() { new D()::m; } }
+! 1:22: not a statement
+
+< class A { void f() { switch ((a -> b):
+! 1:38: ')' expected
+
+< @X(b.a.new D()::\u006d.d()) class A { }
+! 1:12: expected token: '\'; generated m instead
+
+< class A { void f() { b @X []::<D>m; } }
+! 1:22: not a statement
+
+<"class A { void f() { return (a -> b):: "
+! 1:39: reached end of file while parsing
+
+< @X(\u0061.\u0061::<D, E>new) class A { }
+! 1:4: expected token: '\'; generated a instead
+
+< @X(void /* c */ :: new.this) class A { }
+! 1:4: illegal start of expression
+
+< class A { Object o = void::<D, E>new(); }
+! 1:22: illegal start of expression
+
+< class A { void f() { b.class::\u006d; } }
+! 1:22: not a statement
+
+< class A { void f() { return b.\u0061.b //
+! 1:39: reached end of file while parsing
+
+< class A { Object o = a + a\u0062.D::new; }
+! 1:26: expected token: 'a\u0062'; generated ab instead
+
+< class A { Object o = x.y(x::\u006d).z(); }
+! 1:26: expected token: '\'; generated m instead
+
+< class A { void f() { @X(1) b::<D, E>m; } }
+! 1:29: <identifier> expected
+
+< import zz.D;
+<"Object o = E.a\u00adb.x.a\\u0062 @X"
+! 2:28: reached end of file while parsing
+
+< @X(String.x<?>.a\u0062::<D>m++) class A { }
+! 1:13: expected token: 'a\u0062'; generated ab instead
+
+< class A { Object o = b ? int::\u006d : c; }
+! 1:26: expected token: '\'; generated m instead
+
+<"class A { Object o = b ? this.a\u00adb::m : c; }"
+!"1:26: expected token: 'a\u00adb'; generated ab instead"
+
+< @X(a\u0062::<D, E>b.class.d.e.f) class A { }
+! 1:21: <identifier> expected
+
+< class A { Object o = b ? x.a\u0062::m : c; }
+! 1:26: expected token: 'a\u0062'; generated ab instead
+
+< import zz.D;
+< class A { Object[] o = {\u0061.
+! 2:32: reached end of file while parsing
+
+< Object o = boolean[][] // c
+< ::<D, E>\u006d();
+! 2:15: ';' expected
+
+< class A { Object o = a + this::\u006d.d::e; }
+! 1:26: expected token: '\'; generated m instead
+
+< class A { Object o = (D[]) :: /* c */ new++; }
+! 1:28: illegal start of expression
+
+<"class A { Object o = b ? a\u00adb.a\\u0062::m : c; }"
+!"1:26: expected token: 'a\u00adb'; generated ab instead"
+
+< class A { Object o = new D(E::<D>new()) { }; }
+! 1:37: ')' or ',' expected
+
+<"class A { void f() { a\u00adb.x ::<D, E>\\u006d; } }"
+! 1:22: not a statement
+
+< import a.b;
+< import zz.E;
+< class A { void f() { \
+! 3:22: illegal character: '\'
+
+< class A { Object o = (F) D.D.x<>.b
+< ::b.<D>d(); }
+! 1:32: illegal start of type
+
+< class A { Object[] o = {b.a\u0062.b::<D>b, 1}; }
+! 1:25: expected token: 'a\u0062'; generated ab instead
+
+< class A { Object[] o = {int /* c */ ::m(), 1}; }
+! 1:40: '}' expected
+
+<"class A { void f() { a.a\u00adb.E<@X D>.a::new(); } }"
+! 1:35: not a statement
+
+< class A { void f() { g(a, new D[1]::b(), b); } }
+! 1:38: ')' or ',' expected
+
+< class A { void f() { return int[] :: \u006d; } }
+! 1:29: expected token: '\'; generated m instead
+
+<"class A { Object o = (F) \\u0061.a\u00adb.class::new; }"
+! 1:26: expected token: '\'; generated a instead
+
+<"class A { Object o = a + super.a\u00adb::<D>b.d.e.f; }"
+!"1:26: expected token: 'a\u00adb'; generated ab instead"

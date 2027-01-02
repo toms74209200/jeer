@@ -1,0 +1,991 @@
+# Packages, modules, top level members and files without a declaration
+
+< // ;
+<"@ A( b ' =\t1 , c =  \"x\" ) static"
+! 2:8: unclosed character literal
+
+< @
+< X ( ( B ) """
+< /** @deprecated */
+! 2:11: unclosed text block
+
+<"\r"
+<"\" @ X ( v = ( a ) \\u0029\f"
+<
+! 2:1: unclosed string literal
+
+~
+< @
+< A () @
+<"X\r( switch ("
+<"/** {@link B} */a/* c */ )/// -\ta"
+<" {\rcase /*\\u002a c */"
+<
+< 1 -> ( a ) ;
+<"/** @deprecated */default->{ yield\r"
+<"\r"
+< 1 ; } } ) \uD83D/***/
+! 10:11: illegal character: '\ud83d'
+
+<"/* x @ X ( v = g ( - 1L , 'c' ) )\r"
+<"\r"
+<
+! 1:1: unclosed comment
+
+< @
+<" "
+<
+< X ' (x-> """
+<   t ;
+<  """ )
+! 4:3: unclosed character literal
+
+< /** {@link B} */@  X
+< //// a
+<
+< ( v =\u0078 -> 'c\uu0027)/** d */
+=
+
+< @sealed "/// a
+< /// b
+<
+! 1:9: unclosed string literal
+
+~
+<  // ;
+<"@ X ( \"@\" ) \\uD83D/// -\ta"
+<
+! 2:13: illegal character: '\ud83d'
+
+< non-sealed @ open synchronized @ record
+! 1:40: reached end of file while parsing
+
+< /// {@link B}
+<"@ X\t( ///"
+<  """
+<
+< /*\u002a c */ t ;
+<  """ )
+<"/***/default @ interface\r"
+<
+! 7:25: reached end of file while parsing
+
+< @ A transient ;
+<"\u001a"
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+~
+<
+< /// a
+< /// b
+<"@ X ( @B ( - 1L ) ) \\uD83D\r"
+! 4:21: illegal character: '\ud83d'
+
+< /**/\u0040 X ( ( B )switch (
+< a){ case 1: if \uu0028 a
+< ///
+<
+<
+< ) ;
+< else g
+< /*\u002a c */
+< \u0028 /***/
+<")\f\\uu003b"
+< default :yield """
+<"\"\"\" ; }) sealed @ /// -\ta"
+<  X ({ }
+< // ;
+< ) `
+! 15:3: illegal character: '`'
+
+<
+<
+< /**/@ X ( "@" ) @ open @ package1 package 1_
+<
+! 3:44: illegal underscore
+
+~
+<"@ X ( ( int x , int y ) -> {\tyield 1 ; a . b ( c ) ; }"
+< )
+< strictfp
+< /* a
+<    b */
+< non-sealed non-sealed class/***/
+! 6:16: repeated modifier
+
+<
+<"static @ A sealed native\r"
+! 2:12: class, interface, annotation type, enum, record, method or field expected
+
+<"@ a . B @ module private sealed '\u001a"
+! 1:33: unclosed character literal
+
+<
+<"/** d */@ X(\tv"
+<" "
+<
+< ="@"/* a
+<    b */
+<
+< ) static @
+< // c
+<  ' A ( ) //// a
+< @/// {@link B}
+<
+< interface/* a
+<    b */
+! 10:2: unclosed character literal
+
+< /// a
+< @ module final package
+! 2:16: modifier final not allowed here
+
+< @ \uu0058 ( ( B ) \u0078 ->
+< new \uu0069nt
+< [ \uu005d \uu007b \u0031 , A . class }) @ sealed class
+<
+! 3:55: reached end of file while parsing
+
+< /* c */@
+< A default record///
+<
+! 2:11: reached end of file while parsing
+
+< /***/@ a . B module /*/***/
+<
+< x
+<
+! 3:2: reached end of file while parsing
+
+< @ open sealed
+<
+! 1:8: reached end of file while parsing
+
+~
+<  /// {@link B}
+< @ record \uD83D abstract @ record @ A
+! 2:10: illegal character: '\ud83d'
+
+~
+< /** d
+<  * @see B
+<" */\\u0040 A ( b\r"
+<"\r"
+< = \uu0031 ) \uD83D
+<
+! 5:13: illegal character: '\ud83d'
+
+< /**/@ X (
+< /** d */
+<
+<"new int [ ] \\u007b\f1\r"
+<", ( a )\r"
+< \u007d )
+< /** d */
+<
+< sealed default/** d */
+! 9:1: class, interface, annotation type, enum, record, method or field expected
+
+<
+<
+< /**/@/** d
+<"\r"
+<"\r"
+<
+! 3:6: unclosed comment
+
+< @ A/** d */(
+< b = 1 , c /** d
+<  * @see B
+<  */=
+< ///
+<  "x" // ;
+<
+<
+< )// c
+<
+<
+< default non-sealed volatile
+! 12:9: class, interface, annotation type, enum, record, method or field expected
+
+< @ 😀 a .
+< /// a
+<  B
+<"\u001a"
+! 1:3: illegal character: '\ud83d\ude00'
+
+< module transitive.with { requires opens; #
+! 1:42: illegal character: '#'
+
+< //*
+=
+
+< @A @B(x = 2) module #
+! 1:21: illegal character: '#'
+
+< @#
+! 1:2: illegal character: '#'
+
+< // c
+< #
+! 2:1: illegal character: '#'
+
+~
+< import java.util.List;
+<
+< module opens..open { requires static transitive transitives; exports opens;
+< }
+! 3:14: illegal '.'
+
+< module"
+! 1:7: unclosed string literal
+
+< import/*
+! 1:7: unclosed comment
+
+< module open /** d */ { requires /*
+! 1:33: unclosed comment
+
+< module int
+! 1:7: <identifier> expected
+
+< open module transitive { exports transitive to transitive,transitive.static.exports;
+< }
+<
+! 1:70: <identifier> expected
+
+< /** doc */#
+! 1:11: illegal character: '#'
+
+< @A open module /}
+! 1:15: <identifier> expected
+
+< module module  }
+<
+! 1:14: '{' expected
+
+< import a.B;
+< import static c.D.}
+! 2:19: <identifier> expected
+
+< @A(1)
+< module java.transitive // c
+< int
+! 2:23: '{' expected
+
+< module exports { requires static static "
+! 1:34: repeated modifier
+
+< /
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< /"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< open module to.provides.module { }transitive
+! 1:35: <end of input> expected
+
+< @A module with
+<
+<"{ requires static transitive "
+! 3:29: reached end of file while parsing
+
+< /*}
+! 1:1: unclosed comment
+
+< @A#
+! 1:3: illegal character: '#'
+
+<"open "
+! 1:6: reached end of file while parsing
+
+< import
+! 1:7: reached end of file while parsing
+
+<"/** doc "
+! 1:1: unclosed comment
+
+< import a.
+! 1:10: reached end of file while parsing
+
+< module
+<
+<"transitive { requires static\u00ad transitive module; }"
+=
+
+<"@A @B(x = "
+! 1:11: reached end of file while parsing
+
+< /** doc */"
+! 1:11: unclosed string literal
+
+< final class K {
+< int z; }
+< class N {}
+<"/// -\ta"
+< public int x = 1, y;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"/// -\ta"
+<
+< class K {}
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"/// -\ta"
+< class L {}
+< ;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< ;
+< record N(int z) {}
+<
+! 1:1: extraneous semicolon
+
+< ;import a.B;
+<"/* c */ "
+! 1:1: extraneous semicolon
+
+< /* c */ ; module m {}
+<
+! 1:9: extraneous semicolon
+
+< ;
+< /* c */ module m {}
+<
+! 1:1: extraneous semicolon
+
+< ;
+< /**/ @X module m {}
+<
+! 1:1: extraneous semicolon
+
+<"/// -\ta"
+<
+< import a.B;
+<"; "
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /* c */ ;@X module m {}
+<
+! 1:9: extraneous semicolon
+
+< /// [E]
+< ;open module m {}
+<
+! 2:1: extraneous semicolon
+
+<"/** -\ta */"
+< ;
+< ;
+< ;
+< module m {}
+<
+! 2:1: extraneous semicolon
+
+< import a.C;
+< ;
+< @X module m {}
+<
+! 2:1: extraneous semicolon
+
+< package p;
+< <T> void g() {}
+< ;
+<
+! 1:1: compact source file should not have package declaration
+
+< import a.*;
+< ;open module m {}
+<
+! 2:1: extraneous semicolon
+
+<"/// -\ta"
+< interface K {}
+< /// [D]
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"/// -\ta"
+< ;class N {
+< class Z {} }
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< import a.B;
+<"/// -\ta"
+< import a.*;
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /** {@link D} */
+< ;@X module m {}
+<
+! 2:1: extraneous semicolon
+
+<"/// -\ta"
+< ;
+< import a.B;
+< module m {}
+<
+! 2:1: extraneous semicolon
+
+<"/// -\ta"
+< int x;
+< class M {
+< int z; }
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"/// -\ta"
+< ;
+< interface L {}
+< ;
+< /// [E]
+<
+! Range [4, 3) out of bounds for length 3 (...)
+
+< /// {@link E}
+< ;
+< /* c */ module m {}
+<
+! 2:1: extraneous semicolon
+
+< /** c */ ;
+< import a.*;
+< import a.E;
+<"; "
+! 1:10: extraneous semicolon
+
+<"/// -\ta"
+<
+< package p;
+< /** {@link C} */
+<"; "
+! Range [4, 3) out of bounds for length 3 (...)
+
+<"/// -\ta"
+< ; ;import a.C;
+< /** c */ int x;
+<
+! 2:1: extraneous semicolon
+
+< /* c */ ;
+< String[] h() { return null; }
+<
+! 1:9: extraneous semicolon
+
+< /* c */ package p;
+< /// {@link C}
+< int x;
+<
+! 1:9: compact source file should not have package declaration
+
+< /** c */ ;String[] h() { return null; }
+<
+! 1:10: extraneous semicolon
+
+< /// {@link E}
+< ; /** c */ @X module m {}
+<
+! 2:1: extraneous semicolon
+
+<"\u001a//  $NON-NLS-1$  x"
+<
+=
+
+<"  ///   \t"
+<"/* a///   \t{@code a"
+< ///  $NON-NLS-1$  x
+! 2:1: unclosed comment
+
+<"\t///     # h  i"
+<"\t/// a \u001a  b"
+<"//1.\ta"
+< //<pre>
+<"\f/// \\u002f a  b"
+<" "
+<   ///    $NON-NLS-1$  x
+<
+=
+
+<";\u001a/*** a=**/"
+<"\u001a//<ul><li>a  b</ul>"
+<
+=
+
+< //*a  b
+< }
+<" /// + \t a"
+<
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+< #
+<
+<"\t"
+<"\u001a"
+! 1:1: illegal character: '#'
+
+<"\u001a //==="
+=
+
+<"  \t//{@snippet :"
+< ;
+<
+=
+
+< ///  a  b
+< #
+< //<b>x<
+! 2:1: illegal character: '#'
+
+<"\t//  a\\\r"
+<"    //* a */\r"
+<"\t\f///   > q  r\r"
+<
+>"\t//  a\\"
+>     //* a */
+>"\t\f///   > q  r"
+
+<"///\t$NON-NLS-1$  x"
+<"/* a///\t  \t<pre>"
+<"///\t\t@param x  y"
+<"///\t  -\ta"
+<"\t////~~~"
+<
+! 2:1: unclosed comment
+
+<"\u001a"
+<"//+ \t a"
+<
+=
+
+< #
+<  /* a */
+! 1:1: illegal character: '#'
+
+< #
+<
+<
+<
+< \u001a
+! 1:1: illegal character: '#'
+
+<
+<"\t"
+<"    /* "
+<  * a  b
+<  **/
+< #
+< class A {}
+<
+! 6:1: illegal character: '#'
+
+<" //a \u001a  b"
+< mo
+! 2:1: reached end of file while parsing
+
+<"  \t//# h  i"
+<"\t///      - \ta "
+<"\t///  > q  r\u001a"
+<
+=
+
+< //MOE: a  b
+<
+< }
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+< enum A { X }
+<"///\t  \t- a"
+< ////a\u0020 b
+<
+<"\t"
+<"/* a\t///\t=  a"
+< // a\
+< @X class A {}
+<
+! 6:1: unclosed comment
+
+< ////a\
+< #
+<"///   \t\t a"
+<
+! 2:1: illegal character: '#'
+
+<"\t///   a\\u0020 b"
+<"\t/\\u002f/ \t\u00e9  b"
+<"  // "
+<"///      1.\ta"
+<
+=
+
+< /// <b>x</b>  y
+< #
+<
+<
+<
+< }
+<
+! 2:1: illegal character: '#'
+
+< /**@param x  y*/ //|-|-|
+<
+=
+
+< //* a
+<
+<"\t"
+<"  //\t a"
+<
+<   /// ```
+<
+=
+
+<"//@see N2\r"
+<"//  {@link N1}  a\r"
+<
+> //@see N2
+> //  {@link N1}  a
+
+< class A {}
+<"\t"
+<     //```
+< package p;
+! 4:1: class, interface, annotation type, enum, record, method or field expected
+
+< import p.N1;
+< import p.N2;
+<"//- \ta"
+<
+>"//- \ta"
+
+<"\u001a/// - a"
+<     //[N1]  a
+<"\t    /*** */"
+<
+=
+
+<";   ///\t <ul><li>a  b</ul>"
+<   //&amp;  x
+<
+=
+
+< #
+<
+! 1:1: illegal character: '#'
+
+<
+< @X package p;
+< int x;
+<
+! 2:4: compact source file should not have package declaration
+
+< /// {@link C}
+<
+<
+< package p;
+< int x; class A { }
+<
+! 4:1: compact source file should not have package declaration
+
+< /** */package p;
+< import a.C;
+< static void f() { }
+<
+! 1:7: compact source file should not have package declaration
+
+< // c
+<  import a.B;
+<
+< ;// c
+<
+<  module m { uses a.C; }
+! 4:1: extraneous semicolon
+
+< /// Text.
+< ///
+< /// @serialField x B
+<
+< import a.B;
+< class A { }
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import a.B; ;/** *//***/
+<
+< /** {@link C} */
+< @C  module m { }
+! 1:13: extraneous semicolon
+
+< /// Text.
+< ///
+< /// @serialField x B
+<
+< import a . B ;
+< @C int x;
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /**/;/// Text.
+< ///
+< /// @serialField x C
+<
+< /// {@link B}
+<
+<
+<"import a.D; "
+! 1:5: extraneous semicolon
+
+< // {@link B}
+< ;/// a
+<
+<
+< /** {@link C} */
+<
+< @X open  module m { uses B; }
+! 2:1: extraneous semicolon
+
+< /// Text.
+< ///
+< /// @serialField x D
+< import static a.X.B;
+<
+<"class A { "
+< int x; }
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< import static a.X.B;
+< ;/// a
+< /// {@link C}
+<
+<
+<"@X open "
+<  module m { uses a.C; }
+<
+<
+! 2:1: extraneous semicolon
+
+< /// a
+< /// {@link B}
+<
+< ;/// a
+<
+< /// {@link B}
+<
+< import a.b.C;
+<
+<
+< import static a.X.C;
+! 4:1: extraneous semicolon
+
+< ;// {@link B}
+<
+< /** {@link D} */
+< /// a
+< /// {@link B}
+<
+< import a.D; static void f() { }
+<
+! 1:1: extraneous semicolon
+
+< /** {@link D} */
+<
+< /// {@link D}
+< @X// c
+< // {@link D}
+<   package p;
+< import a.D;
+< /***/
+<
+< int x;
+<
+! 6:3: compact source file should not have package declaration
+
+< /// Text.
+< ///
+< /// @serialField x C
+<
+< @C
+< package p;
+<
+< import a.B;
+< interface A { }
+< class E { void f() { } }
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /* c */
+< import java.io.*;
+< // c
+<
+< /** {@link B} */
+< /* c */
+< ;/**
+<  * @see D
+<  */
+<
+< @X @D(1) open  module m { }
+<
+! 7:1: extraneous semicolon
+
+< import static a.D.*; import module java.base;
+< ;/* c */ @C open  module m.n {/** {@link C} */
+<  exports x; }
+! 2:1: extraneous semicolon
+
+< /// {@link B}
+< /// Text.
+< ///
+< /// @serialField x D
+<
+<
+< /// Text.
+< ///
+< /// @serialField x B
+< import static a.D.*;
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /* {@link B} */
+< ;/// {@link B}
+<
+<
+< import a . C ;import java.lang.D;
+< /// a
+< /// {@link D}
+< public class A { B b; }
+! 2:1: extraneous semicolon
+
+< /// {@link C}
+<  @X package p; import static a.X.C;
+< /** {@link B} */
+<
+< /**
+<  * @see C
+<  */
+< ; module m { requires a; }
+! 8:1: extraneous semicolon
+
+< /// Text.
+< ///
+< /// @serialField x D
+<
+<
+< package p;
+<
+< import a.B;
+<
+<
+< @X open /** {@link B} */
+<  module m.n { }
+< /// [B]
+<
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /// {@link C}
+<
+<
+< /** {@link B} */
+< /// Text.
+< ///
+< /// @serialField x D
+<   module m.n { uses B; }
+< // c
+<
+< /** {@link D} */
+< /// a
+<" "
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< @X package p;
+< import a.D;
+< import a.C;
+< /// {@link C}
+<  /// Text.
+< ///
+< /// @serialField x D
+<
+<
+< import a.B;
+<
+<"@X open "
+<  module m.n {/** */
+< }
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /* c */
+<
+< /** {@link D} */import java.lang.D;
+< import java.io.*;
+<
+< import a.D;
+<
+< /** *//// {@link C}
+<
+<
+< // {@link C}
+<
+< ;@X open  module m.n {}
+! 13:1: extraneous semicolon
+
+< /** @deprecated {@link D} *//// Text.
+< ///
+< /// @serialField x C
+<
+< /* c */
+<"package p; "
+< import java.lang.D;import a . B ;
+< // {@link C}
+<
+< /// {@link B}
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /// Text.
+< ///
+< /// @serialField x C
+<
+<
+< import p.B;
+<
+< /* c */
+< import a.b.D;/** @deprecated {@link D} */
+< /** */
+< ;/***/
+< @X/**
+<  * @see D
+<  */  module m {}
+<
+! 11:1: extraneous semicolon
+
+< /** {@link B} */
+<
+< /***/
+<
+< /***/import a.D;/// Text.
+< ///
+< /// @serialField x D
+<
+< @X @D(1) open /***/ module m {/// a
+<
+<  exports x; }
+< /** *//** @deprecated {@link B} */
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)
+
+< /// {@link B}
+< /// Text.
+< ///
+< /// @serialField x B
+<  package p;/// {@link B}
+< /** {@link C} */
+< import static a.X.D;@X  module m.n { requires a; }
+< /* {@link B} */
+< ///
+<
+< /***/
+<
+! Cannot invoke "java.util.List.stream()" because "trees" is null (...)

@@ -32,4 +32,10 @@ for profile_dir in tests/fixtures/*/; do
 		fi
 	done
 done
+python3 -I scripts/rare-forms.py oracle
+case $? in
+0) ;;
+1) failures=$((failures + 1)) ;;
+*) exit 2 ;;
+esac
 [ $failures -eq 0 ]

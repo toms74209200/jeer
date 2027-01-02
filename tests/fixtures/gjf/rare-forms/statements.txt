@@ -1,0 +1,927 @@
+# Labels, catch clauses and resources
+
+~
+< void f() { try (q; A x = y) {
+<
+< }
+< catch (@Nullable Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+<" | var "
+<" | E "
+<  | G
+<  | G  b [] []  // c
+< ) { } finally { try { }
+< catch (
+<
+< E [ /* c */ ] /** d */  | E b [] []) { try { // c
+<  } catch (@M final F |  /** d */ E [ /* c */ ] |  /** d */ G _ // c
+<  [) { Runnable r = () ->
+! 13:62: the underscore keyword '_' is not allowed to be followed by brackets
+
+< void f() { try { int [] z = {1}; } // t
+< catch (a.@Y E  |  // c
+< E b [
+! 3:6: reached end of file while parsing
+
+< class A { void f() { try { } catch ( /** d */ @Nullable yield | E | a
+! 1:57: 'yield' is not allowed here
+
+~
+< void f() { try { int [] z = {1}; } catch ( // c
+<"@M var | "
+<"F | "
+< int  /* c */  record) { x(); } catch ( // c
+< F [] this  // c
+< ) { try (q; A x = y) { } catch ( /* c */ E this
+<   /* c */ ) { } } try { } // t
+< catch ( // c
+< E  /* c */  | var.x b [] []  /* c */ ) { x(); } catch (
+< final F  | int @X @Y(1) [] [] | E | a.@Y E  | E b [  /* c */ ) { } }
+! 5:6: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { static { try (A x [] = y) { ; } catch (@M final Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.Cccccccccccccccc | void var) { int [] z = {1}; } try { } catch ( /** d */ @M final E<F> /** d */  | a.@Y E  /** d */  | var.x @X [] /** d */  b  // c
+< ) { x(); } catch (G e.this /* c */ ) { } } int x; }
+! 2:23: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< void f() { try { @X int x @Y [] = y; } catch (@M(1) final @N E [] [] |  /** d */ record b
+! 1:82: 'record' is not allowed here
+
+~
+< void f() { try (A x = y) { } catch ( /* c */ @M({1, 2}) E | void | var
+<  b // c
+< ) { @X int x @Y [] = y; } try (q; A x = y) { int [] z = {1}; } // t
+< catch (final F | E [] _ []) { try { x(); } catch ( // c
+< E | int | yield this []) { } catch (
+< E<F> | E | E b /** d */ ) { @X int x @Y [] = y; } catch (final final a.@Y E  | F var) { @X int x @Y [] = y; } } }
+! 4:23: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { void f() { try (A x = y) { int [] z = {1}; } catch (final G | record [ | a.b.C  // c
+<  e.this) { Runnable r = () -> { }; } } }
+! 1:81: ']' expected
+
+< class A { void f() { try { } catch ( // c
+< @M final F // c
+<  | E // c
+<  | yield [] @X [] // c
+<  b
+<
+< ) {
+<
+< } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch ( // c
+>     @M
+>         final F // c
+>         | E // c
+>         | yield[] @X [] // c
+>             b) {
+>
+>     }
+>   }
+> }
+
+~
+< import a.Z;
+< import a.A;
+< void f() { try { // c
+<  } catch ( /
+! 4:12: not a statement
+
+<"class A { A() { try (A x = y) { } catch (final @M E "
+<  | E _  /** d */ ) { // c
+<" } } void g() { try (A x @D [] "
+! 3:32: reached end of file while parsing
+
+~
+< import a.Z;
+< import a.A;
+< void f() { try { try { int [] z = {1}; } catch (var  b // c
+<   /** d */ ) { int [] z = {1}; } } catch (@M(1) final @N E  /** d */  | a.b.C /** d */  | E /* c */  var) { Runnable r = () -> { }; } catch (final final void | E | G
+<
+<  b) { @X int x @Y [] = y; } catch (
+< a.b.C []
+<
+<  | E [
+<
+<  | F  var) { x(); } }
+! 4:148: repeated modifier
+
+< class A { { try { } c
+! 1:13: 'try' without 'catch', 'finally' or resource declarations
+
+< enum A { B { void f() { try { // c
+<  } catch (E
+<  | F
+<  | E /** d */  this []) { } } } }
+! 4:16: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f() { try { int [] z = {1}; } catch ( // c
+< F | F | a.b.C /** d */  var)
+! 2:29: reached end of file while parsing
+
+< enum A { B { void f() { try { } catch (Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa [ _) {
+<
+< } } } }
+! 1:78: ']' expected
+
+< import a.E;
+<"enum A { B { void f() { try { try { } catch (E  | "
+<"E | "
+< F var // c
+<" @X [] "
+<
+< ) { int [] z = {1}; } catch ( /** d */ final @M G  |  /** d */ yield // c
+<  this [  /** d */ ) { } } catch (E | a.@Y E b) { x(); } } } }
+! 7:64: 'yield' is not allowed here
+
+< class A { void f() { try (A x [] = y) { ; } catch (a.@Y E /* c */  | E e.this /** d */ ) { } } }
+! 1:74: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< void f() { try { x(); } catch (
+! 1:32: reached end of file while parsing
+
+< class A { void f() { try (A x = y) { } // t
+< catch (final G /* c */  b /* c */  [  /** d */ ) { // c
+<  } } }
+! 2:37: ']' expected
+
+< void f() { try (q; A x = y) { } c
+! 1:33: not a statement
+
+< void f() { try { ; } catch (final
+! 1:34: reached end of file while parsing
+
+< class A { Runnable r = () -> { try (A x @D [] = y) { } // t
+< catch (@M({1, 2}) a.b.C  e.this  // c
+< ) { } }; }
+! 2:28: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< import a.Z;
+< import a.A;
+< class A { void f() { try (A x = y) { } catch (a.b.C | E [
+<  var /** d */   /** d */ )
+! 3:58: ']' expected
+
+< class A { static { try { } catch ( /* c */ final @M Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | F [ /* c */ ] e.this /
+! 1:108: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< void f() { try { // c
+<  }
+<"catch ( /* c "
+! 3:9: unclosed comment
+
+< class A { A() { try { try (A x [] = y) { } catch (E [] // c
+<" record /* c */  "
+<
+< ) { @X int x @Y [] = y; } catch (final @
+! 4:41: reached end of file while parsing
+
+< class A { static { try { Runnable r = () -> { }; }
+< catch (@Nullable void /** d */  | E /** d */  | E this
+< ) { } } int x; }
+! 2:51: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f() { try (A x @D [] = y) { } catch (Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  | F @X [] | F @X [] b  // c
+< ) { /
+! 2:5: illegal start of expression
+
+~
+< void f() { try { // c
+<  } catch (@M E | Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  record) {
+<
+< } try { try { ; } catch (final @Nullable F | a.b.C | E | record | E  /* c */  b) { // c
+<  } finally { // c
+<  } } catch (@M final E [ /* c */ ] // c
+<  | a.b.C [] [] e.this) { Runnable r = () -> { }; } }
+! 7:18: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { { try { } catch (final final F thi
+! 1:34: repeated modifier
+
+< void f() { try { } catch (var [] [] b) { } }
+! 1:31: 'var' is not allowed here
+
+< class A { void f() { try { int [] z = {1}; }
+< catch (@M({1, 2}) yield | a.b.C  // c
+<  b) { // c
+<  } catch (final @M F var
+<
+< ) { } } }
+! 2:19: 'yield' is not allowed here
+
+< class A { void f() { try { // c
+<  } catch (G b  /
+! 2:14: ')' expected
+
+<"class A { { try { } catch (@Nullable F /* c */  "
+! 1:39: reached end of file while parsing
+
+<"class A { static { try { } catch (a.@Y E @X [] |  "
+! 1:51: reached end of file while parsing
+
+< enum A { B { void f() { try { // c
+<" } catch (E [ | "
+! 2:14: ']' expected
+
+< void f() { try { } catch (final F  |  // c
+< E /** d *
+! 2:3: unclosed comment
+
+~
+< void f() { try { try { try (A x = y) { }
+< catch (final
+! 1:18: 'try' without 'catch', 'finally' or resource declarations
+
+< class A { Runnable r = () -> { try { // c
+<  } catch (F /** d */  _) { int [] z = {1}; }
+< catch (final @M E  | F  | F  | E | F b []  // c
+< ) { x(); } }; }
+! 3:15: java.lang.IllegalStateException: expected manual descent into union types (...)
+
+< class A { void f() { try (A x = y) { } catch (final F |
+! 1:56: reached end of file while parsing
+
+< class A { void g() { a.@X b.c(); } void f() { try { } catch (a.b.C | E | G [] @X [] record) { } catch (@M F | F | E // c
+<  b /** d */   // c
+< ) {
+<
+< } } }
+> class A {
+>   void g() {
+>     a.@X b.c();
+>   }
+>
+>   void f() {
+>     try {
+>     } catch (a.b.C | E | G[] @X [] record) {
+>     } catch (@M
+>         F
+>         | F
+>         | E // c
+>             b
+>     /** d */
+>     // c
+>     ) {
+>
+>     }
+>   }
+> }
+
+<"class A { Runnable r = () -> { try { } catch ( /** d */ "
+! 1:57: reached end of file while parsing
+
+< void f() { try (A x @D [] = y) {
+<
+< } catch (E b
+<
+< ) {
+<
+< } }
+! 1:17: com.google.common.base.VerifyException (...)
+
+< class A { static { try (q; A x = y) {
+<
+<"} catch (E /* c */  "
+! 3:11: reached end of file while parsing
+
+< class A { void f() { try (A x = y) { } catch (F [ /* c */ ]
+! 1:60: reached end of file while parsing
+
+< class A { { try { } catch (E /* c */  this @X []) { ; } } }
+! 1:39: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< class A { void f() { try { } // t
+< catch (int
+<  | void [] @X []
+<  |
+! 3:8: <identifier> expected
+
+< class A { { try { x(); } catch (E | E | E
+<  b [] @X []) { ; } } }
+! 1:33: java.lang.IllegalStateException: expected manual descent into union types (...)
+
+< import a.E;
+< class A { void f() { switch (a) { case 1 -> { try { try { int [] z = {1}; } catch (E /* c */  | G _
+<
+<") { } catch (a.b.C b /** d */  [ /* c */ ]  /** d */ ) "
+! 4:55: reached end of file while parsing
+
+< class A { void f() { try { Runnable r = () -> { }; } catch (@M({1,
+! 1:67: reached end of file while parsing
+
+<"class A { void g() { a.@X b.c(); } void f() { try (A x [] = y) { } "
+! 1:67: reached end of file while parsing
+
+< class A { { try { x(); } catch ( /* c */ G  record) { int [] z = {1
+! 1:68: reached end of file while parsing
+
+< class A { { try { Runnable r = () -> { }; } catch (static F
+<  | F
+<  thi
+! 1:59: modifier static not allowed here
+
+< class A { void f() { try (q; A x = y) { @X int x @Y [] = y; } catch ( // c
+< @Nullable E<F> |  /** d */ E b [] []  /* c */ ) { // c
+<  } catch (F |  /* c */ a.b.C |  /* c */ yield
+<  b)
+! 3:41: 'yield' is not allowed here
+
+< class A { void f() { try { // c
+<  } catch (E | E [ /* c */ ] | F  | F | v
+! 2:41: reached end of file while parsing
+
+<"class A { void f() { try (q; A x = y) { } catch (F | "
+<
+< E e.this
+< ) { } } }
+! 3:5: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< import a.Z;
+< import a.A;
+< class A { static { try { try { } catch (@M(1) fin
+! 3:50: reached end of file while parsing
+
+< void f() { try { }
+< catch ( /* c */ static F b /** d */  [ /* c */ ]) { } }
+! 2:24: modifier static not allowed here
+
+< import a.Z;
+< import a.A;
+< class A { { try { ; } catch (F  var /** d */ ) { x(
+! 3:52: reached end of file while parsing
+
+~
+< import a.B;
+< void main() { yield:this:\u0074his // c
+< : do this
+< /* e */
+< : /* c */ this
+< /* e */
+< : super:this:record B() { } while (a);
+<
+<
+<
+<  }
+! 7:8: not a statement
+
+< class A { void f() { this:record // c
+< : try {  } finally { this(); when: yield:var:this
+< :this: : a(); /* c */ } /* c */ } }
+! 3:8: illegal start of expression
+
+~
+< void main() { b
+<
+< :sealed // c
+< :when: yield 1; /
+! 4:17: not a statement
+
+< class A { void f() { b: this: sealed: final class B { }
+<  } }
+! 1:45: class, interface or enum declaration not allowed here
+
+< enum A { B { void f() { if (a) this.b(); else for (;;) if (a) for (A x : this) break this;
+! 1:85: ';' expected
+
+< class A { void f() { this: break _; } }
+! 1:34: underscore not allowed here
+
+< record A(int a) { A { outer:super:; } }
+! 1:34: '.' expected
+
+~
+< void main() { this
+< : record: // c
+< break this: a();
+<
+<  @A this:sealed: this: sealed
+< :
+< {  } // c
+<  a =
+! 5:5: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< @X(() -> { this: // c
+< do this ? a : b; // c
+<  while (a);
+<  { a()
+<
+<  } for (this : a) this
+<
+< : this
+<
+<  }) class A { }
+! 2:9: not a statement
+
+< class A { void f() { this: do assert this : a; while (a); do a /* c */ :yield: { this: this: sealed:_: this::m; // c
+<  /* c */ A a; } while (a); } }
+! 1:101: underscore not allowed here
+
+< import a.B;
+< class A { int x = switch (a) { default -> { this++: break;
+<  } }; }
+! 2:51: ';' expected
+
+< class A { void f() { this:else a(); } }
+! 1:27: 'else' without 'if'
+
+< record A(int a) { A { switch (a) { case 1 -> try { for (A x : this) {  } } finally
+! 1:83: reached end of file while parsing
+
+< class A { A() { yield: enum:yield: var: } } }
+! 1:28: <identifier> expected
+
+~
+< import a.C;
+< import a.B;
+< void main() { this: record: outer: this: case 1: a(); // c
+<  // c
+<  // c
+<
+<
+<  this:this: : a();
+<  this++
+<
+< : try {  } finally { this
+< :try { this: var: this
+<
+< : this:@A int b; yield 1; /* c */ } finally {  } while (a) this:while (a) a:var
+< /* e */
+< :yield:a; /* c */ // c
+<  /* c */ } // c
+<  // c
+<  }
+! 14:15: variable declaration not allowed here
+
+< enum A { B { void f() { this: class B { } } }; }
+! 1:31: class, interface or enum declaration not allowed here
+
+< record A(int a) { A { this:when: super();
+<
+<  synchronized (this) { this:new C(); } this a; } }
+! 3:40: not a statement
+
+< @X(() -> { a = b ? this : c; B.c(); }) class A { }
+! 1:28: ';' expected
+
+< class A { static { try (A x = this) { this: a: yield 1; } catch (E e) {  } new C(); { do yield:
+! 1:96: reached end of file while parsing
+
+~
+< import a.B;
+< void main() { this: when:
+< switch (a) { case 1 -> { { this: final this: this:{ // c
+<
+<
+<" "
+! 3:40: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< @X(() -> { outer:synchronized (this) { } }
+<
+<  }) class A { }
+! 1:43: ')' expected
+
+< class A { void f() { var
+< :this: final this:int y = switch (a)
+! 2:14: illegal start of type
+
+< class A { void f() { do for (;;) a = 1; /* c */ while (a); } }
+> class A {
+>   void f() {
+>     do for (; ; ) a = 1; /* c */
+>     while (a);
+>   }
+> }
+
+< interface A { default int f() { this(); super(); // c
+<  this
+<  } }
+! 2:2: not a statement
+
+< interface A { default int f() { do final int a = 1; while (a); } }
+! 1:46: variable declaration not allowed here
+
+< void main() { if (a) r = () -> { f(x -> { class L { { a = 1; } } });
+<  }; /* c */ else this.b(); this:yield 1;
+<  this::m; }
+! 3:2: not a statement
+
+< class A { void f(@X(() -> { @A int b; // c
+<  break this; }) A this) { } }
+! 2:7: ';' expected
+
+< enum A { B { void f() { try (A x = this) { { yield 1; } } catch (E e) {  }
+<
+<  if (a) when // c
+< :i++; else synchronized (this) {  }
+<  switch (a) { case 1 -> break a; default -> {  } } } }; }
+! 5:25: unexpected statement in case, expected is an expression, a block or a throw statement
+
+< enum A { B { void
+! 1:18: reached end of file while parsing
+
+< record A(int a) { A { new B() { void g() { new this: case 1: a(); } }; } }
+! 1:48: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< void main() { this.a = 1; super /* c */ : this: for (;;) if (a) record: this():
+< /* e */
+< this: a:} else yield:
+< /* e */
+< this:this: se
+! 1:41: not a statement
+
+< class A { { outer:
+! 1:19: reached end of file while parsing
+
+< import a.B;
+< class A { void f(@X(() -> { switch (a) { case 1 -> i++; default -
+! 2:64: : or -> expected
+
+< @X(() -> { f(x -> {
+! 1:20: reached end of file while parsing
+
+< class A { R r = () -> { { synchronized (this) {  } yield: A.B<C> a; // c
+<  } }; }
+! 1:66: variable declaration not allowed here
+
+~
+< import a.B;
+< void main() { this // c
+< : this:class L { { for (;;) a() } } this(); }
+! 3:8: class, interface or enum declaration not allowed here
+
+< class A { A() { a() } }
+! 1:20: ';' expected
+
+< void main() { this: } }
+! 1:21: illegal start of statement
+
+< class A { void f() { this.a = 1; this++ /* c */ : for (;;) b
+<
+< : this:this(); // c
+<
+<
+<
+<  sy
+! 1:40: ';' expected
+
+< class A { void f(@X(() -
+! 1:23: -> expected
+
+<"class A { { yield: this "
+! 1:20: not a statement
+
+~
+< import a.C;
+< import a.B;
+< void main() { if (a) this:synchronized (this) { for (;;) record // c
+< :this: case 1: a(); /* c */ } /* c */ outer: // c
+< outer: this: this:this
+<
+< :when
+< : this:
+< var: this ? a : b; /* c */ // c
+<
+<
+<
+<
+<
+<
+<  /* c */ switch (a) { case a: a(); default: f(x -> {  }); } }
+! 9:11: not a statement
+
+< void main() { this: if (
+! 1:25: reached end of file while parsing
+
+< class A { static { ; when
+! 1:22: not a statement
+
+< import a.C;
+< import a.B;
+< class A { void f() { this when: for (A x : this) this: this();
+<  } }
+! 3:22: not a statement
+
+< class A { { outer:A a; } }
+! 1:21: variable declaration not allowed here
+
+< record A(int a) { A { this
+! 1:23: not a statement
+
+< import a.B;
+< class A { void f(int b, @X(() -> { i++; this // c
+< :interface I { } }) int c) { } }
+! 3:2: class, interface or enum declaration not allowed here
+
+< class A { A() { @A this: con
+! 1:20: illegal start of type
+
+< class A { A() { { int y = switch (a) { case 1: A a; /* c */ default -> for (;;) this:{ };
+<  } } }
+! 1:72: illegal start of expression
+
+< class A { static { this; } }
+! 1:20: not a statement
+
+< class A { void f() { this::m
+! 1:22: not a statement
+
+< class A { void f() { a = this
+! 1:30: reached end of file while parsing
+
+<"class A { void f() { this a; "
+! 1:22: not a statement
+
+< interface A { default int f() { a: for (A x : this) ; /* c */ /* c */ /* c */ when: // c
+< this; } }
+! 2:1: not a statement
+
+<"void main() { f(x -> { yield "
+! 1:24: not a statement
+
+< import a.C;
+< import a.B;
+< class A { R r = () -> { { if (a) yield:this else a = 1; // c
+<
+<  } // c
+<  }; }
+! 3:40: not a statement
+
+< class A { void f() { a: a; } }
+! 1:25: not a statement
+
+< class A { void f() { else a();
+! 1:22: reached end of file while parsing
+
+< class A { { when
+< :this::m; } }
+! 2:2: not a statement
+
+< class A { void f() { try (a.@D B x [] [] == {{} ,ddddddddd
+! 1:42: = expected
+
+< import a.D;
+< class A { void f() { try ( /* c */ var [] _ == 1;  /* c */ ) { } finally { } } }
+! 2:45: = expected
+
+< import a.Z;
+< class A { Runnable r = () -> { try ( // c
+< yield x [] @D [] = {, }) { // c
+<  } }; }
+! 3:1: 'yield' is not allowed here
+
+< class A { { try ({ }) { x(); } } }
+! 1:18: illegal start of expression
+
+< class A { { try (
+<
+< var x {{{ // c
+< bb
+! 3:7: = expected
+
+< import a.Z;
+< class A { void f() { try (@M({1, 2}) int x [] [] = {null /** d */  ,a + b * c ,eeeeeeeeeeeeeeeeeee
+< }
+! 3:2: reached end of file while parsing
+
+< class A { void f() { try (
+< A @D [] x = { //
+! 2:17: reached end of file while parsing
+
+< class A { { try (
+< A [] x @D [] = 1) { } } }
+! 2:1: com.google.common.base.VerifyException (...)
+
+< class A { void f() { try (yield _ = {,
+<"}) { "
+! 1:27: 'yield' is not allowed here
+
+< class A { { try (var [] x = new B()) { } } }
+! 1:18: 'var' is not allowed as an element type of an array
+
+< class A { void f() { try ( // c
+< int [] x [] =
+! 2:14: reached end of file while parsing
+
+< class A { void f() { try (var x [] = null ;;) {
+! 1:27: 'var' is not allowed as an element type of an array
+
+< import a.D;
+< class A { { try (x = { }; ) { } } }
+! 2:22: illegal start of expression
+
+< class A { void f() { try (@M(1) final A // c
+<" _ "
+! 2:4: reached end of file while parsing
+
+< class A { void f() { try (int [] _ = {}
+<
+< ) { // c
+! 3:4: reached end of file while parsing
+
+< class A { void f() { try (yield name {},) { } } }
+! 1:38: = expected
+
+< class A { Runnable r = () -> { try (
+< q();
+<"@M yield "
+! 2:2: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { try ( /** d */ @M A [] _ = -1,
+! 1:51: ')' expected
+
+< class A { void f() { try (var x += new B()) { } } }
+! 1:33: = expected
+
+< class A { void f() { try (A [] [] x [] = { /* c */ }
+! 1:53: reached end of file while parsing
+
+< class A { { try (@M A x = { /** d */ } ;;) { // c
+<  } } }
+! 1:41: illegal start of expression
+
+< class A { void f() { try ( // c
+< final var x "s";) { } } }
+! 2:13: = expected
+
+< class A { void f() { try (a.@D B x = {{new B()},
+< { // c
+< {,
+! 3:3: reached end of file while parsing
+
+< class A { void f() { try (var x @D [] = { // c
+< };
+< @M({1, 2
+! 3:9: reached end of file while parsing
+
+< class A { void f() { try (final int x += {
+<
+< ,}) { x(); } } }
+! 1:39: = expected
+
+< class A { void f() { try (a.@D B x @D [] = x = y) { x(); } } }
+! 1:30: com.google.common.base.VerifyException (...)
+
+< class A { void f() { try (
+<
+< @M({1, 2}) var _ = a.b.c(),) { } } }
+! 3:27: ')' expected
+
+< class A { void f() { try (A x [] @D [] = { /** d */ }; ) { } } }
+! 1:27: com.google.common.base.VerifyException (...)
+
+< class A { void f() { try ( /* c */ A x [] @D [] = (A) y;) { } } }
+! 1:36: com.google.common.base.VerifyException (...)
+
+< import a.D;
+< class A { void f() { try (a.@D B x [] [] = () -> { };
+! 2:54: reached end of file while parsing
+
+< class A { void f() { try (Map<A, B []> _ [] = "s"; final A [] x []
+! 1:40: the underscore keyword '_' is not allowed to be followed by brackets
+
+< import a.Z;
+< import a.A;
+<"class A { void f() { try (this.q /** d */ "
+! 3:33: reached end of file while parsing
+
+< class A { void f() { try (A [] [] x [] @D [] = this,) { // c
+<  } } }
+! 1:52: ')' expected
+
+< import a.D;
+< class A { Runnable r = () -> { try (var x f(1),) { x();
+! 2:43: = expected
+
+< import a.D;
+< class A { { try (@M({1, 2}) A [] _ = { /* c */ a instan
+! 2:49: '}' expected
+
+< class A { Runnable r = () -> { try (
+<
+< @M(1) final var [] x = "s") { }
+! 3:13: 'var' is not allowed as an element type of an array
+
+< import a.D;
+< class A { { try (
+<
+< Map<A, B []> name = -1,) { // c
+<  } } }
+! 4:23: ')' expected
+
+< class A { void f() { try (@M(1) final a.b.C _ [] [] = {, } ;;) { } } }
+! 1:45: the underscore keyword '_' is not allowed to be followed by brackets
+
+< import a.D;
+<"class A { void f() { switch (a) { case 1 -> { try (var [] "
+! 2:56: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { try ( // c
+< var [] name [] [] = x = y) { x(); } } }
+! 2:1: 'var' is not allowed as an element type of an array
+
+<"class A { void f() { try (@M(1) final a.b.C x = {, /** d */ },) { x(); "
+! 1:62: ')' expected
+
+< class A { { try ( /* c */ A [] name = x = y,) { } finally { // c
+<  } } }
+! 1:44: ')' expected
+
+< class A { void f() { try ( // c
+< q = 1; A x [] [] = {-1,};) { // c
+<  } } }
+! 2:3: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< class A { void f() { try (A x [] @D [] = new A[2][] ;; /** d */ ) { } } }
+! 1:54: illegal start of expression
+
+< import a.Z;
+< class A { void f() { try (
+<
+< @M({1, 2}) A [] [] _ [] = {(var p
+! 4:20: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { void f() { switch (a) { case 1 -> { try ( // c
+< { };) { } } } } }
+! 2:1: illegal start of expression
+
+< import a.D;
+< class A { void f() { try (a.b;
+< int [] x @D [] = this
+< ) { } } }
+! 3:1: com.google.common.base.VerifyException (...)
+
+< import a.Z;
+< class A { void f() { try (
+<"@M var [] name = y; "
+< ) { x(); } } }
+! 3:4: 'var' is not allowed as an element type of an array
+
+< import a.Z;
+< import a.A;
+< class A { void f() { try (var x = {{new A[2][] , /
+! 3:50: illegal start of expression
+
+< class A { void f() { try (
+<
+< var _ += {new A[] { 1 }, {"s"},}) { // c
+<  } } }
+! 3:7: = expected
+
+< class A { void f() { try (
+< a.@D B x @D [] = { int i; }; x = { },
+<
+< ) { } } }
+! 2:24: '.class' expected
+
+< import a.Z;
+< class A { Runnable r = () -> { try ( /* c */ { }) { x(); } }; }
+! 2:46: illegal start of expression
+
+< import a.Z;
+< class A { { try ( /* c */ var x = a ? b : () -> { }) { // c
+<" } "
+! 3:3: reached end of file while parsing
+
+< class A { void f() { try (q = { // c
+<
+<
+< };
+< this.q
+<
+< ) { // c
+<  } finally { } } }
+! 1:31: illegal start of expression
+
+< class A { { try (@M var x = A::new; A name [] @D [] = a + b * c) { x(); } } }
+! 1:37: com.google.common.base.VerifyException (...)
+
+< class A { void f() { try ( // c
+< A _ @D [] = {eeeeeeeeeeeeeeeeeeeee
+<
+< }) { } } }
+! 2:1: com.google.common.base.VerifyException (...)
+
+< import a.Z;
+< class A { void f() { try (final A x [] @D [] = {, }
+< ) { // c
+<  } } }
+! 2:33: com.google.common.base.VerifyException (...)
+
+< class A { void f() { try (final int name [] @D [] = new A[] { 1 }) { // c
+<  } } }
+! 1:33: com.google.common.base.VerifyException (...)
+
+< class A { void f() { try (
+<
+< @M(1) final int [] x += () -> { } // c
+< ) { x(); } } }
+! 3:22: = expected
+
+< import a.Z;
+< class A { { try (yield x [] += null; var name = {y // c
+< };
+<
+< ) { } } }
+! 2:29: = expected

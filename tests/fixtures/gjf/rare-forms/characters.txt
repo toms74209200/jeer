@@ -1,0 +1,2077 @@
+# White space, ignorable characters, unicode escapes and the end mark in odd places
+
+~
+< class A { \ud83d }
+! 1:11: illegal character: '\ud83d'
+
+~
+< class A { \ude00 }
+! 1:11: illegal character: '\ude00'
+
+~
+< class A {
+< /// ```a&#10;\ud83d&#xDE00; //
+< void f() { }
+< }
+! 3:1: illegal character: '\ud83d\ude00'
+
+~
+< class A {
+< /// ```a&#10;&#xD83D;\ude00 //
+< void f() { }
+< }
+! 3:1: illegal character: '\ud83d\ude00'
+
+<"\u0001\u007f"
+! 1:1: illegal character: '\u0001'
+
+<"\u000b"
+! 1:1: illegal character: '\u000b'
+
+<"\u0001"
+! 1:1: illegal character: '\u0001'
+
+<"\u001a"
+!"1:2: did not generate token \"\u001a\""
+
+<"\u000b\u180e"
+! 1:1: illegal character: '\u000b'
+
+<"\f\r"
+<
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"\r\u0084\u180e"
+! 2:1: illegal character: '\u0084'
+
+<"\u001a\u200c\u2008"
+!"1:4: did not generate token \"\u001a\""
+
+<"\r"
+<"\u001a\r"
+<"\u2009\r"
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<" \u001a\u0085\u205f\u001a\r\u3000\u200a"
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<" \t\u2000\u0086\u001d \u2028\u202a \u202a"
+! 1:9: illegal character: '\u2000'
+
+<"/*\u001a \u001a*  \u001a\u001ad */"
+>"/*\u001a \u001a*  \u001a\u001ad */"
+
+< /**
+<"\u001a"
+<
+<"void main() { int x = 1; } int y; "
+<" "
+! 1:1: unclosed comment
+
+< import a.B;
+< import a.C;
+< /** <a href="{@link B}" title={@link C}>x</a> */
+<"class A {} /* c */  \u001a"
+> import a.B;
+> import a.C;
+>
+> /** <a href="{@link B}" title={@link C}>x</a> */
+> class A {} /* c */
+
+<"// c\u001a\u001a\u001a \u001a"
+<
+> // c
+
+< /**
+<  * Values:
+<  * <table>
+<" *   <tr>< "
+<" \u001a\t} "
+<" "
+! 1:1: unclosed comment
+
+<"@A \u001a\t\"\"\" "
+<" "
+! 2:2: did not generate token "@"
+
+< class A { String t = """
+<   a
+<"  b\u001a \u001a\"\"\" + 1; }"
+<
+> class A {
+>   String t =
+>       """
+>       a
+>"      b\u001a \u001a\\"
+>       """
+>           + 1;
+> }
+
+<" \u001a\u001a/** d  \u001a\u001a*/"
+>" \u001a\u001a/** d  \u001a\u001a*/ \u001a\u001a/** d  \u001a\u001a*/"
+
+< class A {
+<   // c
+<"  int x; /* d\t\u001a"
+<
+<
+! 3:10: unclosed comment
+
+<"/** \\u001a d */\u001a"
+!"1:17: did not generate token \"\u001a\""
+
+<"void\u001a main() { int x = \u001a 1; } int y;"
+! 1:24: reached end of file while parsing
+
+<"@A pri\u001avate\u001a \u001a\u00e9\ud83d\ude00 "
+<" "
+! 2:2: did not generate token "@"
+
+<"class A {\r  void f(\r\u001a) throws\rthis {}\r}\r"
+! 3:1: reached end of file while parsing
+
+<"\\u001aclass A { \u001a }\r"
+<
+! 1:21: did not generate token "\"
+
+<";\u001a"
+!"1:2: did not generate token \"\u001a\""
+
+<"@\f\u001a"
+! 1:2: reached end of file while parsing
+
+< class A { String t = """
+<"\u001a"
+! 1:22: unclosed text block
+
+<"class A { }\r \u001a/\\u002f \u001a c\r"
+> class A {}
+>" \u001a/\\u002f \u001a c"
+
+<"/\u001a/ c"
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { /** {@link "
+<"\u001a"
+<
+< // d
+<
+! 1:11: unclosed comment
+
+< import
+< enum.b;
+<"class A {} \u001a\f\\u12  "
+! 2:1: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A {
+<   void f() {
+<     for (@A a<b> /* a comment
+<"  \t\u001a\t/*"
+! 3:18: unclosed comment
+
+<"class\u001a A {"
+<   @a.
+<" \u001a    _.b int x;"
+< }
+<
+! 2:6: reached end of file while parsing
+
+<"\u001apackage p;"
+!"1:11: did not generate token \"\u001a\""
+
+<"package\u001a p;"
+! Index -1 out of bounds for length 1 (...)
+
+<"import \u001aa.B;"
+! 1:7: reached end of file while parsing
+
+<"/** d \t\u001aclass A { void f() { if (a) return; else throw new E(); } }\f"
+! 1:1: unclosed comment
+
+<"@B @interface\u001a"
+! 1:15: reached end of file while parsing
+
+<"@A public "
+<" \u001aclass A { transient strictfp int x; const int y; goto z; }"
+<
+! 2:62: did not generate token "@"
+
+<"class A{ A(){super();} A(int \u001ax){this();} }"
+<
+! 1:29: reached end of file while parsing
+
+<"enum E { A,  \u001a \\  "
+! 1:12: reached end of file while parsing
+
+<"/* c */ "
+<" \u001a \u001a  \"\"\"\t"
+> /* c */
+>" \u001a \u001a  \"\"\""
+
+<"class A { int f()\t\u001a \u001a"
+! 1:18: reached end of file while parsing
+
+<"class A {\r"
+<"  List<B> \u001a@A"
+! 2:10: reached end of file while parsing
+
+< /**
+<  * Before <!-- a hidden
+<  *   note --> after.
+<  */
+<"class A{}\f\u001a"
+< class A { String s = "a b"; char c = 'x'; int i = 0x1f; }
+<
+<
+<
+> /**
+>  * Before
+>  * <!-- a hidden
+>  *   note -->
+>  * after.
+>  */
+> class A {}
+>
+> class A {
+>   String s = "a b";
+>   char c = 'x';
+>   int i = 0x1f;
+> }
+
+<"class A { int f() { switch (x) { case 1: return 1; default: \u001a"
+! 1:60: reached end of file while parsing
+
+<"class A { void f() { if (a) return; else throw new  \u001aE(); } }"
+! 1:51: reached end of file while parsing
+
+<"class A { int f() { return "
+<"\u001a"
+! 2:1: reached end of file while parsing
+
+<"class A { void f() { if  \u001a \r "
+! 1:24: reached end of file while parsing
+
+< @A(b = 1
+<"\u001a\u001a) final class A { }"
+! 1:9: reached end of file while parsing
+
+<"@A @B private static\t\\uu001A\t\""
+<
+! 1:35: did not generate token "@"
+
+<"class A { boolean b = true\f\u001a\t\""
+<
+! 1:27: reached end of file while parsing
+
+< class A<T extends \uu001AB.> {}
+<
+! 1:19: reached end of file while parsing
+
+< class A {
+<   char c = '
+<"'; \u001a\u001a"
+<" \u001a}"
+<
+! 2:12: illegal line end in character literal
+
+<"class A<T extends B & record> {}\u001a"
+! 1:23: 'record' is not allowed here
+
+< class A {
+<   a<? extends /* a comment
+< spanning a line */ enum> x;
+< }
+<"\u001a\fx  "
+! 3:20: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A {
+<   void f() {
+<     a.
+< enum();
+<   }
+< }
+<
+< \uu001A
+< @A @B private static
+! 4:1: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< module a {
+<   requires b.
+< assert;
+<"\u001a}"
+<
+! 3:1: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A {
+<   void f() {
+<     switch (x) { case 1 -> a<? extends
+<     _> y; }
+<   }
+< }
+<"\u001a"
+<
+! 4:5: underscore not allowed here
+
+<"class A {\r"
+<"  double x = 0x.1p-170141183460469231731687303715884105728;\r"
+<"} \u001a\u001a\r"
+<"\r"
+<"'\r"
+<
+! 2:14: floating-point number too small
+
+<"class A { record B(int x) { } enum C { X } interface D { default  \u001avoid f() { } } }"
+! 1:67: reached end of file while parsing
+
+< class A {
+<   int \uu001Ax = 040000000000;
+< }
+<
+! 2:6: reached end of file while parsing
+
+<"\u001a;"
+!"1:2: did not generate token \"\u001a\""
+
+< class A { String t = """
+<   a
+<"  b\"\"\"\u001a + 1; }"
+<
+! 3:7: reached end of file while parsing
+
+<"\u001a@A"
+!"1:4: did not generate token \"\u001a\""
+
+< ;
+<"\u001a"
+!"1:2: did not generate token \"\u001a\""
+
+<"@\u001aA"
+! 1:2: reached end of file while parsing
+
+<"@A\u001a"
+! 1:4: did not generate token "@"
+
+<"import a.B;\u001a import a.C; class A { B b; C c; }"
+!"1:43: did not generate token \"\u001a\""
+
+<"class A extends var {}  \u001a "
+<  /** @deprecated */
+<
+! 1:17: 'var' is not allowed here
+
+< //;{\u000a\u0020// c
+<
+<" "
+! 3:2: did not generate token "\"
+
+<"\\u000a\f\\u000c/// c\\u0009\\u0020+"
+! 1:32: did not generate token "\"
+
+<"/// cclass A { int x; }// c\\u0020  "
+> // / cclass A { int x; }// c\u0020
+
+< /// cA+/* c
+<  */\u000d
+! 2:2: class, interface, annotation type, enum, record, method or field expected
+
+<"//\u001aimport"
+< /// c
+< \u0020+
+! 3:7: class, interface, annotation type, enum, record, method or field expected
+
+< // c//\u0020\u000a\u0020"s"
+! 1:25: class, interface, annotation type, enum, record, method or field expected
+
+<" /// c/** c */\\uuu000a\f\\u00a0"
+! 1:24: illegal character: '\u00a0'
+
+<"/** c *//// c//\u001a\u001a"
+<
+=
+
+<"\u001a  /**//// c\u001a\\u001a"
+!"1:20: did not generate token \"\u001a\""
+
+<"\\u000a//\t\\u0020 "
+<"\r"
+< /* c */
+! 3:8: did not generate token "\"
+
+<"\u001a\u001a/// c"
+!"1:8: did not generate token \"\u001a\""
+
+<"int x;\r"
+< // c\u000d\u00a0{/* c
+<  */
+! 2:11: illegal character: '\u00a0'
+
+< class    {
+! 1:6: <identifier> expected
+
+< \u001c
+<    1
+! 1:1: illegal character: '\u001c'
+
+< /** c */\uuu000a"s"\u0020int x; /// c
+<
+! 1:17: class, interface, annotation type, enum, record, method or field expected
+
+<
+<" \f\r"
+< import@B
+! 3:7: <identifier> expected
+
+< 1import/// c
+< //
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< \u000A//\uu0020interface I {}\u000A/** c */
+! 1:44: did not generate token "\"
+
+<"\u001aclass A { }  +{}"
+!"1:18: did not generate token \"\u001a\""
+
+<"\"s\"\r\u001a\\u0020\\uu0020"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< import
+<   ;;\uu0020
+! 1:7: <identifier> expected
+
+< /// c
+< // c"s"+// c
+<
+=
+
+<"\t\\u000a.\r"
+< package p;
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+<  /// c\u0020 \uu0020{
+>  // / c\u0020 \uu0020{
+
+<"\u001a\\uuu000a// c\u001a//\\u001a"
+!"1:23: did not generate token \"\u001a\""
+
+< \u0020
+<
+<
+<  \u0020@/// c
+! 4:9: reached end of file while parsing
+
+<". interface I {}\r"
+< +\u000b
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"//class A { }/**/  \u001a\\u000a"
+! 1:27: did not generate token "\"
+
+< \u000c\u000c"s"  import a.A;
+! 1:13: class, interface, annotation type, enum, record, method or field expected
+
+< \u000c// c
+< /// c\uu0020/* c */
+! 2:20: did not generate token "\"
+
+< \u000A\u0020
+<
+< import a.A;\u000c
+! 3:1: did not generate token "\"
+
+<"class/// c  \r\\u000d\\u000b/** c */"
+! 2:7: illegal character: '\u000b'
+
+< /// c
+< .\u000c\uuu000a/* c *//* c */
+! 2:1: class, interface, annotation type, enum, record, method or field expected
+
+<"\\u000d\\u000c\\u001a\t/// cclass A {}}"
+! 1:41: did not generate token "\"
+
+< //\u000Aimport/// cint x;/// c\u0020
+! 1:15: reached end of file while parsing
+
+< \u0009"s"/**//* c */final ///** c */
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+<"\\u000a\r\\u0020///* c"
+<  *//// c
+< \uu0020
+! 3:2: class, interface, annotation type, enum, record, method or field expected
+
+< +
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< 1
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< // c\u000cclass\u000d\uu0020interface I {};;
+! 1:29: did not generate token "\"
+
+< ;A
+! 1:1: extraneous semicolon
+
+< A+
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"}\u001a"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< +//
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< +;;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"{  "
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< {}}
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"\r@  "
+! 2:2: reached end of file while parsing
+
+<"\f  "
+<" "
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"\f}+"
+<" "
+! 1:2: class, interface, annotation type, enum, record, method or field expected
+
+<"\u001a"
+<" \r@"
+!"3:2: did not generate token \"\u001a\""
+
+< /**/.
+! 1:5: class, interface, annotation type, enum, record, method or field expected
+
+<"\u001aclass"
+!"1:7: did not generate token \"\u001a\""
+
+<"/**/1 "
+! 1:5: class, interface, annotation type, enum, record, method or field expected
+
+< \u0009
+! 1:7: did not generate token "\"
+
+<"\u001a\\u000A"
+!"1:8: did not generate token \"\u001a\""
+
+< +\u000c
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< ./**/
+<
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< .\u0020
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< 1\u000d
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+<"class A { } "
+<"\\u002f* ; */ \u001a/***/ "
+! 2:18: did not generate token "\"
+
+~
+<
+< /\u002f ;\u000a class A { }
+! 2:15: did not generate token "/"
+
+< class A { }  /* a
+< \u0020* b
+<"\\u0020*\\u002f\\u0020\u001a"
+< //
+<
+! 4:4: did not generate token "\"
+
+<
+< \u002f\u002a c= */  class A { }
+! 2:21: did not generate token "\"
+
+< /** a
+<  * b
+< \u0020\u002a\u002f\u0020
+! 3:25: did not generate token "\"
+
+< class A { void f() { ///\u002fc\u000a g(\u002f\u002f
+< 1); } }
+! 1:39: did not generate token "\"
+
+< class A { \u000a
+<"/**\\u002a/\\u000a int x; "
+< // c
+<  }
+! 2:18: did not generate token "\"
+
+<
+<
+< /*\u0020a
+< \u0020*\u0020b
+< \u0020\u002a\u002f\u0020
+! 5:25: did not generate token "\"
+
+~
+< class A { /\u002a ; \u002a\u002f  int x;  ///  c
+<  }
+! 1:32: did not generate token "/"
+
+<"class A { }  /**\\u0020 c \\u002a\\u002f\\u0020\u001a/* c */ "
+! 1:53: did not generate token "\"
+
+< class A { void f() {  // c
+<  g(
+<
+< ///\u0020 c\u000a1); } }
+! 4:18: did not generate token "\"
+
+< class A { } /** c \u002a/
+<
+! Missing */: /** c \u002a/ (...)
+
+< package p;
+< /\u002a\u002a*/
+! 2:16: did not generate token "/"
+
+<"class A { } "
+<
+< ///  c
+<"\u001a"
+<"/**/ "
+! Missing */: /**/  (...)
+
+< class A { }
+<
+< /* ;\u0020*/\u0020
+! 3:19: did not generate token "\"
+
+< \u000a//\u0020;\u000a class A { }
+! 1:23: did not generate token "\"
+
+< class A { //\u000a int x; /*c*/  }
+! 1:20: did not generate token "\"
+
+< class A { void f() { /* c *\u002f g(/\u002a a
+<  *\u0020b
+<  *\u002f1); } }
+! 3:9: did not generate token "/"
+
+< package p;\u000a
+< /*\u0020c=\u0020*\u002f
+! 2:24: did not generate token "\"
+
+<"class A { } "
+<
+< \u002f/\u0020a
+< // b
+<"\u001a"
+<
+< ////c
+<
+! 7:7: did not generate token "\"
+
+< class A { void f() { /// c\u000a g( /// a
+< /// b
+< 1); } }
+! 1:34: did not generate token "\"
+
+< class A { /// c\u000a int x; /*\u002a  c *\u002f\u0020 }
+! 1:23: did not generate token "\"
+
+<" /**\\u002f "
+! Missing */: /**\u002f (...)
+
+< /***/\u0020
+! 1:12: did not generate token "\"
+
+~
+< import a.B; \u002f\u002a\u0020;\u0020\u002a/  class A { B b; }
+! 1:46: did not generate token "\"
+
+<
+< /\u002f//c
+<
+! 2:12: did not generate token "/"
+
+< class A { void f() { \u000a// a\u000a// b\u000a g(
+<
+< // ;
+< 1); } }
+! 1:49: did not generate token "\"
+
+<
+< \u002f/\u000a
+! 2:14: did not generate token "\"
+
+< \u002f*c\u002a/
+! 1:16: did not generate token "\"
+
+< class A { void f() { \u000a
+< /**\u0020c \u002a\u002f g(/**  c */ 1); } }
+! Missing */: /**\u0020c \u002a\u002f (...)
+
+< /\u002f/\u002fc
+<
+! 1:17: did not generate token "/"
+
+< \u000a/\u002f c
+<
+! 1:17: did not generate token "\"
+
+<"/\\u002a* c \\u002a/ "
+! 1:20: did not generate token "/"
+
+< package p;\u002f**/
+<
+! 1:21: did not generate token "\"
+
+<  /\u002f
+<  class A { }
+! 2:2: did not generate token "/"
+
+< /\u002a*/ class A { }
+! 1:11: did not generate token "/"
+
+< class A { \u002f**/ }
+! 1:1: expected token: '\'; generated } instead
+
+< class A { }
+<
+< //\u000a
+! 3:9: did not generate token "\"
+
+< class A { } \u002f/c
+<
+! 1:22: did not generate token "\"
+
+~
+< class A { }\u002f/ ;
+<
+! 1:20: did not generate token "\"
+
+< class A { void f() { //\u002f\u0020a\u000a\u002f/\u002f b\u000a g(/**  c */ 1); } }
+! 1:65: did not generate token "\"
+
+< \u000a/**/ class A { }
+! 1:12: did not generate token "\"
+
+< class A { }
+< /\u002f c
+<
+! 2:11: did not generate token "/"
+
+< enum E { X
+<
+< /\u002f
+<  }
+! 1:1: expected token: '/'; generated } instead
+
+<"class A { void f() { "
+<
+< ////c\u000a g(
+< \u002f\u002a\u002a a
+< \u0020* b
+<  \u002a/ 1); } }
+! 3:13: did not generate token "\"
+
+<  /\u002f c
+<  class A { }
+! 2:2: did not generate token "/"
+
+~
+< class A { }
+<  /\u002f ;
+<
+! 2:10: did not generate token "/"
+
+<
+< /// c\u000a class A { }
+! 2:13: did not generate token "\"
+
+< class A { }
+<
+< ////c\u000a
+! 3:12: did not generate token "\"
+
+<"class A { } /*c*/\u001a/***/"
+<
+!"1:25: did not generate token \"\u001a\""
+
+< \u000a
+< /// c
+<  class A { }
+! 3:2: did not generate token "\"
+
+< class A { int /// c
+<  x; }
+> class A {
+>   int
+>       /// c
+>       x;
+> }
+
+< class A { }
+<
+<
+< /\u002f/ c
+<
+! 4:12: did not generate token "/"
+
+<"class A { } /* ; */\u001a// ;"
+<
+!"1:24: did not generate token \"\u001a\""
+
+~
+< \u0020/\u002f\u0020;\u000a
+! 1:26: did not generate token "\"
+
+< package p;
+<
+< /**  c \u002a/
+! Missing */: /**  c \u002a/ (...)
+
+<
+< \u000a\u002f\u002f c\u000a
+! 2:27: did not generate token "\"
+
+~
+< \u002f/ ;\u000a class A { }
+! 1:15: did not generate token "\"
+
+<"class A { "
+< /** c *\u002f
+<  }
+! Missing */: /** c *\u002f (...)
+
+<
+< \u000a\u002f/c
+<  class A { }
+! 3:2: did not generate token "\"
+
+<"class A { /** {@link\udb40\udc01 B\u2065\u2065} */ int x; /* true\u2065 */ int y; // null\u001a"
+<
+! 1:57: reached end of file while parsing
+
+<"class A { /** {@link B\u001a\\u001A} *\ufeff\ufeff"
+! 1:11: unclosed comment
+
+<"@A(b\u001a = 1) fi\u007f"
+! 1:12: reached end of file while parsing
+
+< sealed interface A\ufeff permits B, C { } non-seale
+! 1:43: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { /** {@link B} */ int x; /* true */ int y; // null @A @B\\u0\u0080\u008001a private static"
+! 1:69: illegal unicode escape
+
+<"class A { void f() throws\u001a"
+! 1:27: reached end of file while parsing
+
+<"@B\u00ad @interface @B @interface"
+! 1:15: <identifier> expected
+
+<"class A { void f\u0301() { var _\u001a"
+! 1:29: reached end of file while parsing
+
+<"class A { void f() { if (a) return; else t\\ufeffhrow new E\u200b(); } }"
+! 1:42: expected token: 't\ufeffhrow'; generated throw instead
+
+<"class A { /** {@link \u007fB} */ int x; /* true */ int y; // n\\uufeffull"
+! 1:53: reached end of file while parsing
+
+<"class A { byte a; short b; char c = 'x\udb40\udc01\udb40\udc01'; float d = 1f; double e = .5; int[] g = {1, 2}; String h = \"true\"; }"
+! 1:37: unclosed character literal
+
+< package p; import b.B; import a.A; public final class Ć extends A implements
+! 1:78: reached end of file while parsing
+
+<"sealed interface A\u00ad permits B, C { } non"
+! 1:38: reached end of file while parsing
+
+<"@B @interface class A\\u00ad\\u0\ufeff0\u2065ad { Run"
+! 1:14: <identifier> expected
+
+< @́
+! 1:2: illegal character: '\u0301'
+
+<"\u007fc"
+! 1:1: illegal character: '\u007f'
+
+<"\u00ad@"
+! 1:1: illegal character: '\u00ad'
+
+<"@B @interface import module a.b; class A\u001a { }\u00ad"
+! 1:14: <identifier> expected
+
+<"@A\u00ad\u00ad"
+! 1:5: did not generate token "@"
+
+<"class A { void f(Object o\u00ad\u00ad) { switch (o) { case B b\u0001\u0001 when b.c() -> { } case null, default "
+! 1:92: reached end of file while parsing
+
+<"class A\u00ad\u00ad { transient strictfp int x; const \\u12"
+! 1:39: illegal start of type
+
+<"@B\u00ad @"
+! 1:6: reached end of file while parsing
+
+<"class\u001a"
+! 1:7: reached end of file while parsing
+
+<"class A { void f() { if (a) return; else throw\u0001 new "
+! 1:52: reached end of file while parsing
+
+<"impo\u2065r"
+! 1:5: illegal character: '\u2065'
+
+<"class A { int f\\uu0000() { retur\ufeffn switch\u007f (x) { case"
+! 1:54: reached end of file while parsing
+
+<"@A\u2065\u2065\u00ad @"
+! 1:3: illegal character: '\u2065'
+
+< @\u0000
+! 1:2: illegal character: '\u0000'
+
+<"record R\u200b\u200b(int x\ufeff\ufeff, String y) { R { } static int\u2065 z; }"
+! 1:49: illegal character: '\u2065'
+
+<"sealed\ufeff"
+! 1:1: reached end of file while parsing
+
+<"\u00advoid m"
+! 1:1: illegal character: '\u00ad'
+
+<"class A { void f() { var x\u00ad\u00ad = 1; final var y = 2; do\ufeff "
+! 1:56: reached end of file while parsing
+
+<"@A p\ufeff\ufeffub"
+! 1:4: reached end of file while parsing
+
+<"\\ufeff@\u001a"
+! 1:1: illegal character: '\ufeff'
+
+<"class A { s\u0001ynchronized void f() { synchronized (this) { assert x\\u00ad\\u00ad : 1; } } native void g();"
+<"\u001a"
+! 1:104: reached end of file while parsing
+
+<"class A\\ufeff\\ufeff { Runnable r = () -> { }; F f = x\u001a ->"
+! 1:58: reached end of file while parsing
+
+<"@A(b = \ufeff1"
+! 1:8: illegal character: '\ufeff'
+
+<"@A\u0301 p\u0001\u0001u\u0080"
+! 1:5: reached end of file while parsing
+
+<"void ma\u0080i"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { void f() { class B { } record C\u001a() { } int var = "
+! 1:60: reached end of file while parsing
+
+<"@A public\u2065"
+! 1:10: illegal character: '\u2065'
+
+<"@A publ\u007fic"
+! 1:11: did not generate token "@"
+
+<"@A\u00ad public"
+! 1:11: did not generate token "@"
+
+< @int\u001A
+! 1:2: <identifier> expected
+
+<"\\ufeff\u001acla"
+! 1:1: illegal character: '\ufeff'
+
+<"module m { requires transitive a; exports b\u001a to c; uses d; p"
+! 1:60: module directive keyword or '}' expected
+
+<"record R\u00ad("
+! 1:11: reached end of file while parsing
+
+< void ́main
+! 1:6: illegal character: '\u0301'
+
+<"class A { /** {@lin\ufeff\ufeffk B} */ int x; /* true */ int y; /\\u001a"
+! 1:55: illegal start of type
+
+<"@A public\u2065\u2065"
+! 1:10: illegal character: '\u2065'
+
+< @B\uu0000 @
+! 1:12: reached end of file while parsing
+
+<"class A\u001a \u00ad{"
+! 1:10: illegal character: '\u00ad'
+
+<"class A { void f() { if (a) return; else\u00ad throw ne\u00adw\udb40\udc01\udb40\udc01 E(); } }"
+! 1:57: ';' expected
+
+<"class \ufeffA { /"
+! 1:7: illegal character: '\ufeff'
+
+<"class\\u00\u001aad"
+! 1:10: illegal unicode escape
+
+<"cl\u00adass A { \u001a"
+! 1:11: reached end of file while parsing
+
+<"sealed in\u00ad\u00adt"
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"@A pu\u200b\u2065bl\u00ad\u00adic"
+! 1:7: illegal character: '\u2065'
+
+<"@i\u001ant\\u001aer"
+! 1:14: did not generate token "@"
+
+<"class A { } class B { } inter\u00adface C { }\ufeff enum D { X, Y\u00ad; int z; }"
+! 1:41: illegal character: '\ufeff'
+
+~
+<"/// <ul> <li>a \r b</ul>\u0085"
+< class A {}
+<
+! 2:2: class, interface, annotation type, enum, record, method or field expected
+
+< // a&#8233;|b
+<"// -|\u00a0-"
+<"// "
+< class A {}
+<
+> // a&#8233;|b
+>"// -|\u00a0-"
+> //
+> class A {}
+
+< /*
+<  * ``a &#x85;`b``
+<" * > a  \u0085  b"
+<  */
+<
+=
+
+< /** a
+<" * @return `b \u200bc`"
+<" * a|b\u000b"
+<  * -|-
+<  * c|d
+<" * `a\u0085 b` */"
+< module m {}
+<
+> /**
+>  * a
+>  *
+>" * @return `b \u200bc` a|b\u000b -|- c|d `a\u0085 b`"
+>  */
+> module m {}
+
+< class A {
+<"  // ~~\u2029~~a a~~~~"
+<   int x;
+< }
+<
+=
+
+< int y;
+< // ```
+< // a
+< // `&#8203;``
+<
+=
+
+< /* <\-- a
+<"   \u2028 b -->"
+<    a
+<"   ---\u2028|---&#160;"
+<"   ===\u3000 */"
+< class A {}
+<
+> /* <\-- a
+>"\u2028 b -->"
+> a
+>"---\u2028|---&#160;"
+>"===\u3000 */"
+> class A {}
+
+< /* a|b
+<"   -|\u2029-"
+<    c|d */
+< class A {}
+<
+> /* a|b
+>"-|\u2029-"
+> c|d */
+> class A {}
+
+<"// </div\u0085"
+< // - a
+<"// [a][N1\u0085]"
+< class A {}
+<
+> // </div
+> // - a
+>"// [a][N1\u0085]"
+> class A {}
+
+< /** 10.  a
+<" *      \t- -&#xb; b|- a"
+<" *   \t- -\u0085|- a"
+<" *   \t- 1.\u2029|- a"
+<" *   \t- -\u2029~~@see\u2029N1~~~~~\u001c a~~~~ */"
+< module m {}
+<
+> /**
+>" * 10. a - -&#xb; b|- a - -\u0085|- a - 1.\u2029|- a - -\u2029~~@see\u2029N1~~~~~\u001c a~~~~"
+>  */
+> module m {}
+
+<"/** \u2029[a]:&#x2029; b  */"
+< class A {}
+<
+> /**
+>" * \u2029[a]:&#x2029; b"
+>  */
+> class A {}
+
+< /// =\u0085==a
+< class A {}
+<
+=
+
+< class A {}
+< // a|b
+< // -|-
+<"// |\u0085"
+<
+> class A {}
+> // a|b
+> // -|-
+> // |
+
+< /*
+<" * a\u0085b~~~~a&#96;a \\u0085b&#96;"
+<  * c~~~
+<  */
+< class A {}
+<
+=
+
+< /**
+<" * <\\-- MOE:begin_intracomment_strip\u2029-->"
+<  */
+< class A {}
+<
+=
+
+< // [a]: b
+<"// \u2029\"c\""
+< // \[a\u2029](b)
+<"// [a]: b\u2029\"c\""
+< class A {}
+<
+=
+
+<"\t/// \\[a\u0085](b)"
+<"\t/// \r`a  b`"
+< class A {}
+<
+! 3:1: illegal character: '`'
+
+<"// <p>\u2029"
+< // > `a &#x2029;b`
+< class A {}
+<
+> // <p>
+> // > `a &#x2029;b`
+> class A {}
+
+< /** a
+<" * =&#8233;==\u2029a\\u2029 */"
+< class A {}
+<
+> /**
+>" * a =&#8233;==\u2029a\\u2029"
+>  */
+> class A {}
+
+<"class A { int x = 1; \t/// <\u200b/p\t///   a\u2029  b"
+< }
+<
+> class A {
+>   int x = 1;
+>"  /// <\u200b/p\t///   a\u2029  b"
+> }
+
+<"  /// ===\u2028"
+<"  /// \\@\u2028"
+<"  /// {@code  a  \u0085}"
+< class A {}
+<
+>"/// ===\u2028 \\@\u2028 {@code a \u0085}"
+> class A {}
+
+<"/** `\u200b` */\r"
+<"package p;\r"
+<
+>"/** `\u200b` */"
+> package p;
+
+< // a
+<"// \u2029==="
+< module m {}
+<
+=
+
+<"class A { int x = 1; ///<b>\u001c</b>///[a](b\u2028\"c\")///<br&#x2028;>"
+< }
+<
+> class A {
+>   int x = 1;
+>"  /// <b>\u001c</b>///[a](b\u2028\"c\")///<br&#x2028;>"
+> }
+
+<"// <http://a.b/\u0085 >"
+< package p;
+<
+=
+
+<"/** >&#x2028; a\u2028 */"
+< class A {}
+<
+> /** >&#x2028; a */
+> class A {}
+
+<"// \\ \u2029"
+< // \&#x2029;
+< module m {}
+<
+> // \
+> // \&#x2029;
+> module m {}
+
+< class A {}
+<"///<a b=\u200b\"a\">"
+< ///- a
+<
+> class A {}
+>"/// <a b=\u200b\"a\">"
+> /// - a
+
+< /* ```
+<    a
+<"   \u001c```  */"
+< class A {}
+<
+> /* ```
+> a
+>"\u001c```  */"
+> class A {}
+
+< /* [a]:
+<"   \u2029b"
+<"   1.\u2029 */"
+< module m {}
+<
+> /* [a]:
+>"\u2029b"
+>"1.\u2029 */"
+> module m {}
+
+< /// a &#8232; b
+<"/// <a:\u200b>"
+< class A {}
+<
+>"/// a &#8232; b <a:\u200b>"
+> class A {}
+
+< /*
+<  * [a](ab&#x2028;)
+<  */
+< module m {}
+<
+=
+
+<"class A { int x = 1; /// {\u200b@code a}"
+< }
+<
+> class A {
+>   int x = 1;
+>"  /// {\u200b@code a}"
+> }
+
+<"/* <a b=\"\u0085\">"
+<    - a
+<"   \u0085\u0085 */"
+< class A {}
+<
+>"/* <a b=\"\u0085\">"
+> - a
+>"\u0085\u0085 */"
+> class A {}
+
+<"class A { int x = 1; // ```// a// ```\u2028"
+< }
+<
+> class A {
+>"  int x = 1; // ```// a// ```\u2028"
+> }
+
+<"\t/// _&#133;__\r"
+<"\t/// ```a &#96;a \u0085b&#96;\r"
+<"\t/// c\r"
+<"\t/// ```\r"
+<"\t/// a\u0085b\r"
+<"class A {}\r"
+<
+! com.google.common.base.VerifyException (...)
+
+< class A {
+<   /*
+<"   * _\u0085__"
+<    */
+<   int x;
+< }
+<
+=
+
+< /**
+<  * a
+<" * ===\u2028"
+<" * [a\u2028](b)"
+<  */
+< class A {}
+<
+> /**
+>" * a ===\u2028 [a\u2028](b)"
+>  */
+> class A {}
+
+< class A {}
+< /*
+<  * <ul><li>&#8232;a</ul>
+<  */
+<
+=
+
+< int y;
+< /* {@code&#x200b;}
+<    &amp&#x85;; */
+<
+> int y;
+> /* {@code&#x200b;}
+> &amp&#x85;; */
+
+<"  /// `a \u0085\rb`"
+<"  /// \\\u0085"
+<"  /// 1.\u0085 a"
+< package p;
+<
+! 2:2: illegal character: '`'
+
+< /**
+<" * aa\u000b|\u2028\u2028b"
+<  * -a|-
+<  * ca|d
+<  */
+< class A {}
+<
+> /**
+>" * aa\u000b|\u2028\u2028b -a|- ca|d"
+>  */
+> class A {}
+
+<"class A { int x = 1; /// {&#133;@a\u0085cod\u0085e a}"
+< }
+<
+> class A {
+>   int x = 1;
+>"  /// {&#133;@a\u0085cod\u0085e a}"
+> }
+
+<"  ///  > `a \u2028b`"
+<   ///  [a](&#133;b)
+< package p;
+<
+! com.google.common.base.VerifyException (...)
+
+< /*
+<" * "
+<  * c
+<" * # \\u2028a|- \u2028|-\u2028|-\u2028a|- a&#8232;|- a  \u2028  b|- `a \u2028b`|- a"
+<" * - \u0085"
+<  */
+< class A {}
+<
+> /*
+>  *
+>  * c
+>" * # \\u2028a|- \u2028|-\u2028|-\u2028a|- a&#8232;|- a  \u2028  b|- `a \u2028b`|- a"
+>  * -
+>  */
+> class A {}
+
+<"/*\r"
+<" * {@code\u2029}\r"
+<" * `\\u2029`\r"
+<" */\r"
+<"module m {}\r"
+<"\u2028"
+! 6:1: illegal character: '\u2028'
+
+<   /// a|b
+<   /// -|&#x85;-
+<"  /// c|d "
+<   /// e&#133;
+< class A {}
+<
+> /// a|b -|&#x85;- c|d e&#133;
+> class A {}
+
+<"\t/// {@snippet\u0085:"
+<"\t/// a  b"
+<"\t/// }"
+<"\t/// ===\u0085"
+<"\t/// [a]: b \"&#133;\""
+<
+>"\t/// {@snippet\u0085:"
+>  /// a  b
+>  /// }
+>  ///
+>" /// ===\u0085 [a]: b \"&#133;\""
+
+< int y;
+<   /// <pre>
+<"  ///  \u0085a  b"
+<   /// </pre>
+<"  /// [a `b \rc`](d)"
+<
+! 6:2: illegal character: '`'
+
+<"\u2028/// [a]: b\u0085"
+<
+! 1:1: illegal character: '\u2028'
+
+< enum A {
+<   /**
+<"   * "
+<    * &#133;~~ `
+<    * a~~~~
+<    */
+<   // c
+<   X
+< }
+<
+> enum A {
+>   /** &#133;~~ ` a~~~~ */
+>   // c
+>   X
+> }
+
+< /** [&#x2029;]: b
+<" * + a  \u2029|- a"
+<" * "
+<" *   \u2029|- "
+<" *   \u2029"
+<" * <p\u2028 */"
+< class A {}
+<
+> /**
+>" * [&#x2029;]: b + a \u2029|- a"
+>  *
+>" * <p>\u2029|- \u2029 <p"
+>  */
+> class A {}
+
+< package p;
+<
+<"//     a\u2028"
+<"// word\u2028-"
+< // word
+< // <\-- a
+<"// \u2029 b -->"
+< @X class A {}
+<
+> package p;
+>
+> //     a
+>"// word\u2028-"
+> // word
+> // <\-- a
+>"// \u2029 b -->"
+> @X
+> class A {}
+
+< /// `a
+<"/// \u2028\u2028b`a\u2028"
+<
+! com.google.common.base.VerifyException (...)
+
+< int y;
+<"/// \r<a\u0085> "
+<
+! 3:1: class, interface, annotation type, enum, record, method or field expected
+
+<"\u2028int y;\r"
+<"///  \u0085a\r"
+<
+! 1:1: illegal character: '\u2028'
+
+< class A { void f(
+<"  \t/// {\u2029@code a}"
+<"  \t/// <\\--\r-->"
+<"  \t/// <br>\u2029"
+<  int x) {} }
+<
+! 4:1: illegal start of type
+
+<"\t/// [a `b \u0085 c`](d)"
+<
+! com.google.common.base.VerifyException (...)
+
+<"/// 1. \u2029"
+<"/// <a@b\u2029.c>"
+<
+>"/// 1. \u2029 <a@b\u2029.c>"
+
+< int y;
+< ///  <a>\u2028
+<"\u2028"
+! 3:1: illegal character: '\u2028'
+
+<"enum F { X; } ;\u001a"
+<
+<
+<"\t/** ' */ x"
+< /**  <pre> a é😀
+< class  $NON-NLS-1$ #
+<
+!"6:22: did not generate token \"\u001a\""
+
+~
+<"; ; "
+<"\u001a"
+<  """
+<
+<
+< //<ul><li>a</ul>;
+<
+! error: cleanups modified comments (...)
+
+< class A { }
+<"\u001a"
+<"\t\"\"\"  $NON-NLS-1$ "
+> class A {}
+>"\u001a"
+>"\t\"\"\"  $NON-NLS-1$"
+
+<"class A { } /* c */ ;\u001a;"
+<
+<
+<   //$NON-NLS-1$
+<
+<
+!"5:2: did not generate token \"\u001a\""
+
+< ; ;
+<";\u001a;"
+< """  ```
+<
+<   #;
+< /*{@code a <ul><li>a</ul>
+<"//// @see A "
+< @see A
+<"/* import a.B;; "
+!"8:14: did not generate token \"\u001a\""
+
+<"; ;\u001a ;"
+<
+< /*@deprecated <p>c
+<"  / $NON-NLS-1$ "
+<
+!"4:18: did not generate token \"\u001a\""
+
+<"class A { } \u001a"
+<"\\u002f/ ``` "
+< /** # '
+<"\\u002f/  <ul><li>a</ul> "
+! Missing */: /** # ' (...)
+
+<"interface I { } ;\u001a;"
+<   ////  $NON-NLS-1$
+< /** <pre>a </pre> */
+<
+!"3:22: did not generate token \"\u001a\""
+
+~
+< enum F { X; }
+<";\u001a\u001a"
+<  ' é😀
+< //// MOE: a
+<  x=
+<
+<
+! error: cleanups modified comments (...)
+
+< ;
+< ;\uu001A x
+< """ - a
+< \u001a x =
+! 3:11: did not generate token "\"
+
+~
+<"class A { };  \u001a/** c\r"
+<"/**/'**/;\r"
+<
+! error: cleanups modified comments (...)
+
+<"class A { int x;; }  \u001a"
+<"\t\"\"\" #"
+< class<pre>a </pre> {@code a}
+<" "
+! 4:13: illegal text block open delimiter sequence, missing line terminator
+
+<"class A { } /* c */\r\r\r\u001a/** c\r/ \"\t\r\r/// '\t\r\r\t\\u002f** \\;\r\r  <p>c \r* - a \r/*** \\u12 */;\r "
+> class A {} /* c */
+>"\u001a/** c"
+> / "
+> /// '
+>"\t\\u002f** \\;"
+>   <p>c
+> * - a
+> /*** \u12 */;
+
+~
+<"class A { };\r;\\uu001A ;\r//  # \r\r /** **/\r\r/**  <pre>a </pre>\t "
+! error: cleanups modified comments (...)
+
+<
+<
+<"\u001aa;b"
+<
+< // '
+<" "
+>
+>
+>"\u001aa;b"
+>
+> // '
+
+< final public class A { }
+<
+<"\u001a"
+<
+< /** noinspection x ```**/;
+<
+<
+<   class"""
+<
+<
+! Missing */: /** noinspection x ```**/; (...)
+
+< import a.B;
+< \u001a
+<
+<
+< /*** ;*/
+< """ {@code a;
+! 3:14: did not generate token "\"
+
+~
+<";\t\\u001a ;"
+<
+< /* é😀 ; ;*/
+<  /<pre>a </pre>;
+<"\" \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 \u00e9 "
+<"/**{@code a}\t "
+! error: cleanups modified comments (...)
+
+<";\t\\u001a;"
+<"\t/**/ \"*/\t"
+<
+<
+! 3:2: did not generate token "\"
+
+~
+< class A {}
+<";\u001a x"
+<"//  \"\t"
+! error: cleanups modified comments (...)
+
+<" ;\u001a\u001a;"
+<"//<ul><li>a</ul>\t"
+!"2:25: did not generate token \"\u001a\""
+
+< import b.B;
+< import a.A;
+<"class C { A a; B b; } "
+<"\u001a"
+<"  class \" ``` "
+<
+<
+<  /* \u12
+<"\t// $NON-NLS-1$"
+> import a.A;
+> import b.B;
+>
+> class C {
+>   A a;
+>   B b;
+> }
+>"\u001a"
+>   class " ```
+>  /* \u12
+>"\t// $NON-NLS-1$"
+
+< /* c */
+<"\u001a"
+<"\"\"\"  MOE: a\t"
+<
+<
+< /**$NON-NLS-1$
+<"\t\"\"\" \\ <p>b <p>b <p>b <p>b <p>b <p>b <p>b <p>b <p>b <p>b <p>b <p>b <p>b \t"
+<"  class \\ "
+<" "
+! Missing */: /**$NON-NLS-1$ (...)
+
+< module m { }
+<"\u001a x"
+<
+<
+<"/**# */ "
+! Missing */: /**# */  (...)
+
+<"// c\t \u001a/** c"
+<"\t\"\"\" "
+<
+<  <pre> a @deprecated
+<
+<"\\u001a@deprecated\t"
+<
+<
+! 2:9: unclosed text block
+
+<"package p; "
+<"\u001aa;b"
+< \u0041
+< /** #
+! Missing */: /** # (...)
+
+~
+< /** d */
+< ;\u001a/** c
+< /** \ */
+! error: cleanups modified comments (...)
+
+<"/** d */\u001a"
+<
+<"/*** \" "
+< /***' a  b */;
+< /** $NON-NLS-1$;
+<
+<
+<"//    c   "
+<
+<
+!"9:2: did not generate token \"\u001a\""
+
+< ;\u001a
+< /** ;
+<
+<
+< ///$NON-NLS-1$
+! 5:15: did not generate token "\"
+
+<"class A { } // c  \u001a;\r\r\r/**/```"
+! 4:5: illegal character: '`'
+
+<";\u001a"
+<
+<  é😀
+<
+<
+< // import a.B;
+<"/** noinspection x*/ "
+<
+< //  $NON-NLS-1$ x
+<
+!"9:19: did not generate token \"\u001a\""
+
+~
+< void main() { }
+<";\u001a"
+< /* "*/
+<  a  b
+! error: cleanups modified comments (...)
+
+< // c ;\uu001A
+<
+<  /*** ' {@code a} */
+<
+< /** class B { }*/
+< """  \
+< ////#
+! 6:6: illegal text block open delimiter sequence, missing line terminator
+
+< import a.B;
+< \uu001A
+< \u002f** #
+<
+< /**/ ```*/
+< import a.B; class B { }
+<
+! 4:24: did not generate token "\"
+
+<"class A { } /** d */\t\u001a ;"
+<"///  \u001a;"
+> class A {}
+> /** d */
+>"///  \u001a;"
+
+< class A { } // c \u001a
+<
+<"  ```\t"
+<" "
+! 3:3: illegal character: '`'
+
+<"int x; "
+<"\u001aa;b"
+<"\t/**  \\u12 */"
+<
+<
+<"/** \u001a"
+!"Missing */: /** \u001a (...)"
+
+< package p;
+<"\u001a"
+< /*#;
+<
+<"\\u001a  \\u12 x "
+> package p;
+>"\u001a"
+> /*#;
+> \u001a  \u12 x
+
+<"class A { }; ;\u001a\r"
+< /*<pre>a </pre>**/
+!"2:19: did not generate token \"\u001a\""
+
+< class A { } /* c */
+<"\u001aa;b"
+< /**"**/ x
+<
+<
+! Missing */: /**"**/ x (...)
+
+<"class A { } // c ;\u001a x"
+<"/** "
+<
+< """ \u12 xxxxxxxxxxxxxxxxxxxxxxxx
+<   /* x =**/
+<" "
+! 4:9: illegal unicode escape
+
+< import a.B;
+<
+<
+<"\u001a"
+<
+< /***/ é😀 */
+< class;
+<
+<
+!"3:7: did not generate token \"\u001a\""
+
+~
+< /* c */
+< ;\u001a;
+< class  é😀
+< /* <p>c \u001a
+! error: cleanups modified comments (...)
+
+< class A { }
+<"\u001a x"
+<"/**/  \" "
+<"\t/*class B { }*/"
+! Missing */: /**/  "  (...)
+
+~
+<
+<";\u001a"
+< // <p>c
+<"/**/  #\t"
+< class class B { } x
+<
+<
+! error: cleanups modified comments (...)
+
+<"class A { } /* c */\u001a"
+<
+<   c \u0041
+<"/** #**/ "
+!"4:10: did not generate token \"\u001a\""
+
+< enum F { X }\u001a
+< /// {@code a}
+<   é😀 """
+<
+<
+! 4:2: did not generate token "\"
+
+~
+< ;
+< \uu001A ;
+<
+< """ @param x  y
+< // <pre>a </pre>
+! error: cleanups modified comments (...)
+
+<"import a.B; "
+<"\u001a\u001a"
+<
+<
+< class@see A """;
+<"\t\\u002f**;"
+<
+!"3:18: did not generate token \"\u001a\""
+
+~
+<"; ;  \u001a\u001a"
+< // \
+< ///<pre>a </pre>
+< /***/@param x  y*/
+! error: cleanups modified comments (...)
+
+< class A { } /* c */
+< \u001a
+<  ' <ul><li>a</ul>;
+<
+< /***/<p>c c ** */
+<
+< /***/MOE: a**/
+<   /***<p>c
+<" "
+> class A {} /* c */
+> \u001a
+>  ' <ul><li>a</ul>;
+> /***/<p>c c ** */
+> /***/MOE: a**/
+>   /***<p>c
+
+< class A {
+< }
+<   \uu001A
+<
+<"\\u001a {@code a\t"
+<"/**/ # */ "
+! Missing */: /**/ # */  (...)
+
+<"/** d */ "
+< \u001a/** c
+< /** $NON-NLS-1$*/ x
+<"class\"\t"
+<" "
+! Missing */: /** $NON-NLS-1$*/ x (...)
+
+<"/* c */\f\u001a\u001a;"
+<
+<
+<  <ul><li>a</ul>
+< /**  MOE: a x
+<
+<
+<"\\u001a * c\t"
+<"////  {@code a\t"
+< \u001a<p>c
+< $NON-NLS-1$
+<" "
+! Missing */: /**  MOE: a x (...)
+
+<"; ;\u001a ;"
+!"1:2: did not generate token \"\u001a\""
+
+< intx;
+<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"module m { }\u001a\r"
+<"/**<pre>a </pre>**/\r"
+<"*  \"\r"
+<"/*** \t\r"
+<"\r"
+< ;
+!"5:2: did not generate token \"\u001a\""
+
+<"class A {}\t\u001aa;b"
+<  / {@code a} import a.B;
+<   x = @deprecated
+< /**```
+<   //{@code a}
+< /***/  x
+<
+<" class  c "
+! Missing */: /**``` (...)
+
+< void main() { } \u001a
+<
+< \u002f/ {@code a;
+< // MOE: a
+<"/**    c   "
+<
+<
+<"  {@code a "
+< /** ```**/
+<
+<
+<"\"\"\" x=\t"
+<" "
+! Missing */: /**    c    (...)
+
+< ; ;
+<";\u001a"
+<
+!"1:3: did not generate token \"\u001a\""
+
+<"package  a\u00ad.b;"
+<
+! Index -1 out of bounds for length 1 (...)
+
+<"package\ta\\u002eb;;"
+! Index -1 out of bounds for length 1 (...)
+
+< package
+<
+< a\u002eb;
+! Index -1 out of bounds for length 3 (...)
+
+<
+<
+<
+<"  \t//`a  b`"
+< ///  *a  b
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+<
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.lowerEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<
+<"\t"
+< package p;
+< ;;
+<"\f"
+! Cannot invoke "com.google.common.collect.Range.upperEndpoint()" because the return value of "java.util.Map.get(Object)" is null (...)
+
+<"module\u200b m\u00ad \\u007b\\u007D"
+<
+! Index -1 out of bounds for length 1 (...)

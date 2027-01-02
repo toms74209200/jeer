@@ -1,0 +1,1098 @@
+# Annotation values whose errors javac logs itself, and the trial parse of a member
+
+~
+< void f(var a, static int b) { }
+! 1:22: modifier static not allowed here
+
+~
+< void f(var _) { }
+! 1:12: underscore not allowed here
+
+~
+< void f(final var a, int... b, int c) { }
+! 1:28: varargs parameter must be the last parameter
+
+~
+< void f(int @X c, int... d, int e) { }
+! 1:25: varargs parameter must be the last parameter
+
+~
+< void f(int @X(new int[] @Y {1}) [] c, int... d, int e) { }
+! 1:46: varargs parameter must be the last parameter
+
+~
+< void f() { var[] a = b; x + 1; }
+! 1:27: not a statement
+
+~
+< void f() { var x = 1, y; x + 1; }
+! 1:28: not a statement
+
+~
+< void f() { x = new B<>[1]; y + 1; }
+! 1:30: not a statement
+
+~
+< void f() { A<? b> a; y + 1; }
+! 1:24: not a statement
+
+~
+< void f() { g((a.b) -> 1); y + 1; }
+! 1:29: not a statement
+
+~
+< void f() { enum E { int x; A } y + 1; }
+! 1:34: not a statement
+
+~
+< void f() { record R(int a) { int b; } y + 1; }
+! 1:41: not a statement
+
+< void f(var a) { }
+! 1:8: 'var' is not allowed here
+
+< class A { void f(var a, static int b) { } }
+! 1:18: 'var' is not allowed here
+
+~
+< void f(b, static int a) { }
+! 1:18: modifier static not allowed here
+
+~
+< void f(b, final final int a) { }
+! 1:17: repeated modifier
+
+~
+< void f(b, int... c, int d) { }
+! 1:18: varargs parameter must be the last parameter
+
+~
+< void f(b, int a) { int 1; }
+! 1:20: not a statement
+
+~
+< void f(b) { x + 1; }
+! 1:15: not a statement
+
+~
+< void f(int a { x + 1; }
+! 1:18: not a statement
+
+~
+< void f(int a,) { x + 1; }
+! 1:20: not a statement
+
+~
+< void f(int[ a, static int b) { }
+! 1:23: modifier static not allowed here
+
+~
+< void f(static @
+! 1:16: modifier static not allowed here
+
+~
+< void f() throws { x + 1; }
+! 1:21: not a statement
+
+~
+< void f() g
+! 1:10: not a statement
+
+~
+< void f() g { x + 1; }
+! 1:10: not a statement
+
+~
+< x(int x) thr
+! 1:10: not a statement
+
+~
+< sealed() t
+! 1:10: not a statement
+
+~
+< sealed non(final int x) th
+! 1:25: not a statement
+
+~
+< int x = , y = (a, int b) -> 1;
+! 1:15: invalid lambda parameter declaration (...)
+
+< void f(b, int a, 1) { }
+! 1:9: <identifier> expected
+
+< int x = 1 y;
+! 1:10: ';' expected
+
+< class A { void f(b, static int a) { } }
+! 1:19: <identifier> expected
+
+~
+< int x = 1 + ; class A { } #
+! 1:13: illegal start of expression
+
+< int x = 1 + ; #
+! 1:15: illegal character: '#'
+
+~
+< int x = 1 y; #
+! 1:10: ';' expected
+
+~
+< Object o = g(int a), y; #
+! 1:18: '.class' expected
+
+~
+< A<B> f(1, int #
+! 1:8: illegal start of type
+
+~
+< void f(1, A<B> a, static #
+! 1:8: illegal start of type
+
+~
+< void f(1, A<B> a, int b) #
+! 1:8: illegal start of type
+
+~
+< void f() [] { } } #
+! 1:9: '{' or ';' expected
+
+~
+< char ch = . ] ; int x; #
+! 1:11: illegal start of expression
+
+~
+< void f() { g(1 2); x + 1; }
+! 1:22: not a statement
+
+~
+< void f() { int y = ; x + 1; }
+! 1:24: not a statement
+
+~
+< void f() { if (a { } x + 1; }
+! 1:24: not a statement
+
+~
+< void f() { x = 1 x + 1; }
+! 1:20: not a statement
+
+~
+< void f() { while (a { x + 1; } }
+! 1:25: not a statement
+
+~
+< void f() { for (;; { } x + 1; }
+! 1:26: not a statement
+
+~
+< void f() { return x x + 1; }
+! 1:23: not a statement
+
+~
+< void f() { try { g(1 2); } finally { } y + 1; }
+! 1:42: not a statement
+
+~
+< void f() { x = new B; y + 1; }
+! 1:25: not a statement
+
+~
+< void main() { A < var
+! 1:17: not a statement
+
+~
+< void main ( ) { (
+! 1:17: not a statement
+
+~
+< void main(){System.
+! 1:19: not a statement
+
+~
+< void main() { break this; }
+! 1:21: not a statement
+
+~
+< void main() { b: x a() }
+! 1:20: variable declaration not allowed here
+
+~
+< void main() { b: @A this: a(); }
+! 1:21: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< void main() { g(D<?> @Y []::m); }
+! 1:15: not a statement
+
+~
+< Object o = @A this.class;
+! 1:25: no annotations are allowed in the type of a class literal
+
+< void f() { g(() -> { int 1; }); y + 1; }
+! 1:22: not a statement
+
+< class A { void f() { int y = ; x + 1; } }
+! 1:30: illegal start of expression
+
+~
+< void f() { g(1 2) } } #
+! 1:15: ')' or ',' expected
+
+~
+< void f() { catch (@X A _) { } } } #
+! 1:12: 'catch' without 'try'
+
+~
+< void f() { g(q -> { return 1; }) } } #
+! 1:33: ';' expected
+
+~
+< void f() { int[] a = {1 2}; } class A { } #
+! 1:24: '}' expected
+
+< void f() { g(1 2); } #
+! 1:22: illegal character: '#'
+
+~
+< int @A x;
+! 1:5: illegal start of type
+
+~
+< int @A x = 1;
+! 1:5: illegal start of type
+
+~
+< int @A f() { }
+! 1:5: illegal start of type
+
+~
+< B<C> @A x;
+! 1:6: illegal start of type
+
+~
+< B<> x;
+! 1:3: illegal start of type
+
+~
+< B<> f() { }
+! 1:3: illegal start of type
+
+~
+< sealed <T> @X non() { }
+! 1:12: illegal start of type
+
+~
+< <T> @X(new B() { int y @A; }) void f() { }
+! 1:24: illegal start of expression
+
+< <T> @A(() -> { 1; }) void f() { }
+! 1:16: not a statement
+
+< <T> @X((a, b) -> { 1; }) int f() { }
+! 1:20: not a statement
+
+< B<> x
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< sealed void f() { x + 1; }
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< x [ ( ; class A { } #
+! 1:4: ']' expected
+
+~
+< A<B x; class A { } #
+! 1:5: > or ',' expected
+
+~
+< x [ 1 class A { } #
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< A<B> @interface #
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< A[] :: #
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< A<B> [ x ] a #
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< static a.b.*. #
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+~
+< package a.b; record [ (int a) { char ch; }
+! 1:22: ']' expected
+
+~
+< int @A(1 + ) x;
+! 1:12: illegal start of expression
+
+~
+< int @A x = 1, y; #
+! 1:18: illegal character: '#'
+
+~
+< <T> switch 1 #
+! 1:14: illegal character: '#'
+
+~
+< switch < transitive abstract #
+! 1:30: illegal character: '#'
+
+~
+< < <T> #
+! 1:7: illegal character: '#'
+
+~
+< <T> < sealed #
+! 1:14: illegal character: '#'
+
+~
+< < this
+! 1:3: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< < T extends _ > x;
+! 1:13: underscore not allowed here
+
+~
+< void f() { (B) new C() { int 1; }; }
+! 1:12: not a statement
+
+~
+< void f() { a + new C() { int x }; }
+! 1:14: not a statement
+
+~
+< void f() { x = new C() { int 1; }; y + 1; }
+! 1:38: not a statement
+
+~
+< void f() { class B { int 1; } x + 1; }
+! 1:33: not a statement
+
+~
+< void f() { enum E { A; B } x + 1; }
+! 1:30: not a statement
+
+~
+< Object o = (D b,
+! 1:12: invalid lambda parameter declaration (...)
+
+~
+< Object o = (a, int, _) -> { };
+! 1:21: underscore not allowed here (...)
+
+~
+< Object o = (A @B [] @B _) -> 1;
+! 1:24: underscore not allowed here
+
+~
+< Object o = (sealed, assert, enum
+< @X [])
+! 1:21: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< Object o = (a,a...,b [][]) = { return 1
+! 1:19: varargs parameter must be the last parameter
+
+~
+< Object o = (this[], this @X @Y [ ] = b -> 1;
+! 1:21: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+~
+< Object o = (c[/* e */] , assert) 1;
+! 1:26: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< Object o = (non,a b, ) = { g(); };
+! 1:12: invalid lambda parameter declaration (...)
+
+~
+< Object o = (permits,
+<       D b ...
+! 1:12: invalid lambda parameter declaration (...)
+
+~
+< Object o = (a...,
+<       yield
+! 1:17: varargs parameter must be the last parameter
+
+~
+< Object o = (int a, a [ }
+! 1:12: invalid lambda parameter declaration (...)
+
+~
+< void f() { g((b, a.b, enum) -> { }); }
+! 1:23: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< void f() { g((when, a.b@X [/* e */])->a
+! 1:39: not a statement
+
+~
+< void f() { g((final a, a..., int a, assert /* c */ @X(1)
+! 1:28: varargs parameter must be the last parameter
+
+< Object o = (var[] @B x) -> 1;
+! 1:19: illegal start of expression
+
+< class A { Object o = (a, int, _) -> { }; }
+! 1:25: ')' expected
+
+~
+< <T> @X(_ = 1) #
+! 1:8: underscore not allowed here
+
+~
+< <T> @X(_ a #
+! 1:8: underscore not allowed here
+
+~
+< <T> @X(yield(1) a #
+! 1:8: invalid use of a restricted identifier 'yield' (...)
+
+~
+< <T> @X(o instanceof final R() #
+! 1:31: illegal character: '#'
+
+< <T> @X((int a.b) #
+! 1:18: illegal character: '#'
+
+~
+< <T> @X(() -> { if (x) int y; #
+! 1:30: illegal character: '#'
+
+~
+< <T> @X(() -> { switch (x) { case 1 -> ; #
+! 1:41: illegal character: '#'
+
+~
+< <@A((var[] a) #
+! 1:15: illegal character: '#'
+
+~
+< <T> @X(09) x;
+! 1:9: illegal digit in an octal literal
+
+~
+< <T> @X((B) 09) x;
+! 1:13: illegal digit in an octal literal
+
+~
+< <T> @X(_) x;
+! 1:8: underscore not allowed here
+
+~
+< <T> @X(enum) x;
+! 1:8: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< <T> @X((int... a, int b) -> 1) x;
+! 1:16: varargs parameter must be the last parameter
+
+~
+< <T> @X(yield(1)) int x;
+! 1:8: invalid use of a restricted identifier 'yield' (...)
+
+~
+< <T> @X(09) #
+! 1:9: illegal digit in an octal literal
+
+~
+< <T> @X(_) @X(() -> { 1; }) x;
+! 1:8: underscore not allowed here
+
+< <T> @X(this) _ x;
+! 1:14: underscore not allowed here
+
+< @X((int _, _) -> 1
+! 1:12: underscore not allowed here
+
+~
+< public <T> @X(a._
+! 1:17: underscore not allowed here
+
+< @X(int[].class) if
+! 1:19: reached end of file while parsing
+
+< @X(_::a) if (a) { }
+! 1:4: underscore not allowed here
+
+~
+< < @X(_::a)
+! 1:6: underscore not allowed here
+
+~
+< < @X(() - #
+! 1:11: illegal character: '#'
+
+< <T> @X(a[0 #
+! 1:12: illegal character: '#'
+
+~
+< <T> @X(a::_ #
+! 1:11: underscore not allowed here
+
+< @X(assert)  #
+! 1:4: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+~
+< < @X(a.) void f() { } class A { }
+! 1:8: <identifier> expected
+
+< @X(enum) int 1;
+! 1:4: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< public <T> @X(a.) _
+! 1:19: underscore not allowed here
+
+~
+< <T extends B> @X(assert
+! 1:18: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+<"@X(a.this) @X(_ = 1) B<C> "
+! 1:15: underscore not allowed here
+
+~
+< <T> @X((int _, _) -> 1) _ x;
+! 1:16: underscore not allowed here
+
+< < @X( #
+! 1:7: illegal character: '#'
+
+< <T> @ #
+! 1:7: illegal character: '#'
+
+~
+< < @X({09
+! 1:8: illegal digit in an octal literal
+
+< public #
+! 1:8: illegal character: '#'
+
+~
+< <T> @X(new B() { int 1; }) @X(a #
+! 1:33: illegal character: '#'
+
+< < @X(new #
+! 1:10: illegal character: '#'
+
+< < @X(x - #
+! 1:10: illegal character: '#'
+
+< @X((int. #
+! 1:10: illegal character: '#'
+
+< @X(1 +)  #
+! 1:7: illegal start of expression
+
+< public < #
+! 1:10: illegal character: '#'
+
+< @X((var[] #
+! 1:11: illegal character: '#'
+
+< <T extends #
+! 1:12: illegal character: '#'
+
+< @X(a::_) x #
+! 1:7: underscore not allowed here
+
+< public <T> #
+! 1:12: illegal character: '#'
+
+< <T> @X(x -> #
+! 1:13: illegal character: '#'
+
+< @X(() -> {  #
+! 1:13: illegal character: '#'
+
+< @X(a._) @X( #
+! 1:6: underscore not allowed here
+
+~
+< <T> @X(() _ x;
+! 1:11: underscore not allowed here
+
+< @X((B) 09) x #
+! 1:9: illegal digit in an octal literal
+
+< <T> @X(@Z int #
+! 1:15: illegal character: '#'
+
+< @X((int... a, i
+! 1:12: varargs parameter must be the last parameter
+
+< @X(new B() { _ x #
+! 1:14: underscore not allowed here
+
+~
+< < @X(new B() { _ x;
+! 1:16: underscore not allowed here
+
+< @X((a)  class A { }
+! 1:7: ')' expected
+
+<"@X(yield(1)) class A "
+! 1:4: invalid use of a restricted identifier 'yield' (...)
+
+~
+< < @X(a instanceof _) _
+! 1:19: underscore not allowed here
+
+~
+< <T extends B> @X(int[].class) @X(() -> { yield(1); }) B x() { }
+! 1:48: java.lang.StringIndexOutOfBoundsException: Range [47, -1) out of bounds for length 63 (...)
+
+< public <T> @X(a instanceof  #
+! 1:29: illegal character: '#'
+
+< <T> @X(a ? 09 : 1) B x() { } #
+! 1:13: illegal digit in an octal literal
+
+< <T> @X(() -> { enum E<T> { } }) x
+! 1:23: enums cannot be generic
+
+< @X(a instanceof _) x class A { } #
+! 1:17: underscore not allowed here
+
+< @X(() -> { final final int a; }) _ x; #
+! 1:18: repeated modifier
+
+< < @X(
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< <T ex
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< @X(09
+! 1:5: illegal digit in an octal literal
+
+< @X(a:
+! 1:5: ')' expected
+
+< @X(ne
+! 1:6: reached end of file while parsing
+
+~
+< <T extends B> @X(new B() { int 1; }) void f() { } #
+! 1:51: illegal character: '#'
+
+< public
+! 1:7: reached end of file while parsing
+
+< @X(() x
+! 1:6: -> expected
+
+< @X(0b2)
+! 1:4: illegal digit in a binary literal
+
+<"@X(1 + "
+! 1:8: reached end of file while parsing
+
+< @X(_) #
+! 1:4: underscore not allowed here
+
+< @X(09 2)
+! 1:5: illegal digit in an octal literal
+
+< class A { { g(() -> { switch (o) { case R(D @X(a = _, @Y(a ? _ : 1 [''
+! 1:69: empty character literal
+
+< void f() { @X(a, @Y(_ -> 1  int y;''
+! 1:35: empty character literal
+
+~
+< void f() { D @X(@Y(@Y(@Y(, @Y(a ? _ : 1) [] y; ; } #
+! 1:35: underscore not allowed here
+
+< void f() { x = (@X(_.a, { _ #
+! 1:29: illegal character: '#'
+
+~
+< void f() { @X(a = b = 1, (_ } }
+! 1:27: underscore not allowed here
+
+< void f() { x = new D @X(@Y(this  [ #
+! 1:36: illegal character: '#'
+
+< void f() { g((D @X(a -> 1) ... y) -> 1''
+! 1:39: empty character literal
+
+< class A { { g(() -> { switch (o) { case @ } }
+! 1:42: <identifier> expected
+
+< class A { { g(() -> { x = (@X(@Y(a, assert ''
+! 1:44: empty character literal
+
+~
+< void f() { D @X(@Y(_ -> 1, a = b = 1 [] y; ; } #
+! 1:41: not a statement
+
+< class A { void f() {''
+! 1:21: empty character literal
+
+< void f() { g((D @X(a, #
+! 1:23: illegal character: '#'
+
+< class A { { g(() ->  ) #
+! 1:22: illegal start of expression
+
+< void f() { @X(a -> 1, ''
+! 1:23: empty character literal
+
+< void f() { @X(assert = 1
+! 1:15: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< void f() { D @X(@Y(_ + #
+! 1:20: underscore not allowed here
+
+< void f() { x = y @X( } }
+! 1:22: illegal start of expression
+
+< void f() { @X(enum = _ 1 #
+! 1:15: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< void f() { x = o instanceof R(D @X(@Y((a), { a = 1 } [] y) #
+! 1:47: annotation is missing element value
+
+< class A { void f() { x =  #
+! 1:27: illegal character: '#'
+
+~
+< void f() { x = o instan 1 #
+! 1:18: not a statement
+
+< class A { void f() { x = ) #
+! 1:26: illegal start of expression
+
+< void f() { g((D @X(@Y(this #
+! 1:28: illegal character: '#'
+
+< void f() { @X(1, @Y(a._  int #
+! 1:23: underscore not allowed here
+
+< void f() { x = new D<@X(enum #
+! 1:30: illegal character: '#'
+
+< void f() { x = y @X(a = _  1 #
+! 1:25: underscore not allowed here
+
+< class A { void f() { @X(@Y((_''
+! 1:30: empty character literal
+
+< class A { void f() { x = new ''
+! 1:30: empty character literal
+
+< void f() { D @X(@Y(enum [] y;''
+! 1:20: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< void f() { x = (@X(this D) y; #
+! 1:28: not a statement
+
+< void f() { x = o instanceof } }
+! 1:29: illegal start of type
+
+< class A { void f() { x = new 1 #
+! 1:29: <identifier> expected
+
+< class A { { g(() -> { switch ) #
+! 1:29: '(' expected
+
+< void f() { D @X(@Y(_  [] y; ; } #
+! 1:20: underscore not allowed here
+
+~
+< void f() { g((D @X(@Y((a) ... y } }
+! 1:31: not a statement
+
+~
+< void f() { g((D @X({ a = 1 }) .. 1 #
+! 1:32: illegal '.'
+
+< void f() { x = o instanceof R(a. } }
+! 1:33: <identifier> expected
+
+< void f() { @X(@Y(@Y(@Y(, this) int y;
+! 1:24: illegal start of expression
+
+< void f() { D @X(@Y(@Y(assert, { _ }''
+! 1:23: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+<"void f() { x = new D<@X(enum, assert "
+! 1:25: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { { g(() -> { g((D @X(a ? _ : #
+! 1:39: illegal character: '#'
+
+< void f() { x = y @X(@Y(@Y(assert [0]; #
+! 1:27: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { void f() { switch (o) { case #
+! 1:40: illegal character: '#'
+
+< class A { void f() { x = o instanceof ''
+! 1:39: empty character literal
+
+~
+< void f() { g((D @X(@Y(this ... y) -> 1);
+! 1:32: not a statement
+
+< class A { { g(() -> { x = o instanceof 1 #
+! 1:40: illegal start of type
+
+< void f() { g((D @X(assert  ... y) -> ; } #
+! 1:20: as of release 1.4, 'assert' is a keyword, and may not be used as an identifier
+
+< class A { void f() { x = o instanceof ; } #
+! 1:39: illegal start of type
+
+< class A { { g(() -> { @X(@Y(@Y(@Y(  int ) #
+! 1:41: '.class' expected
+
+< class A { void f() { x = o instanceof @X(@ ) #
+! 1:43: <identifier> expected
+
+< class A { { g(() -> { switch (o) { case  ; } #
+! 1:42: illegal start of expression
+
+< class A { void f() { x = o instanceof R(D[] 1 #
+! 1:44: <identifier> expected
+
+< void f() { x = o instanceof R(a.@X(@Y(1, enum''
+! 1:42: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< void f() { x = o instanceof R(a.@X(@Y({ _ ; } #
+! 1:41: underscore not allowed here
+
+< class A { void f() { x = o instanceof R(D< ; } #
+! 1:44: illegal start of type
+
+< class A { { g(() -> { g((D @X(1  ... y) -> 1);''
+! 1:32: ')' expected
+
+< class A { { g(() -> { g((D @X(_ ... y) -> 1); } }
+! 1:31: underscore not allowed here
+
+~
+< void f() { x = new D @X(@Y(@Y(@Y(, enum  [1]; } }
+! 1:36: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+< class A { void f() { x = (D @X({ a = 1 }, assert #
+! 1:50: illegal character: '#'
+
+~
+< void f() { x = new D @X(@Y(@Y(@Y(, a = _) [1]; 1 #
+! 1:40: underscore not allowed here
+
+~
+< public private int @A x = 1, y; "  public private void f(A<B> a, final int a, int) throws E { class B { _ x; } x = 1e999; } class A { }
+! 1:33: unclosed string literal
+
+< B f(var @ ' X(new int[] @Y {1}) [] ... c, int[] @X(() -> { }) [] c) { a.b; x = @A int.class; }
+! 1:11: unclosed character literal
+
+< non '
+! 1:5: unclosed character literal
+
+< final 0x
+! 1:7: hexadecimal numbers must contain at least one hexadecimal digit
+
+< class A { non#
+! 1:14: illegal character: '#'
+
+~
+< sealed f(A<B> a, int enum) { enum E<T> { } }
+! 1:22: as of release 5, 'enum' is a keyword, and may not be used as an identifier
+
+~
+< default int f(A<B> a) default 1 { try { } catch (A | B a.b) { } x = this.this; }
+! 1:74: as of release 8, 'this' is allowed as the parameter name for the receiver type only (...)
+
+< int x = finally { };
+! 1:9: illegal start of expression
+
+~
+< public private int[] f(B b) []  { x = int[].class.y; try (x +
+! 1:61: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+< package p; public f " (int _[]) { }
+! 1:21: unclosed string literal
+
+< default  f(this /* c ) { A<?> a = b < c > d; if (a { } if (x) class B { } }
+! 1:17: unclosed comment
+
+~
+< B f(1) throws { interface I { { } } }
+! 1:31: initializers not allowed in interfaces
+
+< void f(@Y int a) throws E { label: int '
+! 1:40: unclosed character literal
+
+< <
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< interface I { @Z void f(A<B> a) throws ; }
+! 1:39: <identifier> expected
+
+< B f( # var @X(@Y((int a) -> 1)) [] ... c) []  { }
+! 1:6: illegal character: '#'
+
+< <T> "
+! 1:5: unclosed string literal
+
+~
+< int @A x = (int @X(new int[] @Y {1} # ) ... c) -> 1;
+! 1:37: illegal character: '#'
+
+< class A { int f( 0x final int a, int... d) throws E ; }
+! 1:18: hexadecimal numbers must contain at least one hexadecimal digit
+
+< @Z void
+<
+! 1:4: class, interface, annotation type, enum, record, method or field expected
+
+< default
+<
+! 2:1: reached end of file while parsing
+
+< f(int) ;
+! 1:6: <identifier> expected
+
+< package
+<
+! 1:8: reached end of file while parsing
+
+~
+< import a.B; static int @A x = (int @X(x = (int a) -> { } '
+! 1:58: unclosed character literal
+
+< static A<B
+! 1:8: class, interface, annotation type, enum, record, method or field expected
+
+< void f( 0x
+! 1:9: hexadecimal numbers must contain at least one hexadecimal digit
+
+< @Z B f( # final int a, B b) { try { } catch (A | B a.b) { } }
+! 1:9: illegal character: '#'
+
+< final final
+! 1:7: repeated modifier
+
+< public \u12
+! 1:12: illegal unicode escape
+
+< B f(int _[]
+<
+! 1:9: underscore not allowed here
+
+~
+< default void f(var _, b) throws E, { g(x -> { 1; }); } class A { }
+! 1:20: underscore not allowed here
+
+< public void '
+! 1:13: unclosed character literal
+
+<"default int[] "
+! 1:9: class, interface, annotation type, enum, record, method or field expected
+
+< int[] f(A<B 0x
+! 1:13: hexadecimal numbers must contain at least one hexadecimal digit
+
+< class A { public private int f(B @X((int a ' ) -> 1) [] ... c) throws { x + 1; x = 1e999; } non-sealed f(A<B> @X((B @Y b) -> 1) ...  c) { x.<T>y; try { } catch (A | B a.b) { } } }
+! 1:44: unclosed character literal
+
+< int f(B b, var
+<
+! 1:12: reached end of file while parsing
+
+<"class A { final "
+! 1:17: reached end of file while parsing
+
+< <T> @Z B f(int @X((int[] @Y ... a) -> 1) a.b) default /* c  1 { case 1: }
+! 1:55: unclosed comment
+
+~
+<"@Z int[] f(var _ "
+! 1:16: underscore not allowed here
+
+< B f(static int a
+<
+! 1:12: modifier static not allowed here
+
+< Object o = int 1;
+! 1:16: '.class' expected
+
+< default f(int...
+<
+! 1:17: reached end of file while parsing
+
+~
+< int @A x = _ = 1;
+! 1:12: underscore not allowed here
+
+< public private 0x
+! 1:16: hexadecimal numbers must contain at least one hexadecimal digit
+
+< static var x = 1;
+! 1:8: 'var' is not allowed here
+
+< <T> f(this, B b) ;
+! 1:7: illegal start of type
+
+~
+< package p; default f(1) { finally { } record R(final int a) { } x = 1e-999; }
+! 1:48: record components cannot have modifiers
+
+< <T> @Z int f(B b) 0x
+! 1:19: hexadecimal numbers must contain at least one hexadecimal digit
+
+< package p; sealed B
+<
+! 1:12: class, interface, enum, or record expected
+
+< sealed var x = 1, y;
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< <T>  f(final int a) { return catch (A a) { } x++; } default var x = (int @X(1) ...
+! 1:30: illegal start of expression
+
+< <T> @Z int f(int \u12
+! 1:22: illegal unicode escape
+
+~
+< A<B> f(int @X(new int[] @Y {1}) [] a.b) throws E { record R(int... a[]) { } a.b; }
+! 1:39: wrong receiver parameter name
+
+< B 0x <> x = int y = 1;
+! 1:3: hexadecimal numbers must contain at least one hexadecimal digit
+
+<"static int x = 1 \\u12 "
+! 1:22: illegal unicode escape
+
+~
+<  f(int[] @X((B @Y b) -> 1) [] ... c, B.this) throws { default: void g(A this[]) { } }
+! 1:71: not a statement
+
+< <T> A<B> f(B @X((B @Y b) -> 1) [] #  ... c, A<B> @X((int a) -> 1) [] ... c) throws E ;
+! 1:35: illegal character: '#'
+
+< public B f(final int a, B @X({(int a) -> 1}) c) throws E { 0x  if (a { } } class A { }
+! 1:60: hexadecimal numbers must contain at least one hexadecimal digit
+
+< @Z B f(this) throws E, ;
+! 1:8: illegal start of type
+
+< B f(int, b) throws E { }
+! 1:8: <identifier> expected

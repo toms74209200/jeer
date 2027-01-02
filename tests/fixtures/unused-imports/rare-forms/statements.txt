@@ -1,0 +1,130 @@
+# Labels, catch clauses and resources
+
+< import a.D;
+< class A { void f() { try ( /** d */ Map<A, B []> x = {this /** d */ },) { x(); } } }
+! 2:70: ')' expected
+
+< class A { void f() { try (a.@D B x = {{new B()},
+< { // c
+< {,
+! 3:3: reached end of file while parsing
+
+< class A { void f() { try (a.@D B x [] [] == {{} ,ddddddddd
+! 1:42: = expected
+
+< class A { Runnable r = () -> { try (
+<
+< Map<A, B []> name @D [] = { // c
+< "s", /** d */ }[0]) { x(); } catch (E e) { // c
+<  } }; }
+! 4:16: ')' expected
+
+< import a.Z;
+< class A { { try (yield x [] += null; var name = {y // c
+< };
+<
+< ) { } } }
+! 2:29: = expected
+
+< class A { { try (A [] [
+! 1:24: reached end of file while parsing
+
+< import a.D;
+< class A { { t
+! 2:13: not a statement
+
+< import a.D;
+< class A { void f() { try ( /* c */ var [] _ == 1;  /* c */ ) { } finally { } } }
+! 2:45: = expected
+
+< import a.Z;
+< class A { Runnable r = () -> { try ( // c
+< yield x [] @D [] = {, }) { // c
+<  } }; }
+! 3:1: 'yield' is not allowed here
+
+< import a.D;
+< class A { { try (
+! 2:18: reached end of file while parsing
+
+< class A { void f() { try ( /**
+! 1:28: unclosed comment
+
+< class A { void f() { try (A @D
+! 1:29: reached end of file while parsing
+
+< class A { void f() { try (var [
+! 1:32: reached end of file while parsing
+
+< import a.D;
+< class A { { try ( // c
+< a.b.C x [] = f(1); var /** d */ x = () -> { }) { int [] z = {eeeeeeeeeeeeeeeeeeeeeee
+< }; } finally { int [] z = { // c
+< null /** d */ }; } } }
+> class A { { try ( // c
+> a.b.C x [] = f(1); var /** d */ x = () -> { }) { int [] z = {eeeeeeeeeeeeeeeeeeeeeee
+> }; } finally { int [] z = { // c
+> null /** d */ }; } } }
+>\
+
+<"class A { void f() { try (final "
+! 1:33: reached end of file while parsing
+
+< class A { void f() { try (@M(1) f
+! 1:34: reached end of file while parsing
+
+< import a.D;
+<"class A { void f() { "
+! 2:21: reached end of file while parsing
+
+< class A { void f() { try (@M a.b.C
+! 1:35: reached end of file while parsing
+
+< class A { { try ({ }) { x(); } } }
+! 1:18: illegal start of expression
+
+< class A { void f() { try ( /** d */
+! 1:36: reached end of file while parsing
+
+< class A { { try (
+<
+< var x {{{ // c
+< bb
+! 3:7: = expected
+
+< class A { { try ( /** d */ @M({1, 2}) yield /* c */ x @D [] = {};yield x [] @D [] = { /* c */ };{ }) { x(); } } }
+! 1:39: 'yield' is not allowed here
+
+< class A { void f() { try (
+< @M({1, 2}) A [] x = a ? {-1 ,
+<
+< new B() { int i; } // c
+< } : b,) { } finally { x(); } } }
+! 2:25: illegal start of expression
+
+< import a.Z;
+<"class A { void f() { try "
+! 2:25: reached end of file while parsing
+
+< class A { void f() { switch (a) { case 1 -> { try ( /** d */ var x = new A[] { 1 }; // r
+< A.class // c
+< ) { } } } } }
+=
+
+< class A { void f() { try ( // c
+< Map<A,
+! 2:7: reached end of file while parsing
+
+< class A { void f() { try (var [] x @D []
+! 1:41: reached end of file while parsing
+
+< class A { void f() { try (
+< A @D [] x = { //
+! 2:17: reached end of file while parsing
+
+< class A { void f() { try (yield _ = {,
+<"}) { "
+! 1:27: 'yield' is not allowed here
+
+< class A { { try (var [] x = new B()) { } } }
+! 1:18: 'var' is not allowed as an element type of an array

@@ -1,0 +1,1694 @@
+# Switch expressions where javac reads a type
+
+~
+< class A { void f() { final switch (a) { case 1 -> 2; default -> 3; } x = 1, y; } }
+> class A {
+>   void f() {
+>     final switch (a) {
+>           case 1 -> 2;
+>           default -> 3;
+>         }
+>         x = 1,
+>         y;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { case 1 -> 2; }; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             switch (a) {
+>               case 1 -> 2;
+>             };
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { }(B c); } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             switch (a) {
+>             }(B c);
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof R(switch (a) { } b, C d); } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             R(
+>                 switch (a) {
+>                     }
+>                     b,
+>                 C d);
+>   }
+> }
+
+~
+< class A { void f() { x = (B[] & switch (a) { }) b; } }
+> class A {
+>   void f() {
+>     x =
+>         (B[] & switch (a) {
+>                 })
+>             b;
+>   }
+> }
+
+~
+< class A { void f(final switch (a) { } x, B y) { } }
+> class A {
+>   void f(
+>       final switch (a) {
+>           }
+>           x,
+>       B y) {}
+> }
+
+~
+< class A { <T> switch (a) { } f() { } }
+> class A {
+>   <T>
+>       switch (a) {
+>           }
+>           f() {}
+> }
+
+~
+< class A { B<C, switch (a) { }> x; }
+> class A {
+>   B<
+>           C,
+>           switch (a) {
+>           }>
+>       x;
+> }
+
+~
+< class A { B<? extends switch (a) { }> x; }
+> class A {
+>   B<
+>           ? extends
+>               switch (a) {
+>               }>
+>       x;
+> }
+
+~
+< class A { void f() { a.<switch (a) { }>f(); } }
+> class A {
+>   void f() {
+>     a
+>         .<switch (a) {
+>             }>
+>             f();
+>   }
+> }
+
+~
+< class A { void f() { new B<switch (a) { }>(); } }
+> class A {
+>   void f() {
+>     new B<
+>         switch (a) {
+>         }>();
+>   }
+> }
+
+~
+< class A<T extends B & switch (a) { }> { }
+> class A<
+>     T extends
+>         B & switch (a) {
+>             }> {}
+
+~
+< class A extends switch (a) { } implements switch (b) { }, C { }
+> class A extends switch (a) {
+>     }
+>     implements switch (b) {
+>         },
+>         C {}
+
+< class A { void f() { try { } catch (B \| switch (a) { } x) { } } }
+! 1:39: illegal character: '\'
+
+~
+< class A { void f() { x = (final switch (a) { } y) -> 1; } }
+> class A {
+>   void f() {
+>     x =
+>         (final switch (a) {
+>                 }
+>                 y) -> 1;
+>   }
+> }
+
+~
+< class A { void f() { for (switch (a) { } x : b) { } } }
+> class A {
+>   void f() {
+>     for (switch (a) {
+>         }
+>         x : b) {}
+>   }
+> }
+
+~
+< switch (a) { } x;
+> switch (a) {
+>     }
+>     x;
+
+~
+< import a.B;
+< import a.C;
+< class A { void f() { final switch (B) { } x; } }
+> import a.B;
+>
+> class A {
+>   void f() {
+>     final switch (B) {
+>         }
+>         x;
+>   }
+> }
+
+~
+< import a.B;
+< import a.C;
+< class A { void f(switch (a) { case 1 -> B.c; } x) { } }
+> import a.B;
+>
+> class A {
+>   void f(
+>       switch (a) {
+>             case 1 -> B.c;
+>           }
+>           x) {}
+> }
+
+~
+< import a.B;
+< import a.C;
+< class A { D<switch (a) { case B b -> 1; }> x; }
+> import a.B;
+>
+> class A {
+>   D<
+>           switch (a) {
+>             case B b -> 1;
+>           }>
+>       x;
+> }
+
+~
+< import a.B;
+< import a.C;
+< class A { void f() { x = a instanceof switch (B) { } c; } }
+> import a.B;
+>
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             switch (B) {
+>                 }
+>                 c;
+>   }
+> }
+
+~
+< import a.B;
+< import a.C;
+< class A extends switch (B) { } { }
+> import a.B;
+>
+> class A extends switch (B) {
+>     } {}
+
+~
+< class A { void f() { final switch (a) { } x = 1; } }
+> class A {
+>   void f() {
+>     final switch (a) {
+>         }
+>         x = 1;
+>   }
+> }
+
+~
+< class A { void f() { final switch (a) { } x; } }
+> class A {
+>   void f() {
+>     final switch (a) {
+>         }
+>         x;
+>   }
+> }
+
+~
+< class A { void f() { final switch (a) { } x, y; } }
+> class A {
+>   void f() {
+>     final switch (a) {
+>         }
+>         x,
+>         y;
+>   }
+> }
+
+~
+< class A { void f() { final switch (a) { } x[]; } }
+> class A {
+>   void f() {
+>     final switch (a) {
+>         }
+>         x[];
+>   }
+> }
+
+~
+< class A { void f() { final switch (a) { }[] x; } }
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { }.b x; } }
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { }<T> x; } }
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { }::b x; } }
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { } + 1 x; } }
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { }; } }
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { } } }
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { } = 1; } }
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { case 1 -> 2; default -> 3; } x; } }
+> class A {
+>   void f() {
+>     final switch (a) {
+>           case 1 -> 2;
+>           default -> 3;
+>         }
+>         x;
+>   }
+> }
+
+~
+< class A { void f() { final switch (a) { case 1: yield 2; } x; } }
+> class A {
+>   void f() {
+>     final switch (a) {
+>           case 1:
+>             yield 2;
+>         }
+>         x;
+>   }
+> }
+
+~
+< class A { void f() { final @A switch (a) { } x; } }
+> class A {
+>   void f() {
+>     final @A switch (a) {
+>         }
+>         x;
+>   }
+> }
+
+~
+< class A { void f() { @A switch (a) { } x; } }
+> class A {
+>   void f() {
+>     @A
+>     switch (a) {
+>         }
+>         x;
+>   }
+> }
+
+~
+< class A { void f() { @A final switch (a) { } x; } }
+> class A {
+>   void f() {
+>     @A
+>     final switch (a) {
+>         }
+>         x;
+>   }
+> }
+
+~
+< class A { void f() { @A switch (a) { }; } }
+! 1:39: <identifier> expected
+
+~
+< class A { void f() { @A(1) switch (a) { } x = 1, y; } }
+> class A {
+>   void f() {
+>     @A(1)
+>     switch (a) {
+>         }
+>         x = 1,
+>         y;
+>   }
+> }
+
+< class A { void f() { final switch a x; } }
+! 1:34: '(' expected
+
+< class A { void f() { final switch (a) x; } }
+! 1:38: '{' expected
+
+< class A { void f() { final switch (a) { x; } }
+! 1:41: case, default, or '}' expected
+
+< class A { void f() { final switch (final switch (b) { } c) { } x; } }
+! 1:36: illegal start of expression
+
+~
+< class A { void f() { final switch (a) { } x() { } } }
+! 1:44: ';' expected
+
+~
+< class A { void f() { final switch (a) { } class B { } } }
+! 1:42: <identifier> expected
+
+< class A { void f() { switch (a) { } x; } }
+! 1:37: not a statement
+
+~
+< class A { void f() { final switch (a) { } var; } }
+> class A {
+>   void f() {
+>     final switch (a) {
+>         }
+>         var;
+>   }
+> }
+
+~
+< class A { void f() { for (final switch (a) { } x : b) { } } }
+> class A {
+>   void f() {
+>     for (final switch (a) {
+>         }
+>         x : b) {}
+>   }
+> }
+
+~
+< class A { void f() { for (final switch (a) { } x = 1; ; ) { } } }
+> class A {
+>   void f() {
+>     for (final switch (a) {
+>             }
+>             x = 1;
+>         ; ) {}
+>   }
+> }
+
+~
+< class A { void f() { for (@A switch (a) { } x : b) { } } }
+> class A {
+>   void f() {
+>     for (@A
+>     switch (a) {
+>         }
+>         x : b) {}
+>   }
+> }
+
+< class A { void f() { for (switch (a) { }; ; ) { } } }
+! 1:27: not a statement
+
+~
+< class A { void f() { try (final switch (a) { } x = b) { } } }
+> class A {
+>   void f() {
+>     try (final switch (a) {
+>         }
+>         x = b) {}
+>   }
+> }
+
+~
+< class A { void f() { try (@A switch (a) { } x = b) { } } }
+> class A {
+>   void f() {
+>     try (@A
+>         switch (a) {
+>             }
+>             x = b) {}
+>   }
+> }
+
+~
+< class A { void f() { try (switch (a) { } x = b) { } } }
+> class A {
+>   void f() {
+>     try (switch (a) {
+>         }
+>         x = b) {}
+>   }
+> }
+
+< class A { void f() { try (switch (a) { }) { } } }
+! 1:27: the try-with-resources resource must either be a variable declaration or an expression denoting a reference to a final or effectively final variable
+
+~
+< class A { void f() { try (final switch (a) { }) { } } }
+! 1:47: <identifier> expected
+
+~
+< class A { void f() { x = a instanceof switch (a) { }; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             switch (a) {
+>             };
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { } b; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             switch (a) {
+>                 }
+>                 b;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { } && c; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>                 instanceof
+>                 switch (a) {
+>                 }
+>             && c;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { } b && c; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>                 instanceof
+>                 switch (a) {
+>                     }
+>                     b
+>             && c;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof final switch (a) { } b; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             final switch (a) {
+>                 }
+>                 b;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof final switch (a) { }; } }
+! 1:45: modifier final not allowed here
+
+~
+< class A { void f() { x = a instanceof @A switch (a) { } b; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             @A
+>                 switch (a) {
+>                     }
+>                     b;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof @A switch (a) { }; } }
+! Unexpected type tree: switch (a) { (...)
+
+~
+< class A { void f() { x = a instanceof switch (a) { }(); } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             switch (a) {
+>             }();
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { }[]; } }
+! 1:53: ';' expected
+
+~
+< class A { void f() { x = a instanceof switch (a) { }.b; } }
+! 1:53: ';' expected
+
+~
+< class A { void f() { x = a instanceof switch (a) { }::b; } }
+! 1:53: ';' expected
+
+~
+< class A { void f() { x = a instanceof switch (a) { }<T>; } }
+! 1:56: illegal start of expression
+
+~
+< class A { void f() { x = a instanceof switch (a) { } _; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             switch (a) {
+>                 }
+>                 _;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { } ? b : c; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>                 instanceof
+>                 switch (a) {
+>                 }
+>             ? b
+>             : c;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { } = c; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>                 instanceof
+>                 switch (a) {
+>                 } =
+>             c;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { } + c; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>                 instanceof
+>                 switch (a) {
+>                 }
+>             + c;
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof switch (a) { } instanceof B; } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>                 instanceof
+>                 switch (a) {
+>                 }
+>             instanceof B;
+>   }
+> }
+
+< class A { void f() { x = a instanceof (switch (a) { }); } }
+! 1:39: illegal start of type
+
+~
+< class A { void f() { x = a instanceof R(switch (a) { } b); } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             R(
+>                 switch (a) {
+>                     }
+>                     b);
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof R(switch (a) { }); } }
+! 1:55: <identifier> expected
+
+~
+< class A { void f() { x = a instanceof R(final switch (a) { } b); } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             R(
+>                 final switch (a) {
+>                     }
+>                     b);
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof R(@A switch (a) { } b); } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             R(
+>                 @A
+>                     switch (a) {
+>                         }
+>                         b);
+>   }
+> }
+
+~
+< class A { void f() { x = a instanceof R(switch (a) { }(B c)); } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>             instanceof
+>             R(
+>                 switch (a) {
+>                 }(B c));
+>   }
+> }
+
+< class A { void f() { switch (a) { case switch (b) { } c -> 1; } } }
+! 1:54: : or -> expected
+
+~
+< class A { void f() { switch (a) { case final switch (b) { } c -> 1; } } }
+! 1:66: not a statement
+
+< class A { void f() { switch (a) { case R(switch (b) { } c) -> 1; } } }
+! 1:56: ')' or ',' expected
+
+< class A { void f() { switch (a) { case switch (b) { } -> 1; } } }
+! 1:58: not a statement
+
+< class A { void f() { switch (a) { case switch (b) { }(C c) -> 1; } } }
+! 1:54: : or -> expected
+
+< class A { void f() { x = (switch (a) { }) b; } }
+! 1:42: ';' expected
+
+< class A { void f() { x = (switch (a) { }); } }
+> class A {
+>   void f() {
+>     x =
+>         (switch (a) {
+>         });
+>   }
+> }
+
+< class A { void f() { x = (B & switch (a) { }) b; } }
+! 1:46: ';' expected
+
+< class A { void f() { x = (B<switch (a) { }>) b; } }
+! 1:44: illegal start of expression
+
+< class A { void f() { x = (int & switch (a) { }) b; } }
+! 1:31: '.class' expected
+
+~
+< class A { void f() { x = (B<C> & switch (a) { }) b; } }
+> class A {
+>   void f() {
+>     x =
+>         (B<C> & switch (a) {
+>                 })
+>             b;
+>   }
+> }
+
+~
+< class A { void f(switch (a) { } x) { } }
+> class A {
+>   void f(
+>       switch (a) {
+>           }
+>           x) {}
+> }
+
+~
+< class A { void f(final switch (a) { } x) { } }
+> class A {
+>   void f(
+>       final switch (a) {
+>           }
+>           x) {}
+> }
+
+~
+< class A { void f(@A switch (a) { } x) { } }
+> class A {
+>   void f(
+>       @A
+>           switch (a) {
+>               }
+>               x) {}
+> }
+
+~
+< class A { void f(switch (a) { }... x) { } }
+! Unexpected type tree: switch (a) { (...)
+
+~
+< class A { void f(switch (a) { } this) { } }
+> class A {
+>   void f(
+>       switch (a) {
+>           }
+>           this) {}
+> }
+
+~
+< class A { void f(switch (a) { } x, B y) { } }
+> class A {
+>   void f(
+>       switch (a) {
+>           }
+>           x,
+>       B y) {}
+> }
+
+~
+< class A { void f(B y, switch (a) { } x) { } }
+> class A {
+>   void f(
+>       B y,
+>       switch (a) {
+>           }
+>           x) {}
+> }
+
+~
+< class A { void f(switch (a) { }) { } }
+! 1:32: <identifier> expected
+
+~
+< class A { void f(switch (a) { }[] x) { } }
+! 1:32: <identifier> expected
+
+~
+< class A { void f(switch (a) { } x[]) { } }
+> class A {
+>   void f(
+>       switch (a) {
+>           }
+>           x[]) {}
+> }
+
+~
+< class A { A(switch (a) { } x) { } }
+> class A {
+>   A(
+>       switch (a) {
+>           }
+>           x) {}
+> }
+
+~
+< record A(switch (a) { } x) { }
+> record A(
+>     switch (a) {
+>         }
+>         x) {}
+
+~
+< record A(switch (a) { }... x) { }
+! Unexpected type tree: switch (a) { (...)
+
+~
+< record A(B b) { A(switch (a) { } x) { } }
+> record A(B b) {
+>   A(
+>       switch (a) {
+>           }
+>           x) {}
+> }
+
+~
+< interface A { void f(switch (a) { } x); }
+> interface A {
+>   void f(
+>       switch (a) {
+>           }
+>           x);
+> }
+
+< class A { switch (a) { } x; }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { } x = 1, y; }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { final switch (a) { } x; }
+! 1:17: statements not expected outside of methods and initializers
+
+< class A { @A switch (a) { } x; }
+! 1:14: statements not expected outside of methods and initializers
+
+< class A { switch (a) { } f() { } }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { } f(); }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { }; }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { } }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { } x }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { }[] x; }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { } x[]; }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { } f()[] { } }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { } A() { } }
+! 1:11: statements not expected outside of methods and initializers
+
+< class A { switch (a) { }() { } }
+! 1:11: statements not expected outside of methods and initializers
+
+< interface A { switch (a) { } x = 1; }
+! 1:15: statements not expected outside of methods and initializers
+
+< interface A { default switch (a) { } f() { } }
+! 1:23: statements not expected outside of methods and initializers
+
+< @interface A { switch (a) { } f() default 1; }
+! 1:16: statements not expected outside of methods and initializers
+
+< enum A { B; switch (a) { } x; }
+! 1:13: statements not expected outside of methods and initializers
+
+< record A() { switch (a) { } x; }
+! 1:14: statements not expected outside of methods and initializers
+
+< record A() { static switch (a) { } x; }
+! 1:21: statements not expected outside of methods and initializers
+
+~
+< switch (a) { } f() { }
+> switch (a) {
+>     }
+>     f() {}
+
+~
+< final switch (a) { } x;
+> final switch (a) {
+>     }
+>     x;
+
+~
+< void f() { final switch (a) { } x; }
+> void f() {
+>   final switch (a) {
+>       }
+>       x;
+> }
+
+< class A { static switch (a) { } x; }
+! 1:18: statements not expected outside of methods and initializers
+
+~
+< class A { static { final switch (a) { } x; } }
+> class A {
+>   static {
+>     final switch (a) {
+>         }
+>         x;
+>   }
+> }
+
+~
+< class A { B<switch (a) { }> x; }
+> class A {
+>   B<
+>           switch (a) {
+>           }>
+>       x;
+> }
+
+~
+< class A { B<switch (a) { }, C> x; }
+> class A {
+>   B<
+>           switch (a) {
+>           },
+>           C>
+>       x;
+> }
+
+~
+< class A { B<? super switch (a) { }> x; }
+> class A {
+>   B<
+>           ? super
+>               switch (a) {
+>               }>
+>       x;
+> }
+
+~
+< class A { B<@A switch (a) { }> x; }
+! Unexpected type tree: switch (a) { (...)
+
+~
+< class A { B<switch (a) { }>[] x; }
+> class A {
+>   B<
+>           switch (a) {
+>           }>[]
+>       x;
+> }
+
+~
+< class A { B<switch (a) { }>.C x; }
+> class A {
+>   B<
+>               switch (a) {
+>               }>
+>           .C
+>       x;
+> }
+
+~
+< class A { B<C<switch (a) { }>> x; }
+> class A {
+>   B<
+>           C<
+>               switch (a) {
+>               }>>
+>       x;
+> }
+
+~
+< class A { B<switch (a) { }[]> x; }
+! 1:27: > or ',' expected
+
+~
+< class A { B<switch (a) { }.c> x; }
+! 1:27: > or ',' expected
+
+~
+< class A { void f() { B<switch (a) { }> x; } }
+> class A {
+>   void f() {
+>     B<
+>             switch (a) {
+>             }>
+>         x;
+>   }
+> }
+
+~
+< class A { void f() { final B<switch (a) { }> x; } }
+> class A {
+>   void f() {
+>     final B<
+>             switch (a) {
+>             }>
+>         x;
+>   }
+> }
+
+~
+< class A { void f() { a.<B, switch (a) { }>f(); } }
+> class A {
+>   void f() {
+>     a
+>         .<B, switch (a) {
+>             }>
+>             f();
+>   }
+> }
+
+~
+< class A { void f() { new <switch (a) { }>B(); } }
+> class A {
+>   void f() {
+>     new <switch (a) {
+>         }>B();
+>   }
+> }
+
+~
+< class A { void f() { x = B::<switch (a) { }>f; } }
+> class A {
+>   void f() {
+>     x =
+>         B
+>             ::<switch (a) {
+>                 }>f;
+>   }
+> }
+
+< class A { void f() { x = B<switch (a) { }>::f; } }
+! 1:43: illegal start of expression
+
+~
+< class A { void f() { this.<switch (a) { }>f(); } }
+> class A {
+>   void f() {
+>     this
+>         .<switch (a) {
+>             }>
+>             f();
+>   }
+> }
+
+~
+< class A { void f() { <switch (a) { }>this(); } }
+> class A {
+>   void f() {
+>     <switch (a) {
+>             }>
+>             this();
+>   }
+> }
+
+< class A { void f() { x = (B<switch (a) { }>) y; } }
+! 1:44: illegal start of expression
+
+~
+< class A { void f() { x = y instanceof B<switch (a) { }>; } }
+> class A {
+>   void f() {
+>     x =
+>         y
+>             instanceof
+>             B<
+>                 switch (a) {
+>                 }>;
+>   }
+> }
+
+~
+< class A { void f() { x = y instanceof B<switch (a) { }> z; } }
+> class A {
+>   void f() {
+>     x =
+>         y
+>             instanceof
+>             B<
+>                     switch (a) {
+>                     }>
+>                 z;
+>   }
+> }
+
+~
+< class A { void f() { x = new B<switch (a) { }>[1]; } }
+> class A {
+>   void f() {
+>     x =
+>         new B<
+>                 switch (a) {
+>                 }>[1];
+>   }
+> }
+
+~
+< class A { void f(B<switch (a) { }> x) { } }
+> class A {
+>   void f(
+>       B<
+>               switch (a) {
+>               }>
+>           x) {}
+> }
+
+~
+< class A { B<switch (a) { }> f() { } }
+> class A {
+>   B<
+>           switch (a) {
+>           }>
+>       f() {}
+> }
+
+~
+< class A extends B<switch (a) { }> { }
+> class A
+>     extends B<
+>         switch (a) {
+>         }> {}
+
+< class A { void f() { x = (B<switch (a) { }> y) -> 1; } }
+! 1:47: ';' expected
+
+~
+< class A { void f() { x = a.new B<switch (a) { }>(); } }
+> class A {
+>   void f() {
+>     x =
+>         a
+>         .new B<
+>             switch (a) {
+>             }>();
+>   }
+> }
+
+~
+< class A<T extends switch (a) { }> { }
+> class A<
+>     T extends
+>         switch (a) {
+>             }> {}
+
+~
+< class A { <T extends switch (a) { }> void f() { } }
+> class A {
+>   <
+>           T extends
+>               switch (a) {
+>                   }>
+>       void f() {}
+> }
+
+< class A { void f() throws switch (a) { } { } }
+! 1:26: <identifier> expected
+
+~
+< class A extends switch (a) { } { }
+> class A extends switch (a) {
+>     } {}
+
+~
+< class A implements switch (a) { } { }
+> class A
+>     implements switch (a) {
+>     } {}
+
+~
+< class A implements B, switch (a) { } { }
+> class A
+>     implements B,
+>         switch (a) {
+>         } {}
+
+~
+< interface A extends switch (a) { } { }
+> interface A
+>     extends switch (a) {
+>     } {}
+
+~
+< interface A extends B, switch (a) { } { }
+> interface A
+>     extends B,
+>         switch (a) {
+>         } {}
+
+~
+< enum A implements switch (a) { } { }
+> enum A
+>     implements
+>         switch (a) {
+>         } {}
+
+~
+< record A() implements switch (a) { } { }
+> record A()
+>     implements switch (a) {
+>     } {}
+
+< class A permits switch (a) { } { }
+! 1:9: invalid permits clause (...)
+
+< sealed class A permits B, switch (a) { } { }
+! 1:26: <identifier> expected
+
+~
+< class A { void f() { try { } catch (switch (a) { } x) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (
+>         switch (a) {
+>             }
+>             x) {
+>     }
+>   }
+> }
+
+~
+< class A { void f() { try { } catch (final switch (a) { } x) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (
+>         final switch (a) {
+>             }
+>             x) {
+>     }
+>   }
+> }
+
+~
+< class A { void f() { try { } catch (switch (a) { } \| B x) { } } }
+! 1:52: illegal character: '\'
+
+~
+< class A { void f() { try { } catch (@A switch (a) { } x) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (
+>         @A
+>         switch (a) {
+>             }
+>             x) {
+>     }
+>   }
+> }
+
+< class A { void f() { x = new switch (a) { }(); } }
+! 1:29: <identifier> expected
+
+< class A { void f() { x = new switch (a) { }[1]; } }
+! 1:29: <identifier> expected
+
+< class A { void f() { x = new @A switch (a) { }(); } }
+! 1:32: <identifier> expected
+
+< class A { void f() { x = (switch (a) { } y) -> 1; } }
+! 1:41: ')' expected
+
+< class A { void f() { x = (@A switch (a) { } y) -> 1; } }
+! 1:27: illegal start of expression
+
+~
+< class A { void f() { x = (B z, switch (a) { } y) -> 1; } }
+> class A {
+>   void f() {
+>     x =
+>         (B z,
+>             switch (a) {
+>                 }
+>                 y) -> 1;
+>   }
+> }
+
+~
+< class A { void f() { x = (final B z, switch (a) { } y) -> 1; } }
+> class A {
+>   void f() {
+>     x =
+>         (final B z,
+>             switch (a) {
+>                 }
+>                 y) -> 1;
+>   }
+> }
+
+~
+< class A { void f() { x = (final switch (a) { }... y) -> 1; } }
+! Unexpected type tree: switch (a) { (...)
+
+~
+< class A { void f() { x = (final switch (a) { } y, z) -> 1; } }
+! 1:26: invalid lambda parameter declaration (...)
+
+< class A { void f() { x = switch (a) { }.class; } }
+! 1:40: ';' expected
+
+< class A { void f() { x = switch (a) { }[].class; } }
+! 1:40: ';' expected
+
+< class A { void f() { x = switch (a) { }::f; } }
+! 1:40: ';' expected
+
+< class A { void f() { x = (switch (a) { })::f; } }
+> class A {
+>   void f() {
+>     x =
+>         (switch (a) {
+>             })
+>             ::f;
+>   }
+> }
+
+< class A { @B(switch (a) { }) int x; }
+> class A {
+>   @B(
+>       switch (a) {
+>       })
+>   int x;
+> }
+
+< class A { void f() { x = new B[] @A switch (a) { }; } }
+! 1:34: illegal start of expression
+
+< import switch (a) { };
+! 1:7: <identifier> expected
+
+< package switch (a) { };
+! 1:8: <identifier> expected
+
+< class A { void f() { x = B.@A switch (a) { }; } }
+! 1:28: <identifier> expected
+
+< class A { B.switch (a) { } x; }
+! 1:13: <identifier> expected
+
+< class A { B.@C switch (a) { } x; }
+! 1:15: <identifier> expected
+
+< class A { @B switch (a) { }.C x; }
+! 1:14: statements not expected outside of methods and initializers
+
+< class A { void f() { x = @A switch (a) { }; } }
+! 1:26: illegal start of expression
+
+< class A { void f() { x = a instanceof B<?>.switch (a) { }; } }
+! 1:44: <identifier> expected
+
+< enum A implements switch { }
+<
+! 1:25: '(' expected
+
+< class A<T extends switch> { }
+<
+! 1:25: '(' expected
+
+~
+< void f(switch (a) { } & B x) { }
+<
+! 1:22: <identifier> expected
+
+< switch a
+<
+! 1:7: '(' expected
+
+~
+< class A { B<?, switch (a) { }...> x; }
+<
+! 1:30: > or ',' expected
+
+< class A { void f() { x = a ? switch : b; } }
+<
+! 1:36: '(' expected
+
+< module switch { }
+<
+! 1:7: <identifier> expected
+
+< class A { void f() { x = a instanceof switch.b; } }
+<
+! 1:45: '(' expected
+
+~
+< switch (a) { case 1 -> final switch (b) { x; } c; }
+<
+! 1:24: illegal start of expression
+
+< class A { B<switch, C> x; }
+<
+! 1:19: '(' expected
+
+< import final switch (a) { };
+<
+! 1:7: <identifier> expected
+
+< package final switch (a) { };
+<
+! 1:8: <identifier> expected
+
+< class A { @B({switch}) int x; }
+<
+! 1:21: '(' expected
+
+< class A { B<? super switch a> x; }
+<
+! 1:27: '(' expected
+
+< class A { { switch (a) { } & B } }
+<
+! 1:28: illegal start of expression
+
+< class A { void f(switch this) { } }
+<
+! 1:24: '(' expected
+
+~
+< class A extends switch (a) { }... { }
+<
+! 1:31: '{' expected
+
+~
+< class A { B<switch (a) { }...[]> x; }
+<
+! 1:27: > or ',' expected
+
+< class A { B<final switch (a) { }> x; }
+<
+! 1:13: illegal start of type
+
+< class A { void f() { x = switch::f; } }
+<
+! 1:32: '(' expected
+
+< class A extends final switch (a) { } { }
+<
+! 1:17: illegal start of type
+
+< class A permits final switch (a) { } { }
+<
+! 1:9: invalid permits clause (...)
+
+< class A { void f() { final switch = 1; } }
+<
+! 1:34: '(' expected
+
+< class A { void f() { final switch var; } }
+<
+! 1:34: '(' expected
+
+< class A { void f() { final switch<T> x; } }
+<
+! 1:34: '(' expected
+
+< class A { void f() { final switch + 1 x; } }
+<
+! 1:34: '(' expected
+
+< class A { void f() { yield switch (a) {; } }
+<
+! 1:40: case, default, or '}' expected
+
+< class A { B<? super final switch (a) { }> x; }
+<
+! 1:21: illegal start of type
+
+< class A<T extends B & final switch (a) { }> { }
+<
+! 1:23: illegal start of type
+
+~
+< <T> switch (a) { default -> { yield; } } f() { }
+<
+! 1:36: illegal start of expression
+
+< class A { @B(C<switch (a) { }...>.class) int x; }
+<
+! 1:30: ')' expected
+
+< class A { void f() { final switch class B { } } }
+<
+! 1:34: '(' expected
+
+< class A { void f() { x = switch (a) { }...::f; } }
+<
+! 1:40: ';' expected
+
+~
+< switch (a) { case B b when switch (c) { } d -> 1; }
+<
+! 1:43: not a statement
+
+< class A { void f() { yield final switch (a) { }; } }
+<
+! 1:22: not a statement
+
+< class A { void f() { assert final switch (a) { }; } }
+<
+! 1:29: illegal start of expression
+
+~
+< class A { void f() { final switch (a) { }....b x; } }
+<
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { }...::b x; } }
+<
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { final switch (a) { }...<T> x; } }
+<
+! 1:42: <identifier> expected
+
+< class A { void f() { x = a instanceof switch && c; } }
+<
+! 1:45: '(' expected
+
+< class A { void f() { x = a ? switch (a) { }... : b; } }
+<
+! 1:44: : expected
+
+< class A { void f() { switch (a) { case switch -> 1; } } }
+<
+! 1:46: '(' expected
+
+< class A { void f() { x = new final switch (a) { }[1]; } }
+<
+! 1:29: <identifier> expected
+
+~
+< class A { void f() { x = super.<switch (a) { } x>f(); } }
+<
+! 1:48: > or ',' expected
+
+< class A { void f() { x = a ? final switch (a) { } : b; } }
+<
+! 1:30: illegal start of expression
+
+~
+< class A { void f() { final switch (a) { }... class B { } } }
+<
+! 1:42: <identifier> expected
+
+~
+< class A { void f() { try (a; switch (a) { } x x = b) { } } }
+<
+! 1:47: = expected
+
+~
+< class A { void f() { x = a instanceof switch (a) { }...(); } }
+<
+! 1:53: ';' expected
+
+< class A { void f() { x = a instanceof switch instanceof B; } }
+<
+! 1:45: '(' expected
+
+~
+< class A { void f() { x = a instanceof switch (a) { }... + c; } }
+<
+! 1:53: ';' expected
+
+~
+< class A { void f() { x = a instanceof switch (a) { }<T> = c; } }
+<
+! 1:57: illegal start of expression
+
+< @A switch x;
+<
+! 1:10: '(' expected
+
+~
+< class A { void f() { try { } catch (B | switch (a) { } x x) { } } }
+<
+! 1:57: ')' expected
+
+< class A { void f() { x = a instanceof B<?>.final switch (a) { }; } }
+<
+! 1:44: <identifier> expected
+
+< class A { void f() { try { } catch (B | final switch (a) { } x) { } } }
+<
+! 1:41: illegal start of type
+
+~
+< class A { void f() { x = a instanceof switch (a) { }<T> instanceof B; } }
+<
+! 1:57: illegal start of expression
+
+< switch (a) { }.b
+<
+! 1:1: statements not expected outside of methods and initializers
+
+~
+< class A { static switch (a) { case 1 -> { final switch (b) { } c; } } x; }
+<
+! 1:18: statements not expected outside of methods and initializers
+
+~
+< B<switch () { }> x;
+<
+! 1:11: illegal start of expression
+
+< class A { switch; }
+<
+! 1:17: '(' expected

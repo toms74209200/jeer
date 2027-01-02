@@ -1,0 +1,1346 @@
+# Dimensions behind types and names, and array creators
+
+~
+< class A { int.x y; }
+> class A {
+>   int.x y;
+> }
+
+~
+< class A { B[].c y; }
+> class A {
+>   B[].c y;
+> }
+
+~
+< class A { B[].@X c y; }
+> class A {
+>   B[].@X c y;
+> }
+
+~
+< class A { int.x<D>[] f() { } }
+> class A {
+>   int.x<D>[] f() {}
+> }
+
+~
+< class A { int.F c() { } }
+> class A {
+>   int.F c() {}
+> }
+
+~
+< class A { int[].F c() { } }
+> class A {
+>   int[].F c() {}
+> }
+
+~
+< class A { int.F c, d; }
+> class A {
+>   int.F c, d;
+> }
+
+~
+< class A { int.F[] c[], d; }
+> class A {
+>   int.F[] c[], d;
+> }
+
+~
+< class A { int.F @X [] c, d; }
+> class A {
+>   int.F @X [] c, d;
+> }
+
+~
+< class A { B[].F @X [] c @Y [] = d; }
+> class A {
+>   B[].F @X [] c @Y [] = d;
+> }
+
+~
+< class A { @X int.y c; }
+> class A {
+>   @X int.y c;
+> }
+
+~
+< class A { @X B @Y [].y c; }
+> class A {
+>   @X B @Y [].y c;
+> }
+
+~
+< class A { @X int.y f() { } }
+> class A {
+>   @X
+>   int.y f() {}
+> }
+
+~
+< class A { <T> @X int.y f() { } }
+> class A {
+>   <T> @X int.y f() {}
+> }
+
+~
+< class A { <T> @X B[].y[] f() { } }
+> class A {
+>   <T> @X B[].y[] f() {}
+> }
+
+~
+< class A { <T> int.@X y f() { } }
+> class A {
+>   <T> int.@X y f() {}
+> }
+
+~
+< class A { <T> @X B @Y [].y c() { } }
+> class A {
+>   <T> @X B @Y [].y c() {}
+> }
+
+~
+< int.x f() { }
+> int.x f() {}
+
+~
+< int . x y;
+> int.x y;
+
+~
+< A[] . x y;
+> A[].x y;
+
+~
+< A[] . x f() { }
+> A[].x f() {}
+
+~
+< class A { var[].c var; }
+> class A {
+>   var[].c var;
+> }
+
+~
+< class A { int.x y z; }
+! 1:18: ';' expected
+
+~
+< class A { var[].c y; }
+! 1:1: expected token: '['; generated y instead
+
+~
+< class A { void f() { final int.x y; } }
+> class A {
+>   void f() {
+>     final int.x y;
+>   }
+> }
+
+~
+< class A { void f() { final int.x y, z; } }
+> class A {
+>   void f() {
+>     final int.x y, z;
+>   }
+> }
+
+~
+< class A { void f() { for (final int.x y : z) { } } }
+> class A {
+>   void f() {
+>     for (final int.x y : z) {}
+>   }
+> }
+
+~
+< class A { void f() { try (final int.x y = z) { } } }
+> class A {
+>   void f() {
+>     try (final int.x y = z) {}
+>   }
+> }
+
+~
+< class A { void f() { try (final int.x y[] = z) { } } }
+> class A {
+>   void f() {
+>     try (final int.x y[] = z) {}
+>   }
+> }
+
+~
+< class A { void f() { try (final int.x @Y [] y = z) { } } }
+> class A {
+>   void f() {
+>     try (final int.x @Y [] y = z) {}
+>   }
+> }
+
+~
+< class A { void f() { try { } catch (int.x y) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (int.x y) {
+>     }
+>   }
+> }
+
+< class A { void f() { try { } catch (int.x \| b[].c y) { } } }
+! 1:43: illegal character: '\'
+
+~
+< class A { void f() { final var[].c var; } }
+> class A {
+>   void f() {
+>     final var[].c var;
+>   }
+> }
+
+~
+< class A { void f() { final var[].c y; } }
+! 1:11: expected token: '['; generated y instead
+
+~
+< class A { void f() { try (final int.x y @Y [] = z) { } } }
+! 1:33: com.google.common.base.VerifyException (...)
+
+~
+< class A extends int.x { }
+> class A extends int.x {}
+
+~
+< class A extends @X int.y implements @X B @Y [].c, int.x<int.y> { }
+> class A extends @X int.y implements @X B @Y [].c, int.x<int.y> {}
+
+~
+< class A implements B[].c { }
+> class A implements B[].c {}
+
+~
+< interface A extends int.x, b[].c { }
+> interface A extends int.x, b[].c {}
+
+~
+< enum A implements int.x { }
+> enum A implements int.x {}
+
+~
+< record A() implements int.x { }
+> record A() implements int.x {}
+
+~
+< class A<T extends B[].c> { }
+> class A<T extends B[].c> {}
+
+~
+< class A<Q extends int.x> { }
+> class A<Q extends int.x> {}
+
+~
+< class A<T extends @X int.y & B[].c> { }
+> class A<T extends @X int.y & B[].c> {}
+
+~
+< class A { <Q extends int.x> void f() { } }
+> class A {
+>   <Q extends int.x> void f() {}
+> }
+
+~
+< class A { <Q extends int.@X x> void f() { } }
+> class A {
+>   <Q extends int.@X x> void f() {}
+> }
+
+~
+< class A { <Q extends A & int.x> void f() { } }
+> class A {
+>   <Q extends A & int.x> void f() {}
+> }
+
+~
+< class A { a[]<T> x; }
+> class A {
+>   a[]<T> x;
+> }
+
+~
+< class A { a[]<T> x, y; }
+> class A {
+>   a[]<T> x, y;
+> }
+
+~
+< class A { a[]<T>[] x; }
+> class A {
+>   a[]<T>[] x;
+> }
+
+~
+< class A { a[]<T>.b[] x; }
+> class A {
+>   a[]<T>.b[] x;
+> }
+
+~
+< class A { a[]<T> f() { } }
+> class A {
+>   a[]<T> f() {}
+> }
+
+~
+< class A extends a[]<T> { }
+> class A extends a[]<T> {}
+
+~
+< class A implements a[]<T>, int.x { }
+> class A implements a[]<T>, int.x {}
+
+~
+< enum A implements a[]<T> { }
+> enum A implements a[]<T> {}
+
+~
+< class A<T extends a[]<U>> { }
+> class A<T extends a[]<U>> {}
+
+~
+< class A { void f() { B[]<D> y; } }
+> class A {
+>   void f() {
+>     B[]<D> y;
+>   }
+> }
+
+~
+< class A { void f() { final a[]<T> x; } }
+> class A {
+>   void f() {
+>     final a[]<T> x;
+>   }
+> }
+
+~
+< class A { void f() { try { } catch (a[]<T> y) { } } }
+> class A {
+>   void f() {
+>     try {
+>     } catch (a[]<T> y) {
+>     }
+>   }
+> }
+
+~
+< class A { void f(B[]<D> y) { } }
+> class A {
+>   void f(B[]<D> y) {}
+> }
+
+~
+< class A { B f = (B[]<D>) x; }
+> class A {
+>   B f = (B[]<D>) x;
+> }
+
+~
+< class A { boolean f = x instanceof D(B[]<D> y); }
+> class A {
+>   boolean f = x instanceof D(B[]<D> y);
+> }
+
+~
+< class A { B<C[]<D>> y; }
+> class A {
+>   B<C[]<D>> y;
+> }
+
+~
+< record A(B[]<D> y) { }
+> record A(B[]<D> y) {}
+
+< class A { void f(v\u0061r /*
+! 1:27: unclosed comment
+
+< class A { @M final  v\u0061r  x; }
+! 1:21: 'var' is not allowed here
+
+< class A { void f() { v\u0061r []  [] x  [] = y; } }
+! 1:22: 'var' is not allowed as an element type of an array
+
+< class A { void f() { try (@M(1) @N  a.b.C [] name @p.D [] // c
+< [] = nul
+! 2:9: reached end of file while parsing
+
+< class A { void f() { try (@M A<B> [] _ = new B[] {1}) { } catch (E e) { } @Nullable  var // c
+< _ /* c */ []; } }
+! 2:1: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { void f() { try (q; @M /* c */ v\u0061r @D @E [] @p.D [] /* c */ _ [] /* c */ @D(1) [] = f(1); ) { } } }
+! 1:75: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { void f() { @M v\u0061r
+<
+< _; } }
+! 3:2: = expected
+
+< class A { final @M // c
+< var x, z @D []; }
+! 2:1: 'var' is not allowed here
+
+<"class A { "
+! 1:10: reached end of file while parsing
+
+< import org
+! 1:11: reached end of file while parsing
+
+< class A { void f() { Map<A, B @D []> // c
+< @D() [] [] name = f(1); try (q; v\u0061r  [] [] x = f(1)) { x(); } } }
+! 2:33: 'var' is not allowed as an element type of an array
+
+< class A { void f() { A _; for (Map<A, B @D []> _ : new B()) { } } }
+! 1:25: = expected
+
+< import java.util.List;
+< class A { void f() { try (a.b; A _ = f(1); ) { } finally { } try { } catch (var /* c */ _) { } } }
+! 2:77: 'var' is not allowed here
+
+< class A { var x; }
+! 1:11: 'var' is not allowed here
+
+<"class A { @M final "
+! 1:20: reached end of file while parsing
+
+< import org.jspecify.
+! 1:21: reached end of file while parsing
+
+< class A { void f() { for (A.B<C>.D aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa : null
+! 1:83: reached end of file while parsing
+
+< class A { int [] [] /*
+! 1:21: unclosed comment
+
+< class A { void f(int [] @D [] [] x @D [] @D  [], @M v\u0061r // c
+< [] @D(1) [] x) { } }
+! 1:53: expected token: 'v\u0061r'; generated var instead
+
+< class A { void f() { try
+! 1:25: reached end of file while parsing
+
+< class A { void f() { try (a.b; var x /* c */ [] = new B()) { } finally { } final var
+< nam
+! 1:32: 'var' is not allowed as an element type of an array
+
+< import java.util.List;
+< c
+! 2:1: reached end of file while parsing
+
+< record R(@M var name) { }
+! 1:13: 'var' is not allowed here
+
+< class A { void f() { try (
+! 1:27: reached end of file while parsing
+
+< import java.util.List;
+< class A { void f() { try { } catch (final /* c */ var x @D []) { } } }
+! 2:51: 'var' is not allowed here
+
+< class A { void f() { for (fi
+! 1:27: not a statement
+
+< class A { void f() { for (a.@
+! 1:30: reached end of file while parsing
+
+< class A { @M final var _ []; }
+! 1:20: 'var' is not allowed here
+
+< import java.util.List;
+<"class A "
+! 2:8: reached end of file while parsing
+
+< class A { @M(1) @N v\u0061r x; }
+! 1:20: 'var' is not allowed here
+
+< class A { final @M // c
+< A<B> _; }
+! 2:6: underscore not allowed here
+
+< class A { @M(1) @N
+<"@D A /* c */ x "
+! 2:15: reached end of file while parsing
+
+< class A { void f() { try (q; @M final a.@D B
+< @D(1) [] [] x = y; // r
+< v\u0061r
+<
+< @D(1) []
+< x [] = null) { } } }
+! 3:1: 'var' is not allowed as an element type of an array
+
+<"class A { void f(@M final @D A _, "
+! 1:32: underscore not allowed here
+
+< class A { void f(v\u0061r x) { } }
+! 1:18: 'var' is not allowed here
+
+<"class A { void f(final @M int  x // "
+! 1:33: reached end of file while parsing
+
+< class A { void f() { try (@M final A<
+! 1:38: reached end of file while parsing
+
+< class A { void f() { try (q; final @M a.@D B  []
+< [] x = null; // r
+< var @D(a = 1, b = "x") [] _ // c
+<"[] [] = f(1); "
+! 3:27: the underscore keyword '_' is not allowed to be followed by brackets
+
+< record R(@M final a.@D B [] name) { }
+! 1:10: record components cannot have modifiers
+
+< record R(@Nullable A.B<C>.D _ []) { }
+! 1:29: underscore not allowed here
+
+< class A { final @M
+< v\u0061r
+< [] name; }
+! 3:1: 'var' is not allowed here
+
+< class A { final @M int // c
+< [] _ []; }
+! 2:4: underscore not allowed here
+
+< class A { void f() { final @M
+<"A @D @E "
+! 2:3: reached end of file while parsing
+
+< class A { void f() { try (a.b; @M(1) @
+! 1:39: reached end of file while parsing
+
+< record R(final @M @D A x [] [] []) { }
+! 1:10: record components cannot have modifiers
+
+< class A { final a.@D B name = new B[] {
+! 1:40: reached end of file while parsing
+
+< class A { void f() { try (a.b; Map<A, B
+! 1:40: reached end of file while parsing
+
+< record R(@M  a.@D B x [] @p.D [] []) { }
+! 1:23: legacy array notation not allowed on record components
+
+< class A { Object o = (v\u0061r _) -> 1; }
+! 1:22: expected token: 'v\u0061r'; generated _ instead
+
+< record R(@Nullable A<B> [] x // c
+< []) { }
+! 2:1: legacy array notation not allowed on record components
+
+<"class A { void f() { try { } catch (@M(1) "
+! 1:43: reached end of file while parsing
+
+< import java.util.List;
+< class A { void f() { try (@Nullable A
+< [] x = y) { x(); } v\u0061r x /* c */ [] /* c */ @p.D
+< [], z = 1; } }
+! 3:20: 'var' is not allowed as an element type of an array
+
+< class A { final @M v\u0061r /* c */ [] name; }
+! 1:37: 'var' is not allowed here
+
+< class A { var [] @Nullable [] [] x, z @D []; }
+! 1:11: 'var' is not allowed as an element type of an array
+
+< class A { void f() { try (@M final
+< @D A
+< x = f(
+! 3:7: reached end of file while parsing
+
+<"class A { void f() { try (q; int [] x = f(1); "
+! 1:47: reached end of file while parsing
+
+< class A { void f() { @Nullable @D A _, z = 1; } }
+! 1:38: = expected
+
+< import java.util.List;
+< class A { final @M /* c */
+! 2:27: reached end of file while parsing
+
+< import java.util.List;
+< record R(@Nullable A
+< []
+<
+< x
+! 5:2: reached end of file while parsing
+
+< import java.util.List;
+< class A { v\u0061r x = y; }
+! 2:11: 'var' is not allowed here
+
+~
+< class A { @V({new  var /* c */ @X(a = 1, b = "x") ] @X {3 }}) int x; }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+< Object o = new  A<B> []  {, } 1;
+! 1:30: ';' expected
+
+< class A { Object o = new  var  ]  []  ; }
+! 1:32: '(' or '[' expected
+
+~
+< int @V(new  a.@Z B // c
+<  /* c */ []  ) [] x;
+! 2:14: array dimension missing
+
+~
+< class A { void f() { x = a ? new  long
+<  []@Y { 3, new  long @X(a = 1, b = "x") ] @Y /* c */ {, } } : b; } }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+~
+< int @V(new  a.B<?> // c
+<
+< [] /* c */ @p.D { }) [] x;
+! 3:12: illegal start of expression
+
+< int x = f(new  A<B>  ]
+<
+< );
+! 1:22: '(' or '[' expected
+
+~
+< @V(new  A@X [@X(y) { new  int@X(1) [] @X
+< { 3 }, }) class A { }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+<"class A { Object o = new <T>  int  [] "
+! 1:29: <identifier> expected
+
+< class A { Object o = new @X(y) A<B> [  ; }
+! 1:40: illegal start of expression
+
+< class A { @V({new  int  []  []  }) int x; }
+! 1:33: array dimension missing
+
+~
+< int @V(new  var @p.D [] @p.D []
+< @Y { , }) [] x;
+! 2:1: illegal start of expression
+
+<"class A { int @V(new  A<B> "
+< [  [] @X(){  }) [] x; }
+! 2:4: illegal start of expression
+
+< @V(new @X({1, 2}) var [ { new B(), 1 }) void f() { }
+! 1:25: illegal start of expression
+
+~
+< <T> @V(new @Y a.@Z B @X @Y []  { { }, }) void f() { }
+! 1:26: java.lang.NullPointerException: Cannot invoke "com.google.googlejavaformat.Input$Token.getTok()" because "endToken" is null (...)
+
+< class A { Object o = new <T>  var  [1] @X() {, } 1; }
+! 1:46: illegal start of expression
+
+< int x = f(new  A<B> @Y [] // c
+<  // c
+< [2] {() -> 1, }[0]);
+! 3:2: ']' expected
+
+< Object o =
+! 1:11: reached end of file while parsing
+
+< @V(new  int @
+! 1:14: reached end of file while parsing
+
+<"Object o = new "
+! 1:15: reached end of file while parsing
+
+<"class A { Object o = new  A  [1] @p.D {#, new  A  [] "
+< [] @X { 3, } }; }
+! 1:40: illegal character: '#'
+
+< int @V(new  a.B<
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+<"class A { @V({new  "
+! 1:18: reached end of file while parsing
+
+< class A { Object o = new  B<@Z C>  // c
+< ]
+<  [] @X(1) [] /* c */  { () -> 1, 3 }; }
+! 2:1: '(' or '[' expected
+
+< Object o = new  var @
+! 1:22: reached end of file while parsing
+
+< Object o = new  A<B>  [
+! 1:24: reached end of file while parsing
+
+< @V(new  A<> [1]  ) class
+! 1:10: cannot create array with '<>'
+
+< @V(new  A<?> @Y [] @Y{{ } }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+<"class A { Object o = () -> "
+! 1:28: reached end of file while parsing
+
+< class A { Object o = (int x
+! 1:28: reached end of file while parsing
+
+< class A { boolean o = b ins
+! 1:24: ';' expected
+
+< @V(new  a.B<?>  [1] // c
+<  [2
+! 2:4: reached end of file while parsing
+
+< class A { Object o = new  A<?
+! 1:30: reached end of file while parsing
+
+< class A { void f(int @V(new <
+! 1:30: reached end of file while parsing
+
+< int x = f(new  long @X({1, 2}
+! 1:30: reached end of file while parsing
+
+<"class A { Object o = new  int "
+! 1:30: reached end of file while parsing
+
+<"class A { Object o = new <T>  "
+! 1:29: reached end of file while parsing
+
+< int x = f(new  A<B> @X @Y   );
+! 1:26: '[' expected
+
+<"void f(int @V(new @X A<B> "
+<" { } "
+! 2:2: '(' or '[' expected
+
+< @V(new  A @X [] // c
+<  ) int x = 1;
+! 2:2: array dimension missing
+
+< class A { Object o = new  A<> @X(1
+! 1:35: reached end of file while parsing
+
+< class A { Object o = new  A  [] ; }
+! 1:33: array dimension missing
+
+< int x = f(new  int  [] @Y []
+<  // c
+< {
+! 3:2: reached end of file while parsing
+
+< @V(new <T>  a.B<?>  []  ) class A { }
+! 1:25: array dimension missing
+
+<"@V(new @X A<?>  "
+< @X { }) void f() { }
+! 2:3: '[' expected
+
+< class A { Object o = () -> { return n
+! 1:38: reached end of file while parsing
+
+< class A { Object o = new  int @X(y) [
+! 1:38: reached end of file while parsing
+
+< int @V(new  A<> @X [] @X { 1 }) [] x;
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+< int x = f(new  A<?> @X(y) // c
+< []  );
+! 2:5: array dimension missing
+
+< <T> @V(new  A @p.D[] { }) void f() { }
+! 1:16: expected token: 'void'; generated @ instead
+
+<"class A { Object o = new  A  [] @Y // "
+! 1:33: reached end of file while parsing
+
+< class A { void f() { return new  A<B>.
+! 1:39: reached end of file while parsing
+
+< class A { Object o = new @V(new  int  [
+! 1:40: reached end of file while parsing
+
+< @V(new  int  [1] @X @Y {3, }) int x = 1;
+! 1:26: ']' expected
+
+<"class A { @V(new  a.B<?> "
+< []  ) int x; }
+! 2:5: array dimension missing
+
+< class A { @V({new @X var @X({1, 2})
+< [] @
+! 2:5: reached end of file while parsing
+
+<"class A { Object o = () -> { return new "
+! 1:40: reached end of file while parsing
+
+< class A { Object o = new  A  [1]  { }; }
+! 1:35: array creation with both dimension expression and initialization is illegal
+
+< void f() { x = new <T>  a.B  []  {  }; }
+! 1:21: cannot create array with type arguments
+
+~
+< class A { int p = 1 + ; void f() { x = (new  var @X [] @X @Y(2) @Z {new  int [] @X @Y(2) @Z [] @X { 1 + 2, "s", }, }); } }
+! class com.sun.tools.javac.tree.JCTree$JCErroneous cannot be cast to class com.sun.tools.javac.tree.JCTree$JCAnnotatedType (com.sun.tools.javac.tree.JCTree$JCErroneous and com.sun.tools.javac.tree.JCTree$JCAnnotatedType are in module jdk.compiler of loader 'app') (...)
+
+< @interface A { int[] m() default {/* c =*//* c =*//**/ 30, "s",/*c=*/ /* c */
+<       'c'// c
+<" "
+< , {, /**/}
+< }; }
+> @interface A {
+>   int[] m() default {
+>     /* c= */
+>     /* c= */
+>     /**/ 30,
+>     "s",
+>     /* c= */
+>     /* c */
+>     'c' // c
+>     ,
+>     {, /**/}
+>   };
+> }
+
+< class A<T // e
+< extends B<
+<     T>> implements // e
+< D<T> { }
+> class A<
+>         T // e
+>         extends B<T>>
+>     implements // e
+>     D<T> {}
+
+< class A { Object o = @Z C.class; }
+! 1:32: no annotations are allowed in the type of a class literal
+
+< class A extends B<@Z("s") long[].y> { }
+! 1:27: did not generate token "@"
+
+< class A { Object o = int[]@Y [].y::m; }
+! 1:33: class expected
+
+<"class A { "
+< B<@Y boolean[
+<     ].y<T>> o; }
+! 2:6: did not generate token "@"
+
+< class A { B<@X(1)  /* d */ D [ ].x<T>.z.z< T>> o; }
+! 1:28: did not generate token "@"
+
+< class A {  /* d */ Object o = @Y // e
+< int[ ]::new; }
+! 2:1: did not generate token "@"
+
+< class A<T extends B<T>>  /* d */ implements D</* c */T> { }
+> class A<T extends B<T>> /* d */ implements D</* c */ T> {}
+
+< class A { Object o = (@X(new // e
+<"B() { int "
+<"d; "
+<     }) @X(1) void) "s"; }
+> class A {
+>   Object o =
+>       (@X(
+>               new // e
+>               B() {
+>                 int d;
+>               })
+>           @X(1) void)
+>           "s";
+> }
+
+< class A { void f() { return (@Z((void)
+<      c) void & C.b[].z@X []) c; } }
+> class A {
+>   void f() {
+>     return (@Z((void) c) void & C.b[].z @X []) c;
+>   }
+> }
+
+<"class A { <T extends "
+<     B<a[][]@X [ ].zbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb>> void f()// e
+<  throws T { } }
+> class A {
+>   <T extends B<a[][] @X [].zbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb>>
+>       void f() // e
+>           throws T {}
+> }
+
+< class A // e
+< { @
+< B(v = ( /* d */ Foobbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[
+<  ].@Xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa x.z.y<T> // e
+< &
+<  @Ybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb( /* d */ "s")// e
+<  Foo[].ybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.z[
+< ]) c) int o; }
+! 7:2: did not generate token "@"
+
+< class A { void f(
+<     ) { Runnable q = () ->  { h(C@Ybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb(a = 1, b = {2, 3}) [ ].class); }; } }
+! 2:124: no annotations are allowed in the type of a class literal
+
+<"class "
+<"A "
+<     { Object // e
+< o = (@Z(1) D.baaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@Y [ ].@Z z) @Z Cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[]::new; }
+! 4:52: class expected
+
+<"class A  /* d */ { <T extends B<@Y(a  /* d */ = 1, b = {2, "
+< 3}) /* d */  int[].ybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.y>> void f()
+<  throws T { } }
+! 2:14: did not generate token "@"
+
+< class A { Object o = (@Zbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb Foo.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[] & void & @Z @Y Fooaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa[ ].y) !c; }
+! 1:167: did not generate token "@"
+
+< class A { void f() { switch (a) // e
+< { case (@Z(1) /* c */Cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.E[ ].z<// e
+< @Zaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(a = 1, b = {2, 3}) boolean@X @Z [].y>.@X y) c: g(); } } }
+! 2:22: did not generate token "@"
+
+< class A { Object o = (boolean[ ]@Yaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(new B() { int d; }) [].xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) long [ ].x@Xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb @X(a = 1, b = {2, 3}) [ ]::m; }
+! 1:160: class expected
+
+< class A { B<@Xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(new B() { // e
+< int d; }) @Y(a = 1, b = {2, 3}) @X // e
+< Fooaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.Ebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[// e
+<  ][][].zaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.@Y("s") x[ ]> o; }
+! 3:1: did not generate token "@"
+
+< class A { B<@Y(a = 1, b = {2, 3}) @
+< Z @Y(1) int // e
+< [ ].@Zaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa @Z((@Y boolean @Zbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb @X("s") [].yaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) c) @Y("s") z.x.x[]> f(B<a[ ][]
+<     [].x, @X(1) D[ ].x[]> p) { } }
+! 2:9: did not generate token "@"
+
+~
+< enum A implements var[].f<@java.lang.Z // e
+< ?, ?>[][ ] { B }
+> enum A
+>     implements
+>         var[].f<
+>                 @java.lang.Z // e
+>                 ?,
+>                 ?>
+>             [][] {
+>   B
+> }
+
+< class A<T extends C & var> { }
+! 1:23: 'var' is not allowed here
+
+~
+< class A { boolean.E<void>
+< x[][] = { 1 }; }
+> class A {
+>   boolean.E<void> x[][] = {1};
+> }
+
+< void var = z.f();
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+~
+< boolean // e
+< [ ].E // e
+< x = 1, // e
+< record[ ][] = z.f(), // e
+< var[ ] = z.f();
+> boolean // e
+>             []
+>         .E // e
+>     x = 1, // e
+>     record[][] = z.f(), // e
+>     var[] = z.f();
+
+< final B x [] = z.f();
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< int record[] = z.f();
+! 1:1: class, interface, annotation type, enum, record, method or field expected
+
+< class A { void
+< var []; }
+! 2:5: '(' expected
+
+< final @X @X void // e
+< x;
+! 1:13: class, interface, annotation type, enum, record, method or field expected
+
+< record A(var record) { }
+! 1:10: 'var' is not allowed here
+
+< final C<?, ?> // e
+< x[][];
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< class A extends void.f { }
+! 1:21: '{' expected
+
+< final a.b.C // e
+< x [] = 1;
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< record A(void.E record) { }
+! 1:14: <identifier> expected
+
+< class A { final void y = 1; }
+! 1:24: '(' expected
+
+< final void[][] var[] = z.f();
+! 1:7: class, interface, annotation type, enum, record, method or field expected
+
+< public static void y = z.f();
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+< record A() implements var { }
+! 1:23: 'var' is not allowed here
+
+< enum A implements C, var { B }
+! 1:22: 'var' is not allowed here
+
+< class A extends void[].E<?> { }
+! 1:21: '{' expected
+
+< record A(void.@Y(1) @X E
+< y) { }
+! 1:14: <identifier> expected
+
+< class A { final void f()[] { } }
+! 1:25: '{' or ';' expected
+
+~
+< class A<T extends @java.lang.Z a.b.C [].f & java.util.List<? extends C<? extends java.util.List, ? extends var<Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa[], var>[].@java.lang.Z
+< E>.D[][ ], ?>.D<? extends @Y(1) int, java.util.List<?>>> { }
+! 1:169: 'var' is not allowed here
+
+< public static int.E // e
+< y[][ ];
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+~
+< class A { public static @N a.b.C // e
+< [ ].f<C<?, ? extends @X @N boolean[][ ]>, // e
+< ?> record = z.f(); }
+> class A {
+>   public static @N a.b.C // e
+>                   []
+>               .f<
+>           C<?, ? extends @X @N boolean[][]>, // e
+>           ?>
+>       record = z.f();
+> }
+
+~
+< enum A implements int.f, var { B }
+! 1:26: 'var' is not allowed here
+
+< class A extends void.@Y(1) f[][] { }
+! 1:21: '{' expected
+
+< public static int[] [ ] x[] = z.f();
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+< public static void record[] = { 1 };
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+< class A { <T> int f(void[] var) { } }
+! 1:25: <identifier> expected
+
+< class A { Object o = (int & var) z; }
+! 1:29: 'var' is not allowed here
+
+< class A { var // e
+< f(int x)[][] { } }
+! 1:11: 'var' is not allowed here
+
+< class A<T extends void.E & void.f> { }
+! 1:23: > expected
+
+< class A { Object o = (void.@Y(1)
+< f) z; }
+! 1:27: ')' expected
+
+< public static @X /* c */ C
+< y, y = { 1 };
+! 1:26: class, interface, annotation type, enum, record, method or field expected
+
+< public static var y, record = 1, record;
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+< public static void.@Y(1) f record [] = 1;
+! 1:15: class, interface, annotation type, enum, record, method or field expected
+
+< class A { Object o = (var & boolean[]) z; }
+! 1:23: 'var' is not allowed here
+
+< class A { boolean o = z instanceof final B; }
+! 1:42: modifier final not allowed here
+
+< class A { void f() { for (void
+< x : z) { } } }
+! 1:27: illegal start of expression
+
+< class A { boolean o = z instanceof final int; }
+! 1:42: modifier final not allowed here
+
+< class A { void f(void ...  record, int z) { } }
+! 1:28: varargs parameter must be the last parameter
+
+< record A() implements a.b.C<var, B>.@N @N D { }
+! 1:29: 'var' is not allowed here
+
+< record A(var<@X @X var>.D[ ][] /* c */ var) { }
+! 1:20: 'var' is not allowed here
+
+< class A { boolean o = z instanceof final void; }
+! 1:42: modifier final not allowed here
+
+< class A { void f(final B ...  // e
+< y, B z) { } }
+! 2:1: varargs parameter must be the last parameter
+
+~
+< class A implements @Y(1) boolean.E<?>[], void { }
+> class A implements @Y(1) boolean.E<?>[], void {}
+
+< class A { Object o = (final int x, var y) -> 1; }
+! 1:22: invalid lambda parameter declaration (...)
+
+< class A { void f(@N @N B ...  var, a.b.C z) { } }
+! 1:31: varargs parameter must be the last parameter
+
+< record A() implements a.b.C<?, ? extends var> { }
+! 1:42: 'var' is not allowed here
+
+< class A { boolean o = z instanceof final B[ ][]; }
+! 1:42: modifier final not allowed here
+
+< class A { boolean o = z instanceof final int[ ]; }
+! 1:42: modifier final not allowed here
+
+< class A { void f() { try (void var = z; w) { } } }
+! 1:27: illegal start of expression
+
+< class A { void f(int[] ...  var[][ ], var z) { } }
+! 1:32: legacy array notation not allowed on variable-arity parameter
+
+< public static @java.lang.Z a.b.C<void.f[]> f() { }
+! 1:28: class, interface, annotation type, enum, record, method or field expected
+
+< class A { boolean o = z instanceof final @X @N B; }
+! 1:48: modifier final not allowed here
+
+< class A { void f() { for (var // e
+< y[] : z) { } } }
+! 1:27: 'var' is not allowed as an element type of an array
+
+< class A extends B<? extends int, @N @X ?>[ ][].E { }
+! 1:47: '{' expected
+
+< class A { boolean o = z instanceof final @N @X
+< int; }
+! 2:1: modifier final not allowed here
+
+< class A { boolean o = z instanceof final boolean.f; }
+! 1:42: modifier final not allowed here
+
+< class A { A(final var ...  var) { } }
+! 1:19: 'var' is not allowed here
+
+< class A { void f(var @B ...  p) { } }
+! 1:18: 'var' is not allowed here
+
+< class A { Object o = (var ...  var) -> 1; }
+! 1:32: 'var' is not allowed as an element type of an array
+
+< record R(@B var @Foo({1, 2}) @B ...  p) { }
+! 1:13: 'var' is not allowed here
+
+< class A { void f(final var // d
+< []
+<  p) { } }
+! 2:1: 'var' is not allowed here
+
+< class A { void f() { g((var ...  q) -> { h(); }, a); } }
+! 1:34: 'var' is not allowed as an element type of an array
+
+< class A { void f(byte
+< [ ] var,
+< var@a [] @Foo ...  q) { } }
+! 3:1: expected token: '@'; generated q instead
+
+<"class A { void f() { g((var [] "
+<
+< [][]
+<  var) -> { h(); }, a); } }
+! 4:2: 'var' is not allowed as an element type of an array
+
+<"class A { void f() { g((var "
+<
+< []
+< [] ...   _) -> { h(); }, Foo); } }
+! 4:10: 'var' is not allowed as an element type of an array
+
+<"class A { A(@B B [] [] p [] "
+<
+<"[ ], final var [ ] "
+<
+<"@B [] "
+<
+<  p) { } }
+! 3:6: expected token: '['; generated p instead
+
+< class A { void f(B q,final var @Someotherlongishtypename ...  var) { } }
+! 1:28: 'var' is not allowed here
+
+< record R(int [ ]  averylongparametername, var  averylongparametername) { }
+! 1:43: 'var' is not allowed here
+
+< class A { Object o = (var  averylongparametername,  int[]
+< []  @B []  p) -> 1; }
+! 1:22: invalid lambda parameter declaration (...)
+
+< class A { void f(final @Averyveryverylongnameindeed var // d
+<  p, @B B<Foo, int[]> ...   p) { } }
+! 1:53: 'var' is not allowed here
+
+<"class A { void f(final @Someotherlongishtypename Foo "
+<
+<  averylongparametername, var
+< @B ...
+<  p) { } }
+! 3:26: 'var' is not allowed here
+
+< record R(Averyveryverylongnameindeed [] @Foo  [] @Someotherlongishtypename []  var, final var  p) { }
+! 1:85: record components cannot have modifiers
+
+< record R(var // d
+< [] // d
+<"@Someotherlongishtypename []  q, "
+<
+< @a Averyveryverylongnameindeed ...  q) { }
+! 1:10: expected token: '['; generated q instead
+
+< class A { void f(final C.@a Averyveryverylongnameindeed  var, var // d
+< ...  averylongparametername) { } }
+! 1:63: 'var' is not allowed here
+
+< class A { Object o = (@Someotherlongishtypename int _  [], final @Foo Someotherlongishtypename ...  var) -> 1; }
+! 1:53: the underscore keyword '_' is not allowed to be followed by brackets
+
+<"class A { void f() { g((var [ ] "
+<
+< ... // d
+<  averylongparametername) -> { h(); }, Averyveryverylongnameindeed); } }
+! 4:2: 'var' is not allowed as an element type of an array
+
+< class A { Object o = (final @B var _, final @Averyveryverylongnameindeed byte /* c */ [ ] // d
+<"@B [] [] "
+<
+< ...  p) -> 1; }
+! 1:22: invalid lambda parameter declaration (...)
+
+< record R(Foo []  var, /* c */ int []  averylongparametername, /* c */ final int
+<"@Averyveryverylongnameindeed "
+<
+< ... /* c */  q) { }
+! 1:71: record components cannot have modifiers
+
+<"class A { void f() { g((@B({1, 2}) @a B[].@Foo Averyveryverylongnameindeed<B> _ [] "
+<
+< []) -> { h(); }, Averyveryverylongnameindeed); } }
+! 1:78: ')' expected
+
+<"class A { Object o = (int [ ]   averylongparametername, "
+<
+<"var   p, "
+<
+< final @B({1, 2}) @Foo byte @Someotherlongishtypename ...
+<  p) -> 1; }
+! 1:22: invalid lambda parameter declaration (...)
+
+< class A { Object o = (final @Someotherlongishtypename var [ ]  _, @Someotherlongishtypename("xxxxxxxxxxxxxxx") B  averylongparametername) -> 1; }
+! 1:64: 'var' is not allowed as an element type of an array
+
+< class A { A(int @B("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") // d
+< [] // d
+<  q, final @Someotherlongishtypename var /* c */ ...  var) { } }
+! 3:37: 'var' is not allowed here
+
+< record R(@Foo("xxxxxxxxxxxxxxxxxxxxx") int
+<"[]  p, /* c */ a[].@Foo B<B> "
+<
+< []  p, /* c */ final @Averyveryverylongnameindeed byte averylongparametername) { }
+! 4:16: record components cannot have modifiers
+
+< class A { Object o = (int  [ ] // d
+< @Averyveryverylongnameindeed({1, 2}) @B [] []
+<  _, Averyveryverylongnameindeed [] [] @B // d
+< []  p, var @B [] // d
+<"[] "
+<
+<"... "
+<
+<  _) -> 1; }
+! 3:40: expected token: '@'; generated _ instead
+
+<"class A { void f() { g((@B(\"x\") byte [] /* c */  averylongparametername, var @a [] @a []  q, final @B Foo "
+<
+<"@B "
+<
+<"[] "
+<
+< ...   q) -> { h(); }, Averyveryverylongnameindeed); } }
+! 1:33: expected token: '@'; generated q instead
+
+< class A { void f(@Averyveryverylongnameindeed("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") var @B [] [] @Averyveryverylongnameindeed({1, 2}) @B ... p) { } }
+! 1:47: expected token: '@'; generated p instead
+
+<"class A { Object o = (int [] [ ] "
+<
+< [ ]  averylongparametername, var [] // d
+<" p, a @B [] [] /* c */ @Someotherlongishtypename({1, 2}) @Someotherlongishtypename "
+<
+< ...   q) -> 1; }
+! 4:2: 'var' is not allowed as an element type of an array
+
+<"class A { Object o = (Someotherlongishtypename []  var, byte "
+<
+< [] []@Foo("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") [] _ /* c */ [ ], final int.@Someotherlongishtypename B
+< []   q) -> 1; }
+! 3:63: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { void f() { g((var _ // d
+<"[] @a [], final @Foo(\"xxxxxxxxxxxxx\") int [] "
+<
+< @Foo /* c */ [] /* c */ @Foo(new B() { int d; }) /* c */ ... // d
+<  q) -> { h(); }, Averyveryverylongnameindeed); } }
+! 1:29: the underscore keyword '_' is not allowed to be followed by brackets
+
+< class A { void f() { g((var  p, final Averyveryverylongnameindeed[].@Foo("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") B.y // d
+< @Someotherlongishtypename(new B() { int d; }) []  [] @B ...  q) -> { h(); }, B); } }
+! 1:24: invalid lambda parameter declaration (...)
+
+< class A { void f() { g((@Foo a.b.@Someotherlongishtypename({1, 2}) @Someotherlongishtypename Foo [ ]  var, /* c */ final var  _, /* c */ final @Averyveryverylongnameindeed int
+< [ ] ...  averylongparametername) -> { h(); }, a); } }
+! 1:24: invalid lambda parameter declaration (...)
+
+< class A { void f() { g((Foo [ ]  var, @Someotherlongishtypename({1, 2}) @Someotherlongishtypename int []  var, var @Averyveryverylongnameindeed(new B() { int d; }) [][]@Someotherlongishtypename ...  _) -> { h(); }, Averyveryverylongnameindeed); } }
+! 1:99: expected token: '@'; generated _ instead
+
+< class A { A(@a(new B() { int d; }) var /* c */  p, final a[].Foo.y @Someotherlongishtypename(new B() { int d; }) []  []  p, final @Foo Someotherlongishtypename [ ] /* c */ @Averyveryverylongnameindeed("xxxxxxxxxxxxxxxxxxxxxxx") [] @B ... // d
+<  var) { } }
+! 1:36: 'var' is not allowed here

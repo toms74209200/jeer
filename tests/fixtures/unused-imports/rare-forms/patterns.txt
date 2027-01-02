@@ -1,0 +1,100 @@
+# Patterns and the types in them
+
+< class  /* d */ A { // e
+< boolean b = !(o instanceof long .@Y(1) F<long @p.X @/* c */Y [][]@
+<     X [ ], E > [ ][ ]@p.X [] /* c * ::m /(E.@p.X( (a) -> 1) G.@Y(v = "s") F [].@X G.F @Z @p.
+< X [][ ][] _); }
+! 3:30: unclosed comment
+
+~
+< import p.X; import p.D; import q.E; class A { boolean b = !(o instanceof record [ ]<T>(yield<T> [] y); }
+! 1:102: ')' expected
+
+< class A { @X(o instanceof var<?, ?> [][ ](void (_), final long  y)) int y; }
+=
+
+< class A { boolean b = a && o instanceof var<? super F [].F , yield<? extends var > [ ]> ; }
+! 1:78: 'var' is not allowed here
+
+< class A { void f() { (switch (o) { case default when b -> { } } } }
+! 1:41: default label not allowed here
+
+< class A { @X(o instanceof final D  x) int y;( }
+! 1:45: illegal start of type
+
+< class A { @X(o instanceof final a.var<v\u0061r .G.F , E.F.F [][]>.G.G<void, boolean , i
+! 1:88: reached end of file while parsing
+
+<"class A { void /* c */f() {  /* d */ for (; o instanceof record []@p.X "
+< @Z []@Y(new B()
+! 2:16: reached end of file while parsing
+
+< class A { boolean b = !(o instanceof E.var [].G.F [] #  _; }
+! 1:54: illegal character: '#'
+
+< class A { boolean b = !(o instanceof v\u0061r .H  (int  ()); }
+! 1:60: ')' expected
+
+< class A { boolean b = o instanceof void<T>[](void(_, int x)); }
+! 1:43: illegal start of expression
+
+< class A { boolean b // e
+< = !(o instanceof a.var [ ][][]// e
+<  _; }
+! 3:3: ')' expected
+
+< class A { void f() { g((yield.
+! 1:31: reached end of file while parsing
+
+< class A { int y = switch (o) { case yield [ ](var<?> ()) -> 1; }; }
+! 1:43: 'yield' is not allowed here
+
+< class A { boolean b = o instanceof (@
+! 1:36: illegal start of type
+
+<"class A { void f() { switch (o) { case "
+! 1:40: reached end of file while parsing
+
+< class A { void f() { g((E ()) [-> 1); } }
+! 1:32: illegal start of expression
+
+<"class A "
+< { int y = switch (o) { case // e
+<
+! 3:1: reached end of file while parsing
+
+< class A { void f() { switch (o) { case a [ .]@p.X @Z [] x -> { } default -> { } } } }
+! 1:44: illegal start of expression
+
+< import p.X; import p.D; import q.E; class A { boolean b = !(o instanceof E.G.var<? super void>.@p.X G<@Y a.F.var<? extends int [], ? super var.G<@X T>.G.G<@X T> [ ], F<@X T>.G<@X T>.G [ ][ ]> , @Z @X({1, 2}) boolean [], ? extends D<yield [].F<?>.F [][ ], long @X [ ][ ], ? super var.G<T>.G<?> [ ]>.G.@X((a) -> 1) @X G<record<@X T> , ? extends @p.X int @X [ ]> []> <@X T>(v\u0061r.F<?>.G.G [](_)); }
+! 1:366: illegal start of expression
+
+< class A { boolean b =. o instanceof void (_, var x); }
+! 1:22: illegal start of expression
+
+< class A { void f() { switch (o) { case a -> _  { } } } }
+! 1:45: underscore not allowed here
+
+< class A { void f() { switch (o) { case final long [][] y, default, int []@Y [].H.F  (boolean [][][] x) -
+! 1:59: default label not allowed here
+
+< class A { boolean b = !(o instanceof F.var .H.F<@X T> ; }
+! 1:54: ')' expected
+
+< class A { boolean b = (o instanceof record  _) && true; }
+! 1:37: 'record' is not allowed here
+
+< class A { @X(o instanceof D<@X T> @ []::m(int x)) int y; }
+! 1:36: <identifier> expected
+
+< class A { void f() { switch (o) { case 1 when b: g(); } } }
+! 1:42: guards are only allowed for case with a pattern
+
+< class A { void f() { if o instanceof long [].H [ ] y) { } } }
+! 1:24: '(' expected
+
+< class A { @X(o instanceof @X var<@X T>.G<T> .(int x)) int y; }
+! 1:46: <identifier> expected
+
+< class A { boolean b = !(o instanceof yield @X [ ][]@Z [ ] x; }
+! 1:60: ')' expected
