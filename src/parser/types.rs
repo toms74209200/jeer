@@ -724,14 +724,24 @@ pub(super) struct Finished<T>(T);
 impl<T: Grammar<Output = TypeOrVoid, Failure = Failure>> Grammar for Finished<T> {
     type Output = Selection;
     type Failure = Failure;
+    #[inline(never)]
     fn run<'a>(&self, input: Input<'a>) -> Ran<'a, Selection> {
         let (ty, rest) = self.0.run(input)?;
-        match (ty.ending(), rest.current().map(|lexeme| lexeme.token.kind)) {
-            (Ending::Open(ty), Some(TokenKind::Punct(Punct::Dot))) => {
-                let (selected, after) = TYPE_REST.run(rest)?;
-                Ok((Selection::Selects(ty, selected), after))
-            }
-            (ending, Some(_) | None) => Ok((Selection::Plain(ending.into()), rest)),
+        ty.select(rest)
+    }
+}
+
+impl TypeOrVoid {
+    pub(super) fn select(self, input: Input<'_>) -> Ran<'_, Selection> {
+        match input.current().map(|lexeme| lexeme.token.kind) {
+            Some(TokenKind::Punct(Punct::Dot)) => match self.ending() {
+                Ending::Open(ty) => {
+                    let (selected, rest) = TYPE_REST.run(input)?;
+                    Ok((Selection::Selects(ty, selected), rest))
+                }
+                ending => Ok((Selection::Plain(ending.into()), input)),
+            },
+            Some(_) | None => Ok((Selection::Plain(self), input)),
         }
     }
 }
@@ -1297,11 +1307,16 @@ impl<G: Grammar<Failure = Failure>, T, F: Fn(G::Output) -> Result<T, RestrictedN
 pub(super) type UnrestrictedGrammar<G, T, U = T> =
     Refused<G, fn(T) -> Result<Unrestricted<U>, RestrictedName>>;
 
-pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<Unselected<Name>, Type> =
-    Refused(Unselected(Name), |ty| match ty.restriction() {
-        Restriction::Unrestricted => Ok(Unrestricted(ty)),
-        Restriction::Var(_, name) | Restriction::Restricted(name) => Err(name),
-    });
+type FinishedTypeGrammar = Finished<Map<TypeGrammar, fn(Type) -> TypeOrVoid>>;
+
+pub(super) const UNRESTRICTED_TYPE: UnrestrictedGrammar<
+    FinishedTypeGrammar,
+    Selection,
+    ArgumentType,
+> = Refused(
+    Finished(Map(TYPE, TypeOrVoid::Type)),
+    UNRESTRICTED_SELECTION,
+);
 
 const UNRESTRICTED: fn(TypeOrVoid) -> Result<Unrestricted<TypeOrVoid>, RestrictedName> =
     |ty| match ty.restriction() {
@@ -2262,6 +2277,47 @@ mod tests {
     }
 
     #[test]
+    fn when_unrestricted_type_with_each_type_then_returns_it_with_what_it_selects_or_javac_s_error()
+    {
+        let cases = [
+            ("int x", Ok((0, false, "x"))),
+            ("int.b x", Ok((1, false, "x"))),
+            ("a[].b.c<d>[] x", Ok((2, true, "x"))),
+            ("var[].b x", Ok((1, false, "x"))),
+            ("a<b>[].c x", Ok((0, false, "."))),
+            ("var[] x", Err((3, "'var' is not allowed here"))),
+            ("int.+ x", Err((4, "<identifier> expected"))),
+        ];
+        for (source, expected) in cases {
+            let (scanned, _) = Scanned::new(source).expect("the source lexes");
+            let mut parser = Parser::from(&scanned);
+
+            let read = parser.read(super::UNRESTRICTED_TYPE).map(|read| {
+                let next = parser
+                    .read(super::super::grammar::Any)
+                    .expect("a token follows");
+                let rest = &read.as_ref().rest;
+                (
+                    rest.selected.len(),
+                    rest.bracketed.is_some(),
+                    &source[next.token.start..next.token.end],
+                )
+            });
+
+            assert_eq!(
+                read,
+                expected.map_err(|(offset, message)| {
+                    ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })
+                }),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn when_unselected_with_a_dot_after_a_type_then_returns_the_type_before_it_or_javac_s_error() {
         type Read = fn(&mut Parser) -> Result<(), ParseError>;
         let named: Read = |parser| {
@@ -2270,7 +2326,6 @@ mod tests {
                 .map(|_| ())
         };
         let unnamed: Read = |parser| parser.read(super::Unselected(super::Here)).map(|_| ());
-        let field: Read = |parser| parser.read(super::UNRESTRICTED_TYPE).map(|_| ());
         let local: Read = |parser| parser.read(super::INFERRED_TYPE_OR_VOID).map(|_| ());
         let cases = [
             ("a.b x", named, Ok("x")),
@@ -2278,7 +2333,6 @@ mod tests {
             ("int.b x", named, Ok(".")),
             ("int.b _", named, Ok(".")),
             ("int.b 1", named, Err((5, "<identifier> expected"))),
-            ("int.b _", field, Err((6, "underscore not allowed here"))),
             ("int.b _", local, Ok(".")),
             ("int.b 1", local, Err((5, "<identifier> expected"))),
             ("a[].b @A x", named, Err((6, "illegal start of type"))),
@@ -2445,7 +2499,7 @@ mod tests {
         let unrestricted: Take = &|p| {
             p.read(super::UNRESTRICTED_TYPE).map(|output| {
                 Element::Node(p.weave(super::super::projection::project(
-                    super::super::projection::Construct::Type(output.as_ref().clone()),
+                    super::super::projection::Construct::TypeOrVoid(output.as_ref().ty.clone()),
                 )))
             })
         };

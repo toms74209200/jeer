@@ -14,7 +14,7 @@ use super::modifiers::{
     OptFinalGrammar, TopLevelAnnotations,
 };
 use super::operators::{Assigned, Expression, Mode, Term, illegal};
-use super::projection::{Construct, Piece, Selecting, Tree, project};
+use super::projection::{Construct, Piece, Projected, Selecting, Tree, project};
 use super::spelling::Spelling;
 use super::syntax::NodeKind;
 use super::type_declarations::{
@@ -42,6 +42,15 @@ impl From<&TypeOrVoid> for VariableType {
         match ty {
             TypeOrVoid::Type(ty) => VariableType::from(ty),
             TypeOrVoid::Void { .. } => VariableType::Explicit,
+        }
+    }
+}
+
+impl From<&ArgumentType> for VariableType {
+    fn from(ArgumentType { ty, rest }: &ArgumentType) -> Self {
+        match &*rest.selected {
+            [] => VariableType::from(ty),
+            [_, ..] => VariableType::Explicit,
         }
     }
 }
@@ -152,7 +161,7 @@ pub(crate) enum Returns {
         annotations: Vec<Annotation>,
         keyword: Lexeme,
     },
-    Value(Type),
+    Value(ArgumentType),
 }
 
 #[derive(Clone)]
@@ -169,7 +178,7 @@ pub(crate) enum Body {
 #[derive(Clone)]
 pub(crate) struct Field {
     pub(crate) modifiers: Modifiers,
-    pub(crate) ty: Type,
+    pub(crate) ty: ArgumentType,
     pub(crate) declarators: Declarators,
     pub(crate) semicolon: Lexeme,
 }
@@ -550,7 +559,7 @@ impl Grammar for ConstructorName {
 fn field(
     context: TypeContext,
     modifiers: Modifiers,
-    ty: Type,
+    ty: ArgumentType,
     input: Input<'_>,
 ) -> Ran<'_, Member> {
     let scope = match context {
@@ -1142,7 +1151,7 @@ impl From<Member> for Tree {
                 kind: NodeKind::FieldDecl,
                 children: [
                     Piece::Tree(Tree::from(field.modifiers)),
-                    Piece::Tree(project(Construct::Type(field.ty))),
+                    Piece::Tree(field.ty.tree()),
                 ]
                 .into_iter()
                 .chain(Vec::<Piece>::from(field.declarators))
@@ -1197,10 +1206,7 @@ impl From<Method> for Tree {
                         .collect(),
                 })),
             ),
-            Returns::Value(ty) => (
-                NodeKind::MethodDecl,
-                Some(Piece::Tree(project(Construct::Type(ty)))),
-            ),
+            Returns::Value(ty) => (NodeKind::MethodDecl, Some(Piece::Tree(ty.tree()))),
         };
         let throws = method.throws.map(|(keyword, first, rest)| {
             let ty = |ty: Type| Piece::Tree(project(Construct::Type(ty)));
@@ -2174,6 +2180,156 @@ mod tests {
                         })
                     }),
                 "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_parse_with_a_member_of_a_selected_type_then_returns_its_tree_or_javac_s_error() {
+        let cases: [Case; 32] = [
+            (
+                "class A { int.x y; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { B[].@X c y; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType (ArrayType (ClassType) (Dimension)) (Annotation (QualifiedName))) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { int.F @X [] c, d; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ArrayType (ClassType) (Dimension (Annotation (QualifiedName)))) (VariableDeclarator) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { int.x y[] = { 1 }; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (Dimension) (ArrayInitializer (Literal)))))))",
+                ),
+            ),
+            (
+                "class A { @X int.y c; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers (Annotation (QualifiedName))) (ClassType) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { var[].c var; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { var[].c y, z; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))) (VariableDeclarator) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { var[].c y[]; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))) (VariableDeclarator (Dimension))))))",
+                ),
+            ),
+            (
+                "class A { yield[].c y; }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))) (VariableDeclarator)))))",
+                ),
+            ),
+            (
+                "class A { int.x<D>[] f() { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (ArrayType (ClassType (TypeArguments (ClassType))) (Dimension)) (FormalParameters) (Block)))))",
+                ),
+            ),
+            (
+                "class A { int.x f()[] { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (ClassType) (FormalParameters) (Dimension) (Block)))))",
+                ),
+            ),
+            (
+                "class A { <T> @X B[].y f() { } }",
+                Ok(
+                    "(CompilationUnit (ClassDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (TypeParameters (TypeParameter (Modifiers))) (ClassType (ArrayType (ClassType (Annotation (QualifiedName))) (Dimension))) (FormalParameters) (Block)))))",
+                ),
+            ),
+            (
+                "interface I { int.x y = 1; }",
+                Ok(
+                    "(CompilationUnit (InterfaceDecl (Modifiers) (ClassBody (FieldDecl (Modifiers) (ClassType) (VariableDeclarator (Literal))))))",
+                ),
+            ),
+            (
+                "@interface I { int.x y() default 1; }",
+                Ok(
+                    "(CompilationUnit (AnnotationTypeDecl (Modifiers) (ClassBody (MethodDecl (Modifiers) (ClassType) (FormalParameters) (DefaultValue (Literal))))))",
+                ),
+            ),
+            (
+                "record R() { static B[].c y; }",
+                Ok(
+                    "(CompilationUnit (RecordDecl (Modifiers) (RecordHeader) (ClassBody (FieldDecl (Modifiers) (ClassType (ArrayType (ClassType) (Dimension))) (VariableDeclarator)))))",
+                ),
+            ),
+            ("class A { int.x y z; }", Err((17, "';' expected"))),
+            ("class A { int.x y 1; }", Err((17, "';' expected"))),
+            ("class A { int.x y() 1 }", Err((19, "'{' or ';' expected"))),
+            ("class A { int.x 1; }", Err((15, "<identifier> expected"))),
+            ("class A { int.x; }", Err((15, "<identifier> expected"))),
+            ("class A { int.1 y; }", Err((13, "<identifier> expected"))),
+            (
+                "class A { a<b>[].c x; }",
+                Err((16, "<identifier> expected")),
+            ),
+            (
+                "class A { int.x[].y z; }",
+                Err((17, "<identifier> expected")),
+            ),
+            (
+                "class A { int.x @X y; }",
+                Err((16, "illegal start of type")),
+            ),
+            ("class A { int.x[1] y; }", Err((16, "']' expected"))),
+            ("class A { <T> int.x y; }", Err((21, "'(' expected"))),
+            ("interface I { int.x y; }", Err((21, "= expected"))),
+            (
+                "record R() { int.x y; }",
+                Err((19, "field declaration must be static (...)")),
+            ),
+            (
+                "class A { var[] y; }",
+                Err((13, "'var' is not allowed here")),
+            ),
+            (
+                "class A { var[] y() { } }",
+                Err((13, "'var' is not allowed here")),
+            ),
+            (
+                "class A { int.x _; }",
+                Err((16, "underscore not allowed here")),
+            ),
+            (
+                "class A { int.x",
+                Err((15, "reached end of file while parsing")),
+            ),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(
+                crate::parser::parse(source)
+                    .map(|unit| crate::parser::syntax::Node::from(&unit).to_string()),
+                expected
+                    .map(str::to_owned)
+                    .map_err(|(offset, message)| ParseError::Diagnostic(Diagnostic {
+                        offset,
+                        message: message.to_owned(),
+                    })),
+                "{source}"
             );
         }
     }
